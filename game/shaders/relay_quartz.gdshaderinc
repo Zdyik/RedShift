@@ -1,0 +1,46 @@
+// Honed quartzite with calcite inclusions. p, joint and vein widths are
+// in metres. Both fine veins and brushed inlays fade below a pixel.
+struct Mineral {
+	vec3 base;
+	float relief;
+	float polish;
+	float metal;
+};
+Mineral stone_face(vec2 p,vec2 slab,vec3 body,float strength){
+	vec2 tile=floor(p/slab);
+	vec2 f=fract(p/slab);
+	vec2 edge=min(f,1.-f)*slab;
+	float pitch=max(length(fwidth(p)),.0001);
+	float near_=1.-smoothstep(.033,.23,pitch);
+	float seed=hash12(tile);
+	float split=min(edge.x,edge.y);
+	float joint=(1.-smoothstep(.0015,.0035+pitch,split))*.007/(.007+pitch);
+	// Rotate individual cuts on the same bed. Avoid repeated chevrons
+	// along the floor and keep veins at physical scale on wall panels.
+	vec2 stone=f*slab+hash22(tile+17.)*58.;
+	float a=.34+.72*hash12(tile+5.1);
+	vec2 dir=vec2(cos(a),sin(a));
+	vec2 q=vec2(dot(stone,dir),dot(stone,vec2(-dir.y,dir.x)));
+	float cloud=fbm2(q*vec2(.48,1.51),3);
+	float bend=fbm2(q*vec2(1.54,2.29)+cloud,4);
+	float fine=vnoise2(q*31.4);
+	float body_var=.87+.21*cloud+.046*seed+.111*(bend-.5);
+	float fold=q.y*.41+cloud*.67+(bend-.5)*.47+.021*fine;
+	float v=abs(fract(fold+.076)-.5);
+	float pressure=smoothstep(.24,.67,fbm2(q*.95+7.,2));
+	float vein=(1.-smoothstep(.003,.017+pitch*.54,v))*near_*pressure;
+	float seam=(1.-smoothstep(.001,.004+pitch*.36,abs(v-.043+.043*fine)))*near_*pressure;
+	float wide=(1.-smoothstep(.016,.169,v))*pressure;
+	float pepper=(vnoise2(p*143.)-.5)*near_;
+	float grey=dot(body,vec3(.2126,.7152,.0722));
+	vec3 inclusion=(grey>.18)?vec3(.062,.078,.082):vec3(.21,.232,.238);
+	vec3 rock=mix(body*body_var,inclusion,clamp(strength*(wide*.248+vein*.48+seam*.59)*(.48+.8*bend),0.,.72));
+	rock+=body*pepper*.097;
+	rock=mix(rock,vec3(.018,.026,.032),joint*.84);
+	Mineral m;
+	m.base=rock;
+	m.relief=.00018*pepper-.0028*joint-.00023*vein;
+	m.polish=clamp(.211+.084*bend+.044*pepper+.22*joint,.14,.56);
+	m.metal=.066;
+	return m;
+}

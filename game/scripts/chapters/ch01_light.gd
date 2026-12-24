@@ -1,0 +1,187 @@
+extends RefCounted
+## Bay 3, high quality only. The native AA policy stays with Game.
+const Hybrid = preload("res://addons/rs_hybrid/hybrid.gd")
+const SHIP := 1 << 19
+var effect: Hybrid
+var mirror: SubViewport
+var reflected: Camera3D
+var camera: Camera3D
+var saved: Compositor
+var key := ""
+var quality := -1
+var fills: Array[OmniLight3D] = []
+var base_materials := {}
+var baked_materials := {}
+var deck_defaults := {}
+var original_ssil: float
+var original_radius: float
+var inside := false
+
+func _init(ch):
+	original_ssil = ch.env.ssil_intensity
+	original_radius = ch.env.ssil_radius
+	_cabin(ch.vessel)
+	for plate: ShaderMaterial in ch.station.deck_materials:
+		deck_defaults[plate] = [plate.get_shader_parameter("rough"),plate.get_shader_parameter("grime"),plate.get_shader_parameter("groove")]
+	if RenderingServer.get_current_rendering_method() != "forward_plus" or not RenderingServer.get_rendering_device(): return
+	effect = Hybrid.new()
+	effect.steps = 24
+	effect.strength = .24
+	effect.distance_m = 46.
+	effect.history_weight = .67
+	effect.reference = ch.station.global_transform.affine_inverse()
+	if not ch.game.targs.has("no_plane"): _make_mirror(ch)
+
+func _make_mirror(ch):
+	# Keep the deck itself and the cabin out of the reflected pass.
+	ch.cam.cull_mask &= ~SHIP
+	for part: MeshInstance3D in ch.vessel.model.find_children("*","MeshInstance3D",true,false):
+		if part.layers & 4 or part.is_in_group("engine_glow"): continue
+		part.layers |= SHIP
+	for clamp_arm in ch.station.clamps:
+		var base: Node3D = clamp_arm.head.get_parent()
+		base.layers |= SHIP
+		for part in base.find_children("*","MeshInstance3D",true,false):
+			part.layers |= SHIP
+	mirror = SubViewport.new()
+	mirror.name = "PadMirror"
+	mirror.transparent_bg = true
+	mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	mirror.positional_shadow_atlas_size = 0
+	mirror.use_hdr_2d = true
+	ch.add_child(mirror)
+	reflected = Camera3D.new()
+	reflected.cull_mask = SHIP
+	reflected.compositor = Compositor.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(.46,.56,.71)
+	env.ambient_light_energy = .3
+	reflected.environment = env
+	mirror.add_child(reflected)
+	reflected.current = true
+	effect.planar = mirror.get_texture()
+
+func _reflect(active: Camera3D, height: float):
+	var size := Vector2i(active.get_viewport().get_visible_rect().size)
+	var target := Vector2i(Vector2(size)*minf(.5,960.0/maxi(1,size.x)))
+	if mirror.size != target: mirror.size = target.maxi(2)
+	var pose := active.global_transform
+	# Flip the camera's vertical axis too, keeping its basis right-handed.
+	pose.origin.y = 2.0*height - pose.origin.y
+	pose.basis = Basis.FLIP_Y * pose.basis * Basis.FLIP_Y
+	reflected.global_transform = pose
+	reflected.fov = active.fov
+	reflected.near = active.near
+	reflected.far = 360.
+	mirror.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+func _quality(ch):
+	quality = ch.game.quality
+	var high := quality >= 2
+	for lamp in fills:
+		lamp.visible = high
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 23.
+		lamp.distance_fade_length = 9.
+	var interior := ch.vessel.model.find_child("Interior",true,false) as MeshInstance3D
+	for i in base_materials:
+		interior.set_surface_override_material(i,baked_materials[i] if high else base_materials[i])
+	for paint: ShaderMaterial in ch.vessel.coatings.values():
+		paint.set_shader_parameter("bay_coat",high)
+	for plate: ShaderMaterial in deck_defaults:
+		var values: Array = [.265,.38,1.36] if high else deck_defaults[plate]
+		plate.set_shader_parameter("rough",values[0])
+		plate.set_shader_parameter("grime",values[1])
+		plate.set_shader_parameter("groove",values[2])
+	ch.env.ssr_enabled = quality >= 1
+	ch.env.ssil_enabled = high
+
+func tick(ch):
+	if quality != ch.game.quality: _quality(ch)
+	var active: Camera3D = ch.get_viewport().get_camera_3d()
+	if not active: return
+	var p: Vector3 = ch.station.to_local(active.global_position)
+	var eye: Vector3 = ch.vessel.to_local(active.global_position)
+	var cabin: bool = quality >= 2 and absf(eye.x)<9.9 and eye.z>-50 and eye.z<34 and eye.y>-.75 and eye.y<10.4
+	if cabin != inside:
+		inside = cabin
+		ch.env.ssil_radius = 1.56 if inside else original_radius
+		ch.env.ssil_intensity = 1.25 if inside else original_ssil
+	if not effect: return
+	var in_bay := absf(p.x)<Station.HALL_X and p.y>Station.HALL_Y0 and p.y<Station.HALL_Y1 and p.z>Station.HALL_Z0 and p.z<Station.HALL_Z1
+	var use_fx: bool = quality >= 2 and in_bay and not cabin and not effect._failed and active != ch.cam
+	var next: Camera3D = active if use_fx else null
+	if camera != next:
+		if is_instance_valid(camera): camera.compositor = saved
+		camera = next
+		saved = null
+		ch.env.ssr_enabled = quality >= 1 and not use_fx
+		if camera:
+			saved = camera.compositor
+			var prior: Compositor = saved if saved else ch.world_env.compositor
+			var pass_list := Compositor.new()
+			if prior: pass_list.compositor_effects = prior.compositor_effects.duplicate()
+			var effects := pass_list.compositor_effects
+			effects.append(effect)
+			pass_list.compositor_effects = effects
+			camera.compositor = pass_list
+			effect.reset_history()
+	if mirror:
+		if use_fx: _reflect(active,ch.station.to_global(ch.station.pad).y)
+		else: mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var shot := String(ch.shots.name) if use_fx else ""
+	if key != shot:
+		key = shot
+		if use_fx: effect.reset_history()
+
+# Static one-bounce field on the two decks. ShipModel caches materials by
+# name, so bind the volume on local overrides only.
+func _cabin(ship: Vessel):
+	var volume := preload("res://assets/models/kestrel_bounce.res")
+	var interior := ship.model.find_child("Interior",true,false) as MeshInstance3D
+	for i in interior.mesh.get_surface_count():
+		var source := interior.get_surface_override_material(i) as ShaderMaterial
+		if not source: continue
+		var floor_panel := source.shader == preload("res://shaders/floor.gdshader")
+		if not floor_panel and source.shader != preload("res://shaders/ship.gdshader"): continue
+		var finish := source.duplicate() as ShaderMaterial
+		finish.set_shader_parameter("cabin_rgb",volume)
+		finish.set_shader_parameter("cabin_gain",2.83 if floor_panel else 1.84)
+		base_materials[i] = source
+		baked_materials[i] = finish
+	# Give moving characters and bridge fixtures a diffuse return as well.
+	for lamp: OmniLight3D in ship.interior_lights:
+		var pos := lamp.position
+		var bridge := pos.z < -24
+		var hold := pos.y < 3.5
+		if not bridge and not hold and (absf(pos.x)>.5 or pos.y<6.65): continue
+		var colour := lamp.light_color.lerp(Color(.46,.78,1.),.31 if bridge or hold else .17)
+		var lift := Vector3(pos.x*.75, .38 if hold else 4.36, pos.z)
+		var bounce := Kit.omni(ship.model,lift,colour,lamp.light_energy*(.62 if hold else .34),4.4 if hold else 3.85)
+		bounce.light_cull_mask = (4 | Actor.CHAR_LAYER) if bridge or hold else Actor.CHAR_LAYER
+		bounce.light_specular = 0.
+		bounce.light_indirect_energy = 0.
+		bounce.light_volumetric_fog_energy = 0.
+		bounce.omni_attenuation = .72
+		fills.append(bounce)
+	# Consoles emit on the mesh but the indirect solver only tracks lights.
+	# Approximate their spill onto the alcoves, the reactor well and door jambs.
+	for side in [-1.,1.]:
+		for z in [4.,8.5,13.]:
+			_spill(ship,Vector3(3.69*side,1.56,z),Color(.35,.77,1.),2.35,3.36)
+		_spill(ship,Vector3(4.91*side,4.96,-28.45),Color(.52,.80,1.),1.74,3.15)
+		_spill(ship,Vector3(1.18*side,1.65,8),Color(.22,.61,1.),1.8,3.9)
+	for z in [-20.,-14.,-8.,-2.,4.,10.]:
+		_spill(ship,Vector3(0.,4.29,z),Color(.38,.72,.94),.82,3.1)
+
+func _spill(ship: Vessel,pos: Vector3,tint: Color,energy: float,radius: float):
+	var fill := Kit.omni(ship.model,pos,tint,energy,radius)
+	fill.light_cull_mask = 4 | Actor.CHAR_LAYER
+	fill.light_specular = .055
+	fill.light_volumetric_fog_energy = 0.
+	fill.light_indirect_energy = 0.
+	fill.omni_attenuation = .78
+	fills.append(fill)

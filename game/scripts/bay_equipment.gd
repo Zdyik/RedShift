@@ -1,0 +1,184 @@
+extends RefCounted
+## Reusable hardware for the station's local flight service.
+const F=preload("res://scripts/relay_forge.gd")
+const W=preload("res://scripts/relay_works.gd")
+const DARK:=Color("14222e")
+const STEEL:=Color("637784")
+const TRIM:=Color("bfcad0")
+const WHITE:=Color("dfded4")
+const ORANGE:=Color("ce5719")
+const ICE:=Color("63e6ff")
+const AMBER:=Color("ffac44")
+const X:=Vector3.RIGHT
+const Y:=Vector3.UP
+const Z:=Vector3.BACK
+
+static func sign_at(n:Node3D,title:String,at:Vector3,height:float,col:Color,yaw:=0.,reach:=66.) -> Label3D:
+	var l:=Kit.label(n,title,at,88,col,1.15,Vector3(0,yaw,0),Ui.head)
+	l.pixel_size=height/88.
+	l.visibility_range_end=reach
+	l.visibility_range_end_margin=reach*.23
+	l.visibility_range_fade_mode=GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	return l
+
+static func skiff(parent:Node3D,display_only:=false) -> Node3D:
+	var n:=Node3D.new()
+	n.name="Pipit"
+	parent.add_child(n)
+	for s in [-1.,1.]:
+		var p:=Vector3(s*2.47,1.36,1.15)
+		var rotor:=F.new()
+		rotor.paint(TRIM,.37,.47)
+		rotor.rod(Y*.22,Y*.47,.325,.211,16)
+		for j in 14:
+			var b:=Basis(Y,TAU*j/14.)
+			rotor.box(b*Vector3(.62,.283,0),Vector3(.72,.036,.122),b*Basis(Y,.29))
+		var blades:=rotor.place(n,"RotorPort" if s<0 else "RotorStarboard",W.lit([]),124.)
+		blades.position=p
+		sign_at(n,"PIPIT   /   03",Vector3(s*1.057,1.205,-.81),.152,Color("202934"),s*90.,36.)
+		if display_only:continue
+		Kit.engine(n,Vector3(s*.678,1.27,2.976),.364,Color(.26,.66,1.),5.4,Z,3.5,true)
+		Kit.engine(n,p-Y*.46,.66,Color(.44,.79,1.),3.24,-Y,1.9,true)
+	var f:=skiff_hull(ORANGE)
+	f.place(n,"DuctedLift",W.lit([[Vector3(0,4.,1.),7.,ICE,.75]],{"wear":.29,"grime":.25}),390.,true)
+	Kit.engines_off(n)
+	return n
+
+## The workshop and the flying Pipit have the same contact surfaces. Keep
+## a rounded nose, separate landing skids and circular fan shrouds.
+static func skiff_contacts(n:Node3D) -> StaticBody3D:
+	var b:=Kit.collision_body(n)
+	var hull:=ConvexPolygonShape3D.new()
+	var points:=PackedVector3Array()
+	for profile in [[-3.22,.14,1.16,.16],[-2.52,.67,1.38,.82],[-1.32,1.,1.53,1.14],
+			[.1,1.04,1.51,1.1],[1.77,.97,1.29,.88],[2.84,.65,1.3,.53]]:
+		for j in 10:
+			var a:=TAU*j/10.
+			points.append(Vector3(profile[1]*cos(a),profile[2]+profile[3]*sin(a),profile[0]))
+	hull.points=points
+	Kit.add_shape(b,hull,Vector3.ZERO)
+	for s in [-1.,1.]:
+		Kit.box_part(b,Vector3(s*.89,.13,.04),Vector3(.193,.22,3.53))
+		Kit.box_part(b,Vector3(s*1.58,1.27,1.04),Vector3(2.83,.44,1.38),Basis(Y,s*-.27))
+		Kit.cylinder_part(b,Vector3(s*2.47,1.302,1.15),1.15,.816)
+		Kit.cylinder_part(b,Vector3(s*.678,1.27,2.14),.51,1.42,Basis(X,PI*.5))
+		Kit.box_part(b,Vector3(s*.78,2.085,2.1),Vector3(.113,1.16,.91),Basis(X,.44))
+	return b
+
+static func skiff_hull(finish:Color)->F:
+	var f:=F.new()
+	f.paint(DARK,.35,.57)
+	f.turned(Vector3(0,1.11,0),[Vector2(.07,-3.25),Vector2(.61,-2.45),Vector2(.94,-1.),Vector2(.95,1.7),Vector2(.68,2.7)],18,Basis(X,PI*.5))
+	f.paint(WHITE,.31,.32)
+	f.ball(Vector3(0,1.26,-.69),Vector3(1.05,.8,2.55),28,16)
+	f.paint(finish,.34,.33)
+	f.ball(Vector3(0,1.46,1.47),Vector3(.98,.69,1.42),24,12)
+	f.paint(Color("0a2234"),.13,.62)
+	f.ball(Vector3(0,1.8,-.87),Vector3(.929,.92,1.91),32,18)
+	f.paint(STEEL,.25,.67)
+	for z in [-.76,.1]:
+		f.ring(Vector3(0,1.8,z),Z,.917 if z<0 else .807,.044,36)
+	f.paint(finish,.33,.42)
+	f.rod(Vector3(0,2.62,-1.53),Vector3(0,2.667,-.14),.075)
+	for s in [-1.,1.]:
+		f.paint(DARK,.33,.54)
+		f.box(Vector3(s*1.58,1.22,1.04),Vector3(2.83,.35,1.38),Basis(Y,s*-.27))
+		f.paint(TRIM,.33,.45)
+		f.box(Vector3(s*1.52,1.423,1.04),Vector3(2.53,.1,1.24),Basis(Y,s*-.27))
+		f.pipe([Vector3(s*.49,.71,-1.16),Vector3(s*.89,.14,-1.35),Vector3(s*.89,.14,1.58),Vector3(s*.6,.71,1.28)],.082)
+		f.paint(DARK,.38,.51)
+		f.box(Vector3(s*.89,.086,.04),Vector3(.195,.13,3.53))
+		var p:=Vector3(s*2.47,1.36,1.15)
+		f.paint(DARK,.35,.6)
+		f.rod(p-Y*.44,p+Y*.22,1.09,1.13,32)
+		f.paint(finish,.31,.39)
+		f.ring(p+Y*.21,Y,1.055,.125,40)
+		f.paint(ICE,.34,.12,2.8)
+		f.ring(p-Y*.462,Y,.91,.037,36,6)
+		f.paint(DARK,.35,.49)
+		f.rod(Vector3(s*.678,1.27,1.46),Vector3(s*.678,1.27,2.82),.52,.461,20)
+		f.paint(TRIM,.32,.6)
+		for k in 4: f.ring(Vector3(s*.678,1.27,2.25+k*.159),Z,.48,.038,28,6)
+		f.paint(ICE,.28,.12,1.7)
+		f.box(Vector3(s*.487,1.29,-2.75),Vector3(.34,.061,.132),Basis(Y,s*-.43))
+		f.paint(finish,.33,.39)
+		f.box(Vector3(s*.78,2.085,2.1),Vector3(.113,1.16,.91),Basis(X,.44))
+		f.paint(AMBER,.3,.12,2.3,F.BLINK)
+		f.box(Vector3(s*.78,2.66,2.262),Vector3(.119,.081,.42))
+		f.paint(DARK,.33,.4)
+		for j in 8: f.box(Vector3(s*.397,2.126,.97+j*.12),Vector3(.53,.086,.066),Basis(X,.13))
+		f.paint(ICE,.27,.16,1.8)
+		f.box(Vector3(s*1.03,1.39,-.79),Vector3(.043,.045,1.1))
+	f.paint(DARK,.4,.48)
+	f.box(Vector3(0,1.57,2.756),Vector3(.743,.588,.152))
+	f.paint(AMBER,.29,.2,1.68)
+	for j in 4: f.box(Vector3(0,1.395+j*.115,2.855),Vector3(.56,.052,.048))
+	return f
+
+static func pads(parent:Node3D,spots:Array):
+	var f:=F.new()
+	f.paint(DARK,.4,.45)
+	f.rod(Vector3.ZERO,Y*.047,5.2,5.14,48)
+	f.paint(STEEL,.36,.61)
+	f.rod(Y*.047,Y*.062,4.8,4.8,48)
+	f.paint(ICE,.28,.1,1.57)
+	f.ring(Y*.07,Y,4.86,.053,64,6)
+	f.paint(TRIM,.39,.37)
+	f.ring(Y*.07,Y,3.98,.033,64,6)
+	for i in 24:
+		var b:=Basis(Y,TAU*i/24.)
+		f.paint(ORANGE if i%3 else AMBER,.4,.2,1.35 if i%3==0 else 0.)
+		f.box(b*Vector3(4.43,.083,0),Vector3(.52,.035,.162),b)
+	for s in [-1.,1.]:
+		f.paint(AMBER,.32,.18,1.46)
+		for i in 4:
+			f.box(Vector3(s*.53,.083,-3.66+i*.475),Vector3(1.145,.028,.132),Basis(Y,-s*.44))
+	var batch:=[]
+	for pos in spots: batch.append(Transform3D(Basis.IDENTITY,pos))
+	F.many(parent,"ShuttlePads",f.mesh(),W.lit([]),batch,[],370.)
+
+static func guidance(parent:Node3D) -> Node3D:
+	var f:=F.new()
+	for i in 12:
+		f.paint(ICE if i%3 else AMBER,.3,.1,1.36)
+		f.ring(Vector3.ZERO,Z,18.,.087,9,5,i*PI/6.,(i+.72)*PI/6.)
+		var b:=Basis(Z,i*PI/6.)
+		f.box(b*Vector3(17.34,0,0),Vector3(1.35,.095,.11),b)
+		f.ring(Vector3.ZERO,Y,18.,.045,7,5,i*PI/6.,(i+.65)*PI/6.)
+	var gate:=f.place(parent,"CalibrationVolume",W.lit([]),590.)
+	gate.visible=false
+	return gate
+
+static func kiosk(parent:Node3D,pos:Vector3,yaw:float,title:String,caption:String) -> Node3D:
+	var n:=Node3D.new()
+	parent.add_child(n)
+	n.name="FlightLink"
+	n.position=pos
+	n.rotation.y=yaw
+	var f:=F.new()
+	f.paint(DARK,.3,.5)
+	f.box(Vector3(0,.811,0),Vector3(1.16,1.62,.47))
+	f.box(Vector3(0,1.48,0),Vector3(1.6,.979,.43))
+	f.paint(TRIM,.35,.46)
+	f.box(Vector3(0,1.129,.31),Vector3(1.527,.089,.39),Basis(X,.23))
+	for s in [-1.,1.]:
+		f.paint(ORANGE,.37,.37)
+		f.box(Vector3(s*.687,1.,0),Vector3(.163,1.99,.515))
+		f.paint(ICE,.32,.1,2.)
+		f.box(Vector3(s*.69,.783,.27),Vector3(.044,1.27,.04))
+		f.paint(STEEL,.4,.5)
+		f.rod(Vector3(s*.694,1.953,0),Vector3(s*.694,2.631,0),.044)
+	f.paint(ICE,.31,.2,.84,F.SCREEN)
+	f.panel(Vector3(0,1.55,.224),Vector2(1.19,.71))
+	f.paint(DARK,.35,.49)
+	f.box(Vector3(0,2.778,0),Vector3(3.87,.8,.183))
+	f.paint(AMBER,.3,.2,2.)
+	f.box(Vector3(0,3.178,0),Vector3(3.92,.037,.18))
+	f.paint(TRIM,.36,.49)
+	for j in 8: f.box(Vector3(0,.242+j*.08,.253),Vector3(.859,.043,.053))
+	f.place(n,"ServicePanel",W.lit([[Vector3(0,2.,2.),4.,ICE,1.2]]),125.)
+	for a in [0.,180.]:
+		sign_at(n,title,Vector3(0,2.877,.105 if a==0. else -.105),.316,ICE,a,121.)
+		sign_at(n,caption,Vector3(0,2.568,.105 if a==0. else -.105),.155,WHITE,a,84.)
+	Kit.col_box(n,Vector3(1.61,2.,.64),Vector3(0,1.,.05))
+	return n

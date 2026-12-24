@@ -1,0 +1,632 @@
+extends RefCounted
+## All geometry uses metres in a deck facet. The surface and its contact shapes
+## are authored here together, including the landings between flights.
+const F=preload("res://scripts/relay_forge.gd")
+const W=preload("res://scripts/relay_works.gd")
+const Crowd=preload("res://scripts/relay_crowd.gd")
+const D=preload("res://scripts/relay_district.gd")
+const G=preload("res://scripts/relay_garden.gd")
+const X:=Vector3.RIGHT
+const Y:=Vector3.UP
+const Z:=Vector3.BACK
+const H:=5.1
+const INK:=Color("101c2c")
+const STEEL:=Color("496273")
+const SILVER:=Color("b6c6d0")
+const JADE:=Color("40f4ce")
+const SKY:=Color("49d5ff")
+const ROSE:=Color("ff5485")
+const BRASS:=Color("bb7343")
+const PEACH:=Color("ffb764")
+const WOOD:=Color("8e4831")
+const IVORY:=Color("f7edd4")
+const MOSS:=Color("15483d")
+var host:Node3D
+var body:StaticBody3D
+var f:F
+var lamps:Array
+var tint:Color
+var world
+var rng:=RandomNumberGenerator.new()
+
+func build(parent):
+	world=parent
+	rng.seed=43190
+	_balcony()
+	_market()
+	_exchange(false)
+	_exchange(true)
+	_park()
+	for s:float in [-1.,1.]:_orchard(s)
+
+func _start(parent:Node3D,title:String,tr:Transform3D,c:Color):
+	host=Node3D.new()
+	host.name=title
+	parent.add_child(host)
+	host.transform=tr
+	body=Kit.collision_body(host)
+	f=F.new()
+	lamps=[]
+	tint=c
+
+func _finish(far:=225.):
+	f.place(host,"Structure",W.lit(lamps,{"wear":.22}),far)
+
+func _light(at:Vector3,c:Color,r:float,power:=2.):
+	if lamps.size()<8:lamps.append([at,r,c,power])
+	var l:=Kit.omni(host,at,c,power*.85,r)
+	l.light_cull_mask=RingCity.MASK
+	l.light_specular=.25
+	l.light_volumetric_fog_energy=.18
+	l.distance_fade_enabled=true
+	l.distance_fade_begin=44.
+	l.distance_fade_length=15.
+
+func _label(t:String,at:Vector3,h:float,c:Color,yaw:=180.,far:=90.)->Label3D:
+	var l:=Kit.label(host,t,at,88,c,1.24,Vector3(0,yaw,0),Ui.head)
+	l.pixel_size=h/88.
+	l.visibility_range_end=far
+	l.visibility_range_end_margin=far*.15
+	return l
+
+func _solid(at:Vector3,size:Vector3,c:Color,turn:=Basis.IDENTITY):
+	f.paint(c,.36,.35)
+	f.box(at,size,turn)
+	Kit.box_part(body,at,size,turn)
+
+func _column(at:Vector3,h:float,r:float,c:Color):
+	f.paint(c,.36,.46)
+	f.rod(at,at+Y*h,r,r,12)
+	Kit.cylinder_part(body,at+Y*h*.5,r,h)
+	for y in [.1,h-.26]:
+		f.paint(BRASS,.3,.59)
+		f.rod(at+Y*(y-.1),at+Y*(y+.1),r+.055)
+		f.paint(tint,.28,.21,1.47)
+		f.ring(at+Y*(y+.13),Y,r+.015,.025,14,5)
+
+func _deck(at:Vector3,w:float,d:float,outdoor:=false):
+	_solid(at-Y*.215,Vector3(w,.43,d),WOOD if outdoor else STEEL)
+	var n:=ceili(w/(.34 if outdoor else 1.86))
+	f.paint(Color("b3774b") if outdoor else Color("70808b"),.53,.25)
+	for i in n:
+		f.box(at+X*w*((i+.5)/n-.5),Vector3(w/n-.021,.022,d-.024))
+	for s:float in [-1.,1.]:
+		f.paint(INK,.28,.5)
+		f.box(at+Z*(d*.5-.09)*s-Y*.24,Vector3(w,.49,.23))
+		f.paint(tint,.24,.33,1.36)
+		f.box(at+Z*(d*.5+.029)*s-Y*.14,Vector3(w,.074,.031))
+
+func _guard(a:Vector3,b:Vector3):
+	var along:=(b-a).normalized()
+	var across:=along.cross(Y).normalized()
+	f.paint(SILVER,.36,.59)
+	W.railing(f,a,b,1.18,1.86)
+	f.paint(tint,.24,.28,1.0)
+	f.rod(a+Y*1.16,b+Y*1.16,.052)
+	f.paint(INK,.35,.47)
+	f.rod(a+Y*.16,b+Y*.16,.077)
+	Kit.box_part(body,(a+b)*.5+Y*.6,Vector3(a.distance_to(b),1.24,.13),Basis(along,across.cross(along),across))
+
+func _stairs(low:Vector3,high:Vector3):
+	var dir:=(high-low).slide(Y).normalized()
+	var cross_:=dir.cross(Y)
+	var frame:=Basis(dir,Y,cross_)
+	var slope:=(high-low).normalized()
+	var up:=cross_.cross(slope)
+	var length:=low.distance_to(high)
+	var mid:=(low+high)*.5
+	var tilt:=Basis(slope,up,cross_)
+	var rise:=(high-low)/30.
+	f.paint(INK,.33,.57)
+	f.box(mid-up*.19,Vector3(length,.37,3.46),tilt)
+	# Single smooth top surface. Do not leave a capsule-sized wedge under the first steps.
+	Kit.box_part(body,mid-up*.21,Vector3(length+.09,.42,3.46),tilt)
+	# Stepped infill follows the underside, always below the ramp. A full
+	# height block at the toe would present a vertical face on the way up.
+	for j in range(2,11):
+		var h:=j*.5*rise.y/rise.dot(dir)-.38
+		_solid(low+dir*(j*.5+.25)+Y*h*.5,Vector3(.50,h,3.27),INK,frame)
+	for i in 30:
+		var q:=low+rise*(i+.5)
+		f.paint(STEEL,.4,.35)
+		f.box(q-Y*.07,Vector3(rise.dot(dir),.19,3.38),frame)
+		f.paint(tint,.3,.22,1.13 if i%3==0 else .42)
+		f.box(q-dir*.138+Y*.032,Vector3(.046,.017,3.16),frame)
+	for s:float in [-1.,1.]:
+		var off:=cross_*s*1.68
+		_guard(low+off,high+off)
+		f.paint(BRASS,.31,.55)
+		f.rod(low+off,high+off,.084)
+		f.paint(tint,.32,.19,1.22)
+		f.rod(low+off-Y*.14,high+off-Y*.14,.027)
+
+func _balcony():
+	_start(world,"SignalWalk",Transform3D(Basis.IDENTITY,Vector3(0,-155,0)),SKY)
+	_deck(Vector3(0,H,201.5),158.,4.)
+	_guard(Vector3(-79,H,203.5),Vector3(79,H,203.5))
+	_guard(Vector3(-44.5,H,199.5),Vector3(44.5,H,199.5))
+	for s:float in [-1.,1.]:
+		tint=SKY if s<0 else PEACH
+		_guard(Vector3(s*48.5,H,199.5),Vector3(s*79,H,199.5))
+		_stairs(Vector3(s*34,0,197.7),Vector3(s*44.5,H,197.7))
+		_deck(Vector3(s*46.5,H,197.7),4.,3.6)
+		_guard(Vector3(s*44.5,H,195.9),Vector3(s*48.5,H,195.9))
+		_guard(Vector3(s*48.5,H,195.9),Vector3(s*48.5,H,199.5))
+		_stairs(Vector3(s*68.5,0,206),Vector3(s*79,H,206))
+		_deck(Vector3(s*89,H,201),20.,15.)
+		for x in [79.,99.]:
+			_guard(Vector3(s*x,H,193.5),Vector3(s*x,H,199.5 if x<90. else 208.5))
+		_guard(Vector3(s*79,H,203.5),Vector3(s*79,H,204.28))
+		_guard(Vector3(s*79,H,207.72),Vector3(s*79,H,208.5))
+		for z in [193.5,208.5]:
+			_guard(Vector3(s*79,H,z),Vector3(s*99,H,z))
+			for j in [81.,90.,97.]:_column(Vector3(j*s,0,z),H-.4,.31,STEEL)
+		for i in 7:
+			var x:float=s*(6.+11.35*i)
+			f.paint(STEEL,.3,.51)
+			f.truss(Vector3(x-5.6,H-.65,201.5),Vector3(x+5.6,H-.65,201.5),2.9,.42,.044,8)
+			for z in [199.66,203.34]:
+				f.rod(Vector3(x,H-.46,z),Vector3(x,12.9,z),.065)
+				Kit.cylinder_part(body,Vector3(x,H+3.8,z),.072,7.6)
+				f.paint(tint,.3,.1,1.8)
+				f.box(Vector3(x,H+2.4,z),Vector3(.12,1.9,.12))
+			f.paint(IVORY,.34,.13,1.61)
+			f.box(Vector3(x,H-.91,201.5),Vector3(5.8,.066,.23))
+		var name_:String="ECHO   /   DEEP SPACE" if s<0 else "WING   /   AERONAUTICS"
+		_label(name_,Vector3(s*89,10.03,192.55),1.03,tint,0.)
+		_label(name_+"    01",Vector3(s*38,4.15,199.42),.43,tint)
+		_light(Vector3(s*87,9,199),tint,15.,3.)
+		_light(Vector3(s*47,8.8,201),tint,14.)
+		_light(Vector3(s*91,3.5,202),IVORY,10.)
+		_bay_details(s)
+		_instrument(s)
+	# Suspended route board visible directly from the lift.
+	f.paint(INK,.29,.56)
+	f.box(Vector3(0,3.94,199.36),Vector3(12.6,1.15,.24))
+	_label("WING   <     SKY WALK     >   ECHO",Vector3(0,3.96,199.21),.51,IVORY)
+	_finish(170.)
+
+func _bay_details(s:float):
+	# Reinforced end bulkheads and live signal strips wrap the two galleries.
+	var o:=Vector3(89*s,H,201)
+	var turn:=Basis(Y,-s*PI*.5)
+	for j in 9:
+		var a:=Vector3(s*99.81,6.35,193.+j*1.83)
+		f.paint(INK,.33,.45)
+		f.box(a,Vector3(.28,12.5,1.74))
+		f.paint(STEEL,.28,.51)
+		f.box(a-X*s*.21,Vector3(.19,11.89,.117))
+		f.paint(tint,.24,.13,.71,F.SCREEN)
+		for y in [1.27,-4.13]:
+			f.panel(a+Y*y-X*s*.17,Vector2(1.51,3.31),turn)
+		f.paint(BRASS,.28,.52)
+		for k in 9:f.box(a+Y*(3.28+k*.211)-X*s*.21,Vector3(.22,.093,1.78))
+	for i in 48:
+		var b:=Basis(Y,i*TAU/48.)
+		f.paint(tint,.27,.24,.68 if i%4 else 1.06)
+		f.box(o+b*Z*4.09+Y*.025,Vector3(.058,.011,.7 if i%4==0 else .21),b)
+	f.paint(INK,.35,.45)
+	for r in [3.18,4.52]:
+		f.ring(o+Y*.016,Y,r,.039,64,5)
+	for j in 3:
+		f.paint(INK,.39,.38)
+		f.ring(o+Y*(6.+j*.53),Y,4.07+j*.56,.168,48)
+		f.paint(tint,.28,.12,1.14)
+		f.ring(o+Y*(5.84+j*.53),Y,4.07+j*.56,.045,48)
+	for t:float in [-1.,1.]:
+		var b:=Basis(Y,PI if t>0 else 0.)
+		for j in 3:
+			var c:=o+Vector3(2.46*(j-1),1.43,t*5.92)
+			_solid(c,Vector3(2.32,.86,.11),STEEL)
+			f.paint(tint,.26,.18,.82,F.SCREEN)
+			f.panel(c-Z*t*.067,Vector2(2.19,.73),b)
+		for k in 5:
+			var u:=o+Vector3(k*3.95-7.9,-H,t*7.45)
+			f.paint(INK,.32,.51)
+			f.box(u+Y*4.22,Vector3(3.76,.86,.41))
+			f.paint(tint,.35,.1,1.1)
+			f.box(u+Y*4.11,Vector3(3.39,.112,.47))
+		# Maintenance cabinets beneath the cantilever.
+		# Keep both the transfer atrium and the west concourse exits clear.
+		if t<0.:continue
+		var q:=Vector3(s*96.68,0,201.+t*3.24)
+		_solid(q+Y*1.91,Vector3(1.82,3.82,5.68),INK)
+		for j in 6:
+			var slot:=q+Vector3(-s*.929,1.94,j*.91-2.28)
+			f.paint(STEEL,.34,.54)
+			f.box(slot,Vector3(.09,3.46,.84))
+			for k in 10:
+				f.paint(tint,.28,.14,.84,F.BLINK if k==3 else F.PLAIN)
+				f.box(slot+Vector3(-s*.061,1.33-k*.079,.21),Vector3(.039,.041,.28))
+			f.paint(BRASS,.31,.5)
+			f.box(slot+Vector3(-s*.065,0,-.22),Vector3(.068,.47,.061))
+	for z in [197.,205.]:
+		var a:=Vector3(s*89,0,z)
+		_solid(a+Y*.24,Vector3(6.7,.48,.93),INK)
+		for j in 5:
+			f.paint(BRASS,.41,.28)
+			f.box(a+Vector3(0,.51,j*.18-.36),Vector3(6.62,.074,.143))
+		f.paint(IVORY,.29,.16,1.21)
+		f.box(a+Y*3.97,Vector3(6.11,.088,.29))
+		Crowd.still(f,a+X*.88,0. if z<200 else PI,2,STEEL,1)
+	# The sample is read from the approach side, facing the outer wall.
+	_label("RX    /    1.42 GHz" if s<0 else "TUNNEL    /    03",o-X*s*2.83+Y*.39,.238,IVORY,-90.*s)
+
+func _instrument(s:float):
+	var o:=Vector3(s*89,H,201)
+	var title:="Echo" if s<0 else "Wing"
+	for k in 3:
+		var q:=o+Y*k*.27
+		f.paint([INK,BRASS,STEEL][k],.32,.58)
+		f.rod(q,q+Y*.27,2.9-k*.28,2.75-k*.28,40)
+		f.paint(tint,.24,.14,1.91)
+		f.ring(q+Y*.23,Y,2.79-k*.28,.037,48)
+	Kit.cylinder_part(body,o+Y*.42,2.86,.84)
+	for j in 40:
+		var turn:=Basis(Y,j*TAU/40.)
+		f.paint(tint,.28,.27,1.52 if j%5==0 else .43)
+		f.box(o+turn*Vector3(0,.825,2.01),Vector3(.04,.039,.37 if j%5==0 else .14),turn)
+	for k:float in [-1.,1.]:
+		var q:=o+Z*k*5.7
+		_solid(q+Y*.47,Vector3(8.,.94,.87),INK)
+		for j in 6:
+			f.paint(tint,.3,.16,1.03,F.SCREEN)
+			f.box(q+Vector3(j*1.3-3.25,.99,0),Vector3(1.2,.08,.77))
+	var rotor:=F.new()
+	if s<0.:
+		for i in 4:
+			var axis:=Basis(Z,i*.59)*Y
+			rotor.paint(SKY,.32,.23,1.21)
+			rotor.ring(Vector3.ZERO,axis,1.08+i*.34,.022,68)
+			for j in 3:
+				var v:=Basis(axis,j*TAU/3.+i*.9)*Z*(1.08+i*.34)
+				rotor.paint([IVORY,ROSE,JADE][j],.28,.12,1.83)
+				rotor.ball(v,Vector3.ONE*.119)
+		rotor.paint(SKY,.18,.54,.93,F.PULSE)
+		rotor.ball(Vector3.ZERO,Vector3.ONE*.74,30,18)
+	else:
+		_glider(rotor,PEACH)
+	var obj:=rotor.place(host,title,W.lit([[Y*3.,9.,PEACH,2.]]),100.)
+	obj.position=o+Y*3.14
+	if s>0:obj.scale=Vector3.ONE*1.38
+	world.rotors[title]=obj
+	world.action(title,host,o-X*s*2.63+Y,4.1)
+
+func _glider(g:F,c:Color):
+	g.paint(IVORY,.27,.38)
+	g.ball(Vector3.ZERO,Vector3(.26,.22,1.32),20,9)
+	g.paint(INK,.14,.45)
+	g.ball(Vector3(0,.16,-.23),Vector3(.18,.14,.61))
+	for s:float in [-1.,1.]:
+		var p:=Vector3(1.39*s,.11,.62)
+		g.paint(c,.27,.41)
+		g.ball(p*.5,Vector3(.84,.067,.31),18,8,Basis(Y,-s*.42))
+		g.ball(p*.31+Z*.76,Vector3(.47,.048,.22),14,7,Basis(Y,-s*.47))
+		g.paint(STEEL,.28,.68)
+		g.rod(p*.59-Z*.14,p*.59+Z*.55,.096,.148)
+		g.paint(SKY,.28,.12,2.91)
+		g.ring(p*.59+Z*.56,Z,.109,.043)
+		g.ball(p,Vector3.ONE*.049)
+
+func _market():
+	_start(world.shore.cy.canyon,"Vela",D.street(30,369),ROSE)
+	# A long open night hall. The concave, striped roof leaves a skylight
+	# along the length of the racing table. Textile fins shade the booths.
+	for s:float in [-1.,1.]:
+		for z in [-11.,-4.,4.,11.]:
+			var q:=Vector3(10*s,0,z)
+			_column(q,8.,.22,INK)
+			f.paint(BRASS,.3,.53)
+			f.pipe([q+Y*4.,q+Vector3(-s,6.,0),q+Vector3(-s*5,8.6,0),q+Vector3(-s*8,10.3,0)],.15)
+		for j in 16:
+			var x:=2.+j*.6
+			var y:=7.1+pow((x-9.)*.255,2.)
+			f.paint([INK,Color("9d203d"),Color("a73336")][j%3],.54,.16)
+			f.box(Vector3(s*x,y,0),Vector3(.81,.08,23.4),Basis(Z,s*atan((x-9.)*.13)))
+		for i in 11:
+			var q:=Vector3(s*8.,5.76+cos(i*.67)*.54,i*2.-10.)
+			_lantern(q,ROSE if i%3==0 else PEACH,.49)
+		for k:float in [-1.,1.]:
+			var q:=Vector3(s*8.,0,k*5.4)
+			_solid(q+Y*.55,Vector3(1.36,1.1,5.),INK)
+			for j in 7:
+				var a:=q+Z*(j*.65-2.)+Y*1.1
+				f.paint([STEEL,BRASS,WOOD][j%3],.29,.4)
+				f.rod(a,a+Y*.33,.19,.26,14)
+				f.paint([JADE,ROSE,PEACH][j%3],.25,.23,1.52)
+				f.ring(a+Y*.29,Y,.264,.032,16)
+				f.ball(a+Y*.37,Vector3(.184,.19,.184))
+			Crowd.still(f,q+X*s*1.03,-s*PI*.5,2,WOOD)
+			var board:=q+X*s*1.8+Y*2.66
+			D.sign_(f,D.BOWLS if k*s>0 else D.RACER,board,Vector2(4.7,2.3),Basis(Y,-s*PI*.5),1.22)
+			_light(q+Y*3.,PEACH,9.)
+	for side:float in [-1.,1.]:
+		var base:=Z*side*11.
+		f.paint(INK,.32,.55)
+		f.truss(base-X*10.+Y*6.65,base+X*10.+Y*6.65,.75,.74,.075,12)
+		f.box(base+Y*5.66,Vector3(14.,1.89,.27))
+		f.paint(ROSE,.25,.18,2.44)
+		f.box(base+Y*4.71,Vector3(17.,.067,.35))
+		var yaw:=180. if side<0 else 0.
+		_label("V E L A    /    CIRCUIT",base+Y*5.72+Z*side*.17,1.12,ROSE,yaw)
+		for x in [-6.,6.]:
+			_lantern(base+X*x+Y*3.74,JADE,.32)
+	for j in 5:
+		f.paint(ROSE if j%2==0 else SKY,.34,.17,1.1)
+		f.ring(Y*(7.72+j*.53),Y,3.9-j*.49,.042,48)
+	var o:=Y*1.09
+	f.paint(INK,.28,.61)
+	f.rod(Vector3.ZERO,o,4.18,4.43,64)
+	Kit.cylinder_part(body,o*.5,4.41,1.09)
+	for j in 8:
+		f.paint(ROSE if j%2==0 else SKY,.23,.2,1.44)
+		f.ring(Y*(.12+j*.11),Y,4.235+j*.03,.024,64,5,-j*.64,3.81-j*.64)
+	for j in 3:
+		var c:Color=[PEACH,ROSE,SKY][j]
+		f.paint(c,.27,.19,1.38)
+		f.ring(o+Y*.027,Y,2.32+j*.82,.03,64)
+		var g:=F.new()
+		_glider(g,c)
+		var racer:=g.place(host,"Racer",W.lit([[Y*2.,6.,c,2.]]),92.)
+		racer.scale=Vector3.ONE*.232
+		world.racers.append(racer)
+	f.paint(STEEL,.28,.52)
+	f.rod(o,o+Y*1.9,.41,.076)
+	for j in 10:
+		f.paint(INK if j%2 else IVORY,.4,.21,.43)
+		f.box(o+Vector3(2.01+j*.224,.024,0),Vector3(.22,.026,.18))
+	f.paint(PEACH,.28,.21,1.5)
+	f.ring(o+Y*1.9,Y,.75,.061,36)
+	world.score=_label("F   /   START",o+Y*2.95,.53,IVORY)
+	world.score.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	world.action("Vela",host,o-Z*4.,3.45)
+	_light(Y*5.6,ROSE,16.,3.)
+	f.place(host,"NightHall",D.art_mat(lamps),225.)
+
+func _lantern(q:Vector3,c:Color,r:float):
+	f.paint(INK,.34,.44)
+	f.rod(q,q+Y*1.86,.019)
+	f.paint(c,.38,.09,1.24,F.PULSE)
+	f.ball(q,Vector3(r,r*1.44,r),14,10)
+	for k in range(-3,4):
+		f.paint(BRASS if absi(k)<3 else INK,.29,.47)
+		f.ring(q+Y*k*r*.396,Y,r*sqrt(1.-pow(k*.273,2.)),.021,14,5)
+	f.rod(q-Y*r*1.3,q-Y*r*1.94,.044,.021,6)
+
+func _exchange(hot:bool):
+	var id:="Foundry" if hot else "SeedVault"
+	var x:=404. if hot else -398.
+	_start(world.shore.cy.canyon,id,D.street(x,398),PEACH if hot else JADE)
+	for s:float in [-1.,1.]:
+		for z in [-8.,8.]:
+			var q:=Vector3(s*10.,0,z)
+			_column(q,11.,.48,STEEL if hot else IVORY)
+			f.paint(BRASS,.29,.56)
+			f.truss(q+Y*10.,q+Y*10.-X*s*10.,1.32,1.05,.094,6)
+		for k in 5:
+			var o:=Vector3(s*8.,0,(k-2)*3.)
+			_column(o,4.85,1.16,INK if hot else MOSS)
+			for j in 7:
+				f.paint(tint,.26,.18,1.54 if hot else .83,F.PULSE)
+				f.ring(o+Y*(.73+j*.54),Y,1.19,.078,18)
+			if hot:
+				f.paint(STEEL,.3,.54)
+				f.pipe([o+Y*4.8,o+Y*(7.+k*.26),o+Vector3(s*2.,8.,0)],.32)
+			else:_palm(o+Y*4.67,2.2)
+		_light(Vector3(s*6.,6.,0),tint,14.,3.)
+	for side:float in [-1.,1.]:
+		var v:=Z*side*8.
+		f.paint(INK,.29,.51)
+		f.box(v+Y*8.31,Vector3(16.,2.3,.41))
+		_label("03   /   FOUNDRY" if hot else "01   /   SEED VAULT",v+Y*8.35+Z*side*.23,1.29,tint,0. if side>0 else 180.,155.)
+		f.paint(tint,.3,.11,1.7)
+		f.box(v+Y*7.16,Vector3(16.,.09,.54))
+	for k in 7:
+		f.paint(INK if hot else IVORY,.37,.42)
+		f.ring(Y*(10.5+k*.56),Y,10.1-k*1.24,.32,40)
+		f.paint(tint,.3,.24,1.62)
+		f.ring(Y*(10.19+k*.56),Y,10.1-k*1.24,.056,40)
+	_column(Vector3.ZERO,1.12,3.4,INK)
+	var g:=F.new()
+	if hot:
+		for i in 3:
+			var b:=Basis(Y,i*TAU/3.)
+			g.paint(BRASS,.27,.71)
+			g.ring(Vector3.ZERO,b*X,2.25,.141,36)
+			g.paint(PEACH,.23,.21,2.22)
+			g.ring(Vector3.ZERO,b*X,2.05,.053,36)
+		g.paint(Color("ff593a"),.29,.17,1.8,F.PULSE)
+		g.rod(-Y*1.68,Vector3.ZERO,0.,1.23,6)
+		g.rod(Vector3.ZERO,Y*1.68,1.23,0.,6)
+	else:
+		for j in 12:
+			var turn:=Basis(Y,j*TAU/12.)*Basis(Z,-.57)
+			g.paint(JADE if j%2==0 else Color("77be45"),.28,.38,.47)
+			g.ball(turn*Y*1.57-Y*1.65,Vector3(.39,2.16,.59),12,7,turn)
+		g.paint(PEACH,.29,.12,1.6,F.PULSE)
+		g.ball(Y*.83,Vector3.ONE*.97)
+	var obj:=g.place(host,"Capsule",W.lit([[Y*4.,10.,IVORY,2.]]),174.)
+	obj.position=Y*4.04
+	world.rotors[id]=obj
+	world.action(id,host,Y+Z*3.18,3.6)
+	_label("COLLECT   /   SUN GLASS" if hot else "COLLECT   /   MOON SEED",Vector3(0,1.63,3.12),.38,IVORY,0.)
+	_finish(255.)
+
+func _palm(o:Vector3,r:float):
+	f.paint(WOOD,.48,.12)
+	f.rod(o,o+Y*r,.15,.09,9)
+	for i in 13:
+		var b:=Basis(Y,i*2.4)*Basis(Z,-.58-.082*i)
+		f.paint([MOSS,Color("4f955d"),Color("a6bb51")][i%3],.56,.09,.1)
+		f.ball(o+Y*r+b*Y*r*.52,Vector3(r*.087,r*.68,r*.163),9,5,b)
+
+func _garden_paths():
+	# Stepping stones follow the two axial approaches. Side gates are
+	# intentionally clear for direct shortcuts to the park.
+	for s:float in [-1.,1.]:
+		for i in 14:
+			var p:=Z*(5.51+i*1.11)*s
+			for j in range(-2,3):
+				f.paint(Color("91775b") if (i+j)%3 else Color("bc9b71"),.69,.12)
+				f.box(p+X*(j*1.01+(i%2)*.31),Vector3(.967,.049,1.038))
+			if i%3==0:
+				for t:float in [-1.,1.]:
+					var a:=p+X*3.4*t
+					_column(a,.51,.119,WOOD)
+					f.paint(PEACH,.3,.15,1.6)
+					f.ball(a+Y*.59,Vector3(.136,.119,.136))
+		for t:float in [-1.,1.]:
+			var bed:=Vector3(12.*s,0,t*10.78)
+			_solid(bed+Y*.31,Vector3(8.,.62,2.18),MOSS)
+			f.paint(BRASS,.28,.41)
+			f.box(bed+Y*.59,Vector3(8.11,.083,2.29))
+			for k in 56:
+				var q:=bed+Vector3(rng.randf_range(-3.85,3.85),.63,rng.randf_range(-.92,.92))
+				var stem:=q+Y*rng.randf_range(.23,.74)
+				f.paint(Color("467440"),.56,.11)
+				f.rod(q,stem,.025,.014,5)
+				var dir:=Basis(Y,k*2.4)*Basis(Z,.98)
+				f.ball(q+dir*Y*.22,Vector3(.13,.37,.096),7,4,dir)
+				f.paint([ROSE,IVORY,PEACH][k%3],.48,.15,.22)
+				f.ball(stem,Vector3(.098,.163,.11),7,5)
+			var seat:=Vector3(12.*s,0,t*9.26)
+			_solid(seat+Y*.24,Vector3(6.7,.48,.82),WOOD)
+			f.paint(BRASS,.37,.31)
+			for j in 5:f.box(seat+Vector3(0,.51,j*.16-.32),Vector3(6.62,.074,.12))
+
+func _flower(leaves:F,light:F):
+	# Radial whorls, branching stems and veined leaves. Each inflorescence
+	# opens around its own local axis, keeping the silhouette irregular.
+	for j in 25:
+		var b:=Basis(Y,j*2.4)
+		var height:=2.4+5.1*j/24.
+		var width:=.4+sin(PI*(.18+.82*j/24.))*2.26
+		var tip:=b*Vector3(width,height,0)
+		var elbow:=b*Vector3(width*.42,height*.6,.31)
+		leaves.paint(Color("497443"),.54,.15,.061)
+		leaves.rod(Vector3.ZERO,elbow,.12,.079,7)
+		leaves.rod(elbow,tip,.087,.046,7)
+		for k in 3:
+			var a:=elbow.lerp(tip,k*.27)
+			var turn:=b*Basis(Y,k*2.4)*Basis(Z,-1.14)
+			leaves.paint([MOSS,Color("459356"),Color("9ac669")][(j+k)%3],.41,.23,.093)
+			leaves.ball(a+turn*Y*.76,Vector3(.125,.93,.31),9,5,turn)
+			leaves.paint(Color("b0d157"),.35,.19,.12)
+			leaves.rod(a+turn*X*.08,a+turn*Vector3(.07,1.59,0),.024,.011,5)
+		var head:=b*Basis(Z,-.62)
+		for k in 13:
+			var axis:=head*Basis(Y,k*2.4)*Basis(Z,-.48-k*.08)
+			var r:=.35+.018*k
+			light.paint([Color("f55a7a"),Color("ff9f88"),Color("ffdda7")][k%3],.39,.17,.52)
+			light.ball(tip+axis*Y*r,Vector3(.093,r*1.19,.221),9,5,axis)
+		light.paint(PEACH,.23,.21,1.82,F.PULSE)
+		light.ball(tip+head*Y*.34,Vector3.ONE*.241)
+
+func _park():
+	_start(world.shore.cy.terrace,"Moonwell",G.spot(0,407.5),JADE)
+	for s:float in [-1.,1.]:
+		_deck(Vector3(0,H,s*6.5),52.,4.,true)
+		_deck(Vector3(s*24,H,0),4.,9.,true)
+		_guard(Vector3(-22,H,s*4.5),Vector3(22,H,s*4.5))
+		_guard(Vector3(s*22,H,-4.5),Vector3(s*22,H,4.5))
+		_guard(Vector3(s*26,H,-8.5),Vector3(s*26,H,8.5))
+		_guard(Vector3(-21.95,H,s*8.5),Vector3(21.95,H,s*8.5))
+		for t:float in [-1.,1.]:
+			_stairs(Vector3(s*24,0,t*18.65),Vector3(s*24,H,t*8.5))
+			for x in [7.,17.,24.]:
+				var foot:=Vector3(s*x,0,t*6.5)
+				_column(foot,H-.43,.274,WOOD)
+				f.paint(IVORY,.36,.28)
+				for dx:float in [-1.,1.]:f.rod(foot+Y*2.4,foot+Vector3(dx*2.,H-.44,0),.1)
+			var q:=Vector3(18*s,0,t*1.91)
+			_column(q,.76,1.74,IVORY)
+			_palm(q+Y*.73,2.81)
+		# Two rows of willow ribs shape the raised promenades.
+		for j in range(-5,6):
+			var v:=Vector3(j*4.,H,s*6.5)
+			f.paint(IVORY,.39,.28)
+			for t:float in [-1.,1.]:
+				var a:=v+Z*t*1.92
+				f.pipe([a,a+Y*2.46,v+Vector3(0,3.8,t*1.38),v+Y*4.35],.089)
+				Kit.cylinder_part(body,a+Y*1.23,.093,2.46)
+				f.paint(WOOD,.33,.31)
+				f.rod(a+Y*.24,a+Y*1.68,.115)
+			_lantern(v+Y*3.56,PEACH if j%2 else ROSE,.26)
+		for j in range(-3,4):
+			var v:=Vector3(0,H+4.46-.349*absi(j),s*6.5+j*.51)
+			f.paint(WOOD,.45,.21)
+			f.rod(v-X*21.,v+X*21.,.093)
+		var arch:=Vector3(0,4.,s*8.66)
+		f.paint(MOSS,.42,.36)
+		f.box(arch,Vector3(12.,1.1,.18))
+		_label("M O O N W E L L    /    R3",arch+Z*s*.11,.68,IVORY,0. if s>0 else 180.)
+		_light(Vector3(s*13,7.78,-6.4),PEACH,11.,1.46)
+	_garden_paths()
+	# Porcelain reflecting pool with a walkable perimeter.
+	f.paint(IVORY,.37,.19)
+	f.rod(Vector3.ZERO,Y*.52,4.7,4.92,60)
+	Kit.cylinder_part(body,Y*.28,4.9,.56)
+	f.paint(Color("177974"),.18,.26,.24,F.WATER)
+	f.rod(Y*.5,Y*.55,4.64,4.64,60)
+	for i in 3:
+		f.paint(JADE,.25,.23,1.38)
+		f.ring(Y*(.17+i*.18),Y,4.8+i*.072,.041,60)
+	_column(Y*.53,1.52,1.53,MOSS)
+	for j in 13:
+		var b:=Basis(Y,j*TAU/13.)
+		var o:=b*Z*3.3+Y*.59
+		f.paint(MOSS,.52,.14)
+		f.ball(o,Vector3(.63,.075,.46),10,5,b)
+		f.paint(Color("ffccae"),.35,.11,1.32)
+		f.ball(o+Y*.2,Vector3(.19,.23,.19))
+	# The two seedlings form one tall crown. Branches grow around a clear core
+	# so both upper walks stay outside the canopy at every stage.
+	var petals:=F.new()
+	var glow:=F.new()
+	_flower(petals,glow)
+	world.leaves=petals.place(host,"Spring",W.lit([[Y*9.,14.,IVORY,2.]]),159.)
+	world.leaves.position=Y*2.05
+	world.blossom=glow.place(host,"Solstice",W.lit([]),159.)
+	world.blossom.position=Y*2.05
+	world.blossom.visible=false
+	world.leaves.scale=Vector3.ONE*.28
+	world.action("Moonwell",host,Y*.91-Z*4.39,3.1)
+	_finish()
+
+func _orchard(s:float):
+	var id:="Lanterns" if s<0 else "Kites"
+	_start(world.shore.cy.terrace,id,G.spot(s*203,404),ROSE if s<0 else SKY)
+	for j in 16:
+		if j%4==0:continue
+		var b:=Basis(Y,j*TAU/16.)
+		var o:=b*Z*9.
+		_column(o,6.3,.17,WOOD)
+		_lantern(o+Y*4.7-b*Z*.82,tint,.42)
+		_solid(o*.81+Y*.28,Vector3(2.48,.56,1.22),WOOD,b)
+		if j%4==2:
+			_palm(o*1.14,3.7)
+	for j in 6:
+		f.paint(IVORY if j%2==0 else WOOD,.4,.28)
+		f.ring(Y*(6.27+j*.42),Y,9.34-j*.96,.17,48)
+		f.paint(tint,.36,.26,1.09)
+		f.ring(Y*(6.31+j*.42),Y,9.56-j*.96,.035,48)
+	_column(Vector3.ZERO,1.08,1.58,WOOD)
+	for side:float in [-1.,1.]:
+		_label("WISH GARDEN" if s<0 else "KITE HOUSE",Y*5.7+Z*9.*side,.85,IVORY,0. if side>0 else 180.)
+	var group:=Node3D.new()
+	host.add_child(group)
+	for j in 12:
+		var g:=F.new()
+		if s<0:
+			g.paint(PEACH if j%2 else ROSE,.35,.21,1.37,F.PULSE)
+			g.ball(Vector3.ZERO,Vector3(.44,.68,.44),16,9)
+			g.paint(BRASS,.32,.52)
+			for y in [-.51,0.,.51]:g.ring(Y*y,Y,.47 if y==0. else .31,.036)
+			g.rod(-Y*.5,-Y*1.2,.06,.018)
+		else:
+			_glider(g,SKY if j%2 else IVORY)
+		var unit:=g.place(group,"Flight",W.lit([[Y*2.,6.,PEACH,2.]]),166.)
+		unit.scale=Vector3.ONE*(.73 if s<0 else .44)
+	world.flights[id]=group
+	world.action(id,host,Y+Z*1.3,3.6)
+	_finish()

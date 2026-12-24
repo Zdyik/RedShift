@@ -1,0 +1,37 @@
+# Godot editor state and generated imports. Track resource .import and .uid files.
+.godot/
+.import/
+.mono/
+export_credentials.cfg
+
+# Local archives, old copies and production files
+/qa/
+/REDSHIFT_CH01_Living_Station_EN/
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+*.tar.bz2
+
+# Exports, engine executables and benchmark output
+/build/
+/exports/
+*.pck
+*.exe
+/ch01_bench*.csv
+*.log
+
+# Local configuration
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
+__pycache__/

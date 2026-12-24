@@ -1,0 +1,358 @@
+class_name RelayInteriors
+extends Node3D
+const Cargo=preload("res://scripts/cargo_list.gd")
+## The walkable spaces of Dock 3 beyond the hangar floor, built in station-local coordinates:
+##   concourse (behind the hangar's back wall): customs arches, the Last Light cantina, a market row,
+##   an info terminal, the jobs board, a holo-sculpture and the lift lobby;
+##   the dock control gallery behind the big window over the hangar;
+##   a glass observation deck on the hangar roof, looking out at the wheel and the planet.
+## Gameplay (NPCs, dialogue, jobs) lives in ShoreLeave; this script only builds and exposes anchor points.
+
+const Wing=preload("res://scripts/relay_wings.gd")
+var wing:Wing
+var st: Station
+var pt := {}                  # named anchor points (station-local) for gameplay
+var doors: Array = []         # auto doors: {leaves: [[node, closed_pos, open_pos]], at: Vector3 (local), r, k}
+var arches: Array = []        # customs scanner arches: {at, plane_mat, t}
+var holo: Node3D              # rotating sculpture in the concourse
+var glass_mat: StandardMaterial3D
+var on_door: Callable          # set by ShoreLeave: sound when a door starts to open
+const MASK := 0xFFFFF & ~4    # station lights never reach the ship interior (render layer 3)
+
+# concourse box
+const CX := 64.0
+const CZ0 := 118.0
+const CZ1 := 209.0
+const CY0 := -205.0
+const CY1 := -181.0
+# control gallery
+const GZ0 := 192.0
+const GY1 := -142.0
+
+func build(s: Station, H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator) -> void:
+	st = s
+	glass_mat = StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.55, 0.7, 0.85, 0.12); glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.metallic = 0.6; glass_mat.roughness = 0.04; glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glass_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	_concourse(H, D, LINER, rng)
+	_gallery(H, D, LINER)
+	wing=Wing.new()
+	add_child(wing)
+	wing.build(self)
+	# (the old rooftop observation deck is gone: the trade canyon floor sits there now)
+	for l in find_children("*", "Light3D", true, false): (l as Light3D).light_cull_mask = MASK
+
+# ------------------------------------------------------------------ shared helpers
+func _omni(p: Vector3, col: Color, e: float, r: float, sh := false) -> OmniLight3D:
+	var o := Kit.omni(self, p, col, e, r, sh)
+	o.light_specular = 0.2; o.light_cull_mask = MASK
+	o.omni_attenuation = .54 if r >= 20.0 else .8
+	o.light_volumetric_fog_energy = .15
+	return o
+
+func _emit(col: Color, e := 4.0) -> StandardMaterial3D:
+	return Mats.std(col * 0.25, 0.4, 0.0, col, e)
+
+## Sliding door: two leaves that part sideways (along the x axis) inside a wall at z, opening when someone is near.
+func _door(c: Vector3, half_w: float, h: float, mat: Material, light_mat: Material) -> void:
+	var leaves := []
+	for s in [-1.0, 1.0]:
+		var body := AnimatableBody3D.new(); body.sync_to_physics = false
+		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(half_w, h, 0.4); cs.shape = bs; body.add_child(cs)
+		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(half_w, h, 0.4); bm.material = mat; mi.mesh = bm; body.add_child(mi)
+		var stripe := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(0.12, h * 0.8, 0.44); sm.material = light_mat; stripe.mesh = sm
+		stripe.position = Vector3(-s * (half_w * 0.5 - 0.3), 0, 0); body.add_child(stripe)
+		var closed := c + Vector3(s * half_w * 0.5, h * 0.5, 0)
+		body.position = closed; add_child(body)
+		leaves.append([body, closed, closed + Vector3(s * (half_w - 0.4), 0, 0)])
+	doors.append({"leaves": leaves, "at": c + Vector3(0, 1.0, 0), "r": maxf(half_w * 1.6, 6.0), "k": 0.0})
+
+## Called every frame by ShoreLeave with the player's station-local position.
+func tick(delta: float, player_local: Vector3, has_player: bool) -> void:
+	wing.tick(delta,player_local)
+	for d in doors:
+		# Hysteresis stops the leaves chattering at the threshold. The sensor
+		# also covers someone jumping alongside either open edge.
+		var local:Vector3=player_local-d.at
+		var radius:float=d.r+(.75 if d.k>0. else 0.)
+		var want:=1. if has_player and local.length_squared()<radius*radius else 0.
+		var k: float = move_toward(d.k, want, delta * 1.6)
+		if k != d.k:
+			if want > 0.5 and d.k == 0.0 and on_door.is_valid(): on_door.call(d.at)
+			d.k = k
+			var e := k * k * (3.0 - 2.0 * k)
+			for lf in d.leaves: (lf[0] as Node3D).position = (lf[1] as Vector3).lerp(lf[2], e)
+	for a in arches:
+		a.t = maxf(0.0, float(a.t) - delta)
+		var m: StandardMaterial3D = a.plane
+		m.albedo_color.a = 0.08 + 0.35 * float(a.t)
+		m.emission_energy_multiplier = 0.6 + 5.0 * float(a.t)
+	if holo:
+		holo.rotate_y(delta * float(holo.get_meta("spin",.15)))
+
+# ------------------------------------------------------------------ concourse
+func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator) -> void:
+	var FLOOR := preload("res://scripts/relay_finish.gd").material("relay_concourse",0)
+	var WALL := Mats.sm("hull", {"base_col": Color(0.52, 0.53, 0.55), "alt_col": Color(0.44, 0.45, 0.47), "scale": 0.18, "grime": 0.15, "wear": 0.2, "metal": 0.25, "rough": 0.45, "world_space": true, "groove": 1.2})
+	var PANEL := _emit(Color(0.9, 0.95, 1.0), 1.1)
+	var WARM := _emit(Color(1.0, 0.72, 0.42), 1.6)
+	var cz := (CZ0 + CZ1) * 0.5; var L := CZ1 - CZ0; var Hc := CY1 - CY0
+	Kit.solid(self, Vector3(CX * 2 + 2, 2.0, L), FLOOR, Vector3(0, CY0 - 1.0, cz), Vector3.ZERO, 0.2)
+	Kit.solid(self, Vector3(CX * 2 + 2, 2.0, L), D, Vector3(0, CY1 + 1.0, cz), Vector3.ZERO, 0.2)
+	for s in [-1.0, 1.0]:
+		for q in [Vector2(CZ0,195.),Vector2(203.,CZ1)]:
+			Kit.solid(self,Vector3(2.,Hc,q.y-q.x),WALL,Vector3(s*(CX+1.),(CY0+CY1)*.5,(q.x+q.y)*.5))
+	Wing.wall(self,false,WALL)
+	# ceiling light grid, wall light bands, a skirting glow
+	var pls := []
+	for ix in 6:
+		for iz in 4:
+			pls.append(Transform3D(Basis().scaled(Vector3(14.0, 0.4, 14.0)), Vector3(-50.0 + ix * 20.0, CY1 - 0.3, CZ0 + 14.0 + iz * 21.0)))
+	Kit.multi(self, Kit.unit_box(), PANEL, pls, false)
+	for s in [-1.0, 1.0]:
+		for q in [Vector2(CZ0+2.,195.),Vector2(203.,CZ1-2.)]:
+			Kit.box(self,Vector3(.3,.5,q.y-q.x),WARM,Vector3(s*(CX-.2),CY0+3.2,(q.x+q.y)*.5),Vector3.ZERO,.02,false)
+	for ix in 3:
+		for iz in 2:
+			_omni(Vector3(-40.0 + ix * 40.0, CY1 - 4.0, CZ0 + 28.0 + iz * 42.0), Color(0.92, 0.95, 1.0), 5.0, 46.0, ix == 1 and iz == 1)
+	# floor-level fill: the ceiling is 24 m up, so the promenade gets its own lamps
+	for ix in 4:
+		for iz in 3:
+			if ix == 0 and iz > 0: continue      # the cantina keeps its own warm light
+			_omni(Vector3(-36.0 + ix * 26.0, CY0 + 8.0, CZ0 + 18.0 + iz * 30.0), Color(0.9, 0.94, 1.0), 2.2, 24.0)
+	# doorway from the hangar: sliding doors in the wall at z 212
+	var DOORM := Mats.sm("hull", {"base_col": Color(0.6, 0.6, 0.62), "alt_col": Color(0.5, 0.5, 0.52), "accent_col": Color(1.0, 0.55, 0.15), "accent": 0.06, "scale": 0.4, "grime": 0.3, "wear": 0.4, "metal": 0.5, "rough": 0.4, "world_space": true, "groove": 1.0})
+	_door(Vector3(0, CY0, Station.HALL_Z0 - Station.WALL_T * 0.5), Station.DOOR_HW, Station.DOOR_H, DOORM, _emit(Color(1.0, 0.6, 0.2), 5.0))
+	pt["door_hall"] = Vector3(0, CY0, Station.HALL_Z0 + 8.0)
+	pt["door_conc"] = Vector3(0, CY0, CZ1 - 8.0)
+	# customs: three scanner arches and a booth
+	for i in 3:
+		var ax := -12.0 + i * 12.0; var az := 196.0
+		for s in [-1.0, 1.0]:
+			Kit.solid(self, Vector3(0.8, 4.2, 1.2), D, Vector3(ax + s * 2.4, CY0 + 2.1, az), Vector3.ZERO, 0.1)
+		Kit.box(self, Vector3(5.6, 0.7, 1.4), D, Vector3(ax, CY0 + 4.5, az), Vector3.ZERO, 0.1)
+		Kit.box(self, Vector3(5.0, 0.12, 0.2), _emit(Color(0.4, 0.9, 1.0), 6.0), Vector3(ax, CY0 + 4.12, az + 0.62), Vector3.ZERO, 0.02, false)
+		var pm := StandardMaterial3D.new(); pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.albedo_color = Color(0.4, 0.85, 1.0, 0.08)
+		pm.emission_enabled = true; pm.emission = Color(0.35, 0.8, 1.0); pm.emission_energy_multiplier = 0.6; pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var qm := QuadMesh.new(); qm.size = Vector2(4.0, 4.0); qm.material = pm
+		var pl := MeshInstance3D.new(); pl.mesh = qm; pl.position = Vector3(ax, CY0 + 2.0, az); add_child(pl)
+		arches.append({"at": Vector3(ax, CY0, az), "plane": pm, "t": 0.0})
+	Kit.solid(self, Vector3(6.0, 1.1, 2.2), WALL, Vector3(24.0, CY0 + 0.55, 196.0), Vector3.ZERO, 0.1)
+	Kit.box(self, Vector3(6.2, 0.1, 2.4), D, Vector3(24.0, CY0 + 1.15, 196.0), Vector3.ZERO, 0.05)
+	Kit.box(self, Vector3(1.2, 0.8, 0.06), _emit(Color(0.4, 0.85, 1.0), 2.5), Vector3(24.0, CY0 + 1.6, 195.2), Vector3(-15, 0, 0), 0.02, false)
+	Kit.label(self, "CUSTOMS · DECLARATIONS", Vector3(24.0, CY0 + 5.2, 197.2), 260, Color(0.85, 0.92, 1.0), 2.0)
+	pt["customs"] = Vector3(24.0, CY0, 197.8)
+	pt["arch_z"] = Vector3(0, CY0, 196.0)
+	# centre: holo-sculpture of the High Council seal on a plinth, benches round it
+	Kit.solid(self, Vector3(8.0, 1.0, 8.0), WALL, Vector3(0, CY0 + 0.5, 158.0), Vector3.ZERO, 0.3)
+	holo = Node3D.new(); holo.position = Vector3(0, CY0 + 7.0, 158.0); add_child(holo)
+	_omni(Vector3(0, CY0 + 6.0, 158.0), Color(0.45, 0.85, 1.0), 1.6, 14.0)
+	for a in 4:
+		var ang := a * TAU / 4.0 + PI / 4.0
+		Kit.solid(self, Vector3(4.0, 0.5, 1.0), WALL, Vector3(cos(ang) * 8.0, CY0 + 0.25, 158.0 + sin(ang) * 8.0), Vector3(0, -rad_to_deg(ang) + 90.0, 0), 0.1)
+		pt["bench_%d" % a] = Vector3(cos(ang) * 8.0, CY0, 158.0 + sin(ang) * 8.0)
+	_cantina(WALL, D, WARM)
+	_market(WALL, D, rng)
+	# One working berth flanked by the transfer directories in relay_outfit.
+	pt["lift_conc"] = Vector3(0, CY0, CZ0 + 3.0)
+	# jobs board and info pillar
+	Kit.solid(self, Vector3(9.0, 5.0, 0.3), _emit(Color(0.25, 0.4, 0.55), 1.6), Vector3(30.0, CY0 + 3.6, CZ0 + 0.25), Vector3.ZERO, 0.02)
+	Kit.label(self, "RELAY JOBS BOARD", Vector3(30.0, CY0 + 5.6, CZ0 + 0.45), 220, Color(1.0, 0.85, 0.5), 2.0)
+	var jobs := ["MANIFEST LOST NEAR PAD 5 · ASK DOCK CHIEF", "TEA CRATE STRANDED ON PAD 1 · THE LAST LIGHT", "PILOT SEEKS A LISTENER · OBSERVATION DECK", "RELAY ARCHIVE: 6 TERMINALS · HISTORY SOCIETY"]
+	for i in jobs.size():
+		Kit.label(self, "◆ " + jobs[i], Vector3(30.0, CY0 + 4.6 - i * 0.75, CZ0 + 0.45), 110, Color(0.85, 0.92, 1.0), 1.6)
+	pt["jobs"] = Vector3(30.0, CY0, CZ0 + 2.6)
+	Kit.solid(self, Vector3(1.2, 2.4, 1.2), D, Vector3(-16.0, CY0 + 1.2, 186.0), Vector3.ZERO, 0.1)
+	Kit.solid(self, Vector3(1.0, 1.4, 0.06), _emit(Color(0.4, 0.85, 1.0), 2.6), Vector3(-16.0, CY0 + 1.8, 186.62), Vector3(-10, 0, 0), 0.02)
+	Kit.label(self, "RELAY DIRECTORY", Vector3(-16.0, CY0 + 2.9, 186.62), 120, Color(0.85, 0.92, 1.0), 2.0)
+	pt["info"] = Vector3(-16.0, CY0, 187.6)
+	pt["arch_conc"] = Vector3(-46.0, CY0, CZ0 + 2.0)       # archive terminal 2 (concourse)
+	_terminal(pt["arch_conc"] + Vector3(0, 0, -1.4), 0.0)
+
+func _terminal(p: Vector3, yaw: float) -> void:
+	var n := Node3D.new(); n.position = p; n.rotation_degrees.y = yaw; add_child(n)
+	Kit.solid(n, Vector3(0.9, 1.1, 0.5), Mats.std(Color(0.15, 0.16, 0.17), 0.4, 0.5), Vector3(0, 0.55, 0), Vector3.ZERO, 0.05)
+	Kit.solid(n, Vector3(0.8, 0.5, 0.05), _emit(Color(0.95, 0.75, 0.35), 2.6), Vector3(0, 1.25, 0.12), Vector3(-25, 0, 0), 0.02)
+	Kit.label(n, "ARCHIVE", Vector3(0, 1.62, 0.2), 60, Color(1.0, 0.85, 0.55), 2.0)
+
+func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
+	# THE LAST LIGHT: a warm, low-lit bar in the concourse's port wing
+	var x0 := -CX; var x1 := -28.0; var z0 := 136.0; var z1 := 188.0
+	var WOOD := Mats.std(Color(0.28, 0.17, 0.1), 0.45, 0.1)
+	var NEON := _emit(Color(1.0, 0.35, 0.55), 6.0)
+	# walls with a wide entrance facing the promenade
+	Kit.solid(self, Vector3(x1 - x0, 7.0, 0.6), WALL, Vector3((x0 + x1) * 0.5, CY0 + 3.5, z0), Vector3.ZERO, 0.1)
+	Kit.solid(self, Vector3(x1 - x0, 7.0, 0.6), WALL, Vector3((x0 + x1) * 0.5, CY0 + 3.5, z1), Vector3.ZERO, 0.1)
+	Kit.solid(self, Vector3(0.6, 7.0, 16.0), WALL, Vector3(x1, CY0 + 3.5, z0 + 8.0), Vector3.ZERO, 0.1)
+	Kit.solid(self, Vector3(0.6, 7.0, 18.0), WALL, Vector3(x1, CY0 + 3.5, z1 - 9.0), Vector3.ZERO, 0.1)
+	Kit.box(self, Vector3(x1 - x0, 0.6, z1 - z0), D, Vector3((x0 + x1) * 0.5, CY0 + 7.2, (z0 + z1) * 0.5), Vector3.ZERO, 0.05)
+	var sign := Kit.label(self, "THE LAST LIGHT", Vector3(x1 + 0.35, CY0 + 8.4, (z0 + z1) * 0.5), 420, Color(1.0, 0.45, 0.6), 3.0, Vector3(0, 90, 0))
+	sign.outline_size = 0
+	Kit.box(self, Vector3(0.15, 0.15, 14.0), NEON, Vector3(x1 + 0.4, CY0 + 7.6, (z0 + z1) * 0.5), Vector3.ZERO, 0.0, false)
+	# bar counter along the far wall, shelves and bottles behind
+	var bx := -56.0
+	Kit.solid(self, Vector3(1.4, 1.1, 30.0), WOOD, Vector3(bx, CY0 + 0.55, 162.0), Vector3.ZERO, 0.05)
+	Kit.solid(self, Vector3(1.7, 0.08, 30.4), Mats.std(Color(0.1, 0.1, 0.1), 0.15, 0.7), Vector3(bx, CY0 + 1.14, 162.0), Vector3.ZERO, 0.02)
+	Kit.box(self, Vector3(0.08, 0.06, 30.0), WARM, Vector3(bx + 0.75, CY0 + 0.3, 162.0), Vector3.ZERO, 0.0, false)
+	var bottles := []
+	var rngb := RandomNumberGenerator.new(); rngb.seed = 77
+	# the back bar: a dark wood wall close behind the bartender, lit shelves of bottles, a mirror strip
+	var BACK := Mats.std(Color(0.16, 0.09, 0.06), 0.5, 0.1)
+	Kit.solid(self, Vector3(0.4, 4.2, 31.0), BACK, Vector3(-59.9, CY0 + 2.1, 162.0), Vector3.ZERO, 0.03)
+	Kit.box(self, Vector3(0.05, 0.9, 29.0), Mats.std(Color(0.5, 0.45, 0.4), 0.05, 1.0), Vector3(-59.68, CY0 + 3.55, 162.0), Vector3.ZERO, 0.0)
+	Kit.solid(self, Vector3(0.7, 0.95, 29.0), WOOD, Vector3(-59.35, CY0 + 0.475, 162.0), Vector3.ZERO, 0.03)
+	for row in 3:
+		Kit.box(self, Vector3(0.36, 0.05, 28.0), WOOD, Vector3(-59.5, CY0 + 1.35 + row * 0.62, 162.0), Vector3.ZERO, 0.0)
+		Kit.box(self, Vector3(0.04, 0.03, 28.0), WARM, Vector3(-59.33, CY0 + 1.39 + row * 0.62, 162.0), Vector3.ZERO, 0.0, false)
+		for k in 34:
+			var h := rngb.randf_range(0.25, 0.42)
+			bottles.append(Transform3D(Basis().scaled(Vector3(0.11, h, 0.11)), Vector3(-59.5, CY0 + 1.38 + row * 0.62 + h * 0.5, 148.6 + k * 0.8 + rngb.randf_range(-0.15, 0.15))))
+	preload("res://scripts/relay_serviceware.gd").new().build(self,bottles)
+	pt["bartender"] = Vector3(-57.6, CY0, 164.0)
+	pt["bar_front"] = Vector3(-53.6, CY0, 164.0)
+	_omni(Vector3(-55.8, CY0 + 2.6, 164.0), Color(1.0, 0.8, 0.6), 1.4, 4.5)    # key light on the bartender
+	for k in 7:
+		var sz := 151.0 + k * 3.4
+		Kit.col_cylinder(self,.32,.8,Vector3(-54.3,CY0+.4,sz))
+		pt["stool_%d" % k] = Vector3(-54.3, CY0, sz)
+	# tables with benches
+	for k in 4:
+		var tx := -46.0 + (k % 2) * 9.0; var tz := 146.0 + (k / 2) * 26.0
+		pt["table_%d" % k] = Vector3(tx, CY0, tz)
+		Kit.col_box(self, Vector3(2.4, 0.08, 2.4), Vector3(tx, CY0 + 0.78, tz))
+		Kit.solid(self, Vector3(0.3, 0.74, 0.3), D, Vector3(tx, CY0 + 0.37, tz), Vector3.ZERO, 0.0)
+		for s in [-1.0, 1.0]:
+			Kit.solid(self, Vector3(2.4, 0.45, 0.6), WOOD, Vector3(tx, CY0 + 0.225, tz + s * 1.7), Vector3.ZERO, 0.04)
+			pt["seat_%d_%d" % [k, int(s)]] = Vector3(tx, CY0, tz + s * 1.66)
+		_omni(Vector3(tx, CY0 + 3.0, tz), Color(1.0, 0.7, 0.42), 1.4, 7.5)
+
+	_omni(Vector3(-58.0, CY0 + 5.0, 162.0), Color(1.0, 0.68, 0.45), 2.35, 19.0, true)
+	for k in 3:
+		for j in 2:
+			_omni(Vector3(-50.0 + j * 14.0, CY0 + 6.2, 142.0 + k * 20.0), Color(1.0, 0.71, 0.47), 1.36, 13.0)
+	for k in 4:
+		_omni(Vector3(-57.2, CY0 + 2.9, 150.0 + k * 8.0), Color(1.0, 0.72, 0.45), .82, 6.0)
+		Kit.cyl(self, 0.18, 0.25, WARM, Vector3(-57.2, CY0 + 3.1, 150.0 + k * 8.0), Vector3.ZERO, 10)
+	_omni(Vector3(-36.0, CY0 + 5.5, 162.0), Color(1.0, 0.4, 0.6), 0.8, 14.0)
+	pt["cantina"] = Vector3(-40.0, CY0, 162.0)
+	pt["arch_bar"] = Vector3(-62.5, CY0, 140.0)
+	_terminal(Vector3(-62.8, CY0, 139.0), 90.0)
+
+func _market(WALL: Material, D: Material, rng: RandomNumberGenerator) -> void:
+	var stalls := [["GIDO'S CURIOS", Color(0.95, 0.55, 0.2)], ["NOODLES · 24H", Color(1.0, 0.3, 0.35)], ["PARTS & SPARES", Color(0.4, 0.85, 1.0)], ["STAR CHARTS", Color(0.6, 1.0, 0.55)]]
+	for i in stalls.size():
+		var sx := 52.0; var sz := 140.0 + i * 15.0
+		var sc: Color = stalls[i][1]
+		Kit.solid(self, Vector3(4.0, 1.1, 8.0), WALL, Vector3(sx - 4.0, CY0 + 0.55, sz), Vector3.ZERO, 0.1)
+		Kit.solid(self, Vector3(4.2, 0.08, 8.2), D, Vector3(sx - 4.0, CY0 + 1.14, sz), Vector3.ZERO, 0.02)
+		Kit.solid(self, Vector3(6.0, 4.0, 9.0), WALL, Vector3(sx + 3.0, CY0 + 2.0, sz), Vector3.ZERO, 0.1)
+		var awn := Mats.std(sc * 0.7, 0.6, 0.0)
+		Kit.solid(self, Vector3(6.0, 0.15, 9.4), awn, Vector3(sx - 3.6, CY0 + 3.9, sz), Vector3(0, 0, -12), 0.02)
+		Kit.label(self, str(stalls[i][0]), Vector3(sx - 6.75, CY0 + 4.8, sz), 160, sc, 3.0, Vector3(0, -90, 0))
+		Kit.box(self, Vector3(0.1, 0.12, 8.0), _emit(sc, 5.0), Vector3(sx - 6.1, CY0 + 3.55, sz), Vector3.ZERO, 0.0, false)
+		var goods:Array=[[Cargo.JAR,Cargo.QUARTZ,Cargo.CAMERA,Cargo.LENS],[Cargo.MEAL,Cargo.TEA,Cargo.FRUIT,Cargo.TONIC],[Cargo.CELL,Cargo.COIL,Cargo.CIRCUIT,Cargo.TOOL],[Cargo.BOOK,Cargo.MAP,Cargo.TAPE,Cargo.LOG]][i]
+		var rows:=[]
+		for k in 8:
+			# Preserve the deterministic station stream used for the adjoining stall.
+			for draw in 6:rng.randf()
+			var first:int=[Cargo.WATCH,Cargo.COFFEE,Cargo.ROTOR,Cargo.LETTER][i]
+			rows.append([first+k,Vector3(0,0,-2.75+k*.9),-PI*.5])
+			rows.append([goods[k%4],Vector3(0,0,-3.2+k*.9),-PI*.5])
+		Cargo.stand(self,Transform3D(Basis.IDENTITY,Vector3(sx-5.65,CY0+1.181,sz)),rows,Vector3(0,.32,0))
+		_omni(Vector3(sx - 3.0, CY0 + 3.2, sz), sc.lerp(Color.WHITE, 0.5), 1.2, 9.0)
+		pt["stall_%d" % i] = Vector3(sx - 1.2, CY0, sz)
+		pt["stall_front_%d" % i] = Vector3(sx - 7.5, CY0, sz)
+
+# ------------------------------------------------------------------ control gallery (behind the window over the hangar)
+func _gallery(H: Material, D: Material, LINER: Material) -> void:
+	var gy := Station.GAL_Y; var gx := Station.GAL_WIN.x
+	var gz1 := Station.HALL_Z0 - Station.WALL_T
+	var gz := (GZ0 + gz1) * 0.5; var L := gz1 - GZ0
+	var FLOOR := preload("res://scripts/relay_finish.gd").material("relay_concourse",1,{"upper":true})
+	Kit.solid(self, Vector3(gx * 2 + 2, 1.0, L + Station.WALL_T), FLOOR, Vector3(0, gy - 0.5, (GZ0 + Station.HALL_Z0) * 0.5), Vector3.ZERO, 0.1)
+	Kit.solid(self, Vector3(gx * 2 + 2, 1.0, L), D, Vector3(0, GY1 + 0.5, gz), Vector3.ZERO, 0.1)
+	Wing.wall(self,true,LINER)
+	for s in [-1.0, 1.0]:
+		for q in [Vector2(GZ0,195.),Vector2(203.,gz1)]:
+			Kit.solid(self,Vector3(1.,GY1-gy,q.y-q.x),LINER,Vector3(s*(gx+.5),(gy+GY1)*.5,(q.x+q.y)*.5))
+	# The window is set into the wall. Protect the sill and its reveals.
+	var gq := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(gx * 2, Station.GAL_WIN.y, 0.06); bm.material = glass_mat; gq.mesh = bm
+	gq.position = Vector3(0, gy + Station.GAL_WIN.y * 0.5, Station.HALL_Z0 - 1.0); gq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(gq)
+	var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(gx * 2, Station.GAL_WIN.y, 0.09); cs.shape = bs; sb.add_child(cs)
+	sb.position = gq.position; add_child(sb)
+	Kit.solid(self, Vector3(gx * 2, 1.1, 0.3), D, Vector3(0, gy + 0.55, Station.HALL_Z0 - 2.0), Vector3.ZERO, 0.05)
+	# consoles facing the window, overhead light
+	var SCR := _emit(Color(0.12, 0.37, 0.48), 0.86)
+	for i in 9:
+		var cx := -64.0 + i * 16.0
+		Kit.solid(self, Vector3(6.0, 1.0, 1.4), D, Vector3(cx, gy + 0.5, gz1 - 4.0), Vector3.ZERO, 0.05)
+		Kit.solid(self, Vector3(5.6, 0.7, 0.06), SCR, Vector3(cx, gy + 1.45, gz1 - 4.5), Vector3(-20, 0, 0), 0.02)
+	for i in 5:
+		_omni(Vector3(-80.0 + i * 40.0, GY1 - 2.0, gz), Color(0.85, 0.92, 1.0), 1.8, 28.0, i == 2)
+	Kit.box(self, Vector3(gx * 2 - 4.0, 0.2, 1.0), _emit(Color(0.85, 0.92, 1.0), 2.5), Vector3(0, GY1 - 0.1, gz), Vector3.ZERO, 0.0, false)
+	Cargo.stand(self,Transform3D(Basis.IDENTITY,Vector3(-30.,gy+1.06,GZ0+5.)),[
+		[Cargo.MAP,Vector3(-1.44,0,1.)],[Cargo.TABLET,Vector3(.7,0,1.2)],[Cargo.GYRO,Vector3(1.55,0,-.7)],[Cargo.TEA,Vector3(-.9,0,1.)]])
+	# holo table of the hangar
+	Kit.solid(self, Vector3(4.0, 1.0, 3.0), D, Vector3(-30.0, gy + 0.5, GZ0 + 5.0), Vector3.ZERO, 0.1)
+	Kit.box(self, Vector3(3.6, 0.05, 2.6), SCR, Vector3(-30.0, gy + 1.03, GZ0 + 5.0), Vector3.ZERO, 0.0, false)
+	# lift door on the back wall
+	Kit.box(self, Vector3(4.2, 5.4, 0.2), Mats.std(Color(0.6, 0.6, 0.62), 0.3, 0.7), Vector3(0, gy + 2.7, GZ0 + 0.1), Vector3.ZERO, 0.02)
+	Kit.box(self, Vector3(0.1, 5.4, 0.25), _emit(Color(0.45, 0.9, 1.0), 4.0), Vector3(0, gy + 2.7, GZ0 + 0.15), Vector3.ZERO, 0.0, false)
+	Kit.label(self, "LIFT", Vector3(0, gy + 6.0, GZ0 + 0.3), 160, Color(0.9, 0.93, 1.0), 2.0)
+	pt["lift_gal"] = Vector3(0, gy, GZ0 + 2.6)
+	pt["controller"] = Vector3(12.0, gy, gz1 - 2.2)
+	pt["gal_view"] = Vector3(20.0, gy, gz1 - 2.0)
+	pt["arch_gal"] = Vector3(-60.0, gy, GZ0 + 2.0)
+	_terminal(Vector3(-60.0, gy, GZ0 + 0.8), 0.0)
+
+# ------------------------------------------------------------------ observation deck on the hangar roof
+func _observation(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
+	var c := Station.OBS_C; var hx := Station.OBS_HALF.x; var hz := Station.OBS_HALF.z
+	var hgt := 9.0
+	var FLOOR := Mats.std(Color(0.14, 0.12, 0.11), 0.5, 0.1)
+	Kit.solid(self, Vector3(hx * 2, 1.0, hz * 2), FLOOR, Vector3(c.x, c.y + 0.5, c.z), Vector3.ZERO, 0.1)
+	var top := c.y + 1.0
+	# glass walls and roof on a frame
+	var FR := Mats.std(Color(0.08, 0.085, 0.09), 0.35, 0.7)
+	for e in [[Vector3(hx * 2, hgt, 0.08), Vector3(c.x, top + hgt * 0.5, c.z - hz)], [Vector3(hx * 2, hgt, 0.08), Vector3(c.x, top + hgt * 0.5, c.z + hz)],
+			[Vector3(0.08, hgt, hz * 2), Vector3(c.x - hx, top + hgt * 0.5, c.z)], [Vector3(0.08, hgt, hz * 2), Vector3(c.x + hx, top + hgt * 0.5, c.z)],
+			[Vector3(hx * 2, 0.08, hz * 2), Vector3(c.x, top + hgt, c.z)]]:
+		var g := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = e[0]; bm.material = glass_mat; g.mesh = bm; g.position = e[1]
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(g)
+		var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = (e[0] as Vector3) + Vector3(0.4, 0, 0.4) * Vector3(1 if (e[0] as Vector3).x < 1 else 0, 0, 1 if (e[0] as Vector3).z < 1 else 0)
+		cs.shape = bs; sb.add_child(cs); sb.position = e[1]; add_child(sb)
+	for k in 9:
+		for s in [-1.0, 1.0]:
+			Kit.box(self, Vector3(0.3, hgt, 0.3), FR, Vector3(c.x - hx + k * hx / 4.0, top + hgt * 0.5, c.z + s * hz), Vector3.ZERO, 0.0)
+			Kit.box(self, Vector3(0.3, 0.3, hz * 2), FR, Vector3(c.x - hx + k * hx / 4.0, top + hgt, c.z), Vector3.ZERO, 0.0)
+	for k in 7:
+		for s in [-1.0, 1.0]:
+			Kit.box(self, Vector3(0.3, hgt, 0.3), FR, Vector3(c.x + s * hx, top + hgt * 0.5, c.z - hz + k * hz / 3.0), Vector3.ZERO, 0.0)
+	Kit.box(self, Vector3(hx * 2, 0.15, 0.3), _emit(Color(1.0, 0.7, 0.4), 2.5), Vector3(c.x, top + 0.08, c.z - hz + 0.2), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(hx * 2, 0.15, 0.3), _emit(Color(1.0, 0.7, 0.4), 2.5), Vector3(c.x, top + 0.08, c.z + hz - 0.2), Vector3.ZERO, 0.0, false)
+	# lift head, benches facing the wheel (-z), a telescope, a couple of planters
+	Kit.solid(self, Vector3(5.0, 4.0, 4.0), D, Vector3(c.x, top + 2.0, c.z + hz - 3.0), Vector3.ZERO, 0.2)
+	Kit.box(self, Vector3(3.6, 3.4, 0.1), Mats.std(Color(0.6, 0.6, 0.62), 0.3, 0.7), Vector3(c.x, top + 1.7, c.z + hz - 5.05), Vector3.ZERO, 0.0)
+	Kit.box(self, Vector3(0.1, 3.4, 0.15), _emit(Color(0.45, 0.9, 1.0), 4.0), Vector3(c.x, top + 1.7, c.z + hz - 5.1), Vector3.ZERO, 0.0, false)
+	pt["lift_obs"] = Vector3(c.x, top, c.z + hz - 7.0)
+	var WOOD := Mats.std(Color(0.3, 0.2, 0.12), 0.5, 0.1)
+	for k in 4:
+		var bx := c.x - 15.0 + k * 10.0
+		Kit.solid(self, Vector3(6.0, 0.5, 1.2), WOOD, Vector3(bx, top + 0.25, c.z - 8.0), Vector3.ZERO, 0.05)
+		pt["obs_bench_%d" % k] = Vector3(bx, top, c.z - 8.0)
+	# telescope on a pedestal, pointed at the wheel
+	Kit.solid(self, Vector3(1.0, 1.1, 1.0), D, Vector3(c.x - 18.0, top + 0.55, c.z - 16.0), Vector3.ZERO, 0.05)
+	var tube := Kit.cyl(self, 0.28, 2.6, Mats.std(Color(0.7, 0.62, 0.4), 0.35, 0.8), Vector3(c.x - 18.0, top + 1.8, c.z - 16.5), Vector3(-65, 0, 0), 16)
+	pt["telescope"] = Vector3(c.x - 18.0, top, c.z - 14.6)
+	for k in 2:
+		var pp := Vector3(c.x + (-1.0 if k == 0 else 1.0) * 20.0, top, c.z + 10.0)
+		Kit.cyl(self, 1.3, 0.9, Mats.std(Color(0.2, 0.2, 0.2), 0.6), pp + Vector3(0, 0.45, 0), Vector3.ZERO, 16)
+		for j in 6:
+			Kit.box(self, Vector3(0.15, rng.randf_range(0.8, 1.6), 0.15), Mats.std(Color(0.15, 0.4, 0.15), 0.7), pp + Vector3(rng.randf_range(-0.8, 0.8), 1.3, rng.randf_range(-0.8, 0.8)), Vector3(rng.randf_range(-20, 20), 0, rng.randf_range(-20, 20)), 0.0)
+	_omni(Vector3(c.x, top + 7.0, c.z + 6.0), Color(1.0, 0.8, 0.6), 1.0, 26.0)
+	_omni(Vector3(c.x - 18.0, top + 2.5, c.z - 15.0), Color(1.0, 0.75, 0.5), 0.5, 6.0)
+	pt["arch_obs"] = Vector3(c.x + 18.0, top, c.z - 14.0)
+	_terminal(Vector3(c.x + 18.0, top, c.z - 15.2), 0.0)
+	pt["obs_look"] = Vector3(c.x, top + 2.0, c.z - 600.0)

@@ -1,0 +1,292 @@
+extends RefCounted
+## Builds props out of simple solids into one mesh, so a whole workshop, stall or crane costs one draw.
+## Every vertex carries its own paint: colour in COLOR, and roughness, metalness, glow and behaviour in CUSTOM0.
+## relay_prop.gdshader reads them. UV is metres from the middle of a face and UV2 its half size, which is
+## what the shader uses to wear the edges.
+## Moving kinds take their numbers from 'pivot': the axle of a spinning part, or how far and how long for a
+## sliding one (DOOR slides by pivot.x as its train tells it to). TROLLEY, HOOK and LOAD run one crane cycle together: across by pivot.x, down by pivot.y.
+enum {PLAIN, LAMP, BLINK, SCREEN, WELD, CHASE, GLASS, SPIN_Y, SPIN_Z, SPIN_X, SWAY, PULSE, GOODS, ART, TINT, WINDOWS, SWING, TROLLEY, HOOK, LOAD, SLIDE_X, SLIDE_Y, SLIDE_Z, ARM, WATER, LEG_A, LEG_B, ARM_A, ARM_B, DOOR, PANE}
+const GLOW_MAX := 12.0
+const KINDS := 32.0
+var at := Transform3D.IDENTITY           # placed in front of everything that follows
+var pivot := Vector2.INF                 # for the spinning kinds: where the axle is, in the finished mesh
+var _pos := PackedVector3Array()
+var _nor := PackedVector3Array()
+var _uv := PackedVector2Array()
+var _uv2 := PackedVector2Array()
+var _col := PackedColorArray()
+var _pay := PackedByteArray()
+var _idx := PackedInt32Array()
+var _c := Color.WHITE
+var _p := PackedByteArray([128,0,0,0])
+
+## Paint for what follows. Colour as you would pick it on screen; glow in emission units.
+func paint(colour: Color, rough := .5, metal := 0., glow := 0., kind := PLAIN):
+	if glow>0. and kind==PLAIN: kind = LAMP
+	_c = colour
+	_p = PackedByteArray([int(clampf(rough,0,1)*255.),int(clampf(metal,0,1)*255.),int(clampf(glow/GLOW_MAX,0,1)*255.),int(float(kind)/KINDS*255.+.5)])
+
+## A crane's rope: its top runs with the trolley and its foot with the hook.
+func rope(a: Vector3, b: Vector3, r: float, top := TROLLEY, foot := HOOK):
+	var k := _pos.size()
+	for j in 5:
+		var q := TAU*j/4
+		var n := Vector3(cos(q),0,sin(q))
+		_p[3] = int(float(top)/KINDS*255.+.5)
+		_v(a+n*r,n,Vector2.ZERO,Vector2(1e3,1e3))
+		_p[3] = int(float(foot)/KINDS*255.+.5)
+		_v(b+n*r,n,Vector2.ZERO,Vector2(1e3,1e3))
+	for j in 4:
+		var i := k+j*2
+		_idx.append_array(PackedInt32Array([i,i+1,i+2,i+2,i+1,i+3]))
+
+func _v(p: Vector3, n: Vector3, uv: Vector2, uv2: Vector2):
+	_pos.append(at*p)
+	_nor.append((at.basis*n).normalized())
+	_uv.append(uv)
+	_uv2.append(uv2 if pivot==Vector2.INF else pivot)
+	_col.append(_c)
+	_pay.append_array(_p)
+
+const FACES := [[Vector3(0,0,1),Vector3(1,0,0),Vector3(0,1,0)],[Vector3(0,0,-1),Vector3(-1,0,0),Vector3(0,1,0)],[Vector3(1,0,0),Vector3(0,0,-1),Vector3(0,1,0)],
+	[Vector3(-1,0,0),Vector3(0,0,1),Vector3(0,1,0)],[Vector3(0,1,0),Vector3(1,0,0),Vector3(0,0,-1)],[Vector3(0,-1,0),Vector3(1,0,0),Vector3(0,0,1)]]
+
+func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
+	var h := size*.5
+	for f in FACES:
+		var n: Vector3 = f[0]
+		var u: Vector3 = f[1]
+		var w: Vector3 = f[2]
+		var hu := absf(u.dot(h))
+		var hw := absf(w.dot(h))
+		var hn := absf(n.dot(h))
+		var k := _pos.size()
+		for c in [[-1.,-1.],[1.,-1.],[-1.,1.],[1.,1.]]:
+			_v(centre+turn*(n*hn+u*hu*c[0]+w*hw*c[1]),turn*n,Vector2(hu*c[0],hw*c[1]),Vector2(hu,hw))
+		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+
+## Milled casing. Keep the outer span, pivot and paint of box(). Six flats,
+## twelve tangent strips and eight corner cuts. Only used on close fittings.
+func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
+	var h:=size*.5
+	var r:=minf(radius,minf(h.x,minf(h.y,h.z))*.42)
+	if r<.0005:
+		box(centre,size,turn)
+		return
+	var span:=h-Vector3.ONE*r
+	for f in FACES:
+		var n:Vector3=f[0]
+		var u:Vector3=f[1]
+		var v:Vector3=f[2]
+		var limits:=Vector2(absf(span.dot(u)),absf(span.dot(v)))
+		var k:=_pos.size()
+		for sign2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
+			var uv:Vector2=limits*sign2
+			_v(centre+turn*(n*h+u*uv.x+v*uv.y),turn*n,uv,limits)
+		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	# u cross v is the tangent. The UVs on the cut are separate from
+	# the flats so no derivatives cross a texture seam.
+	for pair in [[Vector3.RIGHT,Vector3.UP],[Vector3.UP,Vector3.BACK],[Vector3.BACK,Vector3.RIGHT]]:
+		for i in [-1.,1.]:
+			for j in [-1.,1.]:
+				var u:Vector3=pair[0]*i
+				var v:Vector3=pair[1]*j
+				var t:=u.cross(v)
+				var w:=absf(span.dot(t))
+				var mid:=(u+v)*span
+				var k:=_pos.size()
+				for side in [-1.,1.]:
+					for axis in [u,v]:
+						var n:Vector3=(axis+.53*(u+v)).normalized()
+						var uv:=Vector2((.707 if axis==v else -.707)*r,side*w)
+						_v(centre+turn*(mid+t*w*side+axis*r),turn*n,uv,Vector2(999.,999.))
+				_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	for x in [-1.,1.]:
+		for y in [-1.,1.]:
+			for z in [-1.,1.]:
+				var d:=Vector3(x,y,z)
+				var k:=_pos.size()
+				for axis in [Vector3(x,0,0),Vector3(0,y,0),Vector3(0,0,z)]:
+					_v(centre+turn*(d*span+axis*r),turn*d.normalized(),Vector2(axis.x,axis.y)*r,Vector2(999.,999.))
+				_idx.append_array(PackedInt32Array([k,k+2,k+1] if x*y*z>0. else [k,k+1,k+2]))
+
+## A flat panel facing +z of 'turn'. uv covers a cell of an art sheet when cells is set.
+func panel(centre: Vector3, size: Vector2, turn := Basis.IDENTITY, cell := -1, cells := Vector2.ONE):
+	var k := _pos.size()
+	for c in [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]]:
+		var uv := Vector2(c[0]*size.x,c[1]*size.y)
+		if cell>=0: uv = (Vector2(cell%int(cells.x),cell/int(cells.x))+Vector2(.5+c[0],.5-c[1]))/cells
+		_v(centre+turn*Vector3(c[0]*size.x,c[1]*size.y,0),turn.z,uv,size*.5)
+	_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+
+func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true):
+	if r1<0.: r1 = r0
+	var d := (b-a).normalized()
+	var s := d.cross(Vector3.UP if absf(d.y)<.95 else Vector3.RIGHT).normalized()
+	var t := d.cross(s)
+	var long := a.distance_to(b)
+	var k := _pos.size()
+	for j in segs+1:
+		var q := TAU*j/segs
+		var n := s*cos(q)+t*sin(q)
+		_v(a+n*r0,n,Vector2(q*r0,-long*.5),Vector2(1e3,long*.5))
+		_v(b+n*r1,n,Vector2(q*r0,long*.5),Vector2(1e3,long*.5))
+	for j in segs:
+		var i := k+j*2
+		_idx.append_array(PackedInt32Array([i,i+1,i+2,i+2,i+1,i+3]))
+	if not caps: return
+	for e in [[a,-d,r0],[b,d,r1]]:
+		if e[2]<.004: continue
+		k = _pos.size()
+		_v(e[0],e[1],Vector2.ZERO,Vector2(e[2],e[2]))
+		for j in segs+1:
+			var q := TAU*j/segs
+			_v(e[0]+(s*cos(q)+t*sin(q))*e[2],e[1],Vector2(cos(q),sin(q))*e[2],Vector2(e[2],e[2])*1.01)
+		for j in segs:
+			if e[1]==d: _idx.append_array(PackedInt32Array([k,k+2+j,k+1+j]))
+			else: _idx.append_array(PackedInt32Array([k,k+1+j,k+2+j]))
+
+func pipe(path: Array, r: float, segs := 8):
+	for i in path.size()-1:
+		rod(path[i],path[i+1],r,r,segs,false)
+		if i>0: ball(path[i],Vector3.ONE*r*1.02,segs,4)
+	ball(path[0],Vector3.ONE*r,segs,4)
+	ball(path[-1],Vector3.ONE*r,segs,4)
+
+func ball(centre: Vector3, r: Vector3, segs := 14, rings := 8, turn := Basis.IDENTITY):
+	var k := _pos.size()
+	for i in rings+1:
+		var b := PI*i/rings
+		for j in segs+1:
+			var a := TAU*j/segs
+			var d := Vector3(sin(b)*cos(a),cos(b),sin(b)*sin(a))
+			_v(centre+turn*(d*r),turn*(d/r).normalized(),Vector2(a*maxf(r.x,r.z),(b-PI*.5)*r.y),Vector2(1e3,1e3))
+	for i in rings:
+		for j in segs:
+			var q := k+i*(segs+1)+j
+			_idx.append_array(PackedInt32Array([q,q+segs+1,q+1,q+1,q+segs+1,q+segs+2]))
+
+func ring(centre: Vector3, axis: Vector3, big: float, small: float, segs := 28, section := 8, from := 0., to := TAU):
+	var s := axis.cross(Vector3.UP if absf(axis.y)<.95 else Vector3.RIGHT).normalized()
+	var t := axis.cross(s).normalized()
+	var k := _pos.size()
+	for i in segs+1:
+		var a := lerpf(from,to,float(i)/segs)
+		var d := s*cos(a)+t*sin(a)
+		for j in section+1:
+			var b := TAU*j/section
+			var n := d*cos(b)+axis.normalized()*sin(b)
+			_v(centre+d*big+n*small,n,Vector2(a*big,b*small),Vector2(1e3,1e3))
+	for i in segs:
+		for j in section:
+			var q := k+i*(section+1)+j
+			_idx.append_array(PackedInt32Array([q,q+1,q+section+1,q+1,q+section+2,q+section+1]))
+
+## A turned form: points are (radius, height). 'inside' paints the inner face instead, for bowls and dishes.
+func turned(centre: Vector3, profile: Array, segs := 24, turn := Basis.IDENTITY, inside := false):
+	if profile[0].y>profile[-1].y:
+		profile = profile.duplicate()
+		profile.reverse()
+	var n := profile.size()
+	var k := _pos.size()
+	for i in n:
+		var d: Vector2 = profile[mini(i+1,n-1)]-profile[maxi(i-1,0)]
+		var q := Vector2(d.y,-d.x).normalized()*(-1. if inside else 1.)
+		for j in segs+1:
+			var a := TAU*j/segs
+			var c := Vector3(cos(a),0,sin(a))
+			_v(centre+turn*(c*profile[i].x+Vector3.UP*profile[i].y),turn*(c*q.x+Vector3.UP*q.y),Vector2(a*maxf(.2,profile[i].x),profile[i].y),Vector2(1e3,1e3))
+	for i in n-1:
+		for j in segs:
+			var q := k+i*(segs+1)+j
+			_idx.append_array(PackedInt32Array([q,q+segs+1,q+1,q+1,q+segs+1,q+segs+2] if inside else [q,q+1,q+segs+1,q+1,q+segs+2,q+segs+1]))
+
+## A lattice girder from a to b: four chords and a zigzag on each side.
+func truss(a: Vector3, b: Vector3, wide: float, deep: float, r: float, bays := 0, up := Vector3.UP):
+	var d := (b-a).normalized()
+	var s := d.cross(up).normalized()
+	var t := s.cross(d).normalized()
+	var long := a.distance_to(b)
+	if bays<1: bays = maxi(1,int(round(long/maxf(wide,deep))))
+	var c := [s*wide*.5+t*deep*.5,-s*wide*.5+t*deep*.5,-s*wide*.5-t*deep*.5,s*wide*.5-t*deep*.5]
+	for q in c: rod(a+q,b+q,r,r,6,false)
+	for i in bays+1:
+		var p := a+d*long*i/bays
+		for j in 4: rod(p+c[j],p+c[(j+1)%4],r*.6,r*.6,5,false)
+		if i==bays: break
+		var e := p+d*long/bays
+		for j in 4: rod(p+c[j],e+c[(j+1)%4],r*.6,r*.6,5,false) if (i+j)%2 else rod(p+c[(j+1)%4],e+c[j],r*.6,r*.6,5,false)
+
+func empty() -> bool: return _pos.is_empty()
+
+## The finished mesh. Anything of more than a couple of thousand triangles also carries simpler versions of
+## itself (level of detail), which the renderer swaps in once the difference is under half a pixel.
+func mesh() -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _pos
+	arrays[Mesh.ARRAY_NORMAL] = _nor
+	arrays[Mesh.ARRAY_TEX_UV] = _uv
+	arrays[Mesh.ARRAY_TEX_UV2] = _uv2
+	arrays[Mesh.ARRAY_COLOR] = _col
+	arrays[Mesh.ARRAY_CUSTOM0] = _pay
+	arrays[Mesh.ARRAY_INDEX] = _idx
+	var form := Mesh.ARRAY_CUSTOM_RGBA8_UNORM<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if _idx.size()>6000:
+		var im := ImporterMesh.new()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},null,"",form)
+		im.generate_lods(55.,-1.,[])
+		return im.get_mesh()
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},form)
+	return m
+
+## Put the finished mesh in the scene. 'range_end' hides it beyond that distance.
+func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadows := false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = title
+	mi.mesh = mesh()
+	mi.material_override = mat
+	_common(mi,range_end,shadows)
+	parent.add_child(mi)
+	return mi
+
+## Many copies of one mesh. They are split into blocks along the ring, because the engine culls and fades a
+## MultiMesh as a whole: without blocks a bench 600 m away would keep every other bench in the scene.
+static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0.) -> MultiMeshInstance3D:
+	if cell<=0.: cell = clampf(range_end*.55,70.,1500.) if range_end>0. else 1500.
+	var blocks := {}
+	for i in spots.size():
+		var o: Vector3 = spots[i].origin
+		var key := Vector3i((o/cell).round())
+		if not blocks.has(key): blocks[key] = []
+		blocks[key].append(i)
+	var last: MultiMeshInstance3D
+	for key in blocks:
+		var list: Array = blocks[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = not custom.is_empty()
+		mm.mesh = m
+		mm.instance_count = list.size()
+		for j in list.size():
+			mm.set_instance_transform(j,spots[list[j]])
+			if not custom.is_empty(): mm.set_instance_custom_data(j,custom[list[j]])
+		last = MultiMeshInstance3D.new()
+		last.name = title if blocks.size()==1 else "%s_%d_%d" % [title,key.x,key.y]
+		last.multimesh = mm
+		last.material_override = mat
+		last.extra_cull_margin = margin
+		# Repeated architectural details and foliage can switch before the
+		# subpixel threshold used on isolated close models.
+		if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
+		_common(last,range_end,shadows)
+		parent.add_child(last)
+	return last
+
+static func _common(mi: GeometryInstance3D, range_end: float, shadows: bool):
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if range_end>0.:
+		mi.visibility_range_end = range_end
+		mi.visibility_range_end_margin = range_end*.08
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED

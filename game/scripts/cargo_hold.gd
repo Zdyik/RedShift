@@ -1,0 +1,631 @@
+extends Node
+## One hold per chapter session. World keys use the original unit / floor /
+## shelf, so unloading an interior never resets or duplicates its contents.
+const C=preload("res://scripts/cargo_list.gd")
+const Models=preload("res://scripts/cargo_models.gd")
+const Screen=preload("res://scripts/cargo_screen.gd")
+const X:=Vector3.RIGHT
+const Y:=Vector3.UP
+const Z:=Vector3.BACK
+var models:=Models.new()
+var material:Material
+var sh
+var ch
+var game
+var p:PlayerTP
+var station:Node3D
+var vessel:Node3D
+var stock:=C.START.duplicate()
+var consumed:={}
+var groups:={}
+var next_drop:=0
+var hand:=-1
+var held:MeshInstance3D
+var lamp:SpotLight3D
+var enabled:={}
+var boost:=0.
+var vendor:=false
+var menu
+var hud:Control
+var nearby:=[]
+var marks:=[]
+var target:={}
+var locked:=""
+var cycle:=0.
+var sample:=0.
+var banner:=""
+var fade:=0.
+var pending:=-1
+var pickup:=""
+var grasp:=false
+var delay:=0.
+var starting:=true
+var combat
+
+func build(shore):
+	sh=shore
+	ch=sh.ch
+	game=ch.game
+	station=ch.station
+	vessel=ch.vessel
+	material=Mats.sm("cargo_finish")
+	process_mode=Node.PROCESS_MODE_PAUSABLE
+	# Stock staged by scene builders (bar, stalls, gardens and ship).
+	for node in get_tree().get_nodes_in_group("cargo_stock"):
+		if ch.is_ancestor_of(node):
+			mount(node,str(ch.get_path_to(node)),node.get_meta("cargo_stock"),node.get_meta("checkout",Vector3.INF))
+	# Deck bags and repair gear beside the bridge, well outside the centre aisle.
+	mount(vessel,"bridge",[
+		[C.BOX,Vector3(2.48,4.017,-28.52),-.23],[C.TOOL,Vector3(2.59,4.024,-29.04),.49],
+		[C.COIL,Vector3(2.04,4.027,-28.8)],[C.LENS,Vector3(2.15,4.028,-29.15),.25],
+		[C.CAMERA,Vector3(-2.46,4.02,-28.1),-.38],[C.LOG,Vector3(-2.3,4.02,-28.49)],
+		[C.TABLET,Vector3(-2.77,4.02,-28.13)],[C.CIRCUIT,Vector3(2.46,4.02,-29.34)],
+		[C.ORBIT,Vector3(-2.71,4.02,-28.49),.28],[C.ROTOR,Vector3(2.04,4.02,-29.54)],
+		[C.WATER,Vector3(-2.12,4.02,-28.12)],[C.SCOPE,Vector3(-2.58,4.02,-28.8),-.7]])
+	for box in get_tree().get_nodes_in_group("recovery"):
+		if not ch.is_ancestor_of(box):continue
+		var key:=str(ch.get_path_to(box))
+		var pt:=Vector3(0,.31,.51)
+		var slot:={"group":key,"token":key,"host":box,"id":C.BOX,"pt":pt,"locker":true}
+		groups[key]={"node":box,"slots":[slot],"centre":pt,"radius":1.,"trade":Vector3.INF,"ship":false}
+	var layer:=CanvasLayer.new()
+	layer.layer=10
+	add_child(layer)
+	hud=Control.new()
+	hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	layer.add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.draw.connect(_draw)
+	combat=preload("res://scripts/crew_combat.gd").new()
+	add_child(combat)
+	combat.setup(self)
+
+func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
+	var kinds:={}
+	var slots:=[]
+	var center:=Vector3.ZERO
+	var radius:=0.
+	var ship:bool=host==vessel or vessel.is_ancestor_of(host)
+	for j in rows.size():
+		var row:Array=rows[j]
+		var id:int=row[0]
+		var token:=key+"#"+str(j)
+		if consumed.has(token):continue
+		var tr:=Transform3D(Basis(Y,float(row[2]) if row.size()>2 else 0.),row[1])
+		var pos:Vector3=tr*models.get_mesh(id).get_aabb().get_center()
+		if not kinds.has(id):kinds[id]=[]
+		var slot:={"group":key,"token":token,"id":id,"tr":tr,"pt":pos,"index":kinds[id].size(),"host":host}
+		if id==C.BOX:
+			var bounds:=models.get_mesh(id).get_aabb()
+			var body:=Kit.col_box(host,bounds.size,tr*bounds.get_center(),tr.basis.get_euler()*180./PI)
+			slot.solid=body
+			body.set_meta("loose_case",true)
+		kinds[id].append(slot)
+		slots.append(slot)
+		center+=pos
+	center/=maxi(slots.size(),1)
+	for id in kinds:
+		var batch:MultiMesh=MultiMesh.new()
+		batch.transform_format=MultiMesh.TRANSFORM_3D
+		batch.mesh=models.get_mesh(id)
+		batch.instance_count=kinds[id].size()
+		for slot in kinds[id]:
+			batch.set_instance_transform(slot.index,slot.tr)
+			slot.mm=batch
+			radius=maxf(radius,center.distance_to(slot.pt))
+		var instances:=MultiMeshInstance3D.new()
+		instances.name="Loose_"+C.code(id)
+		instances.multimesh=batch
+		instances.material_override=material
+		instances.visibility_range_end=32.
+		instances.layers=4 if ship else 1
+		instances.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		host.add_child(instances)
+	groups[key]={"node":host,"slots":slots,"centre":center,"radius":radius,"trade":trade,"ship":ship}
+
+func unmount(key:String):
+	groups.erase(key)
+	if target.get("group","")==key:target={}
+	sample=0.
+
+func weight()->int:
+	var total:=0
+	for id in stock:total+=C.weight(id)*int(stock[id])
+	return total
+
+func limit()->int:return C.LIMIT+(10000 if enabled.has(C.HARNESS) else 0)
+func can_release(id:int)->bool:
+	return id!=C.HARNESS or stock.get(id,0)>1 or weight()-C.weight(id)<=C.LIMIT
+
+func can_fit(id:int)->bool:return weight()+C.weight(id)<=limit()
+
+func awake()->bool:
+	return is_instance_valid(p) and p==ch.pl and p.control and not p.passenger and p.mantle_t<0. and not ch.busy and not ch.finished and not game.hud.dialogue_active() and game.hud.mode=="tp" and not sh.lift_busy and sh.carry==null and not game.transitioning and not game.paused and not game.chart and not game.directory
+
+func _aboard()->bool:
+	if not is_instance_valid(p):return false
+	var v:=vessel.to_local(p.global_position)
+	return absf(v.x)<5.6 and v.y>-.6 and v.y<12. and v.z> -32. and v.z<41.
+
+func handle(event:InputEvent)->bool:
+	if menu!=null:
+		menu.handle(event)
+		return true
+	if awake() and not game.ui_mouse and delay<=0. and combat.handle(event):return true
+	if not event is InputEventKey or not event.pressed or event.echo:return false
+	if not awake() or game.ui_mouse or delay>0.:return false
+	match event.keycode:
+		KEY_K:
+			_refresh()
+			_open()
+			menu._act("tab7")
+		KEY_I:
+			_refresh()
+			_open()
+		KEY_C:
+			_refresh()
+			if hand>=0 or target.is_empty() or target.has("locker"):return false
+			_open()
+			menu.inspect_nearby()
+		KEY_E:
+			if hand>=0:hold(-1)
+			else:_collect(false)
+		KEY_Q:
+			if hand>=0:hold(-1)
+			else:_collect(true)
+		KEY_X:
+			_refresh()
+			if nearby.size()>1:
+				var index:=0
+				for j in nearby.size():
+					if nearby[j].token==target.get("token",""):index=j+1
+				target=nearby[index%nearby.size()]
+				locked=target.token
+				cycle=2.65
+		KEY_G:
+			if hand>=0:pending=hand
+			else:return false
+		KEY_Z:
+			if stock.has(C.SCAN):notify(activate(C.SCAN))
+			else:return false
+		_:return false
+	return true
+
+func _open():
+	game.sfx.play("bag",-5.)
+	var layer:=CanvasLayer.new()
+	layer.layer=26
+	layer.process_mode=Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	menu=Screen.new()
+	menu.bag=self
+	layer.add_child(menu)
+	get_tree().paused=true
+	game.hud.hide()
+	game.set_ui_mouse(true)
+	game.take_mouse()
+	hud.hide()
+	menu.closed.connect(func():
+		game.sfx.play("lock",-7.)
+		menu=null
+		combat.wait_release=true
+		layer.queue_free()
+		game.set_ui_mouse(false)
+		game.take_mouse()
+		game.hud.show()
+		get_tree().paused=false
+		delay=.14
+		sample=0.)
+
+func _process(dt:float):
+	delay=maxf(delay-dt,0.)
+	if not is_instance_valid(p) or p!=ch.pl:
+		p=ch.pl
+		held=null
+		lamp=null
+		if p:
+			_make_light()
+			_show_hand()
+	var free:=awake()
+	hud.visible=free
+	if is_instance_valid(p):p.actor.cargo_grip=(2 if hand in [C.BOX,C.PILLOW] else 1) if free and hand>=0 else 0
+	if is_instance_valid(held):
+		held.visible=free
+		if free:
+			var wrist:Vector3=p.actor.prop_r.global_position
+			var wide:=p.actor.cargo_grip==2
+			if wide:wrist=(wrist+p.actor.J.wr_l.global_position)*.5
+			var forward:Vector3=-p.actor.global_basis.z
+			var bounds:=held.mesh.get_aabb()
+			var at:Vector3=wrist+forward*.036+p.global_basis.y*.019
+			held.position=p.actor.to_local(at)-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+			# Retract when a bulkhead would intersect the freight.
+			var reach:=.5*bounds.size.z
+			if not _clear(at+forward*reach):
+				held.visible=false
+	if is_instance_valid(lamp):lamp.visible=free and enabled.has(C.LAMP)
+	if not free:
+		pending=-1
+		pickup=""
+		target={}
+		sample=0.
+		return
+	if starting:
+		starting=false
+		notify("I   Backpack      /      K   Arsenal      /      Z   Survey      /      E   Collect",6.)
+	boost=maxf(0.,boost-dt)
+	p.cargo_pace=1.+(.12 if enabled.has(C.DRIVE) else 0.)+(.08 if boost>0. else 0.)
+	if pickup!="":
+		locked=pickup
+		cycle=2.65
+		_collect(grasp,pickup)
+		pickup=""
+	if pending>=0:
+		_place(pending)
+		pending=-1
+	cycle-=dt
+	fade=maxf(0.,fade-dt)
+	sample-=dt
+	if sample<=0.:_refresh()
+	hud.queue_redraw()
+
+func _clear(v:Vector3,own:StaticBody3D=null)->bool:
+	var head:=p.global_position+p.global_basis.y*1.47
+	# Stop just short of the prop. A wall, shelf back or shut door
+	# between the captain and the object must still block the pickup.
+	var ray:=PhysicsRayQueryParameters3D.create(head,v.move_toward(head,.025),1,[p.get_rid()])
+	var hit:=p.get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.is_empty() or (own!=null and hit.collider==own)
+
+func _inside_drawer(slot:Dictionary)->bool:
+	# The shallow backing collider stays on the freight crate.
+	# Only the open face gives access, with the same obstruction test.
+	if not slot.host.has_meta("drawer") or slot.has("locker"):return false
+	var front:Vector3=slot.host.to_local(p.global_position)
+	if front.z<.42:return false
+	return _clear(slot.host.to_global(Vector3(slot.pt.x,slot.pt.y,.472)))
+
+func _refresh():
+	sample=.1
+	nearby.clear()
+	marks.clear()
+	vendor=false
+	target={}
+	var scan:=enabled.has(C.SCAN)
+	var eye:=p.global_position+p.global_basis.y*1.12
+	var forward:Vector3=-p.cam.global_basis.z
+	var reach:=(14. if enabled.has(C.ARRAY) else 9.) if scan else 2.75
+	var candidates:=[]
+	for key in groups:
+		var cluster:Dictionary=groups[key]
+		var node:Node3D=cluster.node
+		if not is_instance_valid(node):continue
+		var d2:=eye.distance_squared_to(node.to_global(cluster.centre))
+		var extent:float=reach+cluster.radius+5.
+		if d2>extent*extent or not node.is_visible_in_tree():continue
+		if cluster.trade!=Vector3.INF:
+			var till:=node.to_global(cluster.trade)
+			if eye.distance_to(till)<2.88 and _clear(till):vendor=true
+		var rad:float=reach+cluster.radius
+		if d2>rad*rad:continue
+		for slot in cluster.slots:
+			var pos:=node.to_global(slot.pt)
+			var dist:=eye.distance_to(pos)
+			if dist>reach or p.cam.is_position_behind(pos):continue
+			var direction:=pos-p.cam.global_position
+			var aim:=forward.dot(direction.normalized())
+			if aim<.56 or not p.cam.is_position_in_frustum(pos):continue
+			if (pos-eye).normalized().dot(forward)<-.38 and dist>1.4:continue
+			slot.score=dist+(1.-aim)*12.
+			slot.dist=dist
+			slot.pos=pos
+			candidates.append(slot)
+	candidates.sort_custom(func(a,b):return a.score<b.score)
+	for slot in candidates:
+		if not scan and slot.dist>2.75:continue
+		if not _clear(slot.pos,slot.get("solid")) and not _inside_drawer(slot):continue
+		if slot.dist<=2.75:nearby.append(slot)
+		if scan and marks.size()<18:marks.append(slot)
+	if not nearby.is_empty():target=nearby[0]
+	if cycle>0.:
+		for slot in nearby:
+			if slot.token==locked:target=slot
+
+func _collect(wield:bool,expected:=""):
+	_refresh()
+	if expected!="" and target.get("token","")!=expected:
+		notify("Item no longer in reach")
+		return
+	if target.is_empty():
+		notify("Move closer to a loose item   /   Z  Survey")
+		return
+	if target.has("locker"):
+		_unlock(target)
+		return
+	var id:int=target.id
+	if not can_fit(id):
+		notify("Load limit reached   /   I  Manage backpack")
+		return
+	if target.has("solid"):
+		target.solid.collision_layer=0
+		target.solid.queue_free()
+	var group:Dictionary=groups[target.group]
+	if target.group.begins_with("drop/"):
+		group.node.hide()
+		group.node.queue_free()
+		groups.erase(target.group)
+	else:
+		consumed[target.token]=true
+		target.mm.set_instance_transform(target.index,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*.00001),Vector3.ZERO))
+		group.slots.erase(target)
+	stock[id]=stock.get(id,0)+1
+	if wield:hold(id)
+	else:notify("+  "+C.title(id)+"     /     %d in pack"%stock[id])
+	game.sfx.play("pickup",-6.)
+	cycle=0.
+	sample=0.
+	target={}
+
+func _unlock(slot:Dictionary):
+	if not stock.has(C.TOOL):
+		notify("Torque driver required   /   Check the bridge")
+		return
+	var box:Node3D=slot.host
+	var data:Array=box.get_meta("drawer")
+	var shutter:Node3D=data[0]
+	var rows:=[]
+	for i in 3:rows.append([data[1][i],Vector3((i-1)*.389,.036,.224)])
+	var id:String=slot.group
+	groups.erase(id)
+	target={}
+	locked=""
+	sample=0.
+	# Pull the shutter into the header. The loose parts can now be collected.
+	var tween:=box.create_tween()
+	tween.set_parallel()
+	tween.tween_property(shutter,"scale:y",.01,.36)
+	tween.tween_property(shutter,"position:y",.581,.36)
+	tween.chain().tween_callback(func():
+		shutter.hide()
+		mount(box,id,rows)
+		sample=0.)
+	game.sfx.play("equip",-6.)
+	notify("Drawer unlocked   /   E  Collect    X  Next")
+
+func _make_light():
+	lamp=SpotLight3D.new()
+	lamp.light_color=Color("cce6ff")
+	lamp.light_energy=6.
+	lamp.spot_range=14.
+	lamp.spot_angle=31.
+	lamp.light_cull_mask=5
+	lamp.light_volumetric_fog_energy=0.
+	lamp.visible=false
+	p.cam.add_child(lamp)
+	lamp.position=Vector3(.22,.07,-.15)
+
+func _show_hand():
+	if is_instance_valid(held):
+		held.hide()
+		held.queue_free()
+	held=null
+	if hand<0 or not p:return
+	var mesh:=models.get_mesh(hand)
+	held=Kit.mi(p.actor,mesh,material)
+	held.layers=4 if _aboard() else 1
+
+func hold(id:int):
+	if id>=0 and not stock.has(id):return
+	if C.is_arm(id):
+		notify(combat.equip(id))
+		return
+	if id>=0:combat.holster()
+	hand=id
+	game.sfx.play("equip" if id>=0 else "lock",-8.)
+	_show_hand()
+	notify("In hand   /   "+C.title(id) if hand>=0 else "Item stowed")
+
+func remove(id:int,n:=1):
+	stock[id]-=n
+	if stock[id]<=0:
+		stock.erase(id)
+		if C.is_arm(id) and enabled.has(id):combat.unfit(id)
+		enabled.erase(id)
+		if hand==id:hold(-1)
+
+func activate(id:int)->String:
+	if not stock.has(id):return "Missing item"
+	if C.is_arm(id):return combat.equip(id)
+	if C.group(id)==1:
+		if enabled.has(id):
+			if id==C.HARNESS and weight()>C.LIMIT:return "Reduce load to 24 kg first"
+			enabled.erase(id)
+			game.sfx.play("power",-8.)
+			return C.title(id)+" offline"
+		enabled[id]=true
+		game.sfx.play("scan" if id==C.SCAN else "equip",-7.)
+		sample=0.
+		return C.title(id)+" online"
+	if C.group(id)==2:
+		if boost>=300. and combat.hp>=100.:return "Boost already at maximum"
+		combat.restore(healing(id))
+		boost=minf(300.,boost+C.duration(id))
+		remove(id)
+		return "Sprint boost   /   %d s"%ceili(boost)
+	hold(-1 if id==hand else id)
+	return banner
+
+func healing(id:int)->float:return C.healing(id)*(1.5 if enabled.has(C.TRIAGE) else 1.)
+func offer(id:int)->int:return roundi(C.price(id)*(1.15 if enabled.has(C.BROKER) and not C.is_arm(id) else 1.))
+func cost(id:int)->int:return ceili(C.price(id)*1.4)
+
+func purchase(id:int)->String:
+	if not vendor:return "Visit a shop counter to trade"
+	if not C.group(id) in [2,3]:return "Out of stock"
+	if not can_fit(id):return "Pack is full"
+	if not sh._pay(cost(id)):return "Insufficient credits"
+	stock[id]=stock.get(id,0)+1
+	return "Purchased "+C.title(id)+"   /   -%d cr"%cost(id)
+
+func sell(id:int)->String:
+	if not vendor:return "Visit a shop counter to trade"
+	if not stock.has(id):return "Missing item"
+	if not can_release(id):return "Unload the frame first"
+	var price:=offer(id)
+	remove(id)
+	sh._earn(price)
+	game.sfx.play("trade",-6.)
+	return "Sold "+C.title(id)+"   /   +%d cr"%price
+
+func assemble(id:int)->String:
+	if not C.FORMULAE.has(id):return "No blueprint"
+	var plan:Dictionary=C.FORMULAE[id]
+	var result:=weight()+C.weight(id)
+	for item in plan:
+		if stock.get(item,0)<plan[item]:return "Need "+C.title(item)
+		result-=C.weight(item)*int(plan[item])
+	if result>limit():return "Not enough space"
+	for item in plan:remove(item,plan[item])
+	game.sfx.play("repair",-4.)
+	stock[id]=stock.get(id,0)+1
+	return "Assembled   /   "+C.title(id)
+
+func _placement(id:int)->Variant:
+	if not p.is_on_floor() or p.passenger or p.mantle_t>=0.:return null
+	var up:=p.global_basis.y
+	var forward:=(-p.cam.global_basis.z).slide(up).normalized()
+	if forward.length_squared()<.9:return null
+	var basis:=Basis(forward.cross(up),up,-forward).orthonormalized()
+	var aabb:=models.get_mesh(id).get_aabb()
+	var space:=p.get_world_3d().direct_space_state
+	var ray:=PhysicsRayQueryParameters3D.create(Vector3.ZERO,Vector3.ZERO,1,[p.get_rid()])
+	# Look down to place at your feet, forward to reach over a table.
+	var distance:=clampf(1.52+p.cam.global_basis.z.dot(-up)*.89,.78,1.78)
+	var aim:=p.global_position+forward*distance
+	if sh.ops and not _aboard():
+		var lp:=station.to_local(aim)
+		if station.service.on_track(lp):return null
+		for pad in sh.ops.PADS:
+			if lp.distance_to(pad)<4.65:return null
+		for stop in sh.lift.stops:
+			if lp.distance_to(stop)<4.2:return null
+	var height:float=-INF
+	var low:float=INF
+	var half:=aabb.size*.49
+	for k in [Vector3.ZERO,Vector3(1,0,1),Vector3(-1,0,1),Vector3(-1,0,-1),Vector3(1,0,-1)]:
+		ray.from=aim+basis*(half*k)+up*1.46
+		ray.to=ray.from-up*1.89
+		var hit:=space.intersect_ray(ray)
+		if hit.is_empty() or hit.normal.dot(up)<.975 or not hit.collider is StaticBody3D:return null
+		if hit.collider.has_meta("loose_case"):return null
+		var h:float=(hit.position-aim).dot(up)
+		height=maxf(height,h)
+		low=minf(low,h)
+	if height-low>.03:return null
+	var centre:=aim+up*(height+.009+half.y)
+	if not _clear(centre):return null
+	var q:=PhysicsShapeQueryParameters3D.new()
+	var box:=BoxShape3D.new()
+	box.size=aabb.size+Vector3(.027,0,.027)
+	q.shape=box
+	q.transform=Transform3D(basis,centre)
+	if not space.intersect_shape(q,1).is_empty():return null
+	for g in groups.values():
+		if not is_instance_valid(g.node) or centre.distance_to(g.node.to_global(g.centre))>g.radius+1.:continue
+		for other in g.slots:
+			var delta:Vector3=basis.inverse()*(centre-g.node.to_global(other.pt))
+			var span:Vector3=half+models.get_mesh(other.id).get_aabb().size*.5
+			if absf(delta.y)<span.y and Vector2(delta.x,delta.z).length()<maxf(span.x,span.z):return null
+	return Transform3D(basis,centre-basis*aabb.get_center())
+
+func _place(id:int):
+	if not stock.has(id):return
+	if not can_release(id):
+		notify("Unload the frame first")
+		return
+	var tr:Variant=_placement(id)
+	if tr==null:
+		game.sfx.play("denied",-10.)
+		notify("Find a clear, level surface   /   Item kept")
+		return
+	var holder:=Node3D.new()
+	var parent:Node3D=vessel if _aboard() else station
+	parent.add_child(holder)
+	holder.global_transform=tr
+	next_drop+=1
+	game.sfx.play("place",-5.)
+	mount(holder,"drop/"+str(next_drop),[[id,Vector3.ZERO]])
+	if id==hand:hold(-1)
+	remove(id)
+	notify("Placed   /   "+C.title(id))
+	sample=0.
+
+func notify(text:String,seconds:=2.45):
+	banner=text
+	fade=seconds
+
+func _draw():
+	var k:=minf(hud.size.y/900.,hud.size.x/1440.)
+	if k<=0. or not awake():return
+	hud.draw_set_transform(Vector2.ZERO,0.,Vector2.ONE*k)
+	var size:=hud.size/k
+	var ice:=Color("b0d6ed")
+	var red:=Color("ff4057")
+	var ink:=Color("060f1ef2")
+	for slot in marks:
+		if not is_instance_valid(slot.host) or not groups.has(slot.group) or not slot.host.is_visible_in_tree():continue
+		if target.get("token","")==slot.token:continue
+		var point:=p.cam.unproject_position(slot.host.to_global(slot.pt))/k
+		var d:=clampf(9.-slot.dist*.64,3.,7.)
+		var diamond:=PackedVector2Array([point-Vector2.DOWN*d,point+Vector2.RIGHT*d,point+Vector2.DOWN*d,point-Vector2.RIGHT*d,point-Vector2.DOWN*d])
+		hud.draw_polyline(diamond,Color("021224a1"),3.5,true)
+		hud.draw_polyline(diamond,Color(ice,.86),1.35,true)
+	var active:=hand<0 and not target.is_empty() and is_instance_valid(target.host)
+	if active or hand>=0:
+		var id:int=target.id if active else hand
+		var drawer:=active and target.has("locker")
+		var label:="Service drawer" if drawer else C.title(id)
+		var keys:="E  Take     Q  Hold     C  Inspect"+("     X  Next" if nearby.size()>1 else "")
+		var point:=Vector2(size.x-432.,size.y-285.)
+		var caption:="IN HAND     /     "+C.code(id)
+		if active:
+			var focus:=p.cam.unproject_position(target.host.to_global(target.pt))/k
+			var left:=focus.x>size.x*.61
+			point.x=clampf(focus.x+(-487. if left else 105.),50.,size.x-432.)
+			point.y=clampf(focus.y-131.,197.,size.y-315.)
+			var attach:=point+Vector2(382. if left else 0.,59.)
+			var dir:=-1. if left else 1.
+			var pipe:=PackedVector2Array([focus,Vector2(focus.x+dir*59.,attach.y),attach])
+			hud.draw_polyline(pipe,Color("0b1426bd"),3.5,true)
+			hud.draw_polyline(pipe,Color("ecf5ff"),1.45,true)
+			hud.draw_circle(focus,8.,ink)
+			hud.draw_circle(focus,5.,red)
+			hud.draw_circle(focus,11.,Color.WHITE,false,1.4,true)
+			caption=C.code(id)+"    /    %d G    /    %d CR"%[C.weight(id),offer(id)]
+			if drawer:
+				caption="RECOVERY   /   LOCKED"
+				keys="E   Unlock with torque driver" if stock.has(C.TOOL) else "Requires torque driver"
+			elif not can_fit(id):keys="Pack full      C  Inspect      I  Manage"
+		else:keys="E  Stow      G  Place      I  Backpack"
+		var end:=point+Vector2(382,111)
+		hud.draw_colored_polygon([point,point+Vector2.RIGHT*382,end-Vector2.DOWN*13,end-Vector2.RIGHT*13,point+Vector2.DOWN*111],ink)
+		hud.draw_rect(Rect2(point,Vector2(4,73)),red)
+		hud.draw_string(Ui.mono,point+Vector2(19,24),caption,0,351,14,ice)
+		hud.draw_string(Ui.head,point+Vector2(18,57),label.to_upper(),0,350,25,Color.WHITE)
+		hud.draw_line(point+Vector2(18,71),point+Vector2(360,71),Color("345371"))
+		hud.draw_string(Ui.body_m,point+Vector2(19,98),keys,0,351,18,Color("e3eef6"))
+	var info:="I   PACK    %05.2f kg"%(weight()*.001)
+	if combat.weapon<0:info+="    K   ARSENAL"
+	if boost>0.:info+="    +%ds"%ceili(boost)
+	if enabled.has(C.SCAN):info+="    SCAN 14M" if enabled.has(C.ARRAY) else "    SCAN 9M"
+	if vendor:info+="    TRADE"
+	var w:=Ui.mono.get_string_size(info,0,-1,14).x
+	var at:=Vector2(size.x-75.-w,size.y-115.)
+	if combat.weapon<0:
+		hud.draw_rect(Rect2(at,Vector2(w+30,32)),Color("07121ecf"))
+		hud.draw_string(Ui.mono,at+Vector2(15,22),info,0,-1,14,ice)
+	if fade>0.:
+		var tw:=Ui.body_m.get_string_size(banner,0,-1,20).x
+		var q:=Vector2((size.x-tw)*.5,155.)
+		hud.draw_rect(Rect2(q-Vector2(16,25),Vector2(tw+32,36)),Color(.02,.05,.08,.88*minf(fade*3.,1.)))
+		hud.draw_string(Ui.body_m,q,banner,0,-1,20,Color(ice,minf(fade*3.,1.)))

@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.bin binary
+*.dll binary
+*.glb binary
+*.hdr binary
+*.jpg binary
+*.ogg binary
+*.png binary
+*.res binary
+*.so binary
+*.ttf binary
+*.wav binary
+*.woff2 binary
