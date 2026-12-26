@@ -22,7 +22,33 @@ static func blade(f:F,c:Color,base:Vector3,tip:Vector3,span:Vector3,bend:Vector3
 			f._v(points[j],n if s==0 else -n,Vector2.ZERO,Vector2.ONE)
 		for j in 12:f._idx.append(k+5*s+faces[j if s==0 else 11-j])
 
-static func tuft(f:F,at:Vector3,size:float,kind:=0,number:=18):
+# Indoor broadleaf. The rib, curl and rolled edges follow a continuous
+# arch. A normalized UV chart keeps the veins attached as leaves bend.
+static func _frond(f:F,c:Color,start:Vector3,end:Vector3,span:Vector3,rise:float):
+	var branch:=end-start
+	var side:=span.normalized()
+	for face in [1,-1]:
+		var root:=f._pos.size()
+		for row in 7:
+			var t:=row/6.
+			var along:=branch+Y*(rise*PI*cos(t*PI))
+			var n:=along.cross(side).normalized()
+			var mid:=start+branch*t+Y*rise*sin(t*PI)
+			var width:=.022+.98*pow(maxf(0.,sin(t*PI)),.69)*(1.12-.27*t)
+			for lane in [-1,0,1]:
+				var rib:=1.-absf(lane)
+				var p:Vector3=mid+span*width*lane+n*width*span.length()*(rib*.21-.15)
+				var normal:Vector3=(n+side*(lane*.31+.16*sin(5.*t))).normalized()*face
+				var tint:=c.lightened(.039*rib).darkened(.31*(1.-t)+(.095 if face<0 else 0.))
+				f.paint(tint,.48,.01,0.,31)
+				f._v(p,normal,Vector2(lane,t),Vector2(1.,1.))
+		for row in 6:
+			for lane in 2:
+				var i:=root+row*3+lane
+				if face>0:f._idx.append_array(PackedInt32Array([i,i+1,i+3,i+3,i+1,i+4]))
+				else:f._idx.append_array(PackedInt32Array([i,i+3,i+1,i+3,i+4,i+1]))
+
+static func tuft(f:F,at:Vector3,size:float,kind:=0,number:=18,curved:=false):
 	var hue:Color=[Color("447145"),Color("366759"),Color("748552"),Color("366057")][kind%4]
 	for j in number:
 		var v:=Vector3(cos(2.4*j),0,sin(2.4*j))
@@ -32,6 +58,10 @@ static func tuft(f:F,at:Vector3,size:float,kind:=0,number:=18):
 		var start:=root.lerp(end,.23)
 		f.paint(hue.darkened(.19))
 		f.rod(root,start,size*.01,size*.006,4,false)
+		if curved:
+			var c:=hue.lerp(Color("9eae51"),.41*(1.-t)).darkened(.103*(j%3))
+			_frond(f,c,start,end,Y.cross(v)*size*(.049+.013*(j%3)),size*(.072+t*.168))
+			continue
 		blade(f,hue.lightened(.14*(j%4)/3.),start,end,Y.cross(v)*size*(.051+.016*(j%3)),Y*size*(.07+t*.16))
 		if j%4==1:
 			f.paint(hue.lightened(.23))
@@ -39,13 +69,36 @@ static func tuft(f:F,at:Vector3,size:float,kind:=0,number:=18):
 
 static func pot(f:F,at:Vector3,h:float,kind:int):
 	var clay:Color=[Color("657466"),Color("c3d3c9"),Color("9b5440"),Color("495469")][kind%4]
-	f.paint(clay,.41,.12)
-	f.turned(at,[Vector2(.12,0)*h,Vector2(.134,.012)*h,Vector2(.169,.286)*h,Vector2(.165,.311)*h],20)
+	f.paint(clay.darkened(.23),.67)
+	f.turned(at,[Vector2(.12,0)*h,Vector2(.133,.009)*h,Vector2(.135,.031)*h,Vector2(.134,.04)*h],36)
+	# Slip-dipped stoneware. A narrow unglazed foot, wheel rings and a
+	# rolled lip give the light distinct edges at a seated viewing height.
+	f.paint(clay,.38)
+	var profile:=[Vector2(.134,.04)*h,Vector2(.141,.044)*h]
+	for band in 18:
+		var t:=float(band)/18.
+		var r:=.141+.028*t
+		var y:=.045+.246*t
+		profile.append(Vector2(r,y)*h)
+		profile.append(Vector2(r+.0021,y+.004)*h)
+		profile.append(Vector2(r+.0023,y+.010)*h)
+	profile.append_array([Vector2(.169,.291)*h,Vector2(.166,.302)*h,Vector2(.165,.311)*h])
+	f.turned(at,profile,32)
 	f.paint(GOLD,.31,.64)
-	for q in [.04,.294]:f.ring(at+Y*h*q,Y,h*(.134+.12*q),.005*h,20,4)
+	for q in [.04,.294]:f.ring(at+Y*h*q,Y,h*(.134+.12*q),.003*h,32,6)
 	f.paint(Color("352e28"))
 	f.rod(at+Y*h*.269,at+Y*h*.308,h*.16,-1.,16)
-	tuft(f,at+Y*h*.304,h*.68,kind)
+	# Glazed lip, narrow foot and mineral grains on the compost.
+	f.paint(clay.lightened(.08),.27,.08)
+	f.ring(at+Y*h*.31,Y,h*.165,.007*h,24,6)
+	f.paint(clay.darkened(.33),.47)
+	f.rod(at,at+Y*.016*h,h*.121,h*.133,20)
+	for i in 14:
+		var a:=float(i)*2.39996
+		var q:=Vector3(cos(a),0,sin(a))*(.061+.006*i)+Y*.308
+		f.paint(Color("574839").lightened(.067*(i%4)),.88)
+		f.ball(at+q*h,Vector3(.015,.006,.011)*h,5,3)
+	tuft(f,at+Y*h*.304,h*.68,kind,18,true)
 
 static func tree(f:F,deck:int):
 	# Banded palm, dry umbrella tree and layered spruce.

@@ -47,6 +47,7 @@ func routes():
 	Input.action_press("jump")
 	await create_timer(.77).timeout
 	Input.action_release("jump")
+	print("INSTRUMENT ",v.position," velocity=",v.velocity," display=",roads.cabin_rig.display.get_shader_parameter("speed")," inside=",roads.interior," air=",v.air)
 	check(roads.cabin_rig.display.get_shader_parameter("speed")>1.,"Live instrument speed")
 	Input.action_press("aim")
 	await create_timer(.78).timeout

@@ -4,6 +4,7 @@ extends RefCounted
 const F=preload("res://scripts/relay_forge.gd")
 const C=preload("res://scripts/cargo_list.gd")
 const Plants=preload("res://scripts/relay_botany.gd")
+const Furniture=preload("res://scripts/relay_furniture.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -30,7 +31,8 @@ var light:Color
 var rng:=RandomNumberGenerator.new()
 
 func box(c:Color,p:Vector3,size:Vector3,finish:=25,turn:=Basis.IDENTITY):
-	shell.paint(c,.5,.12,0.,finish)
+	var stock:=finish==32 and (c==BRASS or c==ALLOY)
+	shell.paint(c,.33 if stock else .5,.87 if stock else .12,0.,finish)
 	if finish in [23,27,32] and size[size.min_axis_index()]>.037 and size[size.max_axis_index()]<3.25:
 		shell.bevel(p,size,turn,.009 if finish==23 else .014)
 	else:shell.box(p,size,turn)
@@ -120,6 +122,10 @@ func runner(rug:Vector3,width:float):
 
 func trim_walls():
 	# Accent walls terminate at the door jamb, clear of the retracting panel.
+	k.contact(Vector3(1.574,0,-5.535),Vector2(3.065,.064),.31,.6)
+	k.contact(Vector3(3.096,0,-2.94),Vector2(.071,5.235),.31,.6)
+	box(IRON,Vector3(1.574,.053,-5.495),Vector3(3.065,.094,.033),32)
+	box(IRON,Vector3(3.058,.053,-2.94),Vector3(.035,.094,5.235),32)
 	box(shade,Vector3(1.574,1.784,-5.535),Vector3(3.065,3.541,.053),25)
 	box(shade,Vector3(3.096,1.78,-2.94),Vector3(.056,3.54,5.235),25)
 	for h in [.11,3.38]:
@@ -129,8 +135,10 @@ func trim_walls():
 		var p:=Vector3(-1.02,3.513,-1.43-j*1.42)
 		f.paint(IRON)
 		f.rod(p,p+Y*.055,.147,-1.,20)
-		f.paint(light,.22,.1,1.66)
+		f.paint(light,.32,.1,.92)
 		f.rod(p-Y*.011,p,.114,-1.,18)
+		f.paint(metal,.36,.67)
+		f.ring(p-Y*.009,Y,.122,.006,24,5)
 	# The fixed reveal and cloth are outside the slide pocket.
 	for j in 5:
 		box(tone,Vector3(-5.8+j*.078,1.68,-.208),Vector3(.077,3.31,.08+.07*(j%2)),24,Basis(Y,.28))
@@ -140,8 +148,32 @@ func trim_walls():
 
 func cedar():
 	# Shoji screen, dark rails and a fan of wood rafters.
+	var cedar_wood:=Color("895233")
 	for j in 16:
-		box(MILK,Vector3(3.04,1.95,-5.01+j*.289),Vector3(.03,2.54,.275),23)
+		var pos:=Vector3(3.04,1.95,-5.01+j*.289)
+		if j<4 or j>10:
+			box(MILK,pos,Vector3(.03,2.54,.275),23)
+		else:
+			box(cedar_wood,pos+Y*1.048,Vector3(.063,.444,.275),23)
+			box(cedar_wood,pos-Y*1.156,Vector3(.063,.228,.275),23)
+	# A recessed alcove with a tokonoma shelf, hanging scroll and a
+	# single glazed vessel. Keep the display within the wall return.
+	var alcove:=Vector3(3.,1.833,-2.987)
+	for s in [-1.,1.]:
+		box(cedar_wood,alcove+Z*s*1.011,Vector3(.145,1.979,.092),23)
+		box(cedar_wood,alcove+Y*s*.957,Vector3(.17,.086,2.121),23)
+	beam(alcove+Vector3(-.055,.906,0),Vector3(.022,.016,1.922),.59)
+	var scroll:=alcove+Vector3(.006,.051,-.245)
+	box(Color("a26a3c"),scroll,Vector3(.023,1.54,.81),15)
+	shell.paint(MILK,.81,0.,0.,20)
+	shell.panel(scroll-X*.014,Vector2(.714,1.241),Basis(Y,-PI*.5),0)
+	for s in [-1.,1.]:
+		post(scroll+Vector3(0,.766*s,-.454),scroll+Vector3(0,.766*s,.454),.021,metal)
+	var vase:=alcove+Vector3(-.037,-.911,.559)
+	shell.paint(Color("588580"),.4,0.,0.,17)
+	shell.turned(vase,[Vector2(.071,0),Vector2(.118,.137),Vector2(.094,.231),
+		Vector2(.038,.296),Vector2(.035,.376),Vector2(.047,.403)],16)
+	Plants.tuft(f,vase+Y*.386,.397,2,10,true)
 	for j in 3:
 		var p:=Vector3(1.57,1.92,-5.45)+X*(j-1)*.87
 		box(pale,p,Vector3(.829,2.47,.052),24)
@@ -150,19 +182,40 @@ func cedar():
 	for j in 12:
 		box(Color("976044"),Vector3(1.59,3.48,-.58-.42*j),Vector3(3.01,.135,.113),23)
 	for j in 2:lantern(Vector3(1.04+j*1.21,2.72+j*.28,-3.22),.27-j*.067)
-	for j in 4:
-		var p:=Vector3(2.81,2.57,-1.17-j*.44)
-		post(p,p+Y*.97,.009,metal)
-		Plants.pot(f,p,.61,j)
+	for j in 3:
+		var p:=Vector3(2.786,2.42+.156*cos(j*2.1),-1.05-j*.418)
+		for s in [-1.,1.]:
+			post(p+Y*.118+Z*s*.094,Vector3(2.786,3.232,p.z),.005,metal)
+		post(Vector3(2.786,3.232,p.z),Vector3(2.786,3.538,p.z),.008,metal)
+		Plants.pot(f,p,.52+.051*j,j)
+
+# Layered paper transmits less light near the shade caps and the seams.
+# Tint the original vertices, retaining one surface for all shades.
+func paper_lantern(p:Vector3,r:float,suite:bool):
+	var paper:F=shell if suite else f
+	var start:=paper._pos.size()
+	if suite:paper.paint(light,.79,0.,0.,12)
+	else:paper.paint(light,.72,.0,.64)
+	paper.ball(p,Vector3(r,r*1.21,r),32,18)
+	for i in range(start,paper._pos.size()):
+		var d:Vector3=paper._pos[i]-p
+		var h:=d.y/(r*1.21)
+		var angle:=atan2(d.z,d.x)
+		var cap:=smoothstep(.46,.992,absf(h))
+		var seam:=pow(absf(cos(angle*4.)),16.)
+		var transmission:=.846-.187*cap-.061*seam-.09*h
+		paper._col[i]=light.lerp(Color("c08345"),.37*cap)*transmission
 
 func lantern(p:Vector3,r:float):
 	post(p,p+Y*(3.56-p.y),.012,IRON)
-	f.paint(light,.63,.02,.73)
-	f.ball(p,Vector3(r,r*1.21,r),24,13)
+	paper_lantern(p,r,false)
 	f.paint(BRASS,.38,.62)
-	for j in range(-4,5):
-		f.ring(p+Y*r*j*.241,Y,r*sqrt(1.-.04*j*j),.005,22,4)
+	for j in range(-6,7,2):
+		var angle:=j*PI/18.
+		f.ring(p+Y*r*1.21*sin(angle),Y,r*cos(angle)+.0007,.0032,32,4)
 	f.rod(p-Y*r*1.25,p-Y*r*1.16,r*.32,-1.,12)
+	f.rod(p+Y*r*1.14,p+Y*r*1.244,r*.331,r*.196,16)
+	f.rod(p+Y*(3.493-p.y),p+Y*(3.55-p.y),.046,.08,16)
 
 func tide():
 	# Glazed tile wall and a brass-rimmed current chart.
@@ -239,11 +292,19 @@ func polar():
 
 func bed():
 	var p:=Vector3(1.86,0,-4.19)
-	box(MILK,p+Y*.25,Vector3(1.9,.47,2.44),23)
+	k.contact(p,Vector2(1.788,2.284),.23,.56)
+	box(shade,p+Y*.089,Vector3(1.76,.17,2.27),32)
+	box(MILK,p+Y*.31,Vector3(1.9,.35,2.44),23)
+	box(metal,p+Y*.151,Vector3(1.902,.021,2.443),32)
 	cushion(MILK,p+Y*.54,Vector3(1.88,.23,2.38))
 	cushion(tone,p+Vector3(0,.66,.31),Vector3(1.91,.119,1.8))
 	for i in 9:box(pale,p+Vector3(0,.722,.69+i*.035),Vector3(1.81,.004,.016),24)
-	box(shade,p+Vector3(0,.64,-1.214),Vector3(1.94,1.28,.12),24)
+	box(shade,p+Vector3(0,.64,-1.243),Vector3(1.94,1.28,.062),23)
+	for j in 5:
+		var tile:=p+Vector3((j-2)*.379,.936,-1.19)
+		Furniture.pad(shell,tile,Vector3(.373,.088,.636),Basis(X,PI*.5),shade,.054)
+		shell.paint(metal,.41,.68,0.,32)
+		shell.rod(tile+Z*.043,tile+Z*.049,.014,.011,10)
 	k.collider(p+Y*.356,Vector3(1.91,.712,2.44))
 	k.collider(p+Vector3(0,.64,-1.214),Vector3(1.94,1.28,.12))
 	for sign_ in [-1.,1.]:k.loose.append([C.PILLOW,p+Vector3(.436*sign_,.656,-.86)])
@@ -258,11 +319,14 @@ func banquette(along:bool):
 		cushion(tone if side<0. else pale,edge+Y*.677-turn.z*.048,Vector3(.363,.349,.144),turn*Basis(X,-.34)*Basis(Z,.214*side))
 	var p:=centre+turn.z*1.39
 	if along:p.x=.895
-	post(p+Y*.039,p+Y*.556,.105,metal)
-	f.paint(IRON)
-	f.rod(p,p+Y*.043,.36,-1.,22)
-	shell.paint(pale,.41,.28,0.,31)
-	shell.rod(p+Y*.54,p+Y*.61,.462,.475,32)
+	Furniture.pedestal(shell,p,.543,.36,metal)
+	k.contact(p,Vector2(.694,.694),.183,.64,1.)
+	shell.paint(metal,.37,.69,0.,32)
+	shell.rod(p+Y*.541,p+Y*.566,.412,.473,40)
+	shell.paint(pale,.41,.03,0.,27)
+	shell.rod(p+Y*.565,p+Y*.614,.456,-1.,44)
+	shell.turned(p,[Vector2(.45,.565),Vector2(.469,.566),Vector2(.475,.572),
+		Vector2(.475,.599),Vector2(.471,.609),Vector2(.456,.614)],44)
 	k.collider(p+Y*.308,Vector3(.82,.616,.82))
 	k.loose.append([C.TEA if k.kind==1 else C.COFFEE,p+Vector3(.18,.614,.093)])
 	k.loose.append([[C.WATCH,C.TABLET,C.BADGE,C.LETTER][region],p+Vector3(-.164,.614,0),.46])
@@ -273,15 +337,27 @@ func studio():
 	k.collider(p+Y*.851,Vector3(.96,.092,2.51))
 	for s in [-1.,1.]:
 		var foot:Vector3=p+Z*s*.985+Y*.399
-		box(tone,foot,Vector3(.751,.798,.485),25)
+		k.contact(foot,Vector2(.692,.44),.195,.58)
+		box(shade,foot-Y*.34,Vector3(.683,.116,.424),32)
+		box(IRON,foot+Y*.04,Vector3(.731,.731,.485),32)
 		k.collider(foot,Vector3(.751,.798,.485))
-		for j in 3:box(metal,foot+Vector3(-.386,.19*j-.175,0),Vector3(.022,.039,.271),32)
+		for j in 3:
+			var front:=foot+Vector3(-.366,.235*j-.194,0)
+			box(tone.lerp(MILK,.17),front,Vector3(.043,.226,.466),23)
+			Furniture.pull(shell,front-X*.0215+Y*.041,.171,metal,Basis(Y,-PI*.5))
+	box(metal,p+Vector3(-.475,.823,0),Vector3(.014,.011,2.475),32)
 	if k.kind==2:
 		for j in 3:k.loose.append([C.POT,p+Y*.899+Z*(j-1)*.78])
 	else:
 		var c:=p+Vector3(.276,1.487,0)
+		box(IRON,p+Vector3(.237,.91,0),Vector3(.364,.026,.597),32)
 		post(c-Y*.61,c,.047,metal)
 		box(IRON,c,Vector3(.083,.916,1.62),32)
+		box(Color("142037"),c-X*.042,Vector3(.009,.875,1.573),6)
+		for i in 4:
+			shell.paint(metal,.31,.68,0.,32)
+			var button:=c+Vector3(-.041,-.446,.59+i*.033)
+			shell.rod(button,button-X*.006,.009,-1.,8)
 		for j in 22:
 			var h:=.12+.44*absf(cos(.61*j))
 			beam(c+Vector3(-.051,h*.5-.32,j*.064-.66),Vector3(.014,h,.042),.48)
@@ -293,17 +369,23 @@ func studio():
 
 func library():
 	var p:=Vector3(2.787,0,-4.01)
+	k.contact(p,Vector2(.461,2.42),.227,.56)
 	box(IRON,p+Y*1.26,Vector3(.451,2.52,2.42),23)
 	k.collider(p+Y*1.26,Vector3(.512,2.52,2.42))
 	for j in 5:
 		var shelf:=p+Y*(j*.46+.232)-X*.23
 		box(MILK,shelf,Vector3(.196,.054,2.4),23)
+		box(metal,shelf-X*.099,Vector3(.008,.014,2.38),32)
+		for s in [-1.,1.]:
+			var end:Vector3=shelf+Z*s*1.205
+			box(shade,end+Y*.198,Vector3(.218,.463,.036),23)
+			post(end-X*.074-Y*.031,end-Y*.119,.01,metal)
 		for n in 15:
 			var h:=rng.randf_range(.23,.392)
 			var pt:=shelf+Vector3(.018+.021*sin(n*1.3+j),h*.5+.03,-1.09+.155*n)
-			box([tone,shade,pale,MILK,Color("976044")][rng.randi()%5],pt,Vector3(.192,h,.122),24)
-			box(metal,pt+Vector3(-.097,.041,0),Vector3(.006,.013,.106),32)
-			box(pale,pt+Vector3(-.097,-h*.32,0),Vector3(.007,.006,.112),32)
+			var cloth:Color=[tone,shade,pale,MILK,Color("976044")][rng.randi()%5]
+			var turn:=Basis(Y,-PI*.5+.036*sin(n*5.+j))
+			preload("res://scripts/prop_print.gd").volume(shell,pt,.104+.016*cos(j+n*4.),h,.192,cloth,n+j*3,turn)
 	var c:=Vector3(1.19,0,-4.63)
 	k.seating(0,c,Vector3(.983,1.113,.923))
 	k.loose.append([C.GUIDE,c+Vector3(.05,.474,.158),-.22])
@@ -312,6 +394,7 @@ func library():
 
 func station():
 	var desk:Vector3=k.desk
+	k.contact(desk,Vector2(2.391,1.072),.29,.48,.22)
 	box(shade,desk-Y*.56,Vector3(2.38,.89,1.06),25)
 	k.collider(desk-Y*.56,Vector3(2.38,.89,1.06))
 	box(pale,desk-Y*.06,Vector3(2.56,.12,1.22),23 if region%2==0 else 31)
@@ -319,16 +402,18 @@ func station():
 	for j in 4:
 		var pt:=desk+Vector3((j-1.5)*.58,-.534,.557)
 		box(pale,pt,Vector3(.557,.797,.043),23 if region!=1 else 26)
-		box(metal,pt+Vector3(0,.29,.039),Vector3(.241,.022,.034),32)
+		Furniture.pull(shell,pt+Vector3(0,.29,.0215),.219,metal)
 	beam(desk+Vector3(0,-.948,.474),Vector3(2.19,.018,.061),.57)
 	# Cabinets are behind the accessible shelf plane. Work surface and
 	# all powered equipment remain at their original interaction anchors.
 	var rack:=Vector3(-k.wide+1.54,0,-5.30)
+	k.contact(rack,Vector2(2.68,.422),.234,.61)
 	box(shade,rack+Y*1.39,Vector3(2.68,2.78,.42),25)
 	for i in 4:
 		var row:=rack+Vector3(0,.52+i*.59,.29)
 		box(MILK,row,Vector3(2.68,.073,.59),23)
 		beam(row+Vector3(0,-.052,.28),Vector3(2.53,.018,.02),.59)
+		Furniture.display_rails(shell,row,metal)
 		var shelf:Array=k._shelf()
 		for j in 9:k.loose.append([shelf[(i*2+j/3)%shelf.size()],row+Vector3(-1.12+j*.275,.041,.14),.12*sin(i*9+j)])
 	k._goods(desk)

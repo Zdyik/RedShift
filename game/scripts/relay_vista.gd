@@ -4,6 +4,7 @@ extends Node3D
 const L=preload("res://scripts/relay_levels.gd")
 const F=preload("res://scripts/relay_forge.gd")
 const G=preload("res://scripts/relay_garden.gd")
+const Shell=preload("res://scripts/relay_train_shell.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -321,16 +322,106 @@ func _port(view:Node3D,deck:int):
 			f.box(Vector3(0.,4.5,39.),Vector3(3.,9.,4.9))
 	f.place(view,"Port",mat)
 	if deck==2:
+		var beam:=F.new()
+		beam.paint(DARK,.46,.54)
+		beam.box(Vector3(144.,9.19,50.),Vector3(736.,.94,2.21))
+		beam.paint(Shell.ALLOY,.36,.61)
+		beam.box(Vector3(144.,9.735,50.),Vector3(736.,.17,2.74))
+		for j in 12:
+			var x:float=-180.+j*62.
+			beam.paint(SLATE)
+			beam.box(Vector3(x,4.42,50.),Vector3(1.1,8.85,1.78))
+			beam.box(Vector3(x,7.89,50.),Vector3(4.76,1.77,2.46))
+			beam.paint(ICE,.34,.16,.98)
+			beam.panel(Vector3(x,7.89,51.26),Vector2(3.61,.31))
+		beam.place(view,"Line3Guideway",mat)
 		var train:=F.new()
 		for j in 4:
 			train.at=Transform3D(Basis.IDENTITY,X*j*17.)
-			train.paint(PALE)
-			train.box(Vector3.ZERO,Vector3(16.48,4.5,5.82))
-			train.paint(DARK)
-			for k in 5:train.box(Vector3(-6.+k*3.,.24,2.95),Vector3(2.51,2.24,.23))
-			train.paint(GOLD,.32,.21,.89)
-			train.box(Vector3(0.,-1.4,2.96),Vector3(16.38,.43,.17))
+			_gallery_car(train,j)
 		movers.append([train.place(view,"Line3",mat),2,2])
+
+# A view through both walls. Sills, mullions and the lit interior stay in
+# one opaque mesh, avoiding a second glazing pass from across the lift.
+static func _gallery_car(f:F,j:int):
+	var facing:=1 if j==3 else (-1 if j==0 else 0)
+	var a:=-5.22 if facing<0 else -8.31
+	var b:=5.22 if facing>0 else 8.31
+	var mid:=(a+b)*.5
+	var length:=b-a
+	f.paint(Shell.PEARL,.35,.32)
+	f.bevel(Vector3(mid,1.77,0),Vector3(length,.73,3.74),Basis.IDENTITY,.134)
+	f.bevel(Vector3(mid,-1.19,0),Vector3(length,1.554,3.74),Basis.IDENTITY,.17)
+	f.paint(Shell.INK,.42,.44)
+	f.box(Vector3(mid,-2.,0),Vector3(length-.12,.37,3.04))
+	f.box(Vector3(mid,2.161,0),Vector3(length*.66,.19,2.46))
+	for x:float in [a+1.57,b-1.57]:
+		f.box(Vector3(x,-2.319,0),Vector3(2.47,.583,2.43))
+	f.paint(Shell.ALLOY,.41,.47)
+	for h:float in [a+.17,b-.17]:f.box(Vector3(h,.48,0),Vector3(.35,1.945,3.74))
+	if j<3:
+		f.paint(Shell.RUBBER)
+		f.box(Vector3(8.5,0,0),Vector3(.43,3.78,3.12))
+	f.paint(Shell.BLUE,.54)
+	f.box(Vector3(mid,-.29,-1.37),Vector3(length-.54,.56,.64))
+	f.paint(Color("ffe5bb"),.31,.12,1.64)
+	for s:float in [-1.,1.]:
+		f.box(Vector3(mid,1.356,s*1.256),Vector3(length-.44,.126,.24))
+	for k in 7:
+		var x:=a+.39+(length-.78)*k/6.
+		f.paint(Shell.INK,.38,.31)
+		for s:float in [-1.,1.]:
+			f.box(Vector3(x,.49,1.768*s),Vector3(.189,2.07,.19))
+		if k==1 or k==5:
+			f.paint(Shell.ALLOY,.39,.46)
+			f.box(Vector3(x,.451,1.795),Vector3(.54,1.88,.18))
+			f.paint(Shell.GOLD,.39,.41)
+			f.box(Vector3(x,-.21,1.89),Vector3(.167,3.34,.053))
+	f.paint(Shell.BLUE,.35,.26)
+	f.box(Vector3(mid,-1.303,0),Vector3(length,.57,3.797))
+	f.paint(Shell.ICE,.31,.11,1.63)
+	f.panel(Vector3(mid,-1.465,1.915),Vector2(length,.136))
+	if facing!=0:
+		f.at=f.at*Transform3D(Basis(Y,0. if facing>0 else PI),X*(b if facing>0 else a))
+		_gallery_nose(f,facing>0)
+
+# Sample the real cab at the silhouette and livery boundaries only.
+static func _gallery_nose(f:F,forward:bool):
+	const ROWS:=[0,2,5,6,9,12,13,15,19,21,24,27,28]
+	const SEG:=12
+	var scale3:=Vector3(1.17,1.113,1.25)
+	for i in ROWS.size()-1:
+		match ROWS[i]:
+			0,9:f.paint(Shell.INK,.41,.26)
+			2:f.paint(Shell.BLUE,.39,.34)
+			5:f.paint(Shell.ICE if forward else Shell.RED,.34,.13,2.5)
+			12:f.paint(Shell.GOLD,.31,.59)
+			15,19:f.paint(Color("0d2941"),.13,.45)
+			_:f.paint(Shell.PEARL,.35,.32)
+		var first:=f._pos.size()
+		for k in SEG+1:
+			var t:=k*2./SEG-1.
+			for row:int in [ROWS[i],ROWS[i+1]]:
+				var p:=Shell._point(row,t)*scale3-Y*1.14
+				f._v(p,(Shell._normal(row,t)/scale3).normalized(),Vector2(t*2.9,p.y),Shell.RAW)
+			if k:
+				var q:=first+(k-1)*2
+				f._idx.append_array(PackedInt32Array([q,q+2,q+1,q+1,q+2,q+3]))
+	# The gallery can also be seen from below while the lift is moving.
+	for row:int in [0,28]:
+		f.paint(Shell.GUN if row==0 else Shell.PEARL,.43,.28)
+		var first:=f._pos.size()
+		var normal:=-Y if row==0 else Y
+		f._v(Y*(Shell.SECTIONS[row].x*scale3.y-1.14),normal,Vector2.ZERO,Shell.RAW)
+		for k in SEG+1:
+			var p:=Shell._point(row,k*2./SEG-1.)*scale3-Y*1.14
+			f._v(p,normal,Vector2(p.x,p.z),Shell.RAW)
+			if k:
+				var q:=first+k
+				f._idx.append_array(PackedInt32Array([first,q+1,q] if row==0 else [first,q,q+1]))
+	for s:float in [-1.,1.]:
+		f.paint(Shell.WHITE if forward else Shell.RED,.32,.11,3.2)
+		f.box(Vector3(2.979,-.728,s*.856),Vector3(.135,.167,.754),Basis(Y,s*.439))
 
 func update(eye:Vector3,inside:bool,time:float):
 	visible=inside or (eye.x>85. and eye.x<105. and absf(eye.z-199.)<7. and eye.y> -209. and eye.y< -144.)

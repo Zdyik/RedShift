@@ -5,7 +5,8 @@ var game
 var ch
 var trace := []
 var obs := {}
-var folder := ProjectSettings.globalize_path("res://../qa/evidence/phase8/")
+var capture_path := "qa/evidence/phase8/"
+var folder: String
 var alignment := {}
 var angles := {}
 var gates := []
@@ -14,13 +15,20 @@ var flight_deployments := 0
 var last_mode := ""
 var movie: FileAccess
 var frame_count := 0
-var route := [Vector2(1.15,-29.8), Vector2(1.15,-26.9), Vector2(0,-25.95), Vector2(0,16.68), Vector2(3.8,16.68), Vector2(3.8,22.64), Vector2(0,22.64), Vector2(0,41.8)]
+# The direct diagonal to Hale crosses the parked Pipit at (-17, 52).
+# Follow the clear side of the apron both ways, leaving the shuttle solid.
+var route := [Vector2(1.15,-29.8), Vector2(1.15,-26.9), Vector2(0,-25.95), Vector2(0,16.68), Vector2(3.8,16.68), Vector2(3.8,22.64), Vector2(0,22.64), Vector2(0,41.8), Vector2(-6,58)]
 var walking := false
 var target := Vector3.ZERO
 var tolerance := 0.28
 var next_sample := 0.0
 
 func _initialize():
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("capture_set="):
+			var tag:=arg.trim_prefix("capture_set=").validate_filename()
+			if not tag.is_empty() and tag not in [".",".."]:capture_path+=tag+"/"
+	folder=ProjectSettings.globalize_path("res://../"+capture_path)
 	DirAccess.make_dir_recursive_absolute(folder)
 	run.call_deferred()
 
@@ -94,6 +102,11 @@ func key(code):
 
 func landing_fit() -> bool:
 	var hull: Node3D = ch.vessel.model
+	var systems:=hull.get_node_or_null("KestrelSystems") as Node3D
+	if not systems or not systems.transform.is_equal_approx(Transform3D.IDENTITY):return false
+	for door in ch.shore.ship_doors:
+		for leaf in door.leaves:
+			if leaf[0].get_parent()!=hull:return false
 	var pad: Vector3 = ch.station.pad
 	var err := 0.0
 	if ch.station.clamps.size() != 4 or ch.station.clamp_stroke < 0.999: return false
@@ -141,7 +154,8 @@ func check_shot():
 		var wing = ch.vessel.wings[0 if ch.dock_state == "enter" else 1]
 		for arc in wing.arcs:
 			var tip: Vector3 = wing.rotor.to_global(arc.frames[-1].origin)
-			var coord: Vector2 = ch.ext_cam.unproject_position(tip) / Vector2(root.size)
+			# unproject_position uses stretched viewport coordinates.
+			var coord: Vector2 = ch.ext_cam.unproject_position(tip) / root.get_visible_rect().size
 			if coord.x < .03 or coord.x > .97 or coord.y < .11 or coord.y > .89:
 				print("WING CROP ",ch.dock_t," ",coord)
 				return fail("wingtip framing")
@@ -151,7 +165,7 @@ func check_shot():
 	if shot in ["traverse","parked","turn","depart","escape","rings"]:
 		for z in [-57.0, 53.0]:
 			var mark: Vector3 = ch.vessel.to_global(Vector3(0,5,z))
-			var uv: Vector2 = ch.ext_cam.unproject_position(mark) / Vector2(root.size)
+			var uv: Vector2 = ch.ext_cam.unproject_position(mark) / root.get_visible_rect().size
 			if ch.ext_cam.is_position_behind(mark) or uv.x < .015 or uv.x > .985 or uv.y < .11 or uv.y > .89:
 				print("CROP ",shot," at ",ch.dock_t," z ",z," point ",uv)
 				return fail("hero shot framing")
@@ -184,7 +198,7 @@ func run():
 		await create_timer(3.5).timeout
 		save_image("approach")
 		snap("render",["coast"])
-		obs.render.visual = "qa/evidence/phase8/approach.jpg"
+		obs.render.visual = capture_path+"approach.jpg"
 		await key(KEY_V)
 		await create_timer(1.5).timeout
 		if not ch.chase_on or not ch.ext_cam.current: return fail("chase toggle")

@@ -3,6 +3,10 @@ extends RefCounted
 ## A train is worked out from the clock: it pulls away, runs, brakes and stands with its doors open, so the
 ## boards on the platform can count down to it honestly. Relay passenger boards car two.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Fittings = preload("res://scripts/relay_platform_kit.gd")
+const TrainShell = preload("res://scripts/relay_train_shell.gd")
+const Carriage = preload("res://scripts/relay_carriage.gd")
+const Finish = preload("res://scripts/relay_finish.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const District = preload("res://scripts/relay_district.gd")
@@ -22,6 +26,7 @@ const DOOR := CAR*.5-(CAR-.3)*.24         # second car, rear set of doors
 var root: Node3D
 var arch
 var trains := []                          # [cars, material, way, offset]
+var glazing := {}                         # matched glass finish per train, sharing its door phase
 var legs := []                            # [start time, from, to, how long, starts here, stops there, top speed]
 var round_time := 0.
 var boards := []                          # [Label3D, way, stop index]
@@ -122,57 +127,19 @@ func _beams():
 	for j in range(-26,27): at.append(RingCity.Tf(j*1.5,RingCity.TF,430))
 	Forge.many(root,"Crossheads",f.mesh(),District.art_mat([]),at,[],1500.)
 
-static func _car_mesh(lead: int) -> ArrayMesh:
-	# lead: 1 has the nose, -1 the tail, 0 neither. Travel is +x and the doors are on -z.
-	# Sill, posts and roof are separate, so you look in at the people through real openings.
+static func _car_mesh(lead: int, panes: Forge = null) -> ArrayMesh:
+	# The station, seats, door leaves and rider share the old local frame.
 	var f := Forge.new()
 	var hx := CAR*.5-.15
-	var white := Color(.66,.70,.74)
 	var a := -hx+(2.6 if lead<0 else 0.)
 	var b := hx-(2.6 if lead>0 else 0.)
 	var mid := (a+b)*.5
 	var long := b-a
-	f.paint(white,.28,.35)
-	f.box(Vector3(mid,-.45,0),Vector3(long,.55,2.7))
-	for s in [-1.,1.]:
-		f.box(Vector3(mid,-.08,s*1.47),Vector3(long,.62,.14),Basis(Vector3.RIGHT,s*.10))
-		f.box(Vector3(mid,2.62,s*1.36),Vector3(long,.50,.14),Basis(Vector3.RIGHT,-s*.42))
-	f.box(Vector3(mid,2.86,0),Vector3(long,.14,2.5))
-	f.paint(Color(.20,.22,.25),.45,.5)
-	f.box(Vector3(mid,-.90,0),Vector3(long*.92,.5,1.9))
-	f.box(Vector3(mid,3.02,0),Vector3(long*.6,.22,1.5))
-	f.paint(Color(.30,.31,.33),.55,.1)
-	f.box(Vector3(mid,-.02,0),Vector3(long,.06,2.8))
-	# ceiling light and grab rails
-	f.paint(Color(1.,.90,.74),.3,0.,2.6,Forge.LAMP)
-	for s in [-1.,1.]: f.box(Vector3(mid,2.72,s*.62),Vector3(long-.6,.05,.10))
-	f.paint(Color(.80,.60,.20),.3,.7)
-	for s in [-1.,1.]: f.rod(Vector3(a+.3,2.15,s*.72),Vector3(b-.3,2.15,s*.72),.018,.018,5,false)
-	# posts, with doors in two places on the platform side
 	var doors := [mid-long*.24,mid+long*.24]
-	f.paint(Color(.14,.16,.19),.3,.4)
-	var n := int(long/1.45)
-	for i in n+1:
-		var x := a+long*i/n
-		if lead!=0 or absf(x-doors[0])>.66:
-			f.box(Vector3(x,1.34,1.46),Vector3(.10,2.3,.10))
-		if absf(x-doors[0])<1.0 or absf(x-doors[1])<1.0: continue
-		f.box(Vector3(x,1.34,-1.46),Vector3(.10,2.3,.10))
-	for d in doors:
-		f.paint(Color(.95,.70,.16),.4,.2)
-		for s in [-1.,1.]: f.box(Vector3(d+s*.98,1.2,-1.47),Vector3(.10,2.4,.12))
-		for s in [-1.,1.]:
-			f.pivot = Vector2(s*.80,0)
-			f.paint(Color(.50,.54,.58),.25,.6,0.,Forge.DOOR)
-			f.box(Vector3(d+s*.46,.42,-1.52),Vector3(.90,.86,.05))
-			f.box(Vector3(d+s*.46,2.28,-1.52),Vector3(.90,.18,.05))
-			for q in [-.41,.41]: f.box(Vector3(d+s*.46+q,1.4,-1.52),Vector3(.08,1.6,.05))
-			f.pivot = Vector2.INF
-	# benches and whoever got one
-	f.paint(Color(.10,.30,.42),.65)
-	for s in [-1.,1.]:
-		if s>0.: f.box(Vector3(mid,.45,1.12),Vector3(long-1.2,.12,.48))
-		else: f.box(Vector3(mid,.45,-1.12),Vector3(long*.26,.12,.48))
+	if panes==null:panes=Forge.new()
+	panes.paint(Color.BLACK)
+	TrainShell.new().build(f,panes,a,b,doors,lead)
+	Carriage.fit(f,a,b,doors,lead)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90+lead
 	for i in 7:
@@ -180,33 +147,35 @@ static func _car_mesh(lead: int) -> ArrayMesh:
 		if absf(x+long*.24)>1.85:
 			if rng.randf()<.66: Crowd.still(f,Vector3(x,.0,1.05),0.,rng.randi()%3,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)),1)
 			if rng.randf()<.45: Crowd.still(f,Vector3(x+.5,.02,rng.randf_range(-.5,.2)),rng.randf()*TAU,rng.randi()%4,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)))
-	# running colours: a line of light that chases the way the train goes
-	f.paint(Color(.20,.80,1.),.3,0.,2.6,Forge.CHASE)
-	for s in [-1.,1.]: f.box(Vector3(mid,-.42,s*1.40),Vector3(long,.06,.03))
-	if lead!=0:
-		var x0 := b if lead>0 else a
-		f.paint(white,.24,.4)
-		f.at = Transform3D(Basis(Vector3(0,0,-1),PI*.5*lead)*Basis.from_scale(Vector3(1.95,1.,1.44)),Vector3(x0,1.03,0))
-		f.turned(Vector3.ZERO,[Vector2(1.,0),Vector2(.985,.7),Vector2(.90,1.5),Vector2(.70,2.2),Vector2(.40,2.6),Vector2(0,2.72)],26)
-		f.paint(Color(.02,.03,.05),.07,.3)
-		f.at = Transform3D(Basis(Vector3(0,0,-1),PI*.5*lead)*Basis.from_scale(Vector3(1.30,1.,1.22)),Vector3(x0+lead*.12,1.50,0))
-		f.turned(Vector3.ZERO,[Vector2(1.,.55),Vector2(.95,1.4),Vector2(.76,2.05),Vector2(.42,2.5),Vector2(0,2.66)],22)
-		f.at = Transform3D.IDENTITY
-		f.paint(Color(.94,.97,1.) if lead>0 else Color(1.,.12,.06),.3,0.,9. if lead>0 else 5.,Forge.LAMP)
-		for s in [-1.,1.]: f.ball(Vector3(x0+lead*2.12,.42,s*.72),Vector3(.16,.09,.30),10,6)
 	return f.mesh()
 
 func _trains():
-	var meshes := {1:_car_mesh(1),0:_car_mesh(0),-1:_car_mesh(-1)}
+	var meshes := {}
+	var windows := {}
+	for lead:int in [1,0,-1]:
+		var panel := Forge.new()
+		meshes[lead]=_car_mesh(lead,panel)
+		windows[lead]=panel.mesh()
 	var lamps := []
 	for x in [-6.,-2.,2.,6.]: lamps.append([Vector3(x,2.5,0),5.,Color(1.,.86,.66),2.2])
 	for ti in SERVICE*2:
 		var mat := District.art_mat(lamps,{"wear":.15,"grime":.35})
+		var glass := Finish.material("relay_train_glass",2)
+		glazing[mat]=glass
 		var cars := []
 		for c in 4:
 			var mi := MeshInstance3D.new()
 			mi.name = "Train%dCar%d" % [ti,c]
-			mi.mesh = meshes[1 if c==0 else (-1 if c==3 else 0)]
+			var lead:=1 if c==0 else (-1 if c==3 else 0)
+			mi.mesh = meshes[lead]
+			mi.lod_bias=.62
+			var pane:=MeshInstance3D.new()
+			pane.name="LaminatedGlass"
+			pane.mesh=windows[lead]
+			pane.material_override=glass
+			pane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pane.visibility_range_end=115.
+			mi.add_child(pane)
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.visibility_range_end = 1500.
@@ -215,6 +184,60 @@ func _trains():
 		trains.append([cars,mat,1 if ti<SERVICE else -1,round_time*(float(ti%SERVICE)/SERVICE+(.18 if ti>=SERVICE else 0.))+legs[3][0]-6.])
 
 # ------------------------------------------------------------------ the stations
+# Recessed route guide against the rear wall. Share the onboard map
+# atlas for the station terminal's screen above its scanner and feed slot.
+static func _line_guide(f:Forge,p:Vector3):
+	var keep:=f.at
+	f.at=keep*Transform3D(Basis.IDENTITY,p)
+	var z:=Vector3.BACK
+	var blue:=Color("7cdfee")
+	f.paint(Fittings.FRAME,.39,.22)
+	f.bevel(Vector3(0,.074,0),Vector3(1.08,.143,.61),Basis.IDENTITY,.028)
+	f.bevel(Vector3(0,1.046,0),Vector3(.982,1.866,.483),Basis.IDENTITY,.053)
+	for s:float in [-1.,1.]:
+		f.paint(Fittings.STEEL,.38,.51)
+		f.bevel(Vector3(.504*s,1.066,.031),Vector3(.052,1.792,.448),Basis.IDENTITY,.009)
+		f.paint(Fittings.COPPER,.29,.69)
+		f.box(Vector3(.49*s,1.54,.257),Vector3(.016,.743,.012))
+	f.paint(Fittings.STEEL,.38,.51)
+	f.bevel(Vector3(0,1.929,.265),Vector3(1.036,.069,.246),Basis.IDENTITY,.012)
+	f.paint(blue,.33,.09,1.14)
+	f.box(Vector3(0,1.891,.339),Vector3(.927,.008,.042))
+	District.sign_(f,District.MAP,Vector3(0,1.55,.263),Vector2(.808,.404),Basis.IDENTITY,1.04)
+	f.paint(Fittings.STEEL,.37,.54)
+	f.bevel(Vector3(0,1.047,.242),Vector3(.924,.302,.141),Basis(Vector3.RIGHT,-.23),.018)
+	var console:=Transform3D(Basis(Vector3.RIGHT,-.23),Vector3(0,1.047,.32))
+	f.paint(Fittings.FRAME,.36,.23)
+	f.bevel(console*Vector3(-.198,0,0),Vector3(.438,.198,.022),console.basis,.004)
+	preload("res://scripts/prop_print.gd").display(f,9,console*Vector3(-.198,0,.013),.395,.164,console.basis)
+	for i in 3:
+		for j in 3:
+			var key:=console*Vector3(.097+i*.054,(j-1)*.052,.015)
+			f.paint(Fittings.FRAME,.47,.23)
+			f.bevel(key,Vector3(.045,.042,.026),console.basis,.004)
+			f.paint(blue,.32,.08,.77)
+			f.panel(key+console.basis.z*.014,Vector2(.015,.005),console.basis)
+	var scan:=console*Vector3(.337,0,.002)
+	f.paint(Fittings.FRAME,.35,.31)
+	f.rod(scan,scan+console.basis.z*.022,.091,.084,16)
+	f.paint(blue,.34,.15,1.15)
+	for i in 3:f.ring(scan+console.basis.z*.024,console.basis.z,.024+i*.017,.003,12,4,-1.,1.)
+	f.paint(Fittings.STEEL,.36,.46)
+	f.bevel(Vector3(0,.562,.244),Vector3(.912,.576,.035),Basis.IDENTITY,.006)
+	f.paint(Fittings.FRAME,.49,.18)
+	f.bevel(Vector3(0,.72,.266),Vector3(.537,.11,.058),Basis.IDENTITY,.009)
+	f.paint(Fittings.COPPER,.32,.69)
+	f.box(Vector3(0,.679,.286),Vector3(.502,.016,.097))
+	f.paint(blue,.38,.13,.88)
+	f.box(Vector3(0,.733,.297),Vector3(.463,.013,.011))
+	f.paint(Fittings.FRAME,.46,.14)
+	for i in 6:f.panel(Vector3(0,.343+i*.039,.264),Vector2(.778,.018))
+	for i in 4:
+		var pin:=Vector3(.408 if i%2 else -.408,.3 if i<2 else .803,.262)
+		f.paint(Fittings.ALLOY,.29,.71)
+		f.rod(pin,pin+z*.007,.013,-1.,8)
+	f.at=keep
+
 func _half(side: int) -> ArrayMesh:
 	# One platform, its canopy and its stair. The other side is the same thing turned round.
 	# x along the platform, z 0 at the platform edge, the street side toward -z.
@@ -225,9 +248,34 @@ func _half(side: int) -> ArrayMesh:
 	f.box(Vector3(0,DECK-.25,-wide*.5),Vector3(HALF*2.,.5,wide))
 	f.paint(Color(.20,.22,.24),.5,.4)
 	f.box(Vector3(0,DECK-.75,-wide*.5),Vector3(HALF*2.,.55,1.2))
+	# Ribbed soffit with recessed lighting over the concourse, clear of
+	# the guideway on the far side of the platform.
+	for i in 17:
+		var x := -HALF+3.+i*(HALF*2.-6.)/16.
+		f.paint(steel,.38,.6)
+		f.box(Vector3(x,DECK-.65,-wide*.5),Vector3(.24,.33,wide-.34))
+		if i%4==0: continue
+		f.paint(District.DARK,.4,.48)
+		f.box(Vector3(x,DECK-.83,-wide+.81),Vector3(2.5,.19,.59))
+		f.paint(Color(1.,.67,.34),.32,0.,2.36)
+		f.box(Vector3(x,DECK-.908,-wide+.61),Vector3(2.24,.104,.26))
 	# the edge you stand behind, and the light under your toes
 	f.paint(Color(.86,.62,.14),.6)
 	f.box(Vector3(0,DECK+.004,-.55),Vector3(HALF*2.,.012,.16))
+	# Raised traction inserts are in the pedestrian zone, clear of the
+	# train doors. Expansion joints break the length of the platform.
+	var flat:=Basis(Vector3.RIGHT,-PI*.5)
+	for i in 38:
+		var seam:=-HALF+2.*i
+		f.paint(Fittings.FRAME,.54,.19)
+		f.panel(Vector3(seam,DECK+.008,-2.407),Vector2(.019,3.48),flat)
+		f.panel(Vector3(seam+.997,DECK+.009,-.309),Vector2(1.979,.185),flat)
+		f.paint(Fittings.STEEL,.39,.47)
+		for j in 11:
+			var at:=Vector3(seam+.098+j*.18,DECK+.012,-.309)
+			f.box(at,Vector3(.119,.014,.131))
+		f.paint(Fittings.ALLOY,.38,.69)
+		for z in [-.73,-3.4]:f.panel(Vector3(seam+.06,DECK+.011,z),Vector2(.03,.061),flat)
 	f.paint(Color(.30,.85,1.),.3,0.,2.4,Forge.LAMP)
 	f.box(Vector3(0,DECK-.02,-.03),Vector3(HALF*2.,.05,.05))
 	# legs down to the street
@@ -236,6 +284,8 @@ func _half(side: int) -> ArrayMesh:
 		var x := -HALF+3.+i*(HALF*2.-6.)/4.
 		f.pipe([Vector3(x,0,-wide+.7),Vector3(x,7.5,-wide+.7),Vector3(x,DECK-.6,-wide*.5)],.26,10)
 		f.rod(Vector3(x,0,-wide+.7),Vector3(x,.5,-wide+.7),.55,.36,14)
+		for s in [-1.,1.]:
+			f.rod(Vector3(x,8.55,-wide+1.02),Vector3(x+s*2.73,DECK-.47,-wide+.9),.21,.15,8,false)
 	# canopy: a wing on seven ribs, glazed, with the lamp line at its root
 	for i in 9:
 		var x := -HALF+2.+i*(HALF*2.-4.)/8.
@@ -255,16 +305,17 @@ func _half(side: int) -> ArrayMesh:
 		District.sign_(f,District.CROSS if i%2==0 else District.OUTBOUND,Vector3(x,DECK+1.85,-wide+.16),Vector2(3.4,1.7),Basis(Vector3.UP,PI),1.0)
 	f.paint(steel,.42,.5)
 	Works.railing(f,Vector3(-HALF+3.4,DECK,-wide+.15),Vector3(HALF,DECK,-wide+.15),1.1,3.)
+	Fittings.shoes(f,Vector3(-HALF+3.4,DECK,-wide+.15),Vector3(HALF,DECK,-wide+.15),1.1,3.)
+	f.paint(steel,.42,.5)
 	for x in [HALF-.05]: Works.railing(f,Vector3(x,DECK,-wide+.15),Vector3(x,DECK,-1.2),1.1,1.5)
 	# name over the street, big enough to steer by
 	District.sign_(f,District.CROSS,Vector3(-HALF+13.,DECK-2.6,-wide-.2),Vector2(7.2,3.6),Basis(Vector3.UP,PI),1.5)
 	f.paint(steel,.42,.5)
 	for x in [-HALF+10.4,-HALF+15.6]: f.rod(Vector3(x,DECK-.4,-wide+.1),Vector3(x,DECK-1.,-wide-.1),.05,.05,6)
 	# benches, and people who have just missed one
-	f.paint(Color(.42,.29,.18),.5)
-	for x in [-24.,-8.,8.,24.]:
-		f.box(Vector3(x,DECK+.46,-wide+1.1),Vector3(3.,.08,.46))
-		for s in [-1.2,1.2]: f.box(Vector3(x+s,DECK+.23,-wide+1.1),Vector3(.08,.44,.4))
+	for x in [-24.,-16.4,-8.,0.,8.,24.]:
+		Fittings.bench(f,Vector3(x,DECK,-wide+1.1),3.,.46,.5,true)
+	for x in [-28.,28.]:_line_guide(f,Vector3(x,DECK,-3.622))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 303
 	for i in 5: Crowd.still(f,Vector3(-24.7+i*12.3-(i%2)*4.,DECK+.02,-wide+1.02),PI,i%3,Color.from_hsv(rng.randf(),.35,.40),1)
@@ -279,11 +330,18 @@ func _half(side: int) -> ArrayMesh:
 		var u := (i+.5)/steps
 		f.paint(Color(.30,.32,.34),.5,.2)
 		f.box(Vector3(-HALF-run+run*u,DECK*u-.10,-wide*.5-.55),Vector3(run/steps+.02,.20,3.))
+		var toe:=Vector3(-HALF-run+run*(u-.5/steps),DECK*u,-wide*.5-.55)
+		f.paint(Fittings.FRAME,.67,.08)
+		for j in 3:f.panel(toe+Vector3(.066+j*.066,.004,0),Vector2(.023,2.876),flat)
+		f.paint(Fittings.COPPER,.41,.53)
+		f.box(toe+Vector3(.008,.003,0),Vector3(.033,.013,2.973))
 		if i%4==0:
 			f.paint(Color(.30,.85,1.),.3,0.,2.2,Forge.LAMP)
 			f.box(Vector3(-HALF-run+run*(u-.5/steps),DECK*u-.02,-wide*.5-.55),Vector3(.03,.04,2.8))
 	f.paint(Color(.24,.27,.30),.45,.4)
 	for s in [-1.55,1.55]:
+		Fittings.shoes(f,Vector3(-HALF-run,0,-wide*.5-.55+s),Vector3(-HALF,DECK,-wide*.5-.55+s),1.05,2.29)
+		f.paint(Color(.24,.27,.30),.45,.4)
 		f.box(Vector3(-HALF-run*.5,DECK*.5-.32,-wide*.5-.55+s),Vector3(Vector2(run,DECK).length()+.2,.6,.12),Basis(Vector3(0,0,1),atan2(DECK,run)))
 		for h in [.55,1.05]: f.rod(Vector3(-HALF-run,h,-wide*.5-.55+s),Vector3(-HALF,DECK+h,-wide*.5-.55+s),.03,.03,6,false)
 		for i in 12: f.rod(Vector3(-HALF-run+run*i/11.,DECK*i/11.,-wide*.5-.55+s),Vector3(-HALF-run+run*i/11.,DECK*i/11.+1.05,-wide*.5-.55+s),.025,.025,5,false)
@@ -366,8 +424,17 @@ func _board(f: Transform3D, stop: int, way: int):
 			boards.append([l,way,stop])
 	var g := Forge.new()
 	for x in [-14.,14.]:
+		var mid:=Vector3(x,DECK+3.55,-1.9)
 		g.paint(Color(.03,.035,.04),.4,.4)
-		g.box(Vector3(x,DECK+3.55,-1.9),Vector3(.12,1.0,2.9))
+		g.bevel(mid,Vector3(.12,1.0,2.9),Basis.IDENTITY,.024)
+		for side:float in [-1.,1.]:
+			g.paint(Fittings.STEEL,.39,.63)
+			g.bevel(mid+Vector3(0,.501*side,0),Vector3(.157,.055,2.925),Basis.IDENTITY,.01)
+			g.bevel(mid+Vector3(0,0,1.45*side),Vector3(.157,1.014,.057),Basis.IDENTITY,.01)
+			g.paint(Fittings.COPPER,.36,.71)
+			g.rod(mid+Vector3(0,.509,1.1*side),mid+Vector3(0,.607,1.1*side),.086,.056,12)
+			g.paint(Color("83dfee"),.33,.08,.87)
+			g.box(mid+Vector3(0,-.534,side*.932),Vector3(.057,.012,.742))
 		g.paint(Color(.3,.33,.36),.45,.5)
 		for z in [-1.1,1.1]: g.rod(Vector3(x,DECK+4.,-1.9+z),Vector3(x,DECK+4.9,-1.9+z),.03,.03,6)
 	var mi := g.place(root,"BoardCases",District.art_mat([]),160.)
@@ -379,6 +446,7 @@ func tick(t: float):
 		var way: int = tr[2]
 		var now := _place(way,fposmod(t+tr[3],round_time))
 		tr[1].set_shader_parameter("door",now.y)
+		glazing[tr[1]].set_shader_parameter("door",now.y)
 		for c in 4:
 			var x := now.x+way*(1.5-c)*CAR
 			var f := RingCity.Tf(x/M_DEG,RingCity.TF-RingCity.PAVING-DECK,430.-way*TRACK)

@@ -9,6 +9,9 @@ const Y:=Vector3.UP
 const Z:=Vector3.BACK
 var models:=Models.new()
 var material:Material
+var contact_mat:ShaderMaterial
+var contact_plane:PlaneMesh
+var shadow_tick:=0.
 var sh
 var ch
 var game
@@ -49,6 +52,9 @@ func build(shore):
 	station=ch.station
 	vessel=ch.vessel
 	material=Mats.sm("cargo_finish")
+	contact_mat=Mats.sm("cargo_contact")
+	contact_plane=PlaneMesh.new()
+	contact_plane.size=Vector2(2.,2.)
 	process_mode=Node.PROCESS_MODE_PAUSABLE
 	# Stock staged by scene builders (bar, stalls, gardens and ship).
 	for node in get_tree().get_nodes_in_group("cargo_stock"):
@@ -81,7 +87,7 @@ func build(shore):
 	combat.setup(self)
 
 func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
-	var kinds:={}
+	var cells:={}
 	var slots:=[]
 	var center:=Vector3.ZERO
 	var radius:=0.
@@ -91,19 +97,42 @@ func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
 		var id:int=row[0]
 		var token:=key+"#"+str(j)
 		if consumed.has(token):continue
-		var tr:=Transform3D(Basis(Y,float(row[2]) if row.size()>2 else 0.),row[1])
-		var pos:Vector3=tr*models.get_mesh(id).get_aabb().get_center()
+		var support:=Transform3D(Basis(Y,float(row[2]) if row.size()>2 else 0.),row[1])
+		var tr:=support
+		var flat:bool=id==C.BOOK and row.size()>3 and row[3]=="cover_up"
+		var aabb:AABB=models.get_mesh(id).get_aabb()
+		if flat:
+			# Centre the closed atlas on its back board. The pickup follows
+			# the binding, while the occlusion patch stays on the tabletop.
+			tr*=Transform3D(Basis(X,-PI*.5),Vector3(0,-aabb.position.z,aabb.get_center().y))
+		var pos:Vector3=tr*aabb.get_center()
+		# The bar's counter and four booths share one inventory, but a
+		# pendant above one table should not draw every bottle in the room.
+		var block:=Vector3i((pos/8.).round())
+		if not cells.has(block):cells[block]={}
+		var kinds:Dictionary=cells[block]
 		if not kinds.has(id):kinds[id]=[]
 		var slot:={"group":key,"token":token,"id":id,"tr":tr,"pt":pos,"index":kinds[id].size(),"host":host}
+		if flat:slot.support=support
 		if id==C.BOX:
-			var bounds:=models.get_mesh(id).get_aabb()
-			var body:=Kit.col_box(host,bounds.size,tr*bounds.get_center(),tr.basis.get_euler()*180./PI)
+			var body:=Kit.col_box(host,aabb.size,pos,tr.basis.get_euler()*180./PI)
 			slot.solid=body
 			body.set_meta("loose_case",true)
 		kinds[id].append(slot)
 		slots.append(slot)
 		center+=pos
 	center/=maxi(slots.size(),1)
+	for slot in slots:radius=maxf(radius,center.distance_to(slot.pt))
+	var casters:=[]
+	for block in cells:
+		casters.append(_mount_cell(host,cells[block],ship))
+	shadow_tick=0.
+	groups[key]={"node":host,"slots":slots,"centre":center,"radius":radius,"trade":trade,"ship":ship,"casters":casters}
+
+func _mount_cell(host:Node3D,kinds:Dictionary,ship:bool)->Dictionary:
+	var slots:=[]
+	var meshes:Array[MultiMeshInstance3D]=[]
+	var bounds:=AABB()
 	for id in kinds:
 		var batch:MultiMesh=MultiMesh.new()
 		batch.transform_format=MultiMesh.TRANSFORM_3D
@@ -112,16 +141,101 @@ func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
 		for slot in kinds[id]:
 			batch.set_instance_transform(slot.index,slot.tr)
 			slot.mm=batch
-			radius=maxf(radius,center.distance_to(slot.pt))
+			if slots.is_empty():bounds.position=slot.pt
+			bounds=bounds.expand(slot.pt)
+			slots.append(slot)
+		batch.visible_instance_count=batch.instance_count
 		var instances:=MultiMeshInstance3D.new()
 		instances.name="Loose_"+C.code(id)
 		instances.multimesh=batch
-		instances.material_override=material
+		instances.material_override=Models.finish(id,material)
 		instances.visibility_range_end=32.
 		instances.layers=4 if ship else 1
 		instances.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		host.add_child(instances)
-	groups[key]={"node":host,"slots":slots,"centre":center,"radius":radius,"trade":trade,"ship":ship}
+		meshes.append(instances)
+	_mount_contacts(host,slots,ship)
+	return {"meshes":meshes,"point":bounds.get_center(),"radius":bounds.size.length()*.5,"active":false}
+
+# Real silhouettes nearby, with hysteresis outside the close-up range.
+# Keep the cheap contact pass at all quality levels. No duplicate meshes.
+func _update_shadows():
+	var cam:=get_viewport().get_camera_3d()
+	if not cam:return
+	var eye:=cam.global_position
+	var quality:int=0 if game.targs.has("noshadow") else game.quality
+	var distance:=14. if quality>=2 else 8.
+	for id in groups:
+		var group:Dictionary=groups[id]
+		if not group.has("casters") or not is_instance_valid(group.node):continue
+		var host:Node3D=group.node
+		var lit:bool=quality>0 and host.is_visible_in_tree()
+		for cell in group.casters:
+			var reach:float=distance+cell.radius+(1.75 if cell.active else 0.)
+			var active:bool=lit and eye.distance_squared_to(host.to_global(cell.point))<reach*reach
+			if cell.active==active:continue
+			cell.active=active
+			for mesh in cell.meshes:
+				mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if active else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if is_instance_valid(lamp) and lamp.shadow_enabled!=(quality>=2):
+		lamp.shadow_enabled=quality>=2
+
+# Footprints are the actual flat bases, not the silhouette of the goods.
+# The tea handle, book ornament and vessel shoulders do not touch the table.
+# Half width, half depth, corner radius, strength. Skip hanging/irregular items.
+static func _footprint(id:int)->Color:
+	match id:
+		C.BOOK,C.MAP:return Color(.064,.0345,.005,.86)
+		C.TEA:return Color(.056,.056,.056,.87)
+		C.PLATE,C.MEAL:return Color(.062,.062,.062,.82)
+		C.JAR:return Color(.091,.091,.091,.81)
+		C.POT:return Color(.095,.095,.095,.81)
+		C.FRUIT:return Color(.031,.031,.031,.74)
+		C.PILLOW:return Color(.299,.216,.077,.74)
+		C.GUIDE,C.MENU,C.SKETCH:return Color(.061,.011+.005*(id-C.GUIDE),.003,.76)
+		C.BOX:return Color(.26,.195,.009,.79)
+		C.BOTTLE,C.TONIC:return Color(.053,.053,.053,.81)
+		C.SEED,C.REEF,C.CELL:return Color(.058,.058,.058,.77)
+		C.TIN:return Color(.076,.076,.076,.77)
+		C.COIL:return Color(.096,.096,.096,.78)
+		C.GYRO:return Color(.114,.114,.114,.76)
+	if id>=C.COFFEE and id<=C.BREW:
+		var r:float=[.032,.031,.037,.034,.034,.030][id-C.COFFEE]
+		return Color(r,r,r,.79)
+	if id>=C.SOUP and id<=C.SALTS:
+		var r:float=[.049,.061,.045,.054,.056,.040][id-C.SOUP]
+		return Color(r,r,r,.74)
+	if id>=C.COCOA and id<=C.NUTS:return Color(.05,.019,.003,.73)
+	return Color.TRANSPARENT
+
+func _mount_contacts(host:Node3D,slots:Array,ship:bool):
+	var feet:=[]
+	for slot in slots:
+		var foot:=Color(.061,.142,.005,.89) if slot.has("support") else _footprint(slot.id)
+		if foot.a>0.:feet.append([slot,foot])
+	if feet.is_empty():return
+	var batch:=MultiMesh.new()
+	batch.transform_format=MultiMesh.TRANSFORM_3D
+	batch.use_custom_data=true
+	batch.mesh=contact_plane
+	batch.instance_count=feet.size()
+	for i in feet.size():
+		var slot:Dictionary=feet[i][0]
+		var foot:Color=feet[i][1]
+		var tr:Transform3D=slot.get("support",slot.tr)
+		var plane:=tr.translated_local(Y*.0025).scaled_local(Vector3(foot.r+.135,1.,foot.g+.135))
+		batch.set_instance_transform(i,plane)
+		batch.set_instance_custom_data(i,foot)
+		slot.contact_mm=batch
+		slot.contact_index=i
+	var patches:=MultiMeshInstance3D.new()
+	patches.name="CargoContacts"
+	patches.multimesh=batch
+	patches.material_override=contact_mat
+	patches.visibility_range_end=18.
+	patches.layers=4 if ship else 1
+	patches.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(patches)
 
 func unmount(key:String):
 	groups.erase(key)
@@ -129,15 +243,17 @@ func unmount(key:String):
 	sample=0.
 
 func weight()->int:
+	# Weapons ride on their own sling rig. Only what is in the pack counts.
 	var total:=0
-	for id in stock:total+=C.weight(id)*int(stock[id])
+	for id in stock:
+		if not C.ARMS.has(id):total+=C.weight(id)*int(stock[id])
 	return total
 
 func limit()->int:return C.LIMIT+(10000 if enabled.has(C.HARNESS) else 0)
 func can_release(id:int)->bool:
 	return id!=C.HARNESS or stock.get(id,0)>1 or weight()-C.weight(id)<=C.LIMIT
 
-func can_fit(id:int)->bool:return weight()+C.weight(id)<=limit()
+func can_fit(id:int)->bool:return C.ARMS.has(id) or weight()+C.weight(id)<=limit()
 
 func awake()->bool:
 	return is_instance_valid(p) and p==ch.pl and p.control and not p.passenger and p.mantle_t<0. and not ch.busy and not ch.finished and not game.hud.dialogue_active() and game.hud.mode=="tp" and not sh.lift_busy and sh.carry==null and not game.transitioning and not game.paused and not game.chart and not game.directory
@@ -218,6 +334,10 @@ func _open():
 		sample=0.)
 
 func _process(dt:float):
+	shadow_tick-=dt
+	if shadow_tick<=0.:
+		shadow_tick=.125
+		_update_shadows()
 	delay=maxf(delay-dt,0.)
 	if not is_instance_valid(p) or p!=ch.pl:
 		p=ch.pl
@@ -232,6 +352,8 @@ func _process(dt:float):
 	if is_instance_valid(held):
 		held.visible=free
 		if free:
+			var layer:=4 if _aboard() else 1
+			if held.layers!=layer:held.layers=layer
 			var wrist:Vector3=p.actor.prop_r.global_position
 			var wide:=p.actor.cargo_grip==2
 			if wide:wrist=(wrist+p.actor.J.wr_l.global_position)*.5
@@ -356,7 +478,19 @@ func _collect(wield:bool,expected:=""):
 		groups.erase(target.group)
 	else:
 		consumed[target.token]=true
-		target.mm.set_instance_transform(target.index,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*.00001),Vector3.ZERO))
+		# Move the last visible instance into the gap. The inactive tail
+		# contributes neither depth nor shadows, even at the host origin.
+		var batch:MultiMesh=target.mm
+		var last:=batch.visible_instance_count-1
+		if target.index!=last:
+			for slot in group.slots:
+				if slot.mm==batch and slot.index==last:
+					batch.set_instance_transform(target.index,slot.tr)
+					slot.index=target.index
+					break
+		batch.visible_instance_count=last
+		if target.has("contact_mm"):
+			target.contact_mm.set_instance_custom_data(target.contact_index,Color.TRANSPARENT)
 		group.slots.erase(target)
 	stock[id]=stock.get(id,0)+1
 	if wield:hold(id)
@@ -399,6 +533,12 @@ func _make_light():
 	lamp.spot_range=14.
 	lamp.spot_angle=31.
 	lamp.light_cull_mask=5
+	lamp.shadow_caster_mask=5
+	lamp.shadow_enabled=game.quality>=2 and not game.targs.has("noshadow")
+	lamp.shadow_bias=.015
+	lamp.shadow_normal_bias=.51
+	lamp.shadow_blur=1.16
+	lamp.light_size=.026
 	lamp.light_volumetric_fog_energy=0.
 	lamp.visible=false
 	p.cam.add_child(lamp)
@@ -496,7 +636,9 @@ func _placement(id:int)->Variant:
 	var forward:=(-p.cam.global_basis.z).slide(up).normalized()
 	if forward.length_squared()<.9:return null
 	var basis:=Basis(forward.cross(up),up,-forward).orthonormalized()
-	var aabb:=models.get_mesh(id).get_aabb()
+	# Anything with a grip is laid down on its side.
+	var lie:=Basis(Vector3.RIGHT,-PI*.5) if C.ARMS.has(id) else Basis.IDENTITY
+	var aabb:=Transform3D(lie,Vector3.ZERO)*models.get_mesh(id).get_aabb()
 	var space:=p.get_world_3d().direct_space_state
 	var ray:=PhysicsRayQueryParameters3D.create(Vector3.ZERO,Vector3.ZERO,1,[p.get_rid()])
 	# Look down to place at your feet, forward to reach over a table.
@@ -536,7 +678,7 @@ func _placement(id:int)->Variant:
 			var delta:Vector3=basis.inverse()*(centre-g.node.to_global(other.pt))
 			var span:Vector3=half+models.get_mesh(other.id).get_aabb().size*.5
 			if absf(delta.y)<span.y and Vector2(delta.x,delta.z).length()<maxf(span.x,span.z):return null
-	return Transform3D(basis,centre-basis*aabb.get_center())
+	return Transform3D(basis*lie,centre-basis*aabb.get_center())
 
 func _place(id:int):
 	if not stock.has(id):return

@@ -60,6 +60,10 @@ func rooms():
 	expect(a,Vector3(6.95,1.72,-10.87),false,"beside planetarium spindle")
 
 func dock():
+	var ramp:=ch.vessel.model.find_child("RAMP",true,false) as Node3D
+	expect(ramp,Vector3(2.81,.63,.67),false,"starboard stair exit")
+	expect(ramp,Vector3(2.81,.63,1.55),true,"guard after stair exit")
+	expect(ramp,Vector3(-2.81,.63,.67),true,"port guard at hinge")
 	deck(Vector3(129,1.,413),false,"below gantry")
 	deck(Vector3(126.5,3.,404),true,"gantry post")
 	deck(Vector3(129,7.,413),true,"upper catwalk")
@@ -181,6 +185,43 @@ func traverse():
 
 func terrace():
 	const Garden=preload("res://scripts/relay_garden.gd")
+	const Quarters=preload("res://scripts/relay_quarters.gd")
+	# Count actual physics resources, not the visual meshes. The main
+	# cherry walk still has independent capsules with different heights.
+	var avenue_shapes:={}
+	var copies:=0
+	for layer in range(2,7):
+		var street:StaticBody3D=st.city.districts.hosts[layer].get_node("Promenade")
+		for id in street.get_shape_owners():
+			if street.shape_owner_get_owner(id)!=street:continue
+			for j in street.shape_owner_get_shape_count(id):
+				copies+=1
+				avenue_shapes[street.shape_owner_get_shape(id,j)]=true
+	print("AVENUES ",copies," fixed placements, ",avenue_shapes.size()," unique shapes")
+	check(copies>0 and avenue_shapes.size()<copies,"Shared promenade shapes")
+	# The third crossing in the centre facet has an overhead district
+	# sign, two planted seats and an uninterrupted north-south walk.
+	var road:=Quarters.frame(3,0.,Quarters.AVENUES[2])
+	for side in [-1.,1.]:
+		expect(st,road*Vector3(1.7,1.24,side*7.81),true,"timber portal upright")
+		expect(st,road*Vector3(1.7,1.24,side*6.2),false,"portal clearance")
+		expect(st,road*Vector3(9.4,1.24,side*7.81),false,"cycle lane")
+	expect(st,road*Vector3(1.7,6.76,0),true,"suspended wayfinding")
+	expect(st,road*Vector3(1.7,1.64,0),false,"under sign")
+	expect(st,road*Vector3(-24.,.45,7.364),true,"bench footing")
+	expect(st,road*Vector3(-24.,.51,6.91),true,"wooden seat")
+	expect(st,road*Vector3(-24.,.69,6.91),false,"clear above seat")
+	expect(st,road*Vector3(-24.,.69,7.62),true,"raised planter")
+	expect(st,road*Vector3(-24.,1.6,7.364),false,"above flower box")
+	expect(st,road*Vector3(29.,.44,-7.364),true,"opposite bench")
+	var arcade:=road.translated_local(Vector3(-36.,0.,0.))
+	expect(st,arcade*Vector3(0.,10.86,0.),true,"glass arcade deck")
+	expect(st,arcade*Vector3(0.,1.64,0.),false,"under glass arcade")
+	for side in [-1.,1.]:
+		expect(st,arcade*Vector3(0.,5.8,side*8.48),true,"arcade supports")
+		expect(st,arcade*Vector3(0.,.96,side*11.05),false,"arcade taxi lanes")
+	for level in [Vector3(0.,17.,-6.),Vector3(0.,26.,6.)]:
+		expect(st,arcade*level,false,"arcade express clearance")
 	var bridge:=Garden.spot(52.,Garden.stream_z(52.))
 	expect(st,bridge*Vector3(0,.61,0),true,"deck above stream")
 	expect(st,bridge*Vector3(1.25,1.52,0),true,"bridge handrail")

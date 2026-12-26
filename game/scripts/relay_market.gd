@@ -11,7 +11,10 @@ const Cargo=preload("res://scripts/cargo_list.gd")
 ## Walk past on either side of the pavilion: 3.7 m clear to the canopy posts.
 const Exterior = preload("res://scripts/relay_exterior.gd")
 const Street = preload("res://scripts/relay_street.gd")
-const SHOP := Vector3(-19.2,RingCity.PAVING,372)  # bay beside the lift
+const Forge = preload("res://scripts/relay_forge.gd")
+const District = preload("res://scripts/relay_district.gd")
+const Details = preload("res://scripts/market_details.gd")
+const SHOP := District.TEA_SITE  # bay beside the lift
 const HALF := 6.1                        # half the pavilion's width
 const TO_LIFT := Basis(Vector3(-1,0,0),Vector3(0,1,0),Vector3(0,0,-1))   # turns a panel to face the lift
 const UPRIGHT := Basis(Vector3(1,0,0),Vector3(0,0,-1),Vector3(0,1,0))    # stands a loft's axis upright
@@ -178,12 +181,23 @@ func _counter():
 	for i in 5: _many(_ball(.135),Mats.sm("relay_brew",{"tint":TEAS[i],"bob":.035,"power":1.1}),orbs[i],"Brew%d" % i)
 	_many(Geo.torus(.12,.016,32,6),_lit(Color(1.,.74,.46),2.4),rings,"BrewRings")
 	_many(Street.halo(.17),Street.glow_mat(Color(1.,.6,.3),.5),rings.map(func(f): return f.translated(Vector3(0,.004,0))),"BrewGlow")
+	var service:=Forge.new()
+	Details.tea_service(service,Vector3(.54,1.135,-1.845))
+	Details.scale_and_caddies(service,Vector3(1.61,1.135,-1.84))
+	Details.register(service,Vector3(-.764,1.135,-1.824))
+	var service_mat:=District.art_mat([[Vector3(.47,2.02,-2.66),3.51,Color("ffcf9f"),1.58]],{"wear":.16})
+	service.place(host,"TeaService",service_mat,41.,true)
+	preload("res://scripts/task_lighting.gd").mount(host,service_mat,
+		Vector3(1.576,2.517,-2.434),Vector3(.42,1.135,-1.88),Color("ffda9f"),1.13,3.81,53.,.059,
+		Color("d7885f"),1.42)
+	var fittings:=District.art_mat([],{"wear":.14,"grime":.07})
+	Forge.many(host,"InductionPorts",Details.brew_seat(),fittings,rings,[],55.)
 	# Cups set out for the people at the counter.
 	var cups := []
 	for p in [Vector3(-1.9,1.135,-2.02),Vector3(-1.45,1.135,-1.92),Vector3(1.1,1.135,-2.),Vector3(3.6,1.135,-1.86)]: cups.append(_at(p))
 	for cup in cups:Cargo.display(host,[[Cargo.TEA,cup.origin]])
-	_pool(Vector3(-2.8,3.0,-.6),Color(1,.74,.48),1.8,6.5,.7)
-	_pool(Vector3(3,3.0,-.6),Color(1,.74,.48),1.8,6.5,.7)
+	_pool(Vector3(-2.8,3.0,-.6),Color(1,.74,.48),.74,6.5,.7)
+	_pool(Vector3(3,3.0,-.6),Color(1,.74,.48),.74,6.5,.7)
 
 func _teas():
 	# Five teas in five columns, the full height of the room.
@@ -211,10 +225,11 @@ func _teas():
 	_many(shell,glass,jackets,"TeaJackets")
 	_many(Street.dish(.46,.26,.05),pearl,caps,"TeaCollars")
 	_many(Geo.torus(.36,.014,36,6),_lit(Color(1.,.86,.68),2.),lamps,"TeaRings")
+	Forge.many(host,"PressureControls",Details.brewer(),District.art_mat([],{"wear":.19}),jackets,[],75.)
 
 func _roof():
 	var mid := Vector3(0,0,-.25)
-	var top := [[7.35,3.72,4.02,2.9],[7.2,3.6,4.13,2.9],[6.4,3.,4.31,2.8],[4.6,2.,4.46,2.6],[2.2,.9,4.53,2.4],[.1,.05,4.54,2.2]]
+	var top := [[District.TEA_EAVE.x,District.TEA_EAVE.y,4.02,2.9],[7.2,3.6,4.13,2.9],[6.4,3.,4.31,2.8],[4.6,2.,4.46,2.6],[2.2,.9,4.53,2.4],[.1,.05,4.54,2.2]]
 	_mi(Exterior.loft(top,true,112),pearl,"RoofTop",_at(mid,UPRIGHT))
 	var under := [[7.35,3.72,4.02,2.9],[7.3,3.68,3.94,2.9],[6.9,3.4,3.87,2.9],[6.,2.75,3.83,2.8],[4.6,1.9,3.81,2.6],[2.4,.9,3.80,2.4],[.1,.05,3.80,2.2]]
 	under.reverse()
@@ -231,8 +246,8 @@ func _roof():
 		wide.append(.045)
 		thick.append(.03)
 	_mi(Exterior.blade(edge,face,wide,thick,8),Mats.sm("relay_arc",{"scales":1.,"comets":2.,"speed":.12,"drive":1.6,"energy":Color(1.,.46,.14)}),"RoofEdge",_at(mid+Vector3(0,4.02,0)))
-	_pool(Vector3(-3.4,2.7,-4.2),Color(1,.70,.44),1.8,8.5,.62)
-	_pool(Vector3(3.4,2.7,-4.2),Color(1,.70,.44),1.8,8.5,.62)
+	_pool(Vector3(-3.4,2.7,-4.2),Color(1,.70,.44),.84,8.5,.62)
+	_pool(Vector3(3.4,2.7,-4.2),Color(1,.70,.44),.84,8.5,.62)
 
 func _signs():
 	# The name hangs over the roof and reads from both sides. Menus hang over the counter, tipped to the queue.
@@ -246,20 +261,71 @@ func _signs():
 		_holo(m[0],Vector3(m[1],2.98,-2.35),Vector2(2.1,1.18),tip)
 
 # ------------------------------------------------------------------ street side
+var pod_shell: ArrayMesh
+var pod_finish: ShaderMaterial
+
 func _pods(at: Array, title: String, parent: Node3D = null):
-	# Tea travels in sealed pods, 1.05 m long, with the red band of the chest the Last Light orders.
-	var body := CapsuleMesh.new()
-	body.radius = .33
-	body.height = 1.05
-	body.radial_segments = 24
-	body.rings = 6
-	var lie := Basis(Vector3.BACK,PI*.5)
-	_many(body,pearl,at.map(func(f): return f*_at(Vector3.ZERO,lie)),title,parent)
-	_many(Geo.torus(.325,.028,36,8),_lit(Color(1.,.16,.10),1.5),at.map(func(f): return f*_at(Vector3.ZERO,lie)),title+"Bands",parent)
-	var ends := []
-	for f in at:
-		for s in [-1.,1.]: ends.append(f*_at(Vector3(s*.34,0,0),lie))
-	_many(Geo.torus(.31,.014,32,6),dark,ends,title+"Seams",parent)
+	# One reusable pressure vessel for the pallet, sled and both drones.
+	# The red shipping seal belongs to the Last Light order.
+	if pod_shell==null:
+		var f := Forge.new()
+		const AXIS := Vector3.RIGHT
+		f.paint(Color(.44,.54,.54),.35,.59)
+		f.turned(Vector3.ZERO,[Vector2(.246,-.45),Vector2(.30,-.38),Vector2(.312,-.31),Vector2(.312,.31),Vector2(.30,.38),Vector2(.246,.45)],20,Basis(Vector3.FORWARD,PI*.5))
+		f.paint(Color(.82,.084,.035),.3,.21,.55)
+		f.rod(-AXIS*.072,AXIS*.072,.318,.318,20,false)
+		Details.pod_badges(f)
+		for side in [-1.,1.]:
+			var n: Vector3 = AXIS*side
+			f.paint(Color(.135,.16,.18),.47,.54)
+			f.rod(n*.305,n*.40,.331,.326,20)
+			f.rod(n*.421,n*.474,.274,.256,20)
+			f.paint(Color(.63,.65,.61),.32,.68)
+			f.rod(n*.365,n*.414,.337,.311,20)
+			f.ring(n*.454,n,.269,.023,20,5)
+			f.rod(n*.472,n*.488,.165,.154,12)
+			f.paint(Color(.82,.23,.078),.46,.27)
+			f.rod(n*.486,n*.51,.11,.095,6)
+			f.paint(District.DARK,.4,.42)
+			f.box(n*.511,Vector3(.018,.038,.13))
+			for j in 6:
+				var b := Basis(AXIS,TAU*j/6.)
+				var bolt := n*.469+b.y*.215
+				f.rod(bolt,bolt+n*.025,.025,.023,6)
+			f.paint(Color(.85,.74,.48),.4,.29)
+			f.rod(n*.236,n*.257,.316,.316,20,false)
+		pod_shell = f.mesh()
+		pod_finish = District.art_mat([],{"grime":.62})
+		pod_finish.set_shader_parameter("wear",.62)
+	_many(pod_shell,pod_finish,at,title,parent)
+
+func _pallet_cradle(p: Vector3):
+	# Two saddles transfer the load to the hover disk. Rigid tie-downs
+	# leave the end valves accessible from either side.
+	var f := Forge.new()
+	for side in [-1.,1.]:
+		var x: float = .275*side
+		f.paint(Color(.24,.28,.29),.4,.54)
+		f.bevel(Vector3(x,.25,0),Vector3(.15,.14,1.95))
+		for end in [-1.,1.]:
+			var a0 := Vector3(x,.30,.925*end)
+			var a1 := Vector3(x,.695,1.006*end)
+			var a2 := Vector3(x,1.47,.544*end)
+			f.paint(Color(.53,.34,.15),.68,.12)
+			f.rod(a0,a1,.034,.034,6)
+			f.rod(a1,a2,.034,.034,6)
+			f.paint(District.STEEL,.42,.6)
+			f.bevel(a1,Vector3(.13,.16,.082))
+			f.bevel(a2,Vector3(.125,.115,.102))
+			var bracket:=a1+Vector3(0,0,end*.045)
+			f.paint(Color("c0c2ba"),.29,.69)
+			for u:float in [-1.,1.]:
+				f.rod(bracket+Vector3(-.059,u*.046,0),bracket+Vector3(.059,u*.046,0),.011,-1.,8)
+				f.rod(bracket+Vector3(.049*u,-.051,0),bracket+Vector3(.049*u,.051,0),.008,-1.,8)
+			f.paint(Color("bd5627"),.46,.31)
+			f.bevel(bracket+Vector3(0,-.012,.014*end),Vector3(.05,.069,.017),Basis.IDENTITY,.002)
+		f.rod(Vector3(x,1.47,-.54),Vector3(x,1.47,.54),.039,.039,6)
+	f.place(host,"LoadRetainers",pod_finish,83.).position=p
 
 func _street_side():
 	# The delivery port: a lit iris in the back wall.
@@ -309,11 +375,14 @@ func _street_side():
 			if row>0: pods.append(_at(s+Vector3(x,1.60,-1.77+.70*row)))
 	a.block(s+Vector3(0,1.05,.1),Vector3(1.95,2.1,3.95))
 	_pods(pods,"Pods")
+	_pallet_cradle(p)
 	_pool(Vector3(-2.8,2.9,3.6),Color(.82,.92,1),1.7,5.5,.8)
 	_pool(Vector3(-2.2,3.9,6.2),Color(.82,.92,1),2.3,10,.55)
 
 func _drones():
 	# Two drones work the sled. Each takes a pod to the port, goes back empty, and gives way to the other.
+	var sensors:=Details.sensors()
+	var enamel:=District.art_mat([],{"wear":.26})
 	for i in 2:
 		var d := Node3D.new()
 		d.name = "Drone%d" % i
@@ -321,6 +390,7 @@ func _drones():
 		_mi(Street.dish(.40,.20,.05),pearl,"Body",_at(Vector3(0,.42,0)),d)
 		_mi(Geo.torus(.50,.028,40,8),_lit(Color(.35,.78,1.),2.6),"Lift",_at(Vector3(0,.52,0)),d)
 		_mi(_ball(.10),_lit(Color(1.,.35,.12),2.),"Eye",_at(Vector3(0,.50,.34)),d)
+		_mi(sensors,enamel,"Gimbal",Transform3D.IDENTITY,d).visibility_range_end=53.
 		var load := Node3D.new()
 		load.name = "Load"
 		d.add_child(load)
@@ -363,6 +433,25 @@ func _tables():
 	_many(Street.dish(.46,.075,.04),pearl,tops,"Tables")
 	_many(Street.dish(.20,.05,.03),dark,pucks,"TableFeet")
 	_many(Street.cone_mesh(.10,.30,.98),Mats.sm("relay_beam",{"form":6,"tint":Color(1.,.55,.25),"power":.9}),beams,"TableFields")
+	# A flush insert bridges the centre hole in the dished table shell.
+	# Keep its cap exactly on the foot plane of the cups (1.095 m).
+	var trim:=Forge.new()
+	trim.paint(Color("5a3a29"),.53,.02,0.,Forge.TIMBER)
+	trim.rod(Vector3.UP*1.085,Vector3.UP*1.095,.392,.409,48)
+	trim.paint(Color("c59060"),.34,.71)
+	trim.ring(Vector3.UP*1.093,Vector3.UP,.414,.005,48,5)
+	trim.ring(Vector3.UP*1.076,Vector3.UP,.447,.009,48,5)
+	trim.rod(Vector3.UP*.042,Vector3.UP*.062,.171,.151,28)
+	trim.paint(Color("232d3d"),.36,.57)
+	trim.rod(Vector3.UP*.97,Vector3.UP*1.033,.231,.322,36)
+	trim.paint(Color("ffc572"),.31,.25,.91)
+	trim.ring(Vector3.UP*.062,Vector3.UP,.127,.006,24,5)
+	trim.ring(Vector3.UP*.971,Vector3.UP,.205,.011,36,5)
+	trim.paint(Color("171d22"),.52,.28)
+	for j in 24:
+		var turn:=Basis(Vector3.UP,TAU*j/24.)
+		trim.box(turn.z*.146+Vector3.UP*.061,Vector3(.012,.007,.015),turn)
+	Forge.many(host,"TableFittings",trim.mesh(),District.art_mat([]),pucks,[],49.)
 	for i in 2:
 		for cup in cups[i]:Cargo.display(host,[[Cargo.TEA if i==0 else Cargo.TONIC,cup.origin-Vector3.UP*.115]])
 	Cargo.display(host,[[Cargo.BOX,Vector3(-4.75,.013,-6.1),-.2],[Cargo.BOX,Vector3(4.15,.013,-6.),.28]])

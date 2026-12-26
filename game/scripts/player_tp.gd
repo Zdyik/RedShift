@@ -20,6 +20,10 @@ var optic:=0.
 var first_person:=0.
 var zoom_fov:=42.
 var recoil_view:=Vector2.ZERO
+var shake:=Vector3.ZERO        # pitch, yaw, roll in radians
+var fov_kick:=0.
+var shove:=Vector3.ZERO        # a lunge asked for by a weapon, added to the walking speed
+var step_back:=0.              # how much further the shoulder camera stands behind a blade
 var jog := 4.6              # default pace
 var run := 7.8              # Shift: sprint
 var control := true
@@ -60,9 +64,10 @@ var _blocked_at := Vector3.ZERO
 var _back_out := Vector3.ZERO
 var _back_time := 0.0
 
-static func make(g: Node, spec := {}) -> PlayerTP:
+static func make(g: Node, spec := {}, rig: Actor = null) -> PlayerTP:
 	var p := PlayerTP.new()
 	p.game = g
+	p.actor = rig
 	p._build(spec)
 	return p
 
@@ -77,7 +82,7 @@ func _build(spec: Dictionary) -> void:
 	floor_max_angle = deg_to_rad(50)
 	var s := {"female": true, "height": 1.7, "top": Color("405463"), "pants": Color("222d39"), "hair": "ponytail", "hair_col": Color(0.06, 0.045, 0.035), "backpack": true, "skin": Color(0.74, 0.55, 0.45)}
 	s.merge(spec, true)
-	actor = Actor.make("C01", s)
+	if not actor: actor = Actor.make("C01", s)
 	add_child(actor)
 	_meshes.assign(actor.find_children("*", "GeometryInstance3D", true, false))
 	_lens.configure(collision_mask, [get_rid()])
@@ -103,6 +108,19 @@ func face(deg: float) -> void:
 	_view_yaw = deg_to_rad(deg)
 	_facing = _view_yaw
 	actor.rotation.y = _facing
+
+## A floating-origin shift moves the entire world together. Keep the camera,
+## cached footholds and any jump or climb in the same reference frame.
+func shift_origin(delta: Vector3) -> void:
+	global_position += delta
+	cam.global_position += delta
+	_previous_feet += delta
+	_last_feet += delta
+	_eye_y += delta.y
+	_blocked_at += delta
+	mantle_from += delta
+	mantle_to += delta
+	for i in _ground_history.size(): _ground_history[i] += delta
 
 func _reset_after_warp() -> void:
 	_ground_history.clear()
@@ -231,7 +249,7 @@ func _move(delta: float) -> void:
 			_back_time -= delta
 			dir = _back_out if _back_time > 0.0 else dir.slide(_back_out)
 			spd = walk
-	var target := dir * spd
+	var target := dir * spd + shove
 	var grounded := is_on_floor() or _stepping
 	_stepping = false
 	var hv := velocity.slide(up_direction)
@@ -413,9 +431,9 @@ func _process(delta: float) -> void:
 	_view_pitch = lerpf(_view_pitch, deg_to_rad(pitch), look_weight)
 	var sp := velocity.slide(up_direction).length()
 	var sprint := clampf((sp - jog) / (run - jog), 0.0, 1.0) if run > jog else 0.0
-	cam.fov = lerpf(cam.fov, lerpf(fov0+sprint*9.,zoom_fov,optic), 1.0 - exp(-(16. if armed else 5.) * delta))
+	cam.fov = lerpf(cam.fov, lerpf(fov0+sprint*9.,zoom_fov,optic)+fov_kick, 1.0 - exp(-(16. if armed else 5.) * delta))
 	_eye_y = lerpf(_eye_y, feet.y + 1.60, 1.0 - exp(-18.0 * delta))
-	_place_camera(feet, global_basis * Basis.from_euler(Vector3(_view_pitch+recoil_view.y, _view_yaw+recoil_view.x, 0)), delta)
+	_place_camera(feet, global_basis * Basis.from_euler(Vector3(_view_pitch+recoil_view.y+shake.x, _view_yaw+recoil_view.x+shake.y, shake.z)), delta)
 
 # Cast from inside the actual capsule every frame. Even at a corner the shoulder
 # offset and the interpolated follow offset must stay on our side of the wall.
@@ -441,14 +459,15 @@ func _place_camera(feet: Vector3, view: Basis, delta: float) -> void:
 	var side_limit := maxf(0., reach * _lens.fraction(space, anchor, view.x * reach, CAMERA_GAP) - .62)
 	_side = minf(side_limit, lerpf(_side, shoulder, recover))
 	var eye := feet + up_direction * (_eye_y - feet.y)
-	var offset := eye - anchor + (view.x * _side + view.z * cam_dist)*(1.-first_person)
+	var offset := eye - anchor + (view.x * _side + view.z * (cam_dist+step_back))*(1.-first_person)
 	# Pull in immediately. Only the return to full distance may be smoothed.
 	_boom = minf(0. if trapped else _lens.fraction(space, anchor, offset, CAMERA_GAP), lerpf(_boom, 1.0, recover))
 	cam.global_transform = Transform3D(view, anchor + offset * _boom)
 	# Fade out the head and backpack before the lens reaches them. Only
 	# touch render instances during the short transition into/out of close-up.
 	var distance := cam.global_position.distance_to(feet + up_direction * 1.5)
-	var fade := 1.0 - smoothstep(0.48, 0.95, distance)
+	# Gone altogether at arm's length: the last few hundredths would hang in the picture as a tinted film.
+	var fade := 1.0 - smoothstep(0.62 if armed else 0.48, 0.95, distance)
 	if not is_equal_approx(_fade, fade):
 		_fade = fade
 		actor.visible = fade < 1.0

@@ -26,6 +26,8 @@ var drop_it = null
 var areas := {}
 var ship_doors: Array = []    # {"leaves": [[node, closed, open]], "at": Vector3 (vessel local), "k": float, "locked": String}
 var light_mode := 0
+const Hardware=preload("res://scripts/service_hardware.gd")
+var lighting_key:Node3D
 var tele_cam: Camera3D
 var tele_t := -1.0
 var lift_busy := false
@@ -183,13 +185,15 @@ func _ship_interactables() -> void:
 		if lk.locked != "": _say([{"s": "orin", "k": "Armory's sealed while we're docked, Captain. Station rules. You can lift it from the terminal in your quarters."}]), 1.6)
 	# bridge light switch: normal / night / red alert
 	ch.add_use(V(1.45, 25.1, 5.35), func(): return ["Cabin lights: Normal (switch to Night)", "Cabin lights: Night (switch to Red alert)", "Cabin lights: Red alert (switch to Normal)"][light_mode], _cycle_lights, 1.6)
-	_panel(V(1.45, 25.12, 5.35), Vector3(0, 180, 0))
+	lighting_key=Hardware.panel(vessel.model,false)
 	# hold: ramp control at the ramp head
+	var ramp_key:=Hardware.panel(vessel.model,true)
+	ramp_key.position.y=-.105 if vessel.target["ramp"]>.5 else .007
 	ch.add_use(V(-4.42, -21.0, 1.35), func(): return "Raise the ramp" if vessel.target["ramp"] > 0.5 else "Lower the ramp", func():
 		if vessel.ch["legs"] < 0.95: return
 		vessel.set_mode("landed" if vessel.target["ramp"] > 0.5 else "docked")
+		ramp_key.position.y=-.105 if vessel.target["ramp"]>.5 else .007
 		game.sfx.play("servo", -6.0), 1.8)
-	_panel(V(-4.48, -21.0, 1.35), Vector3(0, 90, 0))
 	# mess: the galley's coffee machine
 	ch.add_use(V(-4.35, 0.5, 5.1), func(): return "Make coffee", func():
 		game.sfx.play("hiss", -10.0, 1.4)
@@ -235,29 +239,17 @@ func _ship_interactables() -> void:
 	# engineering: coolant loop B (ORIN's job)
 	for s in [-1.0, 1.0]:
 		var vp := V(s * 4.3, -8.0, 1.4)
-		_valve(vp, s)
+		var wheel:=Hardware.valve(vessel.model,s)
 		var key := "valve_%d" % int(s)
 		ch.add_use(vp, func(): return "Reseat coolant valve (hold)" if jobs.has("coolant") and not flags.has(key) else ("Coolant valve: seated" if flags.has(key) else "Coolant valve"), func():
 			if not jobs.has("coolant") or flags.has(key): return
 			flags[key] = true
+			wheel.create_tween().tween_property(wheel,"rotation:z",PI*.67,.51).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 			game.sfx.play("clunk", -4.0)
 			if flags.has("valve_-1") and flags.has("valve_1"):
 				_job_done("coolant", "ORIN: coolant loop B reseated")
 				_say([{"s": "orin", "k": "Loop B pressure nominal. Thank you, Captain. I'd have done it myself, but I'm a ship."}])
 			else: _bark("orin", "One down."), 1.5, 1.2)
-
-func _panel(p: Vector3, rot: Vector3) -> void:
-	var n := Node3D.new(); add_child(n); n.global_position = p; n.global_rotation_degrees = vessel.global_rotation_degrees + rot
-	var b := Kit.box(n, Vector3(0.36, 0.5, 0.06), Mats.std(Color(0.1, 0.1, 0.11), 0.4, 0.5), Vector3.ZERO, Vector3.ZERO, 0.01)
-	var s := Kit.box(n, Vector3(0.28, 0.34, 0.02), Mats.std(Color(0.1, 0.3, 0.2), 0.3, 0.0, Color(0.4, 1.0, 0.6), 2.5), Vector3(0, 0, 0.04), Vector3.ZERO, 0.0, false)
-	b.layers = 4; s.layers = 4
-
-func _valve(p: Vector3, side: float) -> void:
-	var n := Node3D.new(); add_child(n); n.global_position = p
-	n.global_rotation = vessel.global_rotation
-	var w := Kit.mi(n, Geo.torus(0.22, 0.03, 24, 6), Mats.std(Color(0.8, 0.15, 0.1), 0.4, 0.4), Vector3.ZERO, Vector3(0, 0, 90))
-	var hub := Kit.cyl(n, 0.05, 0.3, Mats.std(Color(0.3, 0.3, 0.3), 0.4, 0.7), Vector3(side * 0.12, 0, 0), Vector3(0, 0, 90), 8)
-	w.layers = 4; hub.layers = 4
 
 ## A room door in a corridor wall (wall plane at Blender x = wx, centre y = wy): one leaf sliding along the wall.
 func _ship_door_x(wx: float, wy: float, mat: Material, locked: String) -> void:
@@ -269,7 +261,7 @@ func _ship_door_x(wx: float, wy: float, mat: Material, locked: String) -> void:
 	stripe.position = Vector3(0, 0.3, 0); body.add_child(stripe)
 	var closed := Vector3(wx, 4.0 + 1.15, -wy)
 	preload("res://scripts/kestrel_interior.gd").leaf(body,signf(wx))
-	body.position = closed; vessel.add_child(body)
+	body.position = closed; vessel.model.add_child(body)
 	ship_doors.append({"leaves": [[body, closed, closed + Vector3(0, 0, 1.32)]], "at": Vector3(wx, 4.0, -wy), "k": 0.0, "locked": locked, "stripe": lm})
 
 func _ship_door_bridge(mat: Material) -> void:
@@ -280,12 +272,13 @@ func _ship_door_bridge(mat: Material) -> void:
 		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.85, 2.3, 0.05); bm.material = mat; mi.mesh = bm; mi.layers = 4; body.add_child(mi)
 		var closed := Vector3(s * 0.425, 4.0 + 1.15, -25.0 + 0.08)
 		preload("res://scripts/kestrel_interior.gd").leaf(body,0.)
-		body.position = closed; vessel.add_child(body)
+		body.position = closed; vessel.model.add_child(body)
 		leaves.append([body, closed, closed + Vector3(s * 0.84, 0, 0)])
 	ship_doors.append({"leaves": leaves, "at": Vector3(0, 4.0, -25.0), "k": 0.0, "locked": "", "stripe": null})
 
 func _cycle_lights() -> void:
 	light_mode = (light_mode + 1) % 3
+	if lighting_key:lighting_key.position.y=.0255-light_mode*.075
 	game.sfx.play("select", -6.0, 0.9 + light_mode * 0.1)
 	for l in vessel.interior_lights:
 		var o := l as Light3D
@@ -508,52 +501,19 @@ func _ring_node(phi: float, rf: float, h: float, z: float) -> Node3D:
 	n.global_transform = st.global_transform * RingCity.Tf(phi, rf - h, z)
 	return n
 
+const Vendors=preload("res://scripts/shore_vendors.gd")
+
 func _city_dressing() -> void:
-	var WOOD := Mats.std(Color(0.45, 0.3, 0.18), 0.7, 0.0)
-	var MET := Mats.std(Color(0.55, 0.56, 0.58), 0.35, 0.8)
-	# Pell's seed stall in the canyon market
-	var ss := _ring_node(4.0, RingCity.deck_r(4.0, RingCity.TF - RingCity.PAVING), 0.0, 455.0)
-	Kit.solid(ss, Vector3(4.6, 1.1, 1.6), WOOD, Vector3(0, 0.55, 0))
-	for sx in [-2.1, 2.1]:
-		for sz in [-0.7, 1.9]: Kit.box(ss, Vector3(0.12, 3.0, 0.12), MET, Vector3(sx, 1.5, sz))
-	Kit.box(ss, Vector3(4.9, 0.15, 3.2), Mats.std(Color(0.3, 0.5, 0.2), 0.8, 0.0), Vector3(0, 3.05, 0.6))
-	for k in 12:
-		Kit.box(ss, Vector3(0.3, 0.08, 0.22), Mats.std(Color.from_hsv(randf(), 0.6, 0.8), 0.7, 0.0), Vector3(-1.9 + k * 0.34, 1.15, -0.4 + (k % 2) * 0.35))
-	for k in 5:
-		var pot := Kit.cyl(ss, 0.22, 0.4, Mats.std(Color(0.6, 0.3, 0.2), 0.8, 0.0), Vector3(-2.6 - (k % 2) * 0.6, 0.2, -1.2 + k * 0.55), Vector3.ZERO, 10)
-		Kit.mi(ss, Geo.sphere(0.35, 8), Mats.std(Color(0.2, 0.45, 0.18), 0.8, 0.0), pot.position + Vector3(0, 0.45, 0))
-	var lb := Kit.label(ss, "PELL'S SEEDS · CUTTINGS · SOIL", Vector3(0, 2.6, -0.85), 110, Color(0.85, 1.0, 0.7), 2.0)
-	lb.rotation_degrees.y = 180.0
-	# a skewer stand across the street
-	var fs := _ring_node(-3.0, RingCity.deck_r(-3.0, RingCity.TF - RingCity.PAVING), 0.0, 405.0)
-	Kit.solid(fs, Vector3(4.0, 1.1, 1.6), Mats.std(Color(0.5, 0.15, 0.1), 0.6, 0.1), Vector3(0, 0.55, 0))
-	Kit.box(fs, Vector3(3.2, 0.1, 1.0), Mats.std(Color(0.2, 0.1, 0.05), 0.3, 0.0, Color(1.0, 0.4, 0.1), 2.5), Vector3(0, 1.15, 0), Vector3.ZERO, 0.0, false)
-	Kit.box(fs, Vector3(4.4, 0.15, 3.0), Mats.std(Color(0.85, 0.65, 0.2), 0.8, 0.0), Vector3(0, 3.0, -0.4))
-	for sx in [-1.9, 1.9]: Kit.box(fs, Vector3(0.12, 3.0, 0.12), MET, Vector3(sx, 1.5, -1.6))
-	Kit.label(fs, "SKEWERS · 8 CR", Vector3(0, 2.5, 0.85), 110, Color(1.0, 0.85, 0.6), 2.0)
-	var stm := GPUParticles3D.new(); fs.add_child(stm); stm.position = Vector3(0, 1.3, 0); stm.amount = 24; stm.lifetime = 2.5
-	var pm := ParticleProcessMaterial.new(); pm.direction = Vector3(0, 1, 0); pm.spread = 15.0; pm.initial_velocity_min = 0.4; pm.initial_velocity_max = 0.8
-	pm.gravity = Vector3(0, 0.15, 0); pm.scale_min = 0.6; pm.scale_max = 1.4; pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX; pm.emission_box_extents = Vector3(1.4, 0.05, 0.4)
-	var grad := Gradient.new(); grad.set_color(0, Color(1, 1, 1, 0.22)); grad.set_color(1, Color(1, 1, 1, 0.0))
-	var gt := GradientTexture1D.new(); gt.gradient = grad; pm.color_ramp = gt
-	stm.process_material = pm
-	var qm := QuadMesh.new(); qm.size = Vector2(0.8, 0.8)
-	var smat := StandardMaterial3D.new(); smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.vertex_color_use_as_albedo = true; smat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; smat.albedo_texture = game.get("smoke_tex") if game.get("smoke_tex") else null
-	qm.material = smat; stm.draw_pass_1 = qm
-	# Ines's flower cart on the terrace
-	var fc := _ring_node(3.5, RingCity.LF, 0.0, 442.0)
-	Kit.solid(fc, Vector3(3.0, 0.9, 1.4), WOOD, Vector3(0, 0.75, 0))
-	for k in 18:
-		var c := Color.from_hsv([0.0, 0.08, 0.14, 0.85, 0.6][k % 5], 0.7, 0.95)
-		Kit.mi(fc, Geo.sphere(0.16, 6), Mats.std(c, 0.7, 0.0), Vector3(-1.3 + (k % 9) * 0.32, 1.35, -0.4 + (k / 9) * 0.7))
-	for sx in [-1.2, 1.2]: Kit.cyl(fc, 0.35, 0.1, MET, Vector3(sx, 0.35, 0.8), Vector3(90, 0, 0), 12)
-	Kit.label(fc, "FLOWERS · INES", Vector3(0, 1.9, -0.75), 90, Color(1.0, 0.8, 0.85), 1.6).rotation_degrees.y = 180.0
-	# park benches for residents
-	for b in [[-2.6, 412.0], [2.2, 470.0], [-4.4, 452.0]]:
-		var bn := _ring_node(b[0], RingCity.LF, 0.0, b[1])
-		Kit.solid(bn, Vector3(2.4, 0.12, 0.6), WOOD, Vector3(0, 0.45, 0))
-		Kit.box(bn, Vector3(2.4, 0.5, 0.08), WOOD, Vector3(0, 0.75, 0.3))
+	var floor_r:=RingCity.TF-RingCity.PAVING
+	Vendors.seeds(_ring_node(4.,RingCity.deck_r(4.,floor_r),0.,455.))
+	Vendors.skewers(_ring_node(-3.,RingCity.deck_r(-3.,floor_r),0.,405.))
+	Vendors.flowers(_ring_node(3.5,RingCity.LF,0.,442.))
+	var bench:=Vendors.bench()
+	var finish:=Mats.sm("relay_prop",{"wear":.44})
+	for b in [[-2.6,412.],[2.2,470.],[-4.4,452.]]:
+		var bn:=_ring_node(b[0],RingCity.LF,0.,b[1])
+		Kit.col_box(bn,Vector3(2.4,.12,.6),Vector3(0,.45,0))
+		Kit.mi(bn,bench,finish).visibility_range_end=103.
 	# the far-side chapel, built on the inner face facing the hollow: tiny from here, clear in the telescope
 	var CH := Mats.std(Color(0.85, 0.82, 0.76), 0.6, 0.0)
 	var WIN := Mats.std(Color(0.5, 0.35, 0.15), 0.3, 0.0, Color(1.0, 0.76, 0.42), 4.0)
@@ -728,7 +688,7 @@ func _station_interactables() -> void:
 	var mp := S(Vector3(-118.0, -204.75, 268.0))
 	var pad := Kit.box(self, Vector3(0.3, 0.04, 0.22), Mats.std(Color(0.1, 0.1, 0.12), 0.4, 0.4), Vector3.ZERO, Vector3.ZERO, 0.01)
 	pad.global_position = mp
-	var blink := Kit.box(pad, Vector3(0.22, 0.02, 0.14), Mats.std(Color(0.1, 0.3, 0.5), 0.3, 0.0, Color(0.35, 0.8, 1.0), 6.0), Vector3(0, 0.025, 0), Vector3.ZERO, 0.0, false)
+	var blink:=Hardware.manifest(pad)
 	var bl := OmniLight3D.new(); bl.light_color = Color(0.35, 0.8, 1.0); bl.light_energy = 0.8; bl.omni_range = 2.5; bl.light_cull_mask = 0xFFFFF & ~4; pad.add_child(bl)
 	pad.set_meta("blink", [blink, bl])
 	flags["manifest_node"] = pad
@@ -808,8 +768,7 @@ func _spawn_tea() -> void:
 	if flags.has("tea_node"): return
 	var c := Node3D.new(); add_child(c)
 	c.global_position = S(Vector3(-66.0, -204.8, 552.0))
-	var body := Kit.solid(c, Vector3(1.0, 0.7, 0.7), Mats.std(Color(0.6, 0.12, 0.08), 0.55, 0.2), Vector3(0, 0.35, 0), Vector3.ZERO, 0.04)
-	Kit.label(c, "KESSARI", Vector3(0, 0.4, 0.36), 70, Color(0.95, 0.85, 0.6), 1.0)
+	Hardware.tea_case(c)
 	flags["tea_node"] = c
 	var it = ch.add_use(c.global_position + Vector3(0, 0.6, 0), func(): return "Pick up the tea crate" if carry == null else "", func():
 		if carry != null: return
@@ -960,7 +919,7 @@ func tick(delta: float) -> void:
 			else: _bark("cap", "A tiny lit chapel at the hub of the wheel, three kilometres away.")
 
 func _ship_doors(delta: float, p: Node3D) -> void:
-	var pl_local := vessel.to_local(p.global_position) if p else Vector3(0, -999, 0)
+	var pl_local := vessel.model.to_local(p.global_position) if p else Vector3(0, -999, 0)
 	for d in ship_doors:
 		# Allow a sprinting capsule time to clear the moving leaf. Keep the
 		# sensor on this deck and leave a dead band for threshold turns.

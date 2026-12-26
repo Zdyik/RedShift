@@ -187,14 +187,14 @@ func build(station: Station) -> void:
 	canyon_fill = DirectionalLight3D.new(); canyon_fill.light_color = Color(0.66, 0.74, 1.0); canyon_fill.light_energy = 0.0
 	canyon_fill.rotation_degrees = Vector3(-90, 0, 0); canyon_fill.light_cull_mask = MASK; canyon_fill.shadow_enabled = false; canyon_fill.light_specular = 0.1
 	add_child(canyon_fill)
-	terrace_fill = DirectionalLight3D.new(); terrace_fill.light_color = Color(0.70, 0.80, 1.0); terrace_fill.light_energy = 0.0
+	terrace_fill = DirectionalLight3D.new(); terrace_fill.light_color = Color(0.62, 0.78, 1.0); terrace_fill.light_energy = 0.0
 	# skylight scattered by the glass, from the side the sun doesn't reach, so the shaded homes aren't black
 	terrace_fill.basis = Basis.looking_at(Vector3(0.15, -0.55, 0.82).normalized(), Vector3.UP); terrace_fill.light_cull_mask = MASK; terrace_fill.shadow_enabled = false; terrace_fill.light_specular = 0.1
 	add_child(terrace_fill)
 	# The terrace's daylight. Mirrors on the hub bring it in low and late, the way people asked for it: long
 	# shadows from the trees and the roof ribs. It has a shadow range of its own, so the park is not cut in two.
 	terrace_sun = DirectionalLight3D.new(); terrace_sun.light_color = Color(1.0, 0.80, 0.56); terrace_sun.light_energy = 0.0
-	terrace_sun.basis = Basis.looking_at(Vector3(0.50, -0.70, -0.42).normalized(), Vector3.FORWARD)
+	terrace_sun.basis = Basis.looking_at(Vector3(0.72, -0.66, -0.27).normalized(), Vector3.FORWARD)
 	terrace_sun.light_cull_mask = MASK; terrace_sun.light_specular = 0.3; terrace_sun.light_angular_distance = 0.8
 	terrace_sun.shadow_enabled = st.detail > 0.5
 	terrace_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -404,26 +404,46 @@ func _collision() -> void:
 		add.call(Tf(e * (WALK_L + STEP * 0.5), LF - 10.0, HOME_MID), Vector3(2.0, 20.0, LZ1 - LZ0 + 3.))
 
 # ================================================================== things that move
-func _car_mesh() -> ArrayMesh:
-	# A slim dart with a glass spine, nose along +x, and the streak of light it draws behind it.
+static func _fairing(stations:Array,z:float,segments:int)->ArrayMesh:
+	# Sweep at changes of section only. Each station gives x, lift, half beam and depth.
 	const X := preload("res://scripts/relay_exterior.gd")
 	var path := PackedVector3Array(); var face := PackedVector3Array()
 	var wide := PackedFloat32Array(); var thick := PackedFloat32Array()
-	for i in 17:
-		var t := i / 16.0
-		path.append(Vector3(lerpf(-2.9, 3.3, t), 0.12 * sin(PI * t), 0)); face.append(Vector3.DOWN)
-		wide.append(0.1 + 1.15 * pow(sin(PI * clampf(0.08 + t * 0.9, 0.0, 1.0)), 0.6))
-		thick.append(0.06 + 0.52 * pow(sin(PI * clampf(0.10 + t * 0.86, 0.0, 1.0)), 0.8))
-	var m := X.blade(path, face, wide, thick, 14)
+	for p:Vector4 in stations:
+		path.append(Vector3(p.x,p.y,z)); face.append(Vector3.DOWN)
+		wide.append(p.z); thick.append(p.w)
+	return X.blade(path,face,wide,thick,segments)
+
+func _car_mesh() -> ArrayMesh:
+	# Keep +X forward, the five shared surfaces and the existing trail datum.
+	# Two recessed side motors frame the dark canopy and break up the underside.
+	var body:=SurfaceTool.new(); body.begin(Mesh.PRIMITIVE_TRIANGLES)
+	body.append_from(_fairing([Vector4(-2.88,.05,.01,.01),Vector4(-2.77,.05,.91,.31),
+		Vector4(-2.03,.05,1.14,.43),Vector4(-.68,.02,1.18,.47),Vector4(1.36,-.04,1.12,.41),
+		Vector4(2.52,-.09,.86,.277),Vector4(3.14,-.11,.46,.16),Vector4(3.29,-.11,.01,.01)],0.,10),0,Transform3D.IDENTITY)
 	var spine := SurfaceTool.new(); spine.begin(Mesh.PRIMITIVE_TRIANGLES)
-	box_into(spine, Transform3D(Basis(), Vector3(-0.1, 0.60, 0)), Vector3(2.6, 0.16, 0.7))
-	m = spine.commit(m)
+	spine.append_from(_fairing([Vector4(-2.24,.29,.48,.14),Vector4(-1.41,.35,.855,.46),
+		Vector4(-.29,.34,.891,.577),Vector4(.81,.293,.81,.445),Vector4(2.13,.13,.49,.073)],0.,10),0,Transform3D.IDENTITY)
 	var lights := SurfaceTool.new(); lights.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for z in [-0.62, 0.62]: box_into(lights, Transform3D(Basis(), Vector3(2.55, 0.06, z * 0.8)), Vector3(0.5, 0.05, 0.09))
-	box_into(lights, Transform3D(Basis(), Vector3(0, -0.46, 0)), Vector3(2.8, 0.03, 0.5))
-	m = lights.commit(m)
 	var tail := SurfaceTool.new(); tail.begin(Mesh.PRIMITIVE_TRIANGLES)
-	box_into(tail, Transform3D(Basis(), Vector3(-2.86, 0.05, 0)), Vector3(0.06, 0.07, 1.3))
+	for side:float in [-1.,1.]:
+		body.append_from(_fairing([Vector4(-2.59,-.169,.193,.15),Vector4(-2.02,-.179,.304,.257),
+			Vector4(-.28,-.18,.249,.206),Vector4(1.71,-.15,.017,.012)],side*1.064,6),0,Transform3D.IDENTITY)
+	# box_into emits non-indexed triangles. Weld once after all trim is present.
+	body.deindex()
+	spine.deindex()
+	for side:float in [-1.,1.]:
+		box_into(body,Transform3D(Basis(Vector3.FORWARD,.41),Vector3(-2.22,.243,side*.932)),Vector3(.841,.107,.169))
+		box_into(spine,Transform3D(Basis.IDENTITY,Vector3(-2.58,-.17,side*1.064)),Vector3(.082,.275,.341))
+		box_into(lights,Transform3D(Basis(Vector3.UP,side*.476),Vector3(2.673,-.081,side*.776)),Vector3(.756,.085,.161))
+		box_into(tail,Transform3D(Basis.IDENTITY,Vector3(-2.635,-.17,side*1.064)),Vector3(.055,.104,.244))
+	box_into(lights, Transform3D(Basis(), Vector3(-.559, -.435, 0)), Vector3(2.37, .051, .26))
+	box_into(tail, Transform3D(Basis(), Vector3(-2.875, 0.05, 0)), Vector3(.086, .103, 1.327))
+	body.index()
+	spine.index()
+	var m:=body.commit()
+	m = spine.commit(m)
+	m = lights.commit(m)
 	m = tail.commit(m)
 	var trail := SurfaceTool.new(); trail.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for up: Vector3 in [Vector3.UP * 0.09, Vector3.BACK * 0.6]:
@@ -579,7 +599,10 @@ func tick(delta: float, cam_local: Vector3, sealed := false) -> void:
 	var passage:=hub and cam_local.z>212.
 	if passage:tier=Levels.nearest(cam_local.y)
 	canyon.visible=zone=="canyon" or (passage and tier==2)
-	terrace.visible=tier==3 or (not sealed and tier<0 and not hub and not annex and zone!="canyon")
+	# In the docking lane the solid trade deck is between the pilot and
+	# the garden. Avoid activating the whole terrace at the axial boundary.
+	var under_dock:=absf(cam_local.x)<Station.HALL_X and cam_local.y<AY-TF-2. and cam_local.z>=Station.HALL_Z1
+	terrace.visible=tier==3 or (not under_dock and not sealed and tier<0 and not hub and not annex and zone!="canyon")
 	districts.view(tier)
 	blocks.neighbourhoods.view(cam_local,zone,tier)
 	routes.view(cam_local,zone)
@@ -597,10 +620,10 @@ func tick(delta: float, cam_local: Vector3, sealed := false) -> void:
 		intensity=lerpf(intensity,lerpf(1.18,districts.energy(4+index),.32),mix_t)
 		if level<=0.:intensity=lerpf(1.18,intensity,smoothstep(40.,190.,cam_local.y))
 	terrace_sun.light_color=light_tint
-	fade_source(canyon_fill, .44 if zone == "canyon" else 0., delta)
+	fade_source(canyon_fill, .346 if zone == "canyon" else 0., delta)
 	fade_source(terrace_sun, intensity if open else 0., delta)
-	fade_source(terrace_fill, .325 if open else 0., delta)
-	fade_source(terrace_bounce, .225 if open else 0., delta)
+	fade_source(terrace_fill, (.376 if tier==3 else .325) if open else 0., delta)
+	fade_source(terrace_bounce, (.138 if tier==3 else .225) if open else 0., delta)
 	# hover traffic (always: it is visible from the canyon and, through the far end, nowhere else)
 	var local_traffic=blocks.shore.traffic if blocks.shore else null
 	if local_traffic:local_traffic.clear_express()

@@ -3,8 +3,39 @@ extends RefCounted
 ## stairwell and at the glazed car shaft. Dimensions in metres.
 const Forge = preload("res://scripts/relay_forge.gd")
 const Cargo=preload("res://scripts/cargo_list.gd")
+const Furniture=preload("res://scripts/relay_furniture.gd")
+const Devices=preload("res://scripts/shop_devices.gd")
 var loose:=[]
 var fittings:=[]
+var contacts:Forge
+var contact_mesh:Mesh
+var contact_height:=.0095
+
+# Static contact with the supporting floor, even when the ceiling wash
+# is out of shadow range. Movable goods have a separate dynamic pass.
+func contact(p:Vector3,size:Vector2,soft:float,amount:float,roundness:=.4,turn:=Basis.IDENTITY):
+	if not contacts:contacts=Forge.new()
+	contacts.paint(Color(0.,0.,0.,amount),soft,roundness)
+	contacts.panel(Vector3(p.x,contact_height,p.z),size+Vector2.ONE*soft*2.,turn*Basis(Vector3.RIGHT,-PI*.5))
+
+func install_contacts(parent:Node3D):
+	if not contact_mesh:
+		if not contacts:return
+		contact_mesh=contacts.mesh()
+		contacts=null
+		if not Mats.cache.has("room_contact"):
+			Mats.cache["room_contact"]=Mats.sm("relay_room_contact")
+		contact_mesh.surface_set_material(0,Mats.cache["room_contact"])
+	var instance:=MeshInstance3D.new()
+	instance.name="RoomContacts"
+	instance.mesh=contact_mesh
+	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+	# Godot culls a batch at its AABB centre. Large floor plates must
+	# keep the nearest corner until all its contacts have faded.
+	instance.visibility_range_end=15.+contact_mesh.get_aabb().size.length()*.5
+	parent.add_child(instance)
+
 const SEATS:=["res://assets/furniture/ArmChair_01/ArmChair_01_1k.gltf","res://assets/furniture/Sofa_01/Sofa_01_1k.gltf"]
 
 # One imported mesh per design. Map the actual foot plane and envelope
@@ -22,8 +53,18 @@ func seating(kind_id:int,foot:Vector3,size:Vector3,orientation:=Basis.IDENTITY):
 	var frame:=orientation*Basis.from_scale(size/box.size)
 	fittings.append([model,Transform3D(frame,foot-frame*bottom)])
 	collider(foot+orientation.y*size.y*.48,size*Vector3(.975,.96,.966),orientation)
+	# Foot centres in normalised mesh bounds, measured on the lowest
+	# eight millimetres of the two imported frames.
+	contact(foot,Vector2(size.x*.72,size.z*.57),.35,.33,.85,orientation)
+	var shoes:=[Vector2(.46,.45),Vector2(.34,-.36)] if kind_id==0 else [Vector2(.484,.445),Vector2(.465,-.343)]
+	for s in [-1.,1.]:
+		for shoe:Vector2 in shoes:
+			var at:=foot+orientation*Vector3(shoe.x*s*size.x,0.,shoe.y*size.z)
+			contact(at,Vector2(.048,.048),.135,.71,1.)
+		if kind_id==1:contact(foot+orientation.z*size.z*(.47 if s>0. else -.41),Vector2(.036,.036),.121,.67,1.)
 
 func install(parent:Node3D):
+	install_contacts(parent)
 	for item in fittings:
 		var m:=MeshInstance3D.new()
 		m.mesh=item[0]
@@ -67,7 +108,8 @@ var layout:=-1
 var district:=3
 
 func block(c:Color, p:Vector3, s:Vector3, solid:=false, emit:=0.) -> void:
-	f.paint(c,.47,.22,emit)
+	if c==OAK and emit==0.:f.paint(c,.52,0.,0.,Forge.TIMBER)
+	else:f.paint(c,.47,.22,emit)
 	f.box(p,s)
 	if solid: collider(p,s)
 
@@ -84,13 +126,24 @@ func surface(c:Color,p:Vector3,s:Vector3,solid:=false,finish:=31):
 # Flush fittings share the finish mesh and can never own a travel collider.
 # Positions refer to the exposed face, metres, with the room on +Z.
 func _switch(p:Vector3,turn:=Basis.IDENTITY):
+	shell.paint(TRIM,.46,.37,0.,32)
+	shell.bevel(p+turn.z*.005,Vector3(.199,.204,.015),turn,.006)
 	shell.paint(INK,.31,.6,0.,32)
 	shell.bevel(p+turn.z*.009,Vector3(.174,.171,.023),turn,.005)
 	for s in [-1.,1.]:
+		var cap:=p+turn*Vector3(.036*s,0,.024)
+		var tilt:=turn*Basis(Vector3.RIGHT,.073*s)
 		shell.paint(SILVER,.35,.54,0.,32)
-		shell.bevel(p+turn*Vector3(.036*s,0,.024),Vector3(.068,.128,.016),turn*Basis(Vector3.RIGHT,.059),.003)
+		shell.bevel(cap,Vector3(.068,.128,.016),tilt,.003)
+		var screw:=p+turn*Vector3(.086*s,.089*s,.012)
+		shell.rod(screw,screw+turn.z*.003,.006,.005,8)
+		shell.paint(INK,.5,.2,0.,32)
+		shell.panel(screw+turn.z*.0035,Vector2(.008,.0017),turn*Basis(Vector3.BACK,.44*s))
+		for j in 3:
+			shell.box(cap+tilt*Vector3(0,-.049+j*.006,.008),Vector3(.034,.002,.002),tilt)
+		shell.bevel(cap+tilt*Vector3(0,.039,.008),Vector3(.04,.012,.003),tilt,.001)
 		shell.paint(IVORY,.5,0.,.81,1)
-		shell.box(p+turn*Vector3(.036*s,.039,.037),Vector3(.032,.006,.003),turn)
+		shell.box(cap+tilt*Vector3(0,.039,.01),Vector3(.032,.006,.002),tilt)
 
 func _register(p:Vector3,turn:=Basis.IDENTITY):
 	# Double return, dark plenum and louvres. Visible from either approach.
@@ -263,6 +316,9 @@ func _core(ground:bool,top:bool,lining:Color) -> void:
 	for x in [.2,2.8]:
 		block(INK,Vector3(x,1.4,SHAFT),Vector3(.4,2.8,.22),true)
 		block(GOLD,Vector3(x,1.64,SHAFT+.12),Vector3(.07,1.32,.03),false,.72)
+	Furniture.reader(f,Vector3(2.929,1.231,SHAFT+.111),Basis.IDENTITY,ICE,true)
+	for z in [-.061,0.,.061]:
+		surface(SILVER,Vector3(CAR,.007,SHAFT+z),Vector3(2.2,.011,.029),false,32)
 	block(SILVER,Vector3(1.35,3.52,-6.92),Vector3(9.,.14,.47))
 	block(ICE,Vector3(1.35,3.44,-6.92),Vector3(8.88,.04,.38),false,1.14)
 	# Open stair flight with separate return aisle. A continuous inclined
@@ -273,15 +329,33 @@ func _core(ground:bool,top:bool,lining:Color) -> void:
 		for i in 18:
 			var y:=rise*(i+1)
 			var z:=-1.42-(i+.5)*run
-			block(TRIM,Vector3(6.4,y-.117,z),Vector3(2.37,.234,run+.002))
-			block(SILVER,Vector3(6.4,y-.018,z+.11),Vector3(2.34,.036,.033))
+			var at:=Vector3(6.4,y,z)
+			surface(TRIM,at-Vector3.UP*.134,Vector3(2.37,.2,run+.002),false,32)
+			shell.paint(Color("b69573") if home else Color("808993"),.53,.04,0.,23 if home else 27)
+			shell.bevel(at-Vector3.UP*.018,Vector3(2.342,.036,run-.002),Basis.IDENTITY,.006)
+			surface(SILVER,at+Vector3(0,-.019,.119),Vector3(2.34,.04,.024),false,32)
+			for dz in [.059,.081]:
+				surface(INK,at+Vector3(0,.001,dz),Vector3(2.245,.004,.011),false,13)
+			if i==0 or i==17:
+				surface(GOLD,at+Vector3(0,.003,-.032),Vector3(2.13,.004,.057),false,32)
 			if i%3==0: block(GOLD,Vector3(7.21,y-.055,z+.125),Vector3(.23,.03,.022),false,.85)
 		collider(Vector3(6.4,H*.5-.048,-3.62),Vector3(2.4,.21,Vector2(H,4.4).length()),Basis(Vector3.RIGHT,atan2(H,4.4)))
 		for x in [5.3,7.29]:
-			post(Vector3(x,.88,-1.42),Vector3(x,H+.88,-5.82),.055)
+			var bottom:=Vector3(x,0,-1.42)
+			var top_end:=Vector3(x,H,-5.82)
+			var along:=bottom.direction_to(top_end)
+			shell.paint(Color("b58255") if home else SILVER,.38,.66,0.,23 if home else 32)
+			shell.rod(bottom+Vector3.UP*.88,top_end+Vector3.UP*.88,.051,-1.,14)
+			for h in [.326,.576]:
+				post(bottom+Vector3.UP*h,top_end+Vector3.UP*h,.015,TRIM)
 			for i in 7:
 				var a:=Vector3(x,H*i/6.,-1.42-4.4*i/6.)
-				post(a,a+Vector3.UP*.88,.03)
+				var shoe:=a+Vector3.UP*(rise if i<6 else 0.)-Vector3.BACK*.031
+				var grip:=a+Vector3.UP*.905-Vector3.BACK*.031
+				post(shoe,grip,.029,TRIM)
+				shell.paint(SILVER,.35,.63,0.,32)
+				shell.rod(shoe-Vector3.UP*.003,shoe+Vector3.UP*.026,.061,.047,9)
+				shell.rod(grip-along*.067,grip+along*.067,.057,-1.,10)
 	else: block(TRIM,Vector3(6.4,.52,-1.44),Vector3(2.39,1.04,.12),true)
 	# Central stringer separates the two directions of travel.
 	block(INK,Vector3(5.21,1.8,-3.62),Vector3(.14,3.6,4.4),true)
@@ -292,8 +366,19 @@ func _core(ground:bool,top:bool,lining:Color) -> void:
 		var x:float=[-6.93,-6.06,-1.95,-1.08][j]
 		block(TRIM,Vector3(x,1.09,-10.76),Vector3(.84,2.18,.8),true)
 		for i in 3:
-			block(SILVER,Vector3(x,.42+i*.67,-10.34),Vector3(.74,.61,.03))
-			block(INK,Vector3(x+.19,.46+i*.67,-10.31),Vector3(.18,.045,.03))
+			var door:=Vector3(x,.42+i*.67,-10.34)
+			shell.paint(SILVER,.44,.35,0.,32)
+			shell.bevel(door,Vector3(.745,.615,.033),Basis.IDENTITY,.006)
+			for u in 3:
+				surface(INK,door+Vector3(-.159,.17+u*.032,.017),Vector3(.26,.012,.005),false,13)
+			var lock_at:=door+Vector3(.233,.017,.018)
+			f.paint(INK,.36,.35)
+			f.bevel(lock_at,Vector3(.091,.156,.021),Basis.IDENTITY,.006)
+			f.paint(SILVER,.32,.65)
+			f.rod(lock_at,lock_at+Vector3.BACK*.019,.031,-1.,10)
+			f.paint(INK,.6)
+			f.panel(lock_at+Vector3.BACK*.021,Vector2(.006,.028))
+			block(ICE if i==j%3 else GOLD,lock_at+Vector3(0,.051,.012),Vector3(.043,.007,.004),false,.72)
 
 func _entry(deck:int) -> void:
 	if not home and compact:
@@ -336,33 +421,73 @@ func _shop_decor() -> void:
 	shell.paint(IVORY,.4,.04,0.,30)
 	shell.bevel(desk-Vector3.UP*.06,Vector3(2.56,.12,1.22),Basis.IDENTITY,.012)
 	collider(desk-Vector3.UP*.06,Vector3(2.56,.12,1.22))
-	for j in 8:
-		block(accent,desk+Vector3(j*.29-1.,-.52,.547),Vector3(.19,.62,.035))
+	for j in 4:
+		var door:=desk+Vector3((j-1.5)*.582,-.546,.548)
+		shell.paint(accent,.48,.21,0.,32)
+		shell.bevel(door,Vector3(.566,.635,.047),Basis.IDENTITY,.008)
+		Furniture.pull(shell,door+Vector3(.14 if j%2==0 else -.14,.227,.024),.17,SILVER)
+		shell.paint(TRIM,.43,.53,0.,32)
+		for i in 3:
+			shell.box(door+Vector3(0,-.252+i*.026,.025),Vector3(.286,.009,.007))
 	block(trim,desk+Vector3(0,-.19,.552),Vector3(2.38,.03,.04),false,.69)
 	var rack:=Vector3(-wide+1.54,0,back+.24)
 	block(INK,rack+Vector3.UP*1.39,Vector3(2.68,2.78,.42),true)
+	var stock:=_shelf()
+	var fittings_shop:=Devices.new(f)
+	f.paint(Color("937053"),.58,.04,0.,Forge.TIMBER)
+	f.bevel(rack+Vector3(0,1.41,.216),Vector3(2.606,2.634,.035))
+	for side:float in [-1.,1.]:
+		f.paint(SILVER,.41,.61)
+		f.bevel(rack+Vector3(side*1.31,1.415,.362),Vector3(.061,2.686,.317))
+		f.paint(INK,.49,.24)
+		for n in 21:
+			f.box(rack+Vector3(side*1.31,.209+.121*n,.52),Vector3(.012,.057,.009))
 	for i in 4:
 		var row:=rack+Vector3(0,.52+i*.59,.29)
 		block(timber,row,Vector3(2.68,.073,.59))
 		block(trim,row+Vector3(0,-.052,.28),Vector3(2.53,.026,.02),false,.47)
-		var shelf:=_shelf()
+		Furniture.display_rails(shell,row,SILVER)
+		fittings_shop.shelf(row,stock,i)
 		for j in 9:
 			var pos:=row+Vector3(-1.12+j*.275,.041,.14)
-			loose.append([shelf[(i*2+j/3)%shelf.size()],pos,.12*sin(i*9+j)])
+			loose.append([stock[(i*2+j/3)%stock.size()],pos,.12*sin(i*9+j)])
 	if compact:
 		# Independent street stores have a rear lounge and a second display.
 		for j in 3:
 			var at:=Vector3(right-1.33,0,back+1.+j*1.7)
-			block(timber,at+Vector3.UP*.58,Vector3(1.8,1.16,1.29),true)
-			_goods(at+Vector3.UP*1.16)
-		block(accent,Vector3(0,.36,back+.9),Vector3(3.,.72,1.3),true)
-		block(TRIM,Vector3(0,1.,back+.35),Vector3(3.,1.,.21),true)
+			collider(at+Vector3.UP*.58,Vector3(1.8,1.16,1.29))
+			surface(INK,at+Vector3.UP*.091,Vector3(1.587,.18,1.096),false,32)
+			surface(Color("a87a57"),at+Vector3.UP*.608,Vector3(1.711,.956,1.21),false,23)
+			shell.paint(IVORY,.43,.03,0.,27)
+			shell.bevel(at+Vector3.UP*1.122,Vector3(1.8,.076,1.29),Basis.IDENTITY,.012)
+			for s in [-1.,1.]:
+				surface(SILVER,at+Vector3(-.853,.607,.512*s),Vector3(.027,.956,.041),false,32)
+			surface(SILVER,at+Vector3.UP*1.061,Vector3(1.739,.031,1.232),false,32)
+			_goods(at+Vector3.UP*1.16,j)
+		collider(Vector3(0,.36,back+.9),Vector3(3.,.72,1.3))
+		surface(Color("ac7f55"),Vector3(0,.317,back+.9),Vector3(3.,.527,1.28),false,23)
+		surface(INK,Vector3(0,.049,back+.9),Vector3(2.86,.098,1.15),false,32)
+		surface(TRIM,Vector3(0,1.,back+.35),Vector3(3.,1.,.21),true,32)
+		for j in 3:
+			var base:=Vector3((j-1)*.993,.667,back+1.)
+			Furniture.pad(shell,base,Vector3(.987,.183,1.085),Basis.IDENTITY,accent,.071)
+			Furniture.pad(shell,base+Vector3(0,.452,-.461),Vector3(.987,.168,.774),Basis(Vector3.RIGHT,1.459),accent.darkened(.12),.09)
 	else:
-		block(timber,Vector3(2.41,.25,-4.),Vector3(1.01,.5,2.55),true)
-		block(accent,Vector3(2.85,.79,-4.),Vector3(.23,.79,2.55),true)
-		for i in 3: block(accent.lightened(.12),Vector3(2.31,.54,-4.83+i*.83),Vector3(.79,.18,.79))
-		block(INK,Vector3(1.13,.37,-4.),Vector3(.62,.74,1.5),true)
-		block(IVORY,Vector3(1.13,.78,-4.),Vector3(.75,.08,1.6))
+		surface(Color("ad8060"),Vector3(2.41,.25,-4.),Vector3(1.01,.5,2.55),true,23)
+		surface(SILVER,Vector3(1.902,.117,-4.),Vector3(.026,.032,2.52),false,32)
+		surface(TRIM,Vector3(2.85,.79,-4.),Vector3(.23,.79,2.55),true,32)
+		for i in 3:
+			var base:=Vector3(2.31,.556,-4.83+i*.83)
+			Furniture.pad(shell,base,Vector3(.79,.148,.819),Basis.IDENTITY,accent.lightened(.12),.066)
+			Furniture.pad(shell,base+Vector3(.38,.327,0),Vector3(.819,.132,.56),
+				Basis(Vector3.UP,-PI*.5)*Basis(Vector3.RIGHT,1.447),accent,.066)
+		collider(Vector3(1.13,.37,-4.),Vector3(.62,.74,1.5))
+		for z in [-4.54,-3.46]:
+			surface(INK,Vector3(1.13,.37,z),Vector3(.561,.74,.081),false,32)
+			surface(SILVER,Vector3(1.13,.056,z),Vector3(.582,.032,.092),false,32)
+		surface(TRIM,Vector3(1.13,.694,-4.),Vector3(.492,.093,1.421),false,32)
+		shell.paint(IVORY,.42,.03,0.,27)
+		shell.bevel(Vector3(1.13,.78,-4.),Vector3(.75,.08,1.6),Basis.IDENTITY,.012)
 		loose.append([Cargo.POT,Vector3(1.13,.82,-4.)])
 		loose.append([Cargo.TONIC,Vector3(1.16,.82,-3.49)])
 	plant(Vector3(-wide+.82,0,-.86),1.68)
@@ -406,37 +531,19 @@ func _shelf()->Array:
 		[Cargo.LENS,Cargo.CELL,Cargo.CIRCUIT],
 		[Cargo.COIL,Cargo.CELL,Cargo.CIRCUIT]][kind]
 
-func _goods(p:Vector3) -> void:
+func _goods(p:Vector3,bay:=-1) -> void:
 	var service:=kind-(6 if home else 9)
 	if service>=0:
 		preload("res://scripts/relay_workshops.gd").bench(f,p,service)
 		return
 	var item:int=[9,0,3,8,2,6][kind] if home else kind
+	Devices.new(f).show(p,item,accent,bay,home)
+	# Keep collectible order and transforms stable across room streaming.
 	match item:
 		0:
 			for j in 3:loose.append([Cargo.TEA if home else Cargo.MEAL,p+Vector3(.52*j-.52,0,0)])
-		1,5,9:
-			block(INK,p+Vector3.UP*.39,Vector3(1.27,.78,.69))
-			if item==1:
-				f.paint(SILVER)
-				f.ring(p+Vector3(0,.4,.38),Vector3.FORWARD,.31,.046)
-			else:
-				block(accent,p+Vector3(0,.45,.35),Vector3(1.12,.51,.03),false,.81)
-				for j in 10:
-					block(ICE,p+Vector3(j*.098-.45,.4,.38),Vector3(.05,.065+j%4*.071,.02),false,1.)
-			for x in [-.46,.46]: block(GOLD,p+Vector3(x,.14,.37),Vector3(.16,.04,.05),false,.82)
-		2,8:
-			for x in [-.56,.56]: post(p+Vector3(x,0,0),p+Vector3(x,.55,0),.04)
-			for i in 3:
-				f.paint(GOLD if i==0 else SILVER,.26,.6,.24)
-				f.ring(p+Vector3(0,.52,0),Vector3(.4*i,.5,1),.45-.084*i,.031,22,5)
-			f.paint(ICE,.28,.39,.65)
-			f.ball(p+Vector3.UP*.52,Vector3.ONE*.18)
 		3:
 			for x in [-.54,0.,.54]:loose.append([Cargo.POT,p+Vector3.RIGHT*x])
-		4:
-			block(IVORY,p+Vector3.UP*.34,Vector3(1.21,.68,.49))
-			for s in [Vector3(.14,.49,.024),Vector3(.49,.14,.024)]: block(accent,p+Vector3(0,.34,.26),s,false,.8)
 		6,7:
 			for j in 6:loose.append([Cargo.BOOK if j%2 else Cargo.MAP,p+Vector3(j*.192-.48,0,0)])
 
@@ -487,8 +594,10 @@ func _finish(ground:bool,top:bool) -> void:
 	block(finish,desk+Vector3.UP*1.56,Vector3(2.38,.16,.47))
 	block(tint,desk+Vector3.UP*1.46,Vector3(2.21,.047,.35),false,1.25)
 	for j in 5:
-		block(INK,desk+Vector3(1.23,-.24-j*.142,0),Vector3(.11,.124,.92))
-		block(SILVER,desk+Vector3(1.295,-.24-j*.142,0),Vector3(.029,.043,.32))
+		var drawer:=desk+Vector3(1.23,-.24-j*.142,0)
+		shell.paint(INK,.44,.36,0.,32)
+		shell.bevel(drawer,Vector3(.11,.124,.92),Basis.IDENTITY,.011)
+		Furniture.pull(shell,drawer+Vector3.RIGHT*.055,.264,SILVER,Basis(Vector3.UP,PI*.5))
 	if home:
 		if kind in [0,5] and district!=5:
 			# A book ledge and two uneven stacks of paperbacks.
@@ -503,14 +612,15 @@ func _finish(ground:bool,top:bool) -> void:
 	else:
 		# A checkout tablet faces the aisle. The compact shops also have
 		# a long product island with a different display in each bay.
-		block(INK,desk+Vector3(.94,.14,.295),Vector3(.398,.28,.13))
-		block(ICE,desk+Vector3(.94,.16,.369),Vector3(.329,.193,.024),false,.75)
-		for j in 3:
-			block(accent,desk+Vector3(.94,.101+j*.061,.39),Vector3(.24,.025,.021))
+		if kind>=9:
+			# Workbench equipment runs out to z=.41. A smaller reader sits
+			# on the narrow outer lip, clear of the active tool and its keys.
+			var saved:=f.at
+			f.at=saved*Transform3D(Basis.from_scale(Vector3.ONE*.69),desk+Vector3(1.047,0,.513))
+			Devices.new(f).checkout(Vector3.ZERO)
+			f.at=saved
+		else:Devices.new(f).checkout(desk+Vector3(.939,0,.295))
 		if compact:
-			for j in 4:
-				var pt:=Vector3(-1.23+j*.79,.69,-depth+1.33)
-				block(accent.lightened(.15),pt,Vector3(.73,.14,.88))
 			for j in 5:
 				var x:float=wide-1.26-j*.92
 				block(TRIM,Vector3(x,1.83,-depth+.27),Vector3(.72,2.79,.108))

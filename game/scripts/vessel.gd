@@ -222,7 +222,9 @@ func _build(with_pit: bool) -> void:
 		pit.build(Ui.body if Ui.ready else load("res://assets/fonts/ui.ttf"))
 	wings = Refit.fit(model, kit, coatings)
 	model.add_child(coupling)
-	if with_pit: preload("res://scripts/kestrel_interior.gd").new().fit(self)
+	# Keep the refit and its static bodies in the imported deck's frame as
+	# the suspension compresses. The gear and marker scans above are complete.
+	if with_pit: preload("res://scripts/kestrel_interior.gd").new().fit(model)
 	_apply()
 
 func _make_strobes() -> void:

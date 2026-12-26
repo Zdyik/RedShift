@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_pod.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
+#include "res://shaders/relay_enamel.gdshaderinc"
 uniform float axis_y = 3760.;
 uniform float ratio = .95;               // true radius over the 4000 m that UV.x is measured at
 uniform bool baked = false;               // merged boxes on the flat decks, not a swept wall
@@ -56,7 +57,7 @@ void fragment(){
 	float y=(fract(v)-.5)*tall;
 	vec2 px=max(baked?vec2(fwidth(u),fwidth(v*tall)):vec2(fwidth(UV.x)*ratio,fwidth(UV.y)),vec2(1e-3));
 	// Which bays are joined: walk out to the nearest break each side.
-	float x=u/bay+hash11(row+rows)*.0+row*.37;
+	float x=u/bay+row*.37;
 	float id=floor(x);
 	float f=fract(x)*bay;
 	float left=f;
@@ -77,30 +78,38 @@ void fragment(){
 	float kind=plot*hash11(pid*1.31+.7);
 	float half_h=tall*mix(.34,mix(.24,.41,hash11(pid*2.7)),plot);
 	vec2 q=vec2(max(half_h+.55-min(left,right),0.),abs(y));
-	float sd=length(vec2(q.x,max(q.y-(half_h-half_h),0.)))-half_h;
+	float sd=length(q)-half_h;
 	float w=max(px.x,px.y);
 	float glass=(1.-smoothstep(-w*.6,w*.6,sd))*front;
-	float rim=(1.-smoothstep(.05,.05+w,abs(sd-.10)))*front;
+	float rim=(1.-smoothstep(.032,.064+w*.53,abs(sd-.10)))*front*min(1.,.125/w);
 	float seed=hash12(vec2(first,row+rows*3.))*97.;
 	float use=step(hash11(seed+3.),lit*mix(1.,.30+.95*hash11(pid*3.9),plot));
 	vec3 tint=hue(hash12(vec2(floor(first/5.),floor(row/2.)+rows)));
 	// Near: traced rooms one bay wide. Far: a ribbon of its own colour, then the average of the wall.
-	float far=smoothstep(.25,1.1,w);
+	float far=smoothstep(.11,.64,w);
 	vec3 room=vec3(0.);
-	if(glass>.01 && far<.99) room=pod_view(vec2(f,y+half_h),vec3(bay,half_h*2.,7.),ray,seed+id,tint,0)*1.1;
+	if(glass>.01 && far<.99 && use>.5) room=pod_view(vec2(f,y+half_h),vec3(bay,half_h*2.,7.),ray,seed+id,tint,0)*1.1;
 	// Far off the rooms become their lamps: a bright line at the ceiling, a glow under it, gaps between people.
 	float bits=mix(.55+.9*hash12(vec2(floor(u/2.1),row*5.)),1.,smoothstep(.8,2.4,px.x));
 	float under=smoothstep(-half_h,half_h,y);
 	float lamp=mix(smoothstep(.55,.95,under)*1.6,.45,smoothstep(.4,1.2,px.y));
 	vec3 flat_glow=tint*(.03+.12*hash12(vec2(id,row+9.)))*bits*(.35+lamp);
 	flat_glow=mix(flat_glow,tint*vec3(.075),smoothstep(1.2,3.6,w));
-	vec3 seen=mix(room,flat_glow,far)*mix(.04,1.,use);
+	vec3 seen=mix(room,flat_glow,far)*use;
+	// Gaskets sit where the fabricated panes meet. The ceramic cap
+	// occludes the upper edge of the room, leaving the sill brighter.
+	float gasket=1.-smoothstep(.012,.031+.52*px.x,min(f,bay-f));
+	gasket*=min(1.,.052/px.x);
+	float recess=smoothstep(.0,.17+.17*under,-sd);
+	float grazing=1.-clamp(dot(NORMAL,VIEW),0.,1.);
+	vec3 vault=vec3(.009,.018,.034)*(.5+under)*(1.+2.*grazing*grazing);
+	seen=mix(seen,(seen+vault)*(.42+.58*recess)*(1.-.85*gasket),1.-far);
 	// Ceramic between the ribbons, a light line under every third storey.
 	float third=step(.5,mod(row,3.))<.5?1.:0.;
 	float d=abs(y+tall*.47);
-	float core=(1.-smoothstep(.03,.03+px.y,d))*min(1.,.06/px.y+.1);
+	float core=(1.-smoothstep(.03,.03+px.y,d))*min(1.,.06/px.y);
 	float run=fract(u/420.-TIME*.35-row*.31);
-	float comet=pow(run,8.)*smoothstep(1.,.98,run);
+	float comet=pow(run,8.)*(1.-smoothstep(.98,1.,run));
 	float seam=max((1.-smoothstep(.02,.02+px.x,abs(fract(u/6.)-.5)*6.)),0.)*min(1.,.05/px.x);
 	float tone=.88+.2*hash12(vec2(floor(u/6.),row));
 	vec3 skin=hull;
@@ -118,16 +127,18 @@ void fragment(){
 		rim*=1.-party;
 		tone*=1.-.7*party;
 	}
-	ALBEDO=mix(skin*tone*(1.-.5*seam),vec3(.008,.011,.016),glass);
+	vec3 enamel=skin*tone*(1.-.5*seam);
+	float r=clamp(.74-.29*tone,.33,.65);
+	sheet_finish(vec2(u,v*tall),(1.-glass)*(1.-far),max(seam,1.-smoothstep(.04,.28,abs(sd))),VERTEX,enamel,NORMAL,r);
+	ALBEDO=mix(enamel,vec3(.008,.011,.016),glass);
 	ALBEDO=mix(ALBEDO,vec3(.40,.38,.35),rim*(1.-far));
-	METALLIC=mix(.3,.1,glass);
-	ROUGHNESS=mix(.42,.16,glass);
-	CLEARCOAT=.3*(1.-glass);
-	CLEARCOAT_ROUGHNESS=.3;
+	METALLIC=mix(.16,.035,glass);
+	ROUGHNESS=mix(r,.147+.144*far+.23*gasket,glass);
 	SPECULAR=.4;
 	third*=front*air*mix(1.,step(.45,hash11(pid*9.1)),plot);
-	EMISSION=seen*front*mix(glass,mix(.0,.45,use),smoothstep(1.6,4.5,w))+skin*vec3(.05,.07,.10)*(1.-glass)
-		+third*(mix(energy,vec3(.75,.93,1.),.4)*core*(.8+4.*comet)+energy*exp(-d*3.2)*(.07+.6*comet))*(1.-glass)
+	vec3 distant=mix(vec3(.075,.054,.048),energy*.071,.22)*lit*.47;
+	EMISSION=mix(seen*glass,distant*front,smoothstep(1.6,4.5,w))+skin*vec3(.05,.07,.10)*(1.-glass)
+		+third*(mix(energy,vec3(.75,.93,1.),.4)*core*(.8+4.*comet)+energy*exp(-d*3.2)*(.07+.6*comet))*(1.-glass)*(1.-smoothstep(.6,2.4,px.y))
 		+tint*rim*use*.10;
 	float h=3810.-length(off);
 	float thick=air_thick(distance(p,eye))*air;

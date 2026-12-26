@@ -49,7 +49,7 @@ struct Finish { vec3 albedo; float rough; float metal; vec3 glow; float ao; };
 Finish prop_finish(vec2 uv, vec2 half_, float ndv, vec3 tint, float tinted){
 	Finish f;
 	int k=kind;
-	if(k>=7 && k<=10 || k>=16 && k!=30) half_=vec2(1e3);
+	if(k>=7 && k<=10 || k>=16 && k!=30 && k!=32) half_=vec2(1e3);
 	vec3 raw=pow(max(paint_,vec3(0.)),vec3(2.2));
 	vec3 c=raw;
 	if((k==14 || (k>=25 && k<=28 && min(paint_.r,min(paint_.g,paint_.b))>.97)) && tinted>0.) c*=pow(tint,vec3(2.2))*1.6;
@@ -67,6 +67,17 @@ Finish prop_finish(vec2 uv, vec2 half_, float ndv, vec3 tint, float tinted){
 	float lip=min(.03,size*.22);
 	float edge=(1.-smoothstep(lip*.3,lip+px,e))*has*lip/max(lip+px*.33,1e-4);
 	float rub=edge*smoothstep(.45,.62,mid+.25*fine-.1)*wear*near*step(pay.x,.69);   // cloth and skin have no paint to lose
+#ifdef STATION_FITTINGS
+	// Low authored metalness denotes an intact coating. Wear exposes
+	// conductive metal only on fittings that actually have a metal core.
+	if(k==0 || k==14){
+		metal=smoothstep(.36,.59,pay.y)*.956;
+		rub*=smoothstep(.10,.26,pay.y)*smoothstep(.32,.64,fine+.22*(mid-.5));
+	}else if(k==32 || k==12 || k==31){
+		rub=0.;
+		metal=0.;
+	}
+#endif
 	float inner=exp(-max(e,0.)*9.)*has*near;
 	float dirt=grime*(.35*smoothstep(.45,.85,big)+.30*smoothstep(.55,.9,mid)*near+.25*inner);
 	c*=1.-dirt*.75;
@@ -116,7 +127,9 @@ Finish prop_finish(vec2 uv, vec2 half_, float ndv, vec3 tint, float tinted){
 		vec3 wall=vec3(.10,.095,.09)*(.6+1.3*smoothstep(0.,sh,r.y));
 		vec3 all=mix(mix(wall,pack,item),vec3(.05),step(r.y,.03));
 		all=mix(all,vec3(.17,.155,.14),1.-near);
-		c=all*.35; f.glow=all*raw*glow*(.45+.75*smoothstep(0.,sh,r.y)); f.rough=.4;
+		c=all*.35; f.glow=all*raw*glow*(.45+.75*smoothstep(0.,sh,r.y));
+		f.rough=mix(.78,h>.66?.21:(h>.42?.35:.69),item);
+		f.metal=item*step(.42,h)*(1.-step(.66,h))*.78;
 	}
 	else if(k==13){ vec4 t=texture(art,uv); f.glow=t.rgb*glow; c=t.rgb*.10; f.rough=.62; f.metal=0.; f.ao=1.; }
 	else if(k==30){

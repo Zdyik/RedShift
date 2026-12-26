@@ -24,6 +24,7 @@ const BayLight = preload("res://scripts/chapters/ch01_light.gd")
 var bay: BayLight
 const Mood = preload("res://scripts/relay_mood.gd")
 var mood: Mood
+var task_lights:=preload("res://scripts/task_lighting.gd").new()
 var relay_pos := Vector3(1900, -700, -7200)
 var throttle := 0.3
 var spd := 0.0
@@ -254,6 +255,7 @@ func _adapt(delta: float):
 		var p := vessel.to_local(camera.global_position)
 		aboard = absf(p.x)<9.9 and p.z> -50. and p.z<34. and p.y>-.75 and p.y<10.4
 	mood.tick(station, camera, delta, aboard)
+	task_lights.tick(self,camera,delta)
 
 func update(delta: float) -> void:
 	if outbound:

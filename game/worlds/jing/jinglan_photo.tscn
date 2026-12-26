@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://worlds/jing/jinglan.tscn" id="1"]
+
+[node name="JinglanPhoto" instance=ExtResource("1")]
+photo = true

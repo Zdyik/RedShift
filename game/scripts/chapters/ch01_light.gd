@@ -20,6 +20,21 @@ var inside := false
 func _init(ch):
 	original_ssil = ch.env.ssil_intensity
 	original_radius = ch.env.ssil_radius
+	# The public terrace has its own cascades, with a much closer first
+	# split than the orbital sun. Keep the authored contact bias.
+	ch.station.city.terrace_sun.shadow_normal_bias = .64
+	ch.station.city.terrace_sun.light_angular_distance = .58
+	# The corridor's overlapping small lights cover most of the screen.
+	# Retain soft area keys along the spine and use filtered shadow maps
+	# on the side fixtures, fading out their shadows before their light.
+	for lamp: OmniLight3D in ch.vessel.interior_lights:
+		if not lamp.shadow_enabled: continue
+		if absf(lamp.position.x) > .85:
+			lamp.light_size = 0.
+			lamp.distance_fade_shadow = minf(lamp.distance_fade_shadow,5.0)
+		else:
+			lamp.distance_fade_shadow = minf(lamp.distance_fade_shadow,7.25)
+		lamp.distance_fade_length = 3.75
 	_cabin(ch.vessel)
 	for plate: ShaderMaterial in ch.station.deck_materials:
 		deck_defaults[plate] = [plate.get_shader_parameter("rough"),plate.get_shader_parameter("grime"),plate.get_shader_parameter("groove")]

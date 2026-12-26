@@ -95,6 +95,16 @@ void fragment(){
 	float small=max(line((fract(x*5.+.5)-.5)*plate/5.,.06),line((fract(v*rows*5.+.5)-.5)/rows/5.*UV2.x,.05))*(1.-smoothstep(.05,.3,px.x));
 	float tone=hash12(vec2(floor(x),row));
 	vec3 skin=mix(hull,vec3(.30,.46,.78),rim)*(.84+.26*mix(tone,.5,smoothstep(8.,30.,px.x)));
+	// Clamp rails and grouped inspection covers use the same staggered
+	// coordinates as the armour. Fade the hardware before the large joint.
+	vec2 edge=(.5-abs(fract(vec2(x,v*rows))-.5))*vec2(plate,UV2.x/rows);
+	float detail=1.-smoothstep(.21,1.14,max(px.x,px.y));
+	float rail_edge=thin(edge.y-.68,.102,px.y)*detail;
+	vec2 hatch=abs(edge-vec2(2.25,2.18))-vec2(1.22,.61);
+	float cover=max(max(hatch.x,hatch.y),dot(hatch,vec2(.7071))+.18);
+	float lid=(1.-smoothstep(-.06,.1+px.x,cover))*step(.63,tone)*detail;
+	float lock=thin(cover,.09,max(px.x,px.y))*step(.63,tone)*detail;
+	skin*=1.+.23*rail_edge-.238*lid-.46*lock;
 	float trim=belt.y>belt.x?max(line((v-belt.x)*UV2.x,.9),line((v-belt.y)*UV2.x,.9)):0.;
 	// Ports in the plating: small, lit, sparse. They give it its size.
 	vec2 h=vec2(UV.x/27.,v*UV2.x/9.);
@@ -105,6 +115,7 @@ void fragment(){
 	ALBEDO=mix(mix(skin*(1.-.55*max(seam,small*.7)),vec3(.46,.42,.36),trim),mix(vec3(.006,.010,.018),vec3(.05,.06,.075),brace),glass*(1.-trim));
 	METALLIC=mix(.25,.7,max(trim,glass*.4*brace));
 	ROUGHNESS=mix(.5+.1*seam,.3,glass*(1.-brace));
+	ROUGHNESS+=(.122*lock+.055*lid-.105*rail_edge)*(1.-glass);
 	CLEARCOAT=.2*(1.-glass);
 	CLEARCOAT_ROUGHNESS=.42;
 	SPECULAR=.32;
@@ -134,6 +145,8 @@ void fragment(){
 	vec2 scan_uv=vec2(UV.x,v*UV2.x)*.041;
 	float response=clamp(1.-glass,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
+	float depth=(.047*rail_edge-.086*lock-.041*lid-.057*small)*(1.-glass);
+	NORMAL=bump_dd(VERTEX,NORMAL,depth,1.);
 	ALBEDO*=1.+response*clamp(variation*4.7,-.57,.56);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.37);
 	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;

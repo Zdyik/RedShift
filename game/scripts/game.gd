@@ -577,9 +577,14 @@ func _add_bounce_gi(ch: Node) -> void:
 	if targs.has("nogi") or not ClassDB.class_exists("BounceLightRig"): return
 	var rig: Node3D = ClassDB.instantiate("BounceLightRig")
 	rig.name = "BounceGI"
-	rig.set("rays_per_source", 40 if quality == 0 else 64)
+	# The relay already has a static bounce field on the two ship decks.
+	# Bound dynamic physics queries near the dock's many light sources.
+	var relay := chapter_idx == 0 and not targs.has("view")
+	var rays := (12 if quality == 0 else 20) if relay else (40 if quality == 0 else 64)
+	var sources := (6 if quality == 0 else 10) if relay else (10 if quality == 0 else 16)
+	rig.set("rays_per_source", rays)
 	rig.set("vpls_per_source", 4)
-	rig.set("max_sources", 10 if quality == 0 else 16)
+	rig.set("max_sources", sources)
 	rig.set("bounce", 1.3)
 	rig.set("max_distance", 45.0)
 	ch.add_child(rig)

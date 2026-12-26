@@ -5,6 +5,7 @@ shader_type spatial;
 #include "res://shaders/relay_prop.gdshaderinc"
 #include "res://shaders/relay_lane.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_sheetmetal.gdshaderinc"
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
@@ -28,17 +29,39 @@ void vertex(){
 }
 void fragment(){
 	Finish f=prop_finish(UV,UV2,clamp(dot(NORMAL,VIEW),0.,1.),livery,1.);
+	vec2 scan_uv=UV*.47;
+	float px=length(fwidth(at));
+	float response=1.-smoothstep(.026,.16,length(fwidth(scan_uv)));
+	float relief=0.;
+	vec2 nmap=vec2(.5);
+	if((kind==0 || kind==14) && pay.x>.17){
+		float variation=texture(metal_plate_02_d,scan_uv).g-.064;
+		nmap=texture(metal_plate_02_n,scan_uv).rg;
+		float micro_r=texture(metal_plate_02_r,scan_uv).r-.661;
+		f.albedo*=1.+response*clamp(variation*3.65,-.39,.43);
+		f.rough+=response*.5*micro_r;
+		if(max(UV2.x,UV2.y)<500. && min(UV2.x,UV2.y)>.18 && px<.19){
+			relief=sheet_press(UV,UV2,px,micro_r,f.albedo,f.rough,f.ao);
+		}else if(min(UV2.x,UV2.y)>999. && px<.77){
+			// A turned hull's U stretches at the nose. Run segment
+			// bands around the frame at stations along V instead.
+			float station=(UV.y+.46)/3.2;
+			float d=abs(fract(station+.5)-.5)*3.2;
+			float line=(1.-smoothstep(.014,.036+px*.46,d))*min(1.,.067/max(px,.001));
+			float joint=1.-smoothstep(.09,.16+px*.32,d);
+			float fade=1.-smoothstep(.085,.77,px);
+			float section=hash11(floor(station)+3.)-.5;
+			f.albedo*=1.+fade*(section*.19-.53*line-.16*joint);
+			f.rough+=fade*(.095*section+.23*line-.079*joint);
+			relief=fade*(.016*joint-.024*line);
+		}
+	}
+	NORMAL=bump_dd(VERTEX,NORMAL,relief,1.);
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,nmap,response*.26);
 	ALBEDO=f.albedo;
-	ROUGHNESS=f.rough;
+	ROUGHNESS=filtered_roughness(f.rough,NORMAL);
 	METALLIC=f.metal;
 	EMISSION=f.glow;
+	AO=f.ao;
 	SPECULAR=.45;
-
-	vec2 scan_uv=UV*.47;
-	float response=clamp(kind==0 ? .78 : 0.,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
-	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
-	ALBEDO*=1.+response*clamp(variation*3.2,-.57,.56);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.31);
-	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.42*micro_r,NORMAL);
 }

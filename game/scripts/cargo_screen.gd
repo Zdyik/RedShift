@@ -40,6 +40,7 @@ var probe:=false
 var candidates:=[]
 var turn_t:=0.
 var lens:=1.
+var rendered_pose:=Vector3.ZERO
 var stripe:=Color("f33e54")
 var ice:=Color("94d6fa")
 const FULL:=Rect2(170,92,1260,746)
@@ -97,6 +98,7 @@ func _thumbnails():
 func _pitch(id:int)->float:
 	if id in range(C.ROTOR,C.RELAY) or id in range(C.FIBRE,C.LETTER) or id in [C.PLATE,C.MEAL,C.TIN]:return .75
 	if id in range(C.LETTER,C.WATCH) or id==C.WATCH:return .14
+	if C.ARMS.has(id):return .16
 	return .31
 
 func _studio(dim:Vector2i,span:float,once:bool)->SubViewport:
@@ -105,7 +107,13 @@ func _studio(dim:Vector2i,span:float,once:bool)->SubViewport:
 	v.own_world_3d=true
 	v.transparent_bg=true
 	v.msaa_3d=Viewport.MSAA_4X
-	v.render_target_update_mode=SubViewport.UPDATE_ONCE if once else SubViewport.UPDATE_ALWAYS
+	# Only the turntable has an isolated shadow caster. A spotlight
+	# captures its silhouette in one tile, independent of the main atlas.
+	var cast:bool=not once and bag.game.quality>0 and not bag.game.targs.has("noshadow")
+	if cast:
+		v.positional_shadow_atlas_size=2048 if bag.game.quality>=2 else 1024
+		v.positional_shadow_atlas_quad_0=Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_1
+	v.render_target_update_mode=SubViewport.UPDATE_ONCE
 	add_child(v)
 	var camera:=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
@@ -120,8 +128,25 @@ func _studio(dim:Vector2i,span:float,once:bool)->SubViewport:
 	env.tonemap_mode=Environment.TONE_MAPPER_ACES
 	camera.environment=env
 	v.add_child(camera)
-	for setup in [[Vector3(-3.,4.,3.5),Color("fff3e7"),1.62],[Vector3(3.,1.,-2.),Color("afd7ff"),1.78],[Vector3(3.,-.4,2.),Color("ccdeff"),.38]]:
-		var key:=DirectionalLight3D.new()
+	var rig:=[[Vector3(-3.,4.,3.5),Color("fff3e7"),1.62],[Vector3(3.,1.,-2.),Color("afd7ff"),1.78],[Vector3(3.,-.4,2.),Color("ccdeff"),.38]]
+	for i in rig.size():
+		var setup:Array=rig[i]
+		var key:Light3D
+		if cast and i==0:
+			var softbox:=SpotLight3D.new()
+			softbox.spot_range=15.
+			softbox.spot_angle=23.
+			softbox.spot_angle_attenuation=.37
+			softbox.spot_attenuation=0.
+			softbox.shadow_enabled=true
+			softbox.shadow_bias=.013
+			softbox.shadow_normal_bias=.52
+			softbox.shadow_blur=1.34
+			softbox.light_size=.13 if bag.game.quality>=2 else 0.
+			softbox.light_specular=.57
+			key=softbox
+		else:
+			key=DirectionalLight3D.new()
 		v.add_child(key)
 		key.position=setup[0]
 		key.look_at(Vector3.ZERO)
@@ -133,7 +158,7 @@ func _mesh(parent:Node3D,id:int,span:float):
 	var mesh:Mesh=bag.models.get_mesh(id)
 	var bounds:=mesh.get_aabb()
 	var scale_factor:=span/bounds.size.length()
-	var node:=Kit.mi(parent,mesh,display_mat)
+	var node:=Kit.mi(parent,mesh,bag.Models.finish(id,display_mat,true))
 	node.scale=Vector3.ONE*scale_factor
 	node.position=-bounds.get_center()*scale_factor
 	if parent==spin:_decals(node,id)
@@ -157,35 +182,18 @@ func _decals(node:Node3D,id:int):
 			_mark(node,"MERIDIAN",0,108,20.5,20,brass)
 			_mark(node,"12",0,114,20.6,5,bone)
 			_mark(node,"24",0,75,21,4,dark)
-		C.TEA:_mark(node,"K E S S A R I",0,73,64,48,bone)
-		C.CELL,C.TONIC,C.SEED,C.REEF,C.BOTTLE,C.TIN:
-			var z:=80 if id==C.TIN else 65
-			_mark(node,C.title(id).to_upper(),0,83,z,62,bone)
-			_mark(node,C.code(id),0,112,z,39,dark)
-		C.BOOK,C.MAP:
-			_mark(node,"THE FAR GARDEN" if id==C.BOOK else "TRANSIT   ATLAS",0,240,38,92,bone)
-			_mark(node,"FIRST   EDITION",0,115,39,67,brass)
+
 		C.ARRAY,C.MESH,C.STABILIZER:_mark(node,C.code(id),0,136,34,38,bone)
-		C.LETTER,C.PASS,C.RECEIPT:_mark(node,C.title(id).to_upper(),-22,21,4,76,dark)
-		C.GUIDE,C.MENU,C.SKETCH:_mark(node,C.title(id).to_upper(),4,141,13+(id-C.GUIDE)*5,84,bone)
+
 		C.RADIO:_mark(node,"VHF   /   05",0,71,31,47,dark)
 		C.BADGE:_mark(node,"S E R V I C E",0,43,8,45,bone)
-	if id>=C.COFFEE and id<=C.BREW:
-		var i:=id-C.COFFEE
-		var r:float=[37,36,42,39,39,35][i]
-		var y:float=[136,143,145,106,186,165][i]
-		var ink:=dark if i%2 else bone
-		_mark(node,C.title(id).to_upper(),0,y-29,r+1.7,45,ink)
-		_mark(node,"ORBITAL    /    "+str(C.weight(id))+" G",0,47,r+1.7,36,ink)
-	if id>=C.COCOA and id<=C.NUTS:
-		var h:float=[149,184,155,137,156,165][id-C.COCOA]
-		_mark(node,C.title(id).to_upper(),0,h*.5-15,21.4,63,dark)
+
 
 func _refresh():
 	var current:=selected
 	items.clear()
 	if group==6:items=C.FORMULAE.keys()
-	elif group==7:items=range(C.PISTOL,C.BRACERS+1)
+	elif group==7:items=range(C.PISTOL,C.BRACERS+1)+range(C.REVOLVER,C.GLAIVE+1)
 	else:
 		for id in C.STOCK.size():
 			if group==8:
@@ -213,6 +221,9 @@ func _select(i:int):
 				old.hide()
 				old.queue_free()
 			if selected>=0:_mesh(spin,selected,2.12 if selected in [C.SCAN,C.CAMERA,C.LAMP,C.DRIVE] else 1.96)
+			# Keep animated weapon finishes live. Reuse the last studio
+			# frame for ordinary goods after the turntable comes to rest.
+			studio.render_target_update_mode=SubViewport.UPDATE_ALWAYS if C.ARMS.has(selected) else SubViewport.UPDATE_ONCE
 	hover=""
 	queue_redraw()
 
@@ -221,11 +232,15 @@ func _process(dt:float):
 	if spin:
 		backdrop.set_shader_parameter("focus",Vector2(.5,.47) if expanded else Vector2(.745,.42))
 		backdrop.set_shader_parameter("expand",float(expanded))
-		stage.rotation.x=tilt
 		turn_t=maxf(0.,turn_t-dt) if not dragging else 0.
-		spin.rotation.y=yaw+turn_t*turn_t*2.5
 		lens=lerpf(lens,zoom,1.-exp(-dt*21.))
-		spin.scale=Vector3.ONE*lens
+		var pose:=Vector3(tilt,yaw+turn_t*turn_t*2.5,lens)
+		if not rendered_pose.is_equal_approx(pose):
+			rendered_pose=pose
+			stage.rotation.x=pose.x
+			spin.rotation.y=pose.y
+			spin.scale=Vector3.ONE*pose.z
+			if not C.ARMS.has(selected):studio.render_target_update_mode=SubViewport.UPDATE_ONCE
 	queue_redraw()
 
 func _scale()->float:return minf(size.x/DESIGN.x,size.y/DESIGN.y)
@@ -466,11 +481,11 @@ func _tile(slot:int):
 	if bag.enabled.has(id) or bag.hand==id:
 		_txt(x+10,y+22,"ON" if bag.enabled.has(id) else "HELD",14,ice,Ui.mono)
 	elif C.is_arm(id) and num==0:_txt(x+10,y+22,"BUY",14,stripe,Ui.mono)
-	elif C.ARMS.has(id):_txt(x+10,y+22,"0%d"%(id-C.PISTOL+1),14,COOL,Ui.mono)
+	elif C.ARMS.has(id):_txt(x+10,y+22,"0%d"%C.slot(id),14,COOL,Ui.mono)
 	if group==8:_txt(x+87,y+22,"%d CR"%bag.cost(id),14,PAPER,Ui.mono,72,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif num>1 or group==6:_txt(x+87,y+22,"×%d"%num,15,PAPER,Ui.mono,72,HORIZONTAL_ALIGNMENT_RIGHT)
 	if current:_poly(Rect2(x,y+124,169,35),Color("cd2841"),13.)
-	_txt(x+5,y+147,C.title(id),18,PAPER,Ui.body_m,159,HORIZONTAL_ALIGNMENT_CENTER)
+	_txt(x+5,y+147,C.title(id),18 if C.title(id).length()<19 else 16,PAPER,Ui.body_m,159,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _stage(r:Rect2):
 	var c:=r.get_center()

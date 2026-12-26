@@ -34,6 +34,8 @@ func _deck(roof:bool):
 		_slab(Vector3(side*(wide+7.6)*.5,0,-5.7),Vector3(wide-7.6,.2,11.4),roof)
 
 func assemble(size:Vector2,exits:int):
+	# Terrazzo finishes 3.5 mm above the physical deck.
+	contact_height=.005
 	wide=size.x*.5
 	depth=size.y
 	_deck(true)
@@ -83,16 +85,29 @@ func _glaze(p:Vector3,w:float,side:bool):
 	surface(PANEL,p+Y*.098,axis*w+Y*.196+n*.24,false,32)
 	surface(INK,p+Y*3.49,axis*w+Y*.62+n*.27,false,32)
 	surface(BRONZE,p+Y*3.18,axis*w+Y*.044+n*.29,false,32)
+	# Narrow glazing beads straddle the pane. The projecting cap and
+	# continuous rubber seals catch the interior light from either side.
+	surface(SILVER,p+Y*.201,axis*w+Y*.026+n*.277,false,32)
+	surface(INK,p+Y*.222,axis*w+Y*.022+n*.079,false,13)
+	surface(INK,p+Y*3.148,axis*w+Y*.024+n*.079,false,13)
 	var count:=maxi(1,roundi(w/2.07))
 	for j in count+1:
 		var c:=p+axis*w*(float(j)/count-.5)
 		surface(TRIM,c+Y*1.69,axis*.071+Y*3.21+n*.204,false,32)
 		if j%4==0:surface(PANEL,c+Y*1.9,axis*.18+Y*3.8+n*.32,false,4)
+		else:
+			surface(INK,c+Y*1.69,axis*.094+Y*3.185+n*.067,false,13)
+			surface(SILVER,c+Y*1.69,axis*.016+Y*3.185+n*.215,false,32)
 
 func _wall(p:Vector3,span:Vector3):
 	if maxf(span.x,span.z)>.25:_screen(p+Y*1.8,(X if span.x>span.z else Z)*(maxf(span.x,span.z)*.5-.055),Y*1.755)
 	surface(PLASTER,p+Y*1.8,span+Y*3.6,true,25)
 	var across:=X if span.z>span.x else Z
+	var foot:=Vector2(span.x,span.z)+Vector2(across.x,across.z)*.05
+	contact(p,foot,.37,.55,.18)
+	# Recess the kick board under the panelling and cap its top lip.
+	surface(INK,p+Y*.039,span+Y*.068+across*.061,false,13)
+	surface(BRONZE,p+Y*.074,span+Y*.007+across*.068,false,32)
 	var timber:=Color("956d52") if span.z>span.x else Color("755140")
 	surface(timber,p+Y*.457,span+Y*.91+across*.048,false,21)
 	surface(SILVER,p+Y*.112,span+Y*.012+across*.053,false,32)
@@ -102,11 +117,20 @@ func _wall(p:Vector3,span:Vector3):
 func _door(p:Vector3,w:float):
 	for sign_ in [-1,1]:
 		_wall(p+X*sign_*(w+2.32)*.25,Vector3((w-2.32)*.5,0,.16))
-		surface(Color("a38969"),p+Y*1.8+X*sign_*1.18,Vector3(.135,3.6,.222),false,23)
+		var jamb:Vector3=p+X*sign_*1.18
+		shell.paint(Color("a38969"),.5,.06,0.,23)
+		shell.bevel(jamb+Y*1.8,Vector3(.135,3.6,.222),Basis.IDENTITY,.009)
+		surface(BRONZE,jamb+Y*1.39-X*sign_*.063,Vector3(.019,2.78,.236),false,32)
+		surface(TRIM,jamb+Y*.117,Vector3(.152,.234,.24),false,32)
+		surface(BRONZE,jamb+Y*.232,Vector3(.153,.023,.245),false,32)
+		surface(TRIM,jamb+Y*2.837,Vector3(.147,.128,.235),false,32)
+		for y in [1.08,1.127,1.174]:
+			surface(INK,jamb+Y*y,Vector3(.088,.013,.227),false,32)
 	surface(TRIM,p+Y*3.19,Vector3(2.32,.82,.18),true,32)
 	surface(BRONZE,p+Y*2.853,Vector3(2.263,.023,.223),false,32)
 	block(Color("ffde9c"),p+Y*2.79,Vector3(2.12,.034,.215),false,1.05)
 	surface(BRONZE,p+Y*.009,Vector3(2.28,.017,.32),false,32)
+	for j in 4:surface(INK,p+Y*.017+Z*(j-1.5)*.059,Vector3(2.17,.005,.015),false,13)
 
 func _room(x:float,front:float,w:float,d:float,reverse:=false):
 	var orient:=-1. if reverse else 1.
@@ -126,14 +150,11 @@ func _room(x:float,front:float,w:float,d:float,reverse:=false):
 	var mat:=Color("233c48")
 	surface(oak,art+Y*1.97,Vector3(.092,1.82,3.47),false,23)
 	surface(mat,art+Y*1.97-X*side_sign*.053,Vector3(.031,1.7,3.35),false,24)
-	# Printed landscape on a recessed mat. One quad replaces rows of solid
-	# studs and rings on all sides of each partition, including hidden rooms.
 	var pos:=art+Y*1.97-X*side_sign*.071
-	shell.paint(Color(.78,.78,.78),.5,0.,0.,18+rooms.size()%3)
-	shell.panel(pos,Vector2(2.96,1.36),Basis(Y,-side_sign*PI*.5),0)
-	for offset in [-1.,1.]:
-		surface(BRONZE,pos+Y*offset*.691,Vector3(.014,.012,2.988),false,32)
+	_wall_display(pos,side_sign,rooms.size()%6)
 	var base:=art-X*side_sign*.246
+	contact(base,Vector2(.456,3.30),.35,.65,.22)
+	contact(base-X*side_sign*.20,Vector2(.048,3.28),.142,.52)
 	surface(oak,base+Y*.42,Vector3(.49,.74,3.42),true,23)
 	shell.paint(PLASTER,.33,.06,0.,30)
 	shell.bevel(base+Y*.816,Vector3(.53,.074,3.49),Basis.IDENTITY,.011)
@@ -141,8 +162,9 @@ func _room(x:float,front:float,w:float,d:float,reverse:=false):
 	for j in 6:
 		var door:=base+Z*(j-2.5)*.562-X*side_sign*.254
 		surface(PANEL,door+Y*.43,Vector3(.029,.604,.546),false,23)
-		surface(BRONZE,door+Y*.653-X*side_sign*.02,Vector3(.04,.03,.269),false,32)
-	block(IVORY,art+Y*2.937-X*side_sign*.12,Vector3(.18,.048,3.34),false,.97)
+		Furniture.pull(shell,door+Y*.653-X*side_sign*.0145,.213,BRONZE,Basis(Y,-side_sign*PI*.5))
+	_gallery(art,base,side_sign,d,rooms.size())
+	block(Color("ffdda7"),art+Y*2.937-X*side_sign*.12,Vector3(.18,.048,3.34),false,.92)
 	# A ceiling tray and two recessed linear lights frame each room.
 	for side in [-1.,1.]:
 		var margin:Vector3=centre+Z*side*(d*.5-.235)
@@ -151,12 +173,144 @@ func _room(x:float,front:float,w:float,d:float,reverse:=false):
 	_register(centre+Y*3.542+Z*orient*minf(d*.5-.682,2.89))
 	details.append(shell.mesh())
 	shell=structural
-	surface(Color("c4c1b7"),centre+Y*3.572,Vector3(w-.26,.05,d-.26),false,28)
+	surface(Color("b3b0a5"),centre+Y*3.572,Vector3(w-.26,.05,d-.26),false,28)
 	for side in [-1.,1.]:
 		var lamp:Vector3=centre+X*side*(w*.5-.57)
 		surface(TRIM,lamp+Y*3.51,Vector3(.19,.096,d-.84),false,32)
 		surface(Color("896748"),lamp+Y*3.476+X*side*.248,Vector3(.304,.173,d-.79),false,23)
 		block(IVORY,lamp+Y*3.45,Vector3(.094,.028,d-1.),false,1.1)
+
+# Address-specific wall cabinets stay in the same streamed detail mesh.
+# Its local Z faces into the room and the doors below still open clear.
+func _wall_display(pos:Vector3,side_sign:float,style:int):
+	var old:=shell.at
+	shell.at=old*Transform3D(Basis(Y,-side_sign*PI*.5),pos)
+	if style<2:
+		shell.paint(IVORY,.5,0.,0.,18+style)
+		shell.panel(Vector3.ZERO,Vector2(2.96,1.36),Basis.IDENTITY,0)
+		for s in [-1.,1.]:
+			surface(BRONZE,Y*s*.691,Vector3(2.988,.012,.014),false,32)
+	elif style==2:
+		# Three hanging scrolls, with the centre one slightly longer.
+		for j in 3:
+			var p:=X*(j-1)*.949
+			var h:=1.43 if j==1 else 1.19
+			surface(Color("986739"),p+Z*.024,Vector3(.823,h+.117,.046),false,15)
+			shell.paint(IVORY,.69,0.,0.,18+j)
+			shell.panel(p+Z*.049,Vector2(.754,h),Basis.IDENTITY,0)
+			for s in [-1.,1.]:
+				var rod:Vector3=p+Y*(h+.097)*s*.5+Z*.054
+				shell.paint(BRONZE,.32,.65,0.,32)
+				shell.rod(rod-X*.456,rod+X*.456,.019,-1.,8)
+	elif style==5:
+		# An orrery section with separate eccentric brass races.
+		var c:=Z*.072
+		shell.paint(BRONZE,.36,.68,0.,32)
+		for j in 5:
+			var r:=.292+.106*j
+			shell.ring(c+X*(.372*j-.744),Z,r,.013,32,4)
+			shell.ball(c+X*(.372*j-.744)+Vector3(cos(2.*j),sin(2.*j),0)*r,Vector3.ONE*.046,9,5)
+		shell.rod(c-X*1.537,c+X*1.537,.016,-1.,8)
+		shell.paint(IVORY,.78,0.,.56,1)
+		shell.ball(c,Vector3.ONE*.159,20,10)
+	else:
+		# A shallow collection of folios and ceramics over the sideboard.
+		for j in 2:
+			var shelf:=Vector3(.23 if j==0 else -.23,j*.705-.558,.118)
+			surface(OAK,shelf,Vector3(2.526,.051,.219),false,23)
+			surface(BRONZE,shelf+Z*.113,Vector3(2.518,.013,.011),false,32)
+			for s in [-1.,1.]:
+				surface(BRONZE,shelf+Vector3(s*.966,-.093,-.091),Vector3(.029,.181,.032),false,32)
+			for i in 11:
+				var h:=.307+.096*sin(i*2.39+j)
+				var p:=shelf+Vector3((i-5)*.087+.536*(1.-2.*j),.026+h*.5,.009*cos(i*4.78+j))
+				var colour:Color=[IVORY,BRONZE,Color("792f21"),Color("344e43")][(i/3+j)%4]
+				surface(colour,p,Vector3(.082,h,.157),false,15)
+				surface(Color("bcaa85"),p+Y*(h*.5+.001),Vector3(.069,.002,.14),false,15)
+				surface(colour.lightened(.13),p+Vector3(0,-h*.31,.079),Vector3(.079,.007,.004),false,15)
+				surface(BRONZE,p+Vector3(0,.047,.081),Vector3(.058,.015,.006),false,32)
+			for i in 2:
+				var pot:=shelf+Vector3((.492+.271*i)*(2.*j-1.),.026,0)
+				shell.paint(IVORY if i==0 else Color("6d9d91"),.31,0.,0.,17)
+				var lip:=.321+i*.1
+				# Profiles stay inside the 219 mm shelf. The rim turns back
+				# inside the neck so the throat stays visible from above.
+				var curve:=[Vector2(.061,0),Vector2(.061,.012),Vector2(.078,.025),
+					Vector2(.098,.069),Vector2(.102,.129),Vector2(.091,.177),
+					Vector2(.058,.213),Vector2(.036,.25)]
+				if i==1:
+					curve=[Vector2(.073,0),Vector2(.074,.014),Vector2(.087,.023),
+						Vector2(.101,.154),Vector2(.1,.217),Vector2(.084,.251),
+						Vector2(.043,.287),Vector2(.036,.312)]
+				curve.append_array([Vector2(.034,lip-.017),Vector2(.044,lip-.009),
+					Vector2(.041,lip),Vector2(.031,lip),Vector2(.027,lip-.026)])
+				shell.turned(pot,curve,18)
+				shell.paint(INK,.72,0.,0.,13)
+				shell.rod(pot+Y*(lip-.029),pot+Y*(lip-.025),.027,-1.,12)
+				shell.paint(BRONZE,.32,.67,0.,32)
+				shell.ring(pot+Y*(lip-.01),Y,.043,.0027,18,4)
+	shell.at=old
+
+# Keep the wood slats, porcelain and stacked folios in the room's existing
+# short-range detail mesh. Nothing projects beyond the built-in cabinet.
+func _gallery(art:Vector3,base:Vector3,sign_:float,d:float,index:int):
+	var inward:=-X*sign_
+	var width:=minf(.76,d*.5-1.9)
+	if width>.21:
+		for side in [-1.,1.]:
+			var band:Vector3=art+Z*side*(1.75+width*.5)+Y*1.976
+			surface(INK,band,Vector3(.096,2.09,width),false,23)
+			var n:=maxi(1,int(width/.082))
+			for j in n:
+				var rib:=band+Z*width*((j+.5)/n-.5)+inward*.077
+				surface(Color("a37c59"),rib,Vector3(.068,2.09,.056),false,23)
+			surface(BRONZE,band+inward*.065+Z*side*(width*.5),Vector3(.084,2.11,.017),false,32)
+	surface(BRONZE,art+Y*2.973+inward*.133,Vector3(.212,.032,3.57),false,32)
+	surface(INK,art+Y*2.938+inward*.227,Vector3(.027,.052,3.56),false,23)
+	var top:=base+Y*.853
+	var along:=Z*(1. if index%2 else -1.)
+	var porcelain:Color=[Color("6b8d82"),Color("c78156"),Color("304b57")][index%3]
+	for j in 2:
+		var p:=top+along*(1.34-j*.334)
+		var scale:=1. if j==0 else .7
+		# A high-shouldered bottle and a round bud vase have different
+		# silhouettes. Roll the glazed lip back into a recessed throat.
+		var profile:=[Vector2(.079,0.),Vector2(.079,.013),Vector2(.095,.016),
+			Vector2(.127,.054),Vector2(.148,.131),Vector2(.15,.204),
+			Vector2(.123,.268),Vector2(.066,.316),Vector2(.051,.35),
+			Vector2(.05,.407),Vector2(.058,.419),Vector2(.055,.426),
+			Vector2(.042,.426),Vector2(.039,.416),Vector2(.038,.349)]
+		if j==1:
+			profile=[Vector2(.092,0.),Vector2(.093,.017),Vector2(.133,.041),
+				Vector2(.171,.106),Vector2(.178,.163),Vector2(.156,.231),
+				Vector2(.107,.287),Vector2(.054,.326),Vector2(.045,.371),
+				Vector2(.058,.419),Vector2(.055,.426),Vector2(.042,.426),
+				Vector2(.035,.407),Vector2(.034,.349)]
+		for i in profile.size():profile[i]*=scale
+		shell.paint(porcelain if j==0 else IVORY,.28,.014,0.,17)
+		shell.turned(p,profile,20)
+		shell.paint(Color("885f39"),.38,.66,0.,32)
+		shell.ring(p+Y*.419*scale,Y,.056*scale,.0029*scale,20,4)
+		shell.paint(INK,.7,0.,0.,13)
+		shell.rod(p+Y*.349*scale,p+Y*.354*scale,.039*scale,-1.,12)
+	for j in 4:
+		var turn:=Basis(Y,.12*sin(index*2.+j*4.))
+		var volume:=top-along*1.176+Y*(.028+j*.056)
+		var spine:=turn*inward
+		shell.paint([porcelain,INK,BRONZE,TRIM][j],.61,0.,0.,13)
+		for edge in [-1.,1.]:
+			shell.box(volume+Y*edge*.024,Vector3(.277,.007,.396),turn)
+		shell.box(volume+spine*.132,Vector3(.014,.046,.396),turn)
+		shell.paint(PLASTER,.82,0.,0.,13)
+		shell.box(volume,Vector3(.253,.041,.382),turn)
+		shell.paint(BRONZE,.4,.59,0.,32)
+		for edge in [-1.,1.]:
+			shell.box(volume+spine*.14+turn.z*edge*.148,Vector3(.004,.034,.007),turn)
+	var foot:=top-along*.64
+	surface(INK,foot+Y*.039,Vector3(.19,.078,.217),false,23)
+	shell.paint(BRONZE,.33,.74,0.,32)
+	for i in 3:
+		shell.ring(foot+Y*.229,Vector3(1.,.31*i,.73*(i-1)).normalized(),.161-i*.016,.009,20,4)
 
 func _front(s:int):
 	var span:=wide-7.6
@@ -179,8 +333,14 @@ func _front(s:int):
 		var at:=Vector3(x,0,-9.85)
 		var w:=minf(3.5,span/count-.65)
 		surface(Color("926142"),at+Y*.204,Vector3(w,.408,.84),true,23)
-		surface(Color("526b76"),at+Y*.453,Vector3(w,.108,.81),false,24)
-		surface(PANEL,at+Y*.69-Z*.36,Vector3(w,.52,.126),true,24)
+		collider(at+Y*.69-Z*.36,Vector3(w,.52,.126))
+		surface(PANEL,at+Y*.69-Z*.396,Vector3(w,.52,.049),false,32)
+		surface(BRONZE,at+Y*.121+Z*.421,Vector3(w,.024,.012),false,32)
+		var pads:=ceili(w/.97)
+		for i in pads:
+			var base:=at+X*((float(i)+.5)/pads-.5)*w
+			Furniture.pad(shell,base+Y*.453,Vector3(w/pads-.009,.108,.81),Basis.IDENTITY,Color("526b76"),.047)
+			Furniture.pad(shell,base+Y*.713-Z*.331,Vector3(w/pads-.009,.112,.452),Basis(X,1.505),Color("475359"),.065)
 		block(IVORY,at+Y*3.44,Vector3(w,.083,.28),false,1.19)
 	if n==0:
 		var at:=Vector3(mid,0,-1.12)
@@ -205,7 +365,7 @@ func _alcoves():
 		for i in 6:
 			var v:=p+X*(i-2.5)*.598
 			surface(TRIM,v+Y*.43+Z*.41,Vector3(.55,.626,.039),false,32)
-			block(BRONZE,v+Vector3(.14,.61,.45),Vector3(.19,.024,.04))
+			Furniture.pull(shell,v+Vector3(.131 if i%2==0 else -.131,.61,.4295),.175,BRONZE)
 		plant(p+Y*.903+X*1.28,.98)
 		loose.append([Cargo.JAR,p+Y*.903])
 		loose.append([Cargo.TEA,p+Y*.903-X*.56])
@@ -213,8 +373,12 @@ func _alcoves():
 	if depth>=16.:
 		var p:=Vector3(.58,0,z)
 		surface(PANEL,p+Y*.21,Vector3(3.41,.42,.82),true,23)
-		for i in 4:surface(Color("6f8e88"),p+Y*.48+X*(i-1.5)*.85,Vector3(.837,.15,.84),false,24)
-		surface(TRIM,p+Y*.76-Z*.4,Vector3(3.42,.74,.13),true,24)
+		surface(TRIM,p+Y*.76-Z*.438,Vector3(3.42,.74,.054),false,32)
+		collider(p+Y*.76-Z*.4,Vector3(3.42,.74,.13))
+		for i in 4:
+			var seat:=p+X*(i-1.5)*.85
+			Furniture.pad(shell,seat+Y*.48,Vector3(.837,.15,.84),Basis.IDENTITY,Color("6f8e88"),.081)
+			Furniture.pad(shell,seat+Y*.827-Z*.36,Vector3(.837,.123,.587),Basis(X,1.462),Color("3a5953"),.074)
 		loose.append([Cargo.BOOK,p+Y*.555])
 	if depth>=18.:_runner(12.8)
 

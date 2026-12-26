@@ -62,7 +62,7 @@ func routes():
 	check(c.active and c.hp==100.,"On foot vitals ready")
 	print("MASS ",bag.weight())
 	await key(KEY_K)
-	check(bag.menu!=null and bag.menu.group==7 and bag.menu.items.size()==12,"Arsenal and equipment")
+	check(bag.menu!=null and bag.menu.group==7 and bag.menu.items.size()==21,"Arsenal and equipment")
 	if not bag.menu:return
 	await key(KEY_RIGHT)
 	await key(KEY_F)

@@ -9,6 +9,36 @@ const BASE_X := 19.0
 # The tongue ends on the outside face of the shoe's recessed lock, in pad space.
 const CONTACTS := [Vector2(4.6 + 0.65 + 0.111, 12.0), Vector2(2.6 + 0.70 + 0.111, -20.0)]
 
+# Retain the GLB's colours and emissive lenses. The hardware shares a few
+# scanned finishes across port/starboard, all clamp jaws and the aft bulkhead.
+# Keep these separate from the moving canopy's world_to_bay uniforms.
+static var _hardware_materials := {}
+static func _hardware(piece: MeshInstance3D) -> void:
+	for i in piece.mesh.get_surface_count():
+		var source := piece.mesh.surface_get_material(i) as BaseMaterial3D
+		if not source: continue
+		var key := source.resource_name
+		if not _hardware_materials.has(key):
+			var kind := 1
+			var roughness := .51
+			match key:
+				"R7_Titanium", "R7_Alloy":
+					kind = 2
+					roughness = .335
+				"R7_Hide":
+					kind = 6
+					roughness = .69
+				"R7_Carbon":
+					kind = 0
+					roughness = .722
+				"R7_Pearl", "R7_Rescue": roughness = .43
+				"R7_Indigo", "R7_Graphite", "R7_Shale": roughness = .527
+				_: continue
+			_hardware_materials[key] = Mats.sm("interior", {
+				"kind": kind, "col": source.albedo_color, "col2": source.albedo_color,
+				"rough": roughness, "wear": .25, "dust": .18})
+		piece.set_surface_override_material(i, _hardware_materials[key])
+
 static func parts() -> Dictionary:
 	var scene: PackedScene = load("res://assets/models/kestrel_refit.glb")
 	var kit := scene.instantiate()
@@ -19,7 +49,7 @@ static func parts() -> Dictionary:
 	return meshes
 
 static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") -> void:
-	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo"]
+	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo","R7_Graphite"]
 	for i in piece.mesh.get_surface_count():
 		var original := piece.mesh.surface_get_material(i)
 		if not original or not KEYS.has(original.resource_name): continue
@@ -35,6 +65,7 @@ static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") 
 
 static func bridge(model: Node3D, mesh: Mesh) -> void:
 	var aft := Kit.mi(model,mesh,null)
+	_hardware(aft)
 	aft.name = "Bulkhead"
 	aft.layers = 4
 	for s in [-1.0,1.0]:
@@ -115,6 +146,7 @@ static func fit(model: Node3D, kit: Dictionary, coatings: Dictionary) -> Array[W
 		for key: String in GEAR_PARTS:
 			var joint := model.find_child(key + suffix, true, false) as Node3D
 			var detail := Kit.mi(joint, kit[GEAR_PARTS[key]], null, Vector3.ZERO, Vector3.ZERO, mirror)
+			_hardware(detail)
 			detail.name = GEAR_PARTS[key]
 			# Contact stays on the moving joint, never on the mirrored render mesh.
 			if key=="LEGLO_F" or key=="FOOT_":
@@ -175,6 +207,8 @@ static func clamps(pad: Node3D) -> Array[Clamp]:
 			c.stop = target.x
 			var mount := Kit.mi(pad,kit.ClampBase,null,Vector3(side*BASE_X,0,target.y),Vector3.ZERO,Vector3(side,1,1))
 			c.head = Kit.mi(mount,kit.ClampJaw,null)
+			_hardware(mount)
+			_hardware(c.head as MeshInstance3D)
 			for z in [-0.38,0.38]:
 				var rail := Node3D.new()
 				mount.add_child(rail)

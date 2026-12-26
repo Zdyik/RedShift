@@ -21,10 +21,15 @@ var mode:="park"
 var blinker:MeshInstance3D
 var lamps:MeshInstance3D
 var beam:MeshInstance3D
+var contact:Decal
+var last_height:=-1.
+var last_ground_mode:=""
+var running:=false
 var next_stop:=0.
 var stop_time:=0.
 var run:=0.
 var driver_id:=0
+var paint_id:=0
 var facing:=1.
 var owner_label:=""
 
@@ -32,13 +37,19 @@ func init(models:Models,profile:int,level:int,index:int):
 	kind=profile
 	deck=level
 	driver_id=index
+	# Adjacent cars repeat every four or six places on a route. Fold in
+	# the cycle index to avoid locking each lane/model pair to one tint.
+	paint_id=posmod(index+floori(index/(6. if Models.flies(profile) else 4.)),4)
 	add_to_group("city_vehicle")
-	air=kind<4
+	air=Models.flies(kind)
 	name="Traffic_%d_%d"%[deck,index]
 	add_child(lid)
-	var mesh:=models.build(kind,posmod(index,4))
+	var mesh:=models.build(kind,paint_id)
 	var paints:=models.finish(deck)
 	chassis=Kit.mi(lid,mesh[0],paints[0])
+	chassis.set_instance_shader_parameter("fleet_paint",Models.livery(kind,paint_id))
+	chassis.lod_bias=.63
+	chassis.set_instance_shader_parameter("design",kind)
 	Kit.mi(lid,mesh[1],paints[1]).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var hit:=CollisionShape3D.new()
 	shape.size=Vector3(2.774 if air else 2.165,1.36 if air else 1.559,4.422)
@@ -51,14 +62,15 @@ func init(models:Models,profile:int,level:int,index:int):
 	bridge=Kit.mi(self,models.bridge,models.material)
 	bridge.hide()
 	var f:=Models.F.new()
-	for x in [-.942,.942]:
-		f.paint(Models.RED,.24,.1,3.5)
-		f.box(Vector3(x,.037,1.609),Vector3(.048,.083,.597))
+	for x in [-.471,.471]:
+		f.paint(Models.RED,.24,.1,2.43)
+		f.box(Vector3(x,-.076,2.188),Vector3(.524,.022,.012))
 	lamps=f.place(lid,"Brake",models.material,95.,false)
 	lamps.hide()
 	f=Models.F.new()
 	f.paint(Models.HONEY,.3,.18,2.6)
-	for x in [-.902,.902]:f.box(Vector3(x,.027,-1.53),Vector3(.052,.095,.407))
+	for side:float in [-1.,1.]:
+		f.rod(Vector3(side*1.121,.214,-.859),Vector3(side*1.193,.214,-.819),.012,-1.,6)
 	blinker=f.place(lid,"Signal",models.material,100.,false)
 	blinker.hide()
 	if air:
@@ -69,8 +81,34 @@ func init(models:Models,profile:int,level:int,index:int):
 				f.rod(Vector3(x,-.594,z),Vector3(x,-.751,z),.169,.053,8)
 		beam=f.place(lid,"Jets",models.material,120.,false)
 	owner_label=Models.NAMES[kind]
+	contact=Decal.new()
+	contact.texture_albedo=models.footprint(air)
+	contact.size=Vector3(4.8,.367,6.4)
+	contact.normal_fade=.68
+	contact.distance_fade_enabled=true
+	contact.distance_fade_begin=22.
+	contact.distance_fade_length=8.
+	add_child(contact)
+	ground(1.04 if air else .926)
+
+func ground(height:float):
+	if mode==last_ground_mode and is_equal_approx(height,last_height):return
+	last_height=height
+	last_ground_mode=mode
+	contact.visible=height<2.69 and mode not in ["visit","moored","approach","crossing","returning","undock"]
+	if contact.visible:
+		contact.position.y=-height+.022
+		contact.modulate.a=1.-smoothstep(1.12,2.69,height)
+	if not air:lid.position.y=.903-height
 
 func light(t:float,brake:bool,flashing:bool):
+	if mode=="route":ground(clearance)
+	elif mode=="visit" or mode=="moored":ground(clearance)
+	if not air and visible:
+		chassis.set_instance_shader_parameter("axle",fposmod(run*facing/.421,TAU))
+	elif air and visible and running!=(mode not in ["park","moored"]):
+		running=not running
+		chassis.set_instance_shader_parameter("fan_rate",16. if running else 0.)
 	lamps.visible=brake
 	blinker.visible=(flashing or hull.integrity<35.) and fmod(t,.74)<.37
 	if beam:beam.visible=mode not in ["park","moored"] and (hull.integrity>24. or sin(t*19.)>.1)

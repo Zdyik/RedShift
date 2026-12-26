@@ -7,10 +7,18 @@ extends RefCounted
 ## Street frame: metres from the lift along the ring, and station z. Rows stand at z 394 and z 447 with their
 ## fronts toward the lift. Kept open: the way from the lift to the trams, and the paths to both mission stalls.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Campaign = preload("res://scripts/relay_campaign.gd")
+const NightRow = preload("res://scripts/relay_night_row.gd")
+const Task=preload("res://scripts/task_lighting.gd")
+const SkyMarket = preload("res://scripts/relay_sky_market.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const Garden = preload("res://scripts/relay_garden.gd")
 const FACET := 99.75                      # the deck is flat for this many metres
+const TEA_SITE := Vector3(-19.2,RingCity.PAVING,372)
+const TEA_EAVE := Vector2(7.35,3.72)
+const COLUMN_SPOTS := [[-9.5,381.,0.],[12.,477.,0.],[-70.,414.,0.],[90.,414.,0.],[-140.,381.,0.],[172.,410.,0.],[-250.,477.,0.]]
+const COLUMN_EAVE := 2.05
 const BACK := 3.14159265                          # turns a front to face the lift
 const WARM := Color(1.,.70,.40)
 const COOL := Color(.62,.84,1.)
@@ -241,13 +249,9 @@ static func stool(f: Forge, at: Vector3, seat := Color(.55,.14,.10)):
 	f.paint(seat,.55)
 	f.rod(at+Vector3(0,.62,0),at+Vector3(0,.70,0),.19,.19,14)
 
+const Exchange=preload("res://scripts/exchange_stalls.gd")
 static func lantern(f: Forge, at: Vector3, r := .24, c := Color(1.,.36,.16), glow := 1.3):
-	f.paint(DARK,.6,.3)
-	f.rod(at+Vector3(0,r*1.2,0),at+Vector3(0,r*1.2+.5,0),.01,.01,4,false)
-	f.paint(c,.6,0.,glow,Forge.LAMP)
-	f.ball(at,Vector3(r,r*1.15,r),12,8)
-	f.paint(DARK,.5,.4)
-	for y in [-1.12,1.12]: f.rod(at+Vector3(0,r*y-.02,0),at+Vector3(0,r*y+.02,0),r*.5,r*.5,10)
+	Exchange.pendant(f,at,r,c,glow)
 
 # ------------------------------------------------------------------ the shops
 ## Ghost Noodle. A counter, a cook, broth that has not been off the heat since the station was finished.
@@ -718,8 +722,6 @@ static func tower() -> Array:
 ## Four stalls under one frame: fish, fruit, cloth and other people's belongings.
 static func stalls() -> Array:
 	var f := Forge.new()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
 	var cloth := [Color(.16,.42,.54),Color(.70,.34,.10),Color(.46,.12,.28),Color(.44,.38,.25)]
 	for k in 4:
 		var x := -6.6+k*4.4
@@ -731,48 +733,22 @@ static func stalls() -> Array:
 			f.box(Vector3(x-1.92+i*.55,2.72-.05*sin(PI*i/7.),-1.1),Vector3(.55,.03,3.6),Basis(Vector3.RIGHT,.12))
 			f.paint((cloth[k] if i%2==0 else Color(.66,.62,.54))*.9,.8,0.,0.,Forge.SWAY)
 			f.box(Vector3(x-1.92+i*.55,2.36,.69),Vector3(.53,.28,.02))
-		f.paint(Color(.38,.26,.16),.6)
-		f.box(Vector3(x,.45,-.5),Vector3(3.8,.9,1.2))
-		f.box(Vector3(x,1.2,-2.4),Vector3(3.8,.06,.5))
+		f.paint(Color(.38,.26,.16),.6,0.,0.,Forge.TIMBER)
+		f.bevel(Vector3(x,.45,-.5),Vector3(3.8,.9,1.2))
+		f.bevel(Vector3(x,1.2,-2.4),Vector3(3.8,.06,.5))
+		for i in 18:
+			f.paint(Color("815938").lightened(.027*(i%4)),.53,0.,0.,Forge.TIMBER)
+			f.box(Vector3(x+(i-8.5)*.208,.426,.101),Vector3(.193,.721,.034))
+		f.paint(STEEL,.38,.54)
+		for s in [-1.,1.]:
+			f.rod(Vector3(x+s*1.816,0,-2.397),Vector3(x+s*1.816,2.664,-2.397),.038,-1.,8)
+		f.box(Vector3(x,.852,.111),Vector3(3.791,.057,.046))
 		lantern(f,Vector3(x-1.1,2.1,-.3),.15,Color(1.,.74,.42),1.9)
 		lantern(f,Vector3(x+1.1,2.1,-.3),.15,Color(1.,.74,.42),1.9)
 		sign_(f,FISH+k,Vector3(x,3.45,.2),Vector2(2.4,1.2),Basis(Vector3.RIGHT,-.06),1.15)
 		f.paint(STEEL,.5,.5)
 		for s in [-1.,1.]: f.rod(Vector3(x+s*1.,2.6,.0),Vector3(x+s*1.,3.1,.1),.03,.03,5)
-		match k:
-			0:
-				f.paint(Color(.30,.72,.86),.08,0.,.8,Forge.LAMP)
-				f.box(Vector3(x-1.,1.35,-.6),Vector3(1.5,.8,.8))
-				for i in 6:
-					f.paint(Color(.75,.40,.25),.3)
-					f.ball(Vector3(x-1.6+i*.24,1.15+.09*(i%4),-.19),Vector3(.14,.05,.02),8,5)
-				f.paint(Color(.80,.84,.88),.35)
-				f.box(Vector3(x+1.,.95,-.5),Vector3(1.6,.08,1.),Basis(Vector3.RIGHT,.12))
-				for i in 9:
-					f.paint(Color(.52,.58,.64) if i%3 else Color(.72,.38,.30),.2,.5)
-					f.ball(Vector3(x+.36+(i%5)*.31,1.04,-.75+(i/5)*.45),Vector3(.10,.045,.26),9,5,Basis(Vector3.UP,.3))
-			1:
-				for i in 4:
-					f.paint(Color(.45,.31,.18),.7)
-					var c := Vector3(x-1.4+i*.94,1.,-.45)
-					f.box(c,Vector3(.86,.18,1.),Basis(Vector3.RIGHT,.25))
-					f.paint([Color(.86,.42,.06),Color(.72,.12,.08),Color(.44,.60,.12),Color(.80,.66,.12)][i],.45)
-					for m in 20: f.ball(c+Basis(Vector3.RIGHT,.25)*Vector3(-.34+(m%5)*.17,.13+.05*(m%2),-.38+(m/5)*.25),Vector3.ONE*.085,7,5)
-			2:
-				for i in 11:
-					f.paint(Color.from_hsv(fposmod(i*.17,1.),.55,.52),.85)
-					f.rod(Vector3(x-1.75+i*.35,.95,-.9),Vector3(x-1.75+i*.35,.95,-.05),.13,.13,10)
-				for i in 7:
-					f.paint(Color.from_hsv(fposmod(i*.31+.1,1.),.50,.50),.85,0.,0.,Forge.SWAY)
-					f.box(Vector3(x-1.7+i*.56,1.95,-2.3),Vector3(.50,1.3,.02))
-			_:
-				for i in 12:
-					f.paint([Color(.5,.5,.5),Color(.44,.24,.12),Color(.20,.28,.34),Color(.62,.50,.22)][rng.randi()%4],.45,.5)
-					var q := Vector3(x-1.7+(i%6)*.66,.95,-.8+(i/6)*.6)
-					if i%3==0: f.rod(q,q+Vector3(0,.3,0),.14,.10,10)
-					else: f.box(q+Vector3(0,.12,0),Vector3(.36,.24,.28),Basis(Vector3.UP,i))
-				f.paint(Color(.35,1.,.6),.4,0.,1.5,Forge.SCREEN)
-				f.panel(Vector3(x+1.1,1.45,-2.2),Vector2(.8,.5))
+		Exchange.stock(f,x,k)
 		Crowd.still(f,Vector3(x+.4,0,-1.7),PI,k,cloth[(k+1)%4]*1.1,2 if k%2==0 else 0)
 		if k!=2: Crowd.still(f,Vector3(x-.5+k*.3,0,.95),.2,(k+1)%3,Color.from_hsv(fposmod(k*.37+.55,1.),.35,.40),2)
 	f.paint(Color(1.,.80,.5),.3,0.,3.,Forge.LAMP)
@@ -786,13 +762,76 @@ static func vending() -> Array:
 	for i in 5:
 		var x := -2.5+i*1.24
 		f.paint(body[i],.35,.2)
-		f.box(Vector3(x,1.02,-.42),Vector3(1.16,2.04,.82))
-		f.paint(WHITE_ if i%2==0 else COOL,.2,0.,2.1,Forge.GOODS)
-		f.panel(Vector3(x-.12,1.32,.0),Vector2(.80,1.16))
+		f.bevel(Vector3(x,1.02,-.42),Vector3(1.16,2.04,.82),Basis.IDENTITY,.037)
+		f.paint(DARK,.4,.44)
+		f.bevel(Vector3(x-.12,1.212,-.004),Vector3(.843,1.438,.038),Basis.IDENTITY,.007)
+		f.bevel(Vector3(x+.429,1.106,-.002),Vector3(.222,1.175,.033),Basis.IDENTITY,.006)
+		# A lip holds each sample. Rear space and raking light leave an
+		# outline between adjacent cans at an oblique viewing angle.
+		for row in 4:
+			var shelf:=Vector3(x-.12,.747+row*.287,.081)
+			f.paint(STEEL,.36,.59)
+			f.box(shelf,Vector3(.832,.027,.133))
+			f.paint(COOL if i%2 else WARM,.48,0.,.76)
+			f.box(shelf+Vector3(0,-.012,.054),Vector3(.792,.007,.018))
+			for j in 5:
+				var base:=shelf+Vector3((j-2)*.158,.014,.001)
+				var h:=.201+.017*((i+row+j/3)%3)
+				f.paint(body[(i+j/3+row)%5].darkened(.37),.37,.24)
+				f.rod(base,base+Vector3.UP*h,.061,-1.,12)
+				f.paint(STEEL,.31,.66)
+				f.rod(base+Vector3.UP*h,base+Vector3.UP*(h+.009),.062,.055,12)
+				preload("res://scripts/prop_print.gd").wrap(f,(i+row*2+j/3)%8,base+Vector3.UP*.018,.063,h-.033,2.36,-1.,7)
+		for edge in [-1.,1.]:
+			f.paint(DARK,.47,.22)
+			f.bevel(Vector3(x-.12+.411*edge,1.318,.079),Vector3(.025,1.191,.138),Basis.IDENTITY,.004)
+		f.bevel(Vector3(x-.12,1.912,.076),Vector3(.849,.045,.137))
 		f.paint(Color(.03,.03,.04),.3)
-		f.box(Vector3(x,.35,.0),Vector3(.86,.24,.03))
+		f.bevel(Vector3(x,.32,.005),Vector3(.86,.24,.052),Basis.IDENTITY,.008)
+		f.paint(STEEL,.34,.69)
+		f.bevel(Vector3(x,.358,.03),Vector3(.804,.118,.024),Basis(Vector3.RIGHT,-.19),.005)
+		f.bevel(Vector3(x,.219,.052),Vector3(.832,.023,.109),Basis.IDENTITY,.004)
+		f.box(Vector3(x-.12,.529,.047),Vector3(.821,.023,.104))
 		f.paint([Color(.3,1.,.6),Color(1.,.6,.2)][i%2],.4,0.,2.,Forge.SCREEN)
-		f.panel(Vector3(x+.43,1.45,.005),Vector2(.17,.40))
+		f.panel(Vector3(x+.43,1.45,.017),Vector2(.17,.40))
+		# Real selectors, payment slot and a recessed pickup flap below.
+		for j in 12:
+			var key:=Vector3(x+.43+(j%3-1)*.055,1.18-floori(j/3.)*.055,.016)
+			f.paint(STEEL if j<10 else (COOL if j==11 else WARM),.43,.46)
+			f.rod(key,key+Vector3.BACK*.017,.021,.018,9)
+			f.paint(DARK,.54,.2)
+			f.panel(key+Vector3.BACK*.018,Vector2(.011,.004))
+		f.paint(STEEL,.4,.58)
+		f.bevel(Vector3(x+.43,.887,.026),Vector3(.178,.091,.048))
+		f.paint(DARK,.5,.17)
+		f.box(Vector3(x+.43,.883,.049),Vector3(.142,.016,.006))
+		f.paint(COOL,.41,.1,1.25)
+		f.box(Vector3(x+.43,.908,.051),Vector3(.117,.004,.003))
+		f.ring(Vector3(x+.43,.687,.017),Vector3.BACK,.062,.005,16,4)
+		for j in 6:
+			var sample:=Vector3(x-.452+j*.133,.54,.059)
+			f.paint(STEEL,.32,.74)
+			f.rod(sample,sample+Vector3.UP*.144,.041,-1.,12)
+			f.paint(body[(i+j+1)%5],.33,.21)
+			f.rod(sample+Vector3.UP*.008,sample+Vector3.UP*.131,.045,-1.,12)
+			preload("res://scripts/prop_print.gd").wrap(f,(i+j)%8,sample+Vector3.UP*.02,.047,.102,2.19,-1.,7)
+		f.paint(STEEL,.33,.68)
+		f.rod(Vector3(x-.532,.594,.11),Vector3(x+.295,.594,.11),.007,-1.,7)
+		for s in [-1.,1.]:
+			f.box(Vector3(x-.12+.408*s,.559,.062),Vector3(.016,.092,.111))
+		f.paint(WHITE_,.43,.03,1.55)
+		f.box(Vector3(x-.12,.724,.034),Vector3(.803,.012,.036))
+		# Rear service doors also face the tram concourse.
+		f.paint(DARK,.36,.48)
+		f.box(Vector3(x,1.01,-.839),Vector3(1.02,1.84,.041))
+		f.paint(STEEL,.42,.61)
+		for j in 5:
+			f.box(Vector3(x,.23+j*.081,-.88),Vector3(.85,.038,.085),Basis(Vector3.RIGHT,-.27))
+		f.paint(body[i],.44,.37)
+		f.box(Vector3(x,1.22,-.864),Vector3(.915,1.16,.03))
+		f.paint(COOL,.36,0.,1.68)
+		f.box(Vector3(x,1.88,-.868),Vector3(.76,.048,.034))
+		if i%2==0: sign_(f,[HOTCOLD,COLA,CLEAR][i/2],Vector3(x,1.31,-.937),Vector2(.77,.39),Basis(Vector3.UP,PI),1.21)
 	sign_(f,HOTCOLD,Vector3(-1.9,2.42,-.1),Vector2(1.5,.7),Basis.IDENTITY,1.5)
 	sign_(f,COLA,Vector3(1.3,2.60,-.1),Vector2(2.2,1.1),Basis.IDENTITY,1.5)
 	f.paint(STEEL,.5,.4)
@@ -804,17 +843,83 @@ static func vending() -> Array:
 ## A street column: maps and lost-property notices round a drum, and the weather on top.
 static func column() -> Array:
 	var f := Forge.new()
-	f.paint(Color(.12,.15,.17),.45,.4)
-	f.turned(Vector3.ZERO,[Vector2(.95,0),Vector2(.95,.35),Vector2(.80,.45),Vector2(.80,3.5),Vector2(1.05,3.62),Vector2(1.05,3.85),Vector2(.3,4.2),Vector2(0,4.2)],24)
+	# Powder-coated drum, cast shoe and the rolled stainless edge each
+	# age differently. Keep the enamel dielectric beneath the eaves.
+	f.paint(Color(.27,.32,.33),.53,.045)
+	f.turned(Vector3.ZERO,[Vector2(.945,0),Vector2(.945,.11),Vector2(.921,.135),Vector2(.921,.25),Vector2(.945,.31),Vector2(.928,.36),Vector2(.80,.45),Vector2(.80,3.5),Vector2(1.04,3.62),Vector2(1.05,3.85),Vector2(.3,4.2),Vector2(0,4.2)],36)
+	f.paint(Color(.21,.23,.24),.65,.66)
+	f.turned(Vector3.ZERO,[Vector2(.949,0),Vector2(.949,.089),Vector2(.934,.128)],36)
+	f.paint(Color(.47,.49,.47),.28,.86)
+	f.ring(Vector3(0,.095,0),Vector3.UP,.943,.012,36,4)
+	# A flared standing-seam roof over the map readers. The rolled edge
+	# feeds a pair of return pipes into the drum above head height.
+	f.paint(Color(.23,.27,.283),.62,.14)
+	f.turned(Vector3.ZERO,[Vector2(.78,3.46),Vector2(1.35,3.455),Vector2(1.92,3.355),Vector2(2.03,3.37)],36,Basis.IDENTITY,true)
+	f.paint(Color(.32,.32,.296),.35,.78)
+	f.turned(Vector3.ZERO,[Vector2(2.03,3.37),Vector2(COLUMN_EAVE,3.49),Vector2(2.01,3.53)],36)
+	f.paint(Color(.16,.167,.145),.57,.39)
+	f.turned(Vector3.ZERO,[Vector2(2.01,3.53),Vector2(1.98,3.445),Vector2(1.91,3.435)],36,Basis.IDENTITY,true)
+	f.paint(Color(.17,.25,.262),.235,.19)
+	f.turned(Vector3.ZERO,[Vector2(1.91,3.435),Vector2(1.20,3.83),Vector2(.57,4.12),Vector2(.28,4.24),Vector2(0,4.24)],36)
+	f.paint(Color(.49,.37,.25),.27,.83)
+	f.ring(Vector3(0,3.51,0),Vector3.UP,2.028,.037,36,5)
+	f.ring(Vector3(0,3.365,0),Vector3.UP,1.975,.025,36,5)
+	f.paint(Color(.10,.13,.15),.34,.56)
+	f.rod(Vector3(0,4.11,0),Vector3(0,4.30,0),.60,.45,24)
+	for i in 12:
+		var t := Basis(Vector3.UP,TAU*i/12.)
+		f.paint(Color(.44,.46,.45),.32,.59)
+		f.rod(t*Vector3(0,3.455,1.925),t*Vector3(0,3.85,1.20),.022,.021,6,false)
+		f.rod(t*Vector3(0,3.85,1.20),t*Vector3(0,4.16,.54),.021,.021,6,false)
+		f.paint(Color(.16,.18,.20),.4,.6)
+		f.rod(t*Vector3(0,3.16,.77),t*Vector3(0,3.375,1.82),.065,.032,7)
+		if i==1 or i==7:
+			f.paint(Color(.51,.33,.22),.43,.61)
+			f.pipe([t*Vector3(0,3.42,1.94),t*Vector3(0,3.25,1.94),t*Vector3(0,3.07,.855),t*Vector3(0,.4,.855)],.054,8)
+			for y in [.55,1.88,2.96]:
+				f.rod(t*Vector3(0,y,.855),t*Vector3(0,y+.061,.855),.076,.076,8)
+		if i%2==0:
+			f.paint(DARK,.41,.58)
+			f.bevel(t*Vector3(0,3.38,1.49),Vector3(.58,.103,.19),t)
+			f.paint(Color(1.,.74,.47),.29,0.,2.)
+			f.box(t*Vector3(0,3.326,1.49),Vector3(.48,.025,.137),t)
+	f.paint(Color(.44,.35,.27),.38,.86)
+	for y in [.34,.89,1.9,3.14]:
+		f.ring(Vector3(0,y,0),Vector3.UP,.926 if y<.4 else .81,.039,24,6)
 	var cells := [MAP,LOST,CISTERN,OXYGEN,OUTBOUND,WET]
 	for i in 6:
 		var t := Basis(Vector3.UP,TAU*i/6.)
-		f.paint(Color.WHITE,.3,0.,1.2,Forge.ART)
-		f.panel(Vector3(0,1.35,0)+t*Vector3(0,0,.835),Vector2(.80,.40),t,cells[i],CELLS)
-		f.panel(Vector3(0,2.5,0)+t*Vector3(0,0,.835),Vector2(.80,.40),t,[RINSE,TODAY,MAP,COLA,LOST,RINSE][i],CELLS)
-	f.paint(Color(.35,.85,1.),.3,0.,3.,Forge.LAMP)
-	f.ring(Vector3(0,3.58,0),Vector3.UP,.98,.025,28,5)
-	for s in [0.,PI*.5]: sign_(f,RINSE,Vector3(0,5.1,0)+Basis(Vector3.UP,s)*Vector3(0,0,.5 if s==0. else .5),Vector2(2.2,1.1),Basis(Vector3.UP,s),1.8)
+		var brace := Basis(Vector3.UP,TAU*(i+.5)/6.)
+		f.paint(Color(.48,.39,.29),.39+.07*sin(i*1.8),.82)
+		f.bevel(brace.z*.808+Vector3.UP*1.95,Vector3(.083,3.1,.069),brace,.011)
+		f.paint(Color(.35,.37,.38),.32,.88)
+		for y in [.49,1.78,2.04,3.025]:
+			var bolt: Vector3 = brace.z*.835+Vector3.UP*y
+			f.rod(bolt,bolt+brace.z*.027,.021,.021,6)
+		sign_(f,cells[i],t*Vector3(0,1.40,.865),Vector2(.79,.5),t,1.38)
+		sign_(f,[RINSE,TODAY,MAP,COLA,LOST,RINSE][i],t*Vector3(0,2.52,.865),Vector2(.79,.54),t,1.45)
+		f.paint(DARK,.42,.58)
+		f.bevel(t*Vector3(0,.64,.785),Vector3(.545,.32,.073),t)
+		f.paint(STEEL,.42,.61)
+		for k in 4:
+			f.box(t*Vector3(0,.533+k*.069,.835),Vector3(.49,.023,.045),t*Basis(Vector3.RIGHT,-.34))
+		f.paint(WARM,.33,0.,1.76)
+		f.box(t*Vector3(0,.807,.814),Vector3(.39,.037,.034),t)
+	f.paint(Color(.35,.85,1.),.35,0.,1.88,Forge.LAMP)
+	f.ring(Vector3(0,3.353,0),Vector3.UP,1.855,.023,36,5)
+	f.ring(Vector3(0,.18,0),Vector3.UP,.92,.016,36,5)
+	# One two-sided cabinet on a yoke, angled to face the lift approach.
+	var turn := Basis(Vector3.UP,2.19)
+	var cabinet := Vector3(0,5.1,0)
+	f.paint(Color(.35,.38,.40),.36,.82)
+	f.bevel(cabinet,Vector3(2.37,1.245,.27),turn,.042)
+	for sign_side in [-1.,1.]:
+		var arm: Vector3 = turn.x*(sign_side*.645)
+		f.paint(Color(.30,.32,.33),.42,.74)
+		f.rod(arm+Vector3.UP*4.045,arm+Vector3.UP*4.55,.052,.052,8)
+		f.rod(arm+Vector3.UP*4.33,Vector3.UP*4.33,.053,.053,8)
+		var face := turn if sign_side>0. else turn*Basis(Vector3.UP,PI)
+		sign_(f,RINSE,cabinet+face.z*.152,Vector2(2.16,1.08),face,1.35)
 	f.paint(STEEL,.5,.5)
 	f.rod(Vector3(0,4.,0),Vector3(0,5.6,0),.06,.06,8)
 	return [f.mesh(),[[Vector3(0,3.4,1.4),4.,COOL,1.2],[Vector3(1.2,3.4,-.7),4.,COOL,1.2],[Vector3(-1.2,3.4,-.7),4.,COOL,1.2]],Vector3(1.9,4.,1.9),Color(.5,.85,1.),[]]
@@ -826,12 +931,22 @@ static func bench() -> Array:
 	f.turned(Vector3.ZERO,[Vector2(1.02,0),Vector2(1.12,.12),Vector2(1.12,.58),Vector2(1.02,.66),Vector2(.9,.60)],28)
 	f.paint(Color(.14,.10,.07),.9)
 	f.rod(Vector3(0,.4,0),Vector3(0,.60,0),1.,1.,20)
-	f.paint(Color(.44,.29,.17),.45)
+	f.paint(Color(.44,.29,.17),.55,0.,0.,Forge.TIMBER)
 	for i in 28:
 		var a := TAU*i/28.
 		if i%14 in [6,7]: continue
-		f.box(Vector3(cos(a)*1.42,.44,sin(a)*1.42),Vector3(.46,.07,.29),Basis(Vector3.UP,-a))
+		var turn:=Basis(Vector3.UP,-a)
+		var seat:=Vector3(cos(a)*1.42,.44,sin(a)*1.42)
+		f.paint(Color(.44,.29,.17).lightened(.024*(i%4)),.55,0.,0.,Forge.TIMBER)
+		f.bevel(seat,Vector3(.46,.07,.29),turn,.009)
+		f.paint(STEEL,.39,.62)
+		for s in [-1.,1.]:
+			var pin:Vector3=seat+turn.x*.15*s+Vector3.UP*.032
+			f.rod(pin,pin+Vector3.UP*.007,.012,.01,7)
 	f.paint(STEEL,.4,.6)
+	# Continuous bearers tie each individual slat to the six cantilevers.
+	for r in [1.27,1.57]:
+		f.ring(Vector3(0,.38,0),Vector3.UP,r,.027,40,6)
 	for i in 6:
 		var a := TAU*i/6.+.3
 		f.pipe([Vector3(cos(a)*1.1,.25,sin(a)*1.1),Vector3(cos(a)*1.5,.25,sin(a)*1.5),Vector3(cos(a)*1.5,.40,sin(a)*1.5)],.03,6)
@@ -847,16 +962,40 @@ static func bench() -> Array:
 static func cart_food() -> Array:
 	var f := Forge.new()
 	f.paint(Color(.62,.16,.10),.42,.2)
-	f.box(Vector3(0,.75,0),Vector3(2.3,.75,1.1))
+	f.bevel(Vector3(0,.75,0),Vector3(2.3,.75,1.1))
 	f.paint(Color(.72,.68,.60),.5)
 	f.box(Vector3(0,.76,.56),Vector3(2.1,.55,.03))
 	f.paint(Color(.60,.61,.62),.25,.9)
-	f.box(Vector3(0,1.15,0),Vector3(2.4,.06,1.2))
-	f.paint(Color(1.,.34,.08),.5,0.,2.6,Forge.PULSE)
+	f.bevel(Vector3(0,1.15,0),Vector3(2.4,.06,1.2))
+	f.pipe([Vector3(1.13,.94,-.37),Vector3(1.231,1.033,-.37),
+		Vector3(1.231,1.033,.37),Vector3(1.13,.94,.37)],.024,8)
+	f.paint(DARK,.51,.09)
+	f.rod(Vector3(1.231,1.033,-.23),Vector3(1.231,1.033,.23),.032,-1.,12)
+	for j in 12:
+		f.box(Vector3(.538+j*.039,.723,.575),Vector3(.016,.201,.012))
+	for j in 3:
+		var knob:=Vector3(-.207+j*.178,.917,.575)
+		f.paint(DARK,.37,.18)
+		f.rod(knob,knob+Vector3.BACK*.037,.054,.044,12)
+		f.paint(STEEL,.34,.74)
+		f.rod(knob+Vector3.BACK*.037,knob+Vector3.BACK*.042,.037,-1.,12)
+		f.paint(WARM,.46,.21,1.)
+		f.box(knob+Vector3(0,.022,.044),Vector3(.005,.022,.004))
+	f.paint(Color(.94,.26,.05),.5,0.,.48,Forge.PULSE)
 	f.box(Vector3(-.5,1.19,0),Vector3(1.1,.02,.7))
+	f.paint(DARK,.55,.56)
+	for j in 18:
+		var q:=Vector3(-.995+j*.058,1.208,0)
+		f.rod(q-Vector3.BACK*.348,q+Vector3.BACK*.348,.011,-1.,7,false)
 	for i in 9:
-		f.paint(Color(.45,.22,.10),.4)
-		f.rod(Vector3(-.95+i*.11,1.26,-.35),Vector3(-.95+i*.11,1.26,.30),.035,.035,6)
+		var start:=Vector3(-.95+i*.11,1.262,-.314)
+		f.paint(Color("d6ad6a"),.63,0.,0.,Forge.TIMBER)
+		f.rod(start,start+Vector3.BACK*.761,.007,-1.,6)
+		for j in 6:
+			Exchange.S.grilled(f,start+Vector3.BACK*(.045+.099*j),Basis.IDENTITY,i*9+j,.843)
+	f.paint(STEEL,.35,.76)
+	for side in [-1.,1.]:
+		f.box(Vector3(-.5,1.211,side*.328),Vector3(1.085,.061,.023))
 	for p in [[-1.05,-.5],[1.05,-.5],[-1.05,.5],[1.05,.5]]:
 		f.paint(STEEL,.4,.6)
 		f.rod(Vector3(p[0],1.1,p[1]),Vector3(p[0],2.4,p[1]),.025,.025,6)
@@ -865,15 +1004,31 @@ static func cart_food() -> Array:
 		f.box(Vector3(-1.05+i*.42,2.46,0),Vector3(.42,.04,1.5))
 	lantern(f,Vector3(.8,2.1,.45),.14,Color(1.,.70,.36),1.9)
 	lantern(f,Vector3(-.8,2.1,.45),.14,Color(1.,.70,.36),1.9)
-	f.paint(Color(.05,.05,.06),.7)
-	for s in [-1.,1.]: f.rod(Vector3(s*.95,.30,-.62),Vector3(s*.95,.30,.62),.30,.30,16)
+	for s in [-1.,1.]:
+		var axle:=Vector3(s*.95,.30,0)
+		f.paint(STEEL,.34,.66)
+		f.rod(axle-Vector3.BACK*.598,axle+Vector3.BACK*.598,.051,-1.,10)
+		for side in [-1.,1.]:
+			var hub:Vector3=axle+Vector3.BACK*.555*side
+			f.paint(Color(.08,.08,.09),.74)
+			f.ring(hub,Vector3.BACK,.241,.059,24,8)
+			f.paint(STEEL,.34,.67)
+			f.rod(hub-Vector3.BACK*.051,hub+Vector3.BACK*.051,.212,-1.,22)
+			f.paint(DARK,.5,.25)
+			f.rod(hub,hub+Vector3.BACK*side*.067,.155,.136,22)
+			f.paint(STEEL,.31,.73)
+			f.rod(hub,hub+Vector3.BACK*side*.082,.071,.053,12)
 	Crowd.still(f,Vector3(0,0,-1.0),PI,3,Color(.80,.76,.68),2)
 	Crowd.still(f,Vector3(-.5,0,1.3),0.,2,Color(.28,.34,.46))
 	Crowd.still(f,Vector3(.4,0,1.35),.3,1,Color(.46,.26,.30))
-	return [f.mesh(),[[Vector3(0,2.,.3),4.5,WARM,2.6],[Vector3(-.5,1.5,.9),3.,Color(1.,.45,.15),1.2]],Vector3(2.5,2.4,1.4),Color(1.,.60,.30),[Vector3(-.4,1.3,0)]]
+	return [f.mesh(),[[Vector3(0,2.,.3),4.5,WARM,1.04],[Vector3(-.5,1.5,.9),3.,Color(1.,.45,.15),.37]],Vector3(2.5,2.4,1.4),Color(1.,.60,.30),[Vector3(-.4,1.3,0)]]
 
 # ------------------------------------------------------------------ where everything stands
 func _shops():
+	_market_fronts()
+	_evening_market()
+	# Between the two back roof parapets, clear of the lane at z=410.
+	SkyMarket.new().build(root,arch,street(-10.5,403.,BACK,16.4),art_mat([],{"wear":.21,"grime":.22}))
 	for kind in PLAN:
 		# Occupied shops now use a walk-in shell and moving leaves.
 		if kind!="stalls":continue
@@ -886,7 +1041,156 @@ func _shops():
 			_solid(f,got[2])
 			if i==0 or absf(e[0])<90.: _real_lamp(f*Vector3(0,2.6,2.6),got[3])
 			for s in got[4]: steam.append([f*Transform3D(Basis.IDENTITY,s),1.])
-		Forge.many(root,kind.capitalize(),got[0],art_mat(got[1]),at,[],620.)
+		var stall_mat:=art_mat(got[1],{"print_sheet":preload("res://assets/ui/street_goods.png"),"street_stock":true})
+		Forge.many(root,kind.capitalize(),got[0],stall_mat,at,[],620.,true,0.,68.)
+		for pose:Transform3D in at:
+			for j in 4:
+				var x:=-6.6+j*4.4
+				# Just under one of the two hanging lanterns. Ice and fruit
+				# reflect different colours from the adjacent counter.
+				var back:Color=[Color("8dd3fb"),Color("d58143"),Color("a66057"),Color("ac7959")][j]
+				Task.mount(root,stall_mat,pose*Vector3(x-.96,1.948,-.176),
+					pose*Vector3(x+.06,1.005,-.42),Color("ffdda9"),.91 if j<2 else 1.53,3.72,59.,.052,
+					back,1.96,pose.basis.y)
+
+# Windows that turn the corner towards the lift. Return the same centre
+# and width to the geometry, the rain map and the reflections on the road.
+static func night_bays() -> Array:
+	var bays: Array = []
+	for kind in ["noodle","arcade","seeds","wash","velvet","stack","parts"]:
+		var e: Array = PLAN[kind][0]
+		var half_w: float = SIZE[kind].x*.5
+		var depth: float = SIZE[kind].y
+		var style := 0 if kind in ["noodle","seeds"] else (1 if kind in ["arcade","wash","parts"] else 2)
+		# Only the fixed panes outside the entry and the sliding window.
+		for side:float in [-1.,1.]:
+			var span := half_w-3.04
+			bays.append([e[0]+side*(2.59+span*.5),e[1],BACK,span,style,false])
+		if kind not in ["noodle","seeds","arcade","velvet"]:continue
+		var outward:float = -signf(e[0])
+		var run := (depth-.58)/4.
+		for i in 4:
+			var face := style
+			if i==2:face=(style+2)%3
+			bays.append([e[0]+outward*half_w,e[1]+.29+run*(i+.5),outward*PI*.5,run,face,true])
+	return bays
+
+func _evening_market():
+	var batches := [[],[],[]]
+	var hoods := []
+	for bay in night_bays():
+		var pose:=street(bay[0],bay[1],bay[2]).scaled_local(Vector3(bay[3]/3.4,1.,1.))
+		batches[bay[4]].append(pose)
+		if bay[5]:hoods.append(pose)
+	var lights:=[ [Vector3(-.81,2.28,.72),3.4,Color("ffbd76"),2.8],
+			[Vector3(.84,1.54,.60),2.86,Color("ffdfae"),2.26] ]
+	for i in 3:
+		var lit:=art_mat(lights,{"wear":.22,"grime":.23,"display_case":i,
+				"shop_print":preload("res://assets/ui/shop_transfer.png")})
+		var f:=Forge.new()
+		NightRow.window(f,i)
+		sign_(f,[BOWLS,HOTCOLD,POURED][i],Vector3(.94,2.39,.265),Vector2(1.03,.515),Basis.IDENTITY,1.05)
+		Forge.many(root,"NightWindow%d"%i,f.mesh(),lit,batches[i],[],170.,true,0.,24.)
+		for pose:Transform3D in batches[i]:
+			# A warm downlight under the eave grazing the merchandise.
+			# The lacquered backing is the main secondary reflector.
+			Task.mount(root,lit,pose*Vector3(-1.14,2.237,.971),pose*Vector3(.03,1.242,.17),
+				Color("ffd09b"),.73,3.86,56.,.042,Color("b86139"),1.86,pose.basis.z.normalized())
+	var roof:=Forge.new()
+	NightRow.hood(roof)
+	Forge.many(root,"CopperHoods",roof.mesh(),art_mat([]),hoods,[],178.,false,0.,240.)
+	var crest:=Forge.new()
+	NightRow.gallery(crest)
+	sign_(crest,CROSS,Vector3(0,5.34,.16),Vector2(4.22,2.11),Basis.IDENTITY,1.35)
+	var stands:=[]
+	for e in PLAN["stalls"]:
+		if absf(e[0])<100.:stands.append(street(e[0],e[1],e[2]))
+	Forge.many(root,"ExchangeHall",crest.mesh(),art_mat([]),stands,[],186.)
+
+# Roof frames use the same local basis as the shops, with their backs and
+# electrical boxes visible from the elevated line. The poster faces +Z.
+func _roof_frame(f: Forge, front: Transform3D, width: float, angle: float) -> Transform3D:
+	var height := width*.50
+	var sill := 5.59
+	var mount := front*Transform3D(Basis(Vector3.UP,angle),Vector3(0,0,-4.48))
+	var face := Vector3(0,sill+height*.5,.0)
+	f.at = mount
+	f.paint(Color(.12,.15,.17),.49,.51)
+	f.bevel(face-Vector3.BACK*.204,Vector3(width+.28,height+.28,.36),Basis.IDENTITY,.048)
+	f.paint(Color(.38,.405,.426),.37,.64)
+	for side in [-1.,1.]:
+		f.box(face+Vector3(0,side*(height*.5+.085),-.04),Vector3(width+.38,.114,.19))
+		f.box(face+Vector3(side*(width*.5+.087),0,-.04),Vector3(.115,height+.34,.19))
+		var x:float=side*width*.298
+		f.bevel(Vector3(x,3.91,-.25),Vector3(.85,.25,.79))
+		f.bevel(Vector3(x,3.91,-2.22),Vector3(.85,.25,.79))
+		f.box(Vector3(x,4.7,-.25),Vector3(.29,1.57,.30))
+		f.box(Vector3(x,face.y,-.47),Vector3(.19,height+.14,.19))
+		f.rod(Vector3(x,4.02,-2.22),Vector3(x,face.y+height*.34,-.48),.107,.107,8)
+		f.rod(Vector3(x,4.02,-2.22),Vector3(x,5.43,-.31),.075,.075,7)
+		f.box(face+Vector3(0,side*height*.32,-.426),Vector3(width,.11,.102))
+	f.paint(Color(.21,.26,.29),.38,.42)
+	f.bevel(face+Vector3(0,-height*.17,-.54),Vector3(1.14,.79,.42))
+	f.paint(Color(.12,.10,.086),.55,.23)
+	f.pipe([face+Vector3(.35,-height*.21,-.71),Vector3(.35,sill-.31,-.46),Vector3(width*.30,sill-.47,-.45),Vector3(width*.30,4.,-.45)],.044,6)
+	return mount.translated_local(face)
+
+# The walk-in shop shells have a 3.8 m roof. Keep all brackets above the
+# moving doors and mount each blade on the corner facing the tram approach.
+static func awning_depth(kind:String)->float:
+	return 2.25 if kind in ["noodle","arcade","seeds"] else 1.68
+
+func _market_fronts():
+	var f := Forge.new()
+	var shop_art := {"noodle":[NOODLE,Color(1.,.43,.17)],"wash":[WASH,Color(.26,.85,1.)],"parts":[PARTS,Color(1.,.68,.25)],
+		"seeds":[SEEDS,Color(.46,1.,.68)],"clinic":[CLINIC,COOL],"arcade":[ARCADE,Color(1.,.34,.53)],
+		"stack":[STACK,WARM],"velvet":[VELVET,Color(1.,.43,.31)],"tower":[CLOUD,COOL]}
+	for kind in shop_art:
+		var tint: Color = shop_art[kind][1]
+		var cell: int = shop_art[kind][0]
+		var power := .84 if kind=="noodle" else 1.52
+		for e in PLAN[kind]:
+			if absf(e[0])>120.: continue
+			var w: float = SIZE[kind].x-.52
+			f.at = street(e[0],e[1],e[2])
+			var corner := signf(e[0])*(w*.5-.84)
+			var lip := awning_depth(kind)
+			f.paint(Color(.21,.24,.27),.35,.55)
+			f.box(Vector3(0,3.56,lip*.5-.12),Vector3(w,.18,lip+.3),Basis(Vector3.RIGHT,.12))
+			f.box(Vector3(0,3.36,lip),Vector3(w,.30,.19))
+			for j in 5:
+				var x := (w-.48)*(j*.25-.5)
+				f.rod(Vector3(x,3.79,-.07),Vector3(x,3.43,lip),.062,.062,6,false)
+			f.paint(tint,.37,0.,2.75)
+			f.box(Vector3(0,3.34,lip+.1),Vector3(w-.12,.074,.035))
+			for j in 4:
+				var x := (j-1.5)*w*.25
+				f.box(Vector3(x,3.265,lip-.3),Vector3(w*.21,.20,.16))
+			# A larger projecting lightbox, readable obliquely from the street.
+			f.paint(DARK,.38,.52)
+			f.box(Vector3(corner,4.24,.015),Vector3(.18,1.61,.22))
+			blade_sign(f,cell,Vector3(corner,4.43,1.82),Vector2(2.75,1.38),power)
+			sign_(f,cell,Vector3(-corner*.34,4.42,.16),Vector2(3.64,1.65),Basis.IDENTITY,power)
+			f.paint(STEEL,.32,.6)
+			for s in [-1.,1.]:
+				f.box(Vector3(-corner*.34+s*1.46,3.75,-.045),Vector3(.11,.68,.21))
+			if kind in ["noodle","seeds","velvet"]:
+				for s in [-1.,1.]:
+					for j in 3:
+						lantern(f,Vector3(s*(w*.5-.85-j*.81),2.63,lip-.22),.225,tint,2.)
+			if absf(e[0])<45.:
+				_real_lamp(f.at*Vector3(-1.1,2.86,lip-.45),tint)
+	f.place(root,"MarketAwnings",art_mat([]),248.)
+	# Each shop's first address is the flagship on the approach to the
+	# station. Face the two near panels diagonally into the crossing.
+	var frames := Forge.new()
+	for item in [["noodle",10.45,-.77,0],["parts",12.8,-.95,1],["arcade",11.6,-.28,2],["velvet",10.2,.11,3]]:
+		var address: Array = PLAN[item[0]][0]
+		var front := street(address[0],address[1],address[2])
+		var pose := _roof_frame(frames,front,item[1],item[2])
+		Campaign.billboard(root,pose,item[1],item[1]*.5,item[3])
+	# Keep the mechanical supports present until all four faces have faded.
+	frames.place(root,"MarketSignFrames",art_mat([]),396.)
 
 func _solid(f: Transform3D, size: Vector3):
 	arch.frame = f
@@ -911,30 +1215,53 @@ func _real_lamp(at: Vector3, tint: Color):
 	root.add_child(l)
 
 func _small():
+	# Ground contact for the actual plinths, independent of the larger
+	# collision boxes. Half-width, half-depth, corner radius and strength.
+	const FOOTPRINTS := {
+		"vending": Color(3.08,.41,.06,.51),
+		"column": Color(.95,.95,.95,.56),
+		"bench": Color(1.04,1.04,1.04,.43),
+		"cart_food": Color(1.09,.52,.28,.31)
+	}
+	var contacts := []
+	var outlines := []
 	var spots := {"vending":[[8.6,379.5,-PI*.5],[-32.,412.,0.],[53.,414.,0.],[-96.,381.,BACK],[128.,410.,0.],[-160.,447.,BACK],[196.,381.,BACK]],
-		"column":[[-9.5,381.,0.],[12.,477.,0.],[-70.,414.,0.],[90.,414.,0.],[-140.,381.,0.],[172.,410.,0.],[-250.,477.,0.]],
+		"column":COLUMN_SPOTS,
 		"bench":[[-35.,352.,.4],[25.,364.,1.2],[-61.,357.,2.],[56.,349.,.2],[84.,378.,2.6],[-92.,352.,1.],[-128.,358.,.1],[122.,351.,2.2],[-24.,501.,.5],[22.,504.,1.8],[62.,499.,.9],[-70.,505.,2.4],[-112.,497.,.3],[108.,503.,1.4],[-170.,352.,.7],[178.,358.,2.],[32.,500.,.2],[-46.,474.,1.1],[84.,499.,2.7]],
 		"cart_food":[[14.6,352.,-1.2],[-37.,377.,2.9],[68.,366.,3.3],[-88.,372.,2.8],[40.,484.,.3],[-12.,466.,.1],[150.,366.,3.]]}
 	for kind in spots:
 		var got: Array = callv(kind,[])
 		var at := []
+		var shape: Color = FOOTPRINTS[kind]
 		for e in spots[kind]:
 			if kind=="bench" and e[0]==25.:continue
 			var f := street(e[0],e[1],e[2])
 			at.append(f)
+			var foot := f.translated_local(Vector3(0,.006,-.42 if kind=="vending" else 0.))
+			if kind=="column" and e[0]==-9.5: _real_lamp(f*Vector3(.9,2.86,-1.),WARM)
+			contacts.append(foot.scaled_local(Vector3(shape.r+.84,1.,shape.g+.84)))
+			outlines.append(shape)
 			for q in got[4]: steam.append([f*Transform3D(Basis.from_scale(Vector3.ONE*.6),q),.9])
 			if kind in ["column","bench","cart_food"]:
 				arch.frame = f
 				arch.block(Vector3(0,got[2].y*.5,0),got[2])
 				arch.frame = Transform3D.IDENTITY
 			else: _solid(f,got[2])
-		Forge.many(root,kind.capitalize(),got[0],art_mat(got[1]),at,[],260.)
+		var finish := art_mat(got[1])
+		if kind=="column":
+			finish.set_shader_parameter("wear",.60)
+			finish.set_shader_parameter("grime",.61)
+			finish.set_shader_parameter("lamp_soft",.18)
+		Forge.many(root,kind.capitalize(),got[0],finish,at,[],260.)
 		if kind!="bench": continue
 		var tree: Array = Garden.tree(3,7)
 		var stood := []
 		for i in at.size(): stood.append(at[i]*Transform3D(Basis(Vector3.UP,i*1.9).scaled(Vector3.ONE*(1.02+.12*sin(i*2.))),Vector3(0,.55,0)))
 		Forge.many(root,"BenchTrunks",tree[0],Mats.sm("relay_prop",{"wear":0.,"grime":.8,"air":1.}),stood,[],260.)
 		Forge.many(root,"BenchLeaves",tree[1],Mats.sm("relay_leaf",{"fill":Color(.13,.12,.24)}),stood,[],260.)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2,2)
+	Forge.many(root,"StreetContacts",plane,Mats.sm("relay_street_contact"),contacts,outlines)
 
 # ------------------------------------------------------------------ the weather and where it comes from
 ## Cloudworks, Condenser 2. The deck's breath goes in at the top, the water it held comes down the outside.

@@ -4,6 +4,7 @@ extends Node3D
 const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
 const L=preload("res://scripts/relay_levels.gd")
+const Boarding=preload("res://scripts/boarding_details.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -41,9 +42,12 @@ func build(ring:RingCity):
 	belt_shader=load("res://shaders/relay_steps.gdshader")
 	add_child(body)
 	_hull()
-	var craft:=_shuttle()
+	var craft:=Boarding.shuttle()
+	var berths:=[]
+	var mouths:=[]
 	for deck in L.IDS.size():
 		_landing(deck,craft)
+		berths.append(Transform3D(Basis.IDENTITY,Vector3(SHIP,L.LANDINGS[deck],BAY)))
 		if deck==6:continue
 		var low:float=L.LANDINGS[deck]
 		var high:float=L.LANDINGS[deck+1]
@@ -52,11 +56,19 @@ func build(ring:RingCity):
 		var turn:=LEFT+run
 		_flight(Vector3(LEFT,low,OUT),Vector3(turn,mid,OUT),deck)
 		_flight(Vector3(turn,mid,BACK),Vector3(LEFT,high,BACK),deck)
+		mouths.append(Transform3D(Basis.IDENTITY,Vector3(LEFT,low,OUT)))
+		mouths.append(Transform3D(Basis(Y,PI),Vector3(turn,mid,OUT)))
+		mouths.append(Transform3D(Basis(Y,PI),Vector3(turn,mid,BACK)))
+		mouths.append(Transform3D(Basis.IDENTITY,Vector3(LEFT,high,BACK)))
 		_box(STEEL,Vector3(turn+5.,mid-.42,176.5),Vector3(10.,.84,20.8))
 		_guard(Vector3(turn+10.,mid,166.1),Vector3(turn+10.,mid,186.9))
 		for z in [166.1,186.9]:_guard(Vector3(turn,mid,z),Vector3(turn+10.,mid,z))
 		_guard(Vector3(turn,mid,175.1),Vector3(turn,mid,177.9))
 		_sign("TURN    /    "+L.DECK[deck]+"   -   "+L.DECK[deck+1],Vector3(turn+9.81,2.16+mid,176.5),-90.,GOLD,104)
+	# The 1,100 m atrium is one mesh. Keep small equipment in cullable
+	# batches so the other six floors do not have to render their fittings.
+	F.many(self,"TaxiApron",Boarding.berth(),W.lit([[Vector3(-3.2,3.7,.9),8.1,BLUE,1.52]]),berths,[],76.,false,0.,43.)
+	F.many(self,"EscalatorEntry",Boarding.gate(),W.lit([[Vector3(-2.3,2.9,0),6.4,PALE,1.9]]),mouths,[],63.,false,0.,43.)
 	Kit.mi(self,f.mesh(),Mats.sm("relay_prop")).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f=null
 	camera.fov=70.
@@ -256,7 +268,18 @@ func _flight(a:Vector3,b:Vector3,deck:int):
 		var stairs:=F.new()
 		for j in count:
 			var pt:=a+off+step*(j+.5)
-			stairs.box(pt+Y*(step.y*.5-.183),Vector3(absf(step.x)+.006,.366,3.83))
+			var centre:=pt+Y*(step.y*.5-.183)
+			var first:=stairs._pos.size()
+			stairs.box(centre,Vector3(absf(step.x)+.006,.366,3.83))
+			# relay_steps reads U as distance to the yellow nosing. On
+			# risers the box maps U across the lane, painting 90% of
+			# every step yellow. Instead run U up, with V across the ribs.
+			for k in range(first,stairs._pos.size()):
+				var point:=stairs._pos[k]-centre
+				if absf(stairs._nor[k].x)>.9:
+					stairs._uv[k]=Vector2((point.y+.183)*.567,point.z)
+				elif absf(stairs._nor[k].y)>.9:
+					stairs._uv[k]=Vector2(point.x*.194/(absf(step.x)*.5-.021),point.z)
 			if j%7==0:
 				var q:=pt+rot.y*.04
 				var c:=GOLD if sense>0. else BLUE
@@ -268,39 +291,6 @@ func _flight(a:Vector3,b:Vector3,deck:int):
 		material.set_shader_parameter("frequency",SPEED/step.length())
 		Kit.mi(self,stairs.mesh(),material).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.at=base
-
-func _shuttle()->Mesh:
-	var b:=F.new()
-	b.paint(PALE,.33,.43)
-	b.ball(Y*.91,Vector3(1.68,.78,2.88),19,9)
-	b.paint(DARK,.15,.69)
-	b.ball(Vector3(0,1.32,-.36),Vector3(1.32,1.02,1.96),19,9)
-	b.bevel(Y*.43,Vector3(2.32,.34,3.87))
-	b.paint(STEEL,.3,.56)
-	for j in 4:b.box(Vector3(0,1.65-j*.096,1.41+j*.182),Vector3(1.54,.066,.104))
-	b.paint(GOLD,.24,.29,.91)
-	b.box(Vector3(0,.82,2.808),Vector3(1.31,.119,.071))
-	for x in [-1.,1.]:
-		b.paint(PALE)
-		b.bevel(Vector3(x*1.37,.69,.14),Vector3(.61,.63,3.97))
-		b.paint(GOLD,.33,.37,.42)
-		b.box(Vector3(x*1.692,.76,.14),Vector3(.042,.087,3.44))
-		b.paint(STEEL)
-		b.bevel(Vector3(x*1.56,1.21,1.5),Vector3(.23,.96,1.28),Basis(X,-.43))
-		for z in [-1.,1.]:
-			var pos:=Vector3(x*2.36,.62,z*1.63)
-			b.paint(DARK,.27,.6)
-			b.bevel(Vector3(x*1.64,.65,z*1.63),Vector3(1.7,.36,.34))
-			b.ring(pos,Y,.94,.167,24)
-			b.paint(BLUE,.26,.34,1.15)
-			b.ring(pos,Y,.728,.062,24,5)
-			b.paint(STEEL)
-			for j in 6:b.box(pos,Vector3(1.46,.069,.095),Basis(Y,j*PI/6.))
-			b.paint(GOLD,.43,.38,.78)
-			b.rod(pos-Y*.25,pos+Y*.18,.23,.11,9)
-		b.paint(BLUE,.21,.27,1.22)
-		b.box(Vector3(x*.74,.98,2.53),Vector3(.73,.12,.12))
-	return b.mesh()
 
 func add_galleries():
 	add_child(vista)

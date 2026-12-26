@@ -2,6 +2,7 @@ extends Node3D
 ## The seven ports are staggered on the wheel. One curved, distance-sampled
 ## track connects them. The passenger stays in the same level cabin and camera.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Fittings = preload("res://scripts/relay_platform_kit.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const L=preload("res://scripts/relay_levels.gd")
 const IDS:=L.IDS
@@ -283,21 +284,51 @@ func _build_cars():
 	for i in 4:
 		f.at=Transform3D(Basis(Vector3.UP,i*PI*.5),Vector3.ZERO)
 		f.paint(STEEL,.31,.64)
-		f.box(Vector3(2.48,2.,2.48),Vector3(.39,4.,.39),Basis(Vector3.UP,PI*.25))
-		f.box(Vector3(0,3.79,2.54),Vector3(5.,.48,.29))
+		f.bevel(Vector3(2.48,2.,2.48),Vector3(.39,4.,.39),Basis(Vector3.UP,PI*.25),.029)
+		f.bevel(Vector3(0,3.79,2.54),Vector3(5.,.48,.29),Basis.IDENTITY,.026)
+		for y in [.226,3.643]:
+			f.paint(INK,.43,.35)
+			f.bevel(Vector3(2.48,y,2.48),Vector3(.415,.16,.415),Basis(Vector3.UP,PI*.25),.016)
+			f.paint(BRASS,.35,.72)
+			f.box(Vector3(2.48,y-.031,2.48),Vector3(.419,.021,.419),Basis(Vector3.UP,PI*.25))
 		f.paint(ICE,.27,.14,2.)
 		f.box(Vector3(2.31,2.06,2.31),Vector3(.034,3.31,.034))
 		f.box(Vector3(0,3.62,2.37),Vector3(3.2,.042,.05))
 		f.paint(INK,.26,.4)
 		for j in 22:
-			f.box(Vector3((j-10.5)*.19,3.88,2.367),Vector3(.13,.12,.035))
-		if i==0: continue
+			var vent:=Vector3((j-10.5)*.19,3.88,2.387)
+			f.box(vent,Vector3(.13,.12,.035))
+			f.paint(STEEL,.45,.54)
+			for k in 3:
+				f.box(vent+Vector3(0,(k-1)*.034,-.018),Vector3(.121,.011,.024),Basis(Vector3.RIGHT,.35))
+			f.paint(INK,.26,.4)
+		if i==0:
+			for side:float in [-1.,1.]:
+				var face:=Basis(Vector3.UP,-side*PI*.25)
+				var origin:=Vector3(2.48*side,1.268,2.48)
+				# Both calls are part of the casing mesh, with the
+				# original walk-in width, interaction and camera unchanged.
+				Fittings.calls(f,origin+face.z*.21,face,ICE)
+			for j in 5:
+				f.paint(STEEL if j%2 else INK,.46,.49)
+				f.box(Vector3(0,.023,2.411+j*.052),Vector3(4.315,.012,.044))
+			continue
 		f.paint(BRASS,.29,.63)
 		f.rod(Vector3(-2.5,1.,2.31),Vector3(2.5,1.,2.31),.038)
 		for x in [-2.,-1.,0.,1.,2.]:
+			f.paint(BRASS,.29,.63)
 			f.rod(Vector3(x,.04,2.48),Vector3(x,1.,2.32),.035)
+			Fittings.rail_clamp(f,Vector3(x,1.,2.31),Vector3.RIGHT)
+			f.paint(STEEL,.34,.67)
+			f.rod(Vector3(x,.335,2.43),Vector3(x,.452,2.411),.082,.048,9)
 		f.paint(INK,.31,.49)
 		f.box(Vector3(0,.21,2.58),Vector3(5.2,.36,.22))
+		for j in 4:
+			f.paint(STEEL,.44,.41)
+			f.bevel(Vector3((j-1.5)*1.125,.214,2.46),Vector3(1.104,.269,.038),Basis.IDENTITY,.007)
+			f.paint(INK,.57,.19)
+			for k in 5:
+				f.panel(Vector3((j-1.5)*1.125,.134+.041*k,2.439),Vector2(.774,.019),Basis(Vector3.UP,PI))
 	f.at=Transform3D.IDENTITY
 	for y in [.03,4.01]:
 		f.paint(BRASS,.33,.56)
@@ -309,7 +340,15 @@ func _build_cars():
 			var basis_:=Basis(Vector3.UP,j*TAU/48.)
 			f.box(basis_*Vector3(2.,y,0),Vector3(.16 if j%4==0 else .06,.012,.02),basis_)
 	f.paint(CERAMIC,.38,.27)
-	f.rod(Vector3(0,3.96,0),Vector3(0,4.01,0),1.39)
+	f.rod(Vector3(0,3.96,0),Vector3(0,4.01,0),1.39,-1.,56)
+	for k in 24:
+		var turn:=Basis(Vector3.UP,TAU*k/24.)
+		f.paint(STEEL,.42,.57)
+		f.box(turn*Vector3(.966,3.956,0),Vector3(.226,.014,.043),turn)
+		f.paint(INK,.54,.17)
+		f.box(turn*Vector3(.966,3.948,0),Vector3(.186,.012,.026),turn)
+		f.paint(BRASS,.38,.64)
+		f.rod(turn*Vector3(1.283,3.96,0),turn*Vector3(1.283,3.941,0),.027,-1.,8)
 	f.paint(ICE,.25,.1,2.3)
 	f.ring(Vector3.UP*3.95,Vector3.UP,1.17,.044,64)
 	var shell:=f.mesh()
@@ -318,9 +357,19 @@ func _build_cars():
 	shutter.paint(INK,.38,.55)
 	shutter.box(Vector3(0,-2.,0),Vector3(5.5,4.1,.09))
 	for j in 10:
+		var centre:=Vector3(0,-.2-.4*j,0)
 		shutter.paint(STEEL,.29,.64)
-		shutter.box(Vector3(0,-.2-.4*j,0),Vector3(5.35,.37,.115))
+		shutter.bevel(centre,Vector3(5.35,.37,.115),Basis.IDENTITY,.017)
+		shutter.paint(INK,.44,.32)
+		shutter.box(centre+Vector3(0,-.107,-.058),Vector3(4.85,.029,.011))
 		for s in [-1.,1.]:
+			var hinge:=centre+Vector3(s*2.046,0,-.064)
+			shutter.paint(INK,.43,.42)
+			shutter.bevel(hinge,Vector3(.123,.303,.035),Basis.IDENTITY,.006)
+			for sign_y in [-1.,1.]:
+				var pin:=hinge+Vector3(0,.093*sign_y,-.017)
+				shutter.paint(Fittings.ALLOY,.34,.71)
+				shutter.rod(pin,pin-Vector3.BACK*.017,.024,-1.,6)
 			shutter.paint(AMBER,.21,.35,1.3 if j%2==0 else .22)
 			shutter.box(Vector3(s*1.89,-.2-.4*j,-.061),Vector3(.2,.028,.015))
 	var blade:=shutter.mesh()
@@ -328,7 +377,9 @@ func _build_cars():
 	safety.paint(BRASS,.29,.6)
 	safety.rod(Vector3(-2.38,1.,0),Vector3(2.38,1.,0),.043)
 	for x in [-2.,-1.,0.,1.,2.]:
+		safety.paint(BRASS,.29,.6)
 		safety.rod(Vector3(x,0,.1),Vector3(x,1.,0),.035)
+		Fittings.rail_clamp(safety,Vector3(x,1.,0),Vector3.RIGHT)
 	safety.paint(INK,.33,.54)
 	safety.box(Vector3(0,.149,.1),Vector3(5.,.297,.105))
 	safety.paint(ICE,.26,.15,1.2)

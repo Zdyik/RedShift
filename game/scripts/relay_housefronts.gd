@@ -292,10 +292,30 @@ func _storefront(kind:int,wall:Color):
 		piece(DARK,edge,Vector3(w+.071,.324,.147),0,true)
 		piece(trim,edge+Y*.162,Vector3(w+.083,.043,.178),32)
 		led(edge.x,edge.y-.163,edge.z,w-.169)
+		# The pleats run from the wall to the valance. Glass roofs get
+		# narrow mullions along the same joints; these only load up close.
+		var panels:=ceili(w/(.62 if kind in [0,1] else 1.25))
+		details.paint(tone.lightened(.12) if kind<2 else trim,.48,.26,0.,14 if kind<2 else 32)
+		for j in panels+1:
+			var joint:=mid+X*w*(float(j)/panels-.5)
+			details.box(joint+rot.y*.075,Vector3(.022,.018,reach-.01),rot)
+			details.box(joint-rot.y*.075,Vector3(.037,.029,reach-.01),rot)
+		details.paint(STEEL,.41,.57,0.,32)
+		details.rod(edge-X*w*.49-Y*.115-Z*.093,edge+X*w*.49-Y*.115-Z*.093,.026,-1.,10)
 		for dx in [-.438,.438]:
 			var x:float=cx+w*dx
+			var anchor:=Vector3(x,3.78,.308)
+			var end:Vector3=edge+X*w*dx
 			f.paint(trim,.31,.52)
-			f.rod(Vector3(x,3.78,.308),edge+X*w*dx,.023,-1.,6)
+			f.rod(anchor,end,.023,-1.,6)
+			details.paint(DARK,.38,.48,0.,32)
+			details.bevel(anchor-Y*.061,Vector3(.149,.176,.197),Basis.IDENTITY,.012)
+			details.paint(trim,.38,.69,0.,32)
+			details.rod(anchor.lerp(end,.37),anchor.lerp(end,.56),.04,-1.,8)
+			details.rod(end+Y*.051-X*.079,end+Y*.051+X*.079,.047,-1.,8)
+			for s in [-1.,1.]:
+				var bolt:=anchor+Vector3(s*.045,-.101,.093)
+				details.rod(bolt,bolt+Z*.018,.015,-1.,6)
 			piece(DARK,mid+X*w*dx-Y*.097,Vector3(.055,.097,reach),0,false,rot)
 
 func _escape():
@@ -312,7 +332,21 @@ func _escape():
 	for z in [.79,1.58]:
 		piece(DARK,Vector3(4.08,2.02,z),Vector3(.091,4.416,.102),0,false,Basis(Z,-.528))
 	for j in 14:
-		piece(STEEL,Vector3(3.026+j*.159,.273+j*.271,1.182),Vector3(.217,.038,.819))
+		var step:=Vector3(3.026+j*.159,.273+j*.271,1.182)
+		piece(STEEL,step,Vector3(.217,.038,.819))
+		details.paint(DARK,.56,.31,0.,32)
+		for s in [-1.,1.]:
+			details.box(step+Vector3(.044*s,.019,0),Vector3(.018,.007,.708))
+		details.paint(warm,.38,.57,0.,32)
+		for s in [-1.,1.]:
+			var bolt:Vector3=step+Z*.37*s
+			details.rod(bolt,bolt+Y*.026,.018,-1.,6)
+	details.paint(STEEL,.39,.54,0.,32)
+	for j in 12:
+		details.box(foot+Vector3(0,.067,(j-5.5)*.142),Vector3(2.872,.01,.026))
+	for x in [2.64,5.455]:
+		details.rod(Vector3(x,1.211,.309),Vector3(x,1.211,2.014),.047,-1.,10)
+		details.rod(Vector3(x,.209,1.044),Vector3(x,.278,1.044),.073,.046,10)
 	collider(Vector3(4.08,2.02,1.182),Vector3(.16,4.416,.87),Basis(Z,-.528))
 	collider(Vector3(4.047,.71,2.01),Vector3(2.92,1.12,.049))
 
@@ -347,7 +381,7 @@ static func inlay(b:F,kind:int):
 				b.paint(BRASS)
 				for j in 10:b.box(Vector3(-.23,.90-j*.2,side*.07),Vector3(1.16,.094,.019))
 		b.paint(CREAM,.29,.32,.75)
-		b.box(X*.803+n*.08,Vector3(.073,.49,.018))
+		b.box(X*.803+Y*.125+n*.08,Vector3(.073,.193,.018))
 		b.box(Y*1.196+n*.084,Vector3(1.79,.038,.012))
 
 func _roof(kind:int,deck:int):
@@ -411,6 +445,22 @@ func _roof(kind:int,deck:int):
 			for k in 7:piece(rim,pt+Vector3(k*.72-2.18,0.,1.48),Vector3(.087,height,.22),32)
 			piece(DARK,pt+Y*height*.5,Vector3(4.82,.233,3.04))
 			led(pt.x,height-.162,pt.z+1.517,4.624)
+			# Both skyline treatments rest on the existing plant rooms.
+			# The low west arcade retains the original ceiling clearance.
+			if deck>=2 and kind==3:
+				for k in 4:
+					var rise:=1.76+(3-k)*.96
+					var root:=Vector3(pt.x+(k-1.5)*1.236,height,-2.36)
+					piece(BLUE,root+Y*rise*.5,Vector3(.298,rise,2.77),32,true)
+					piece(CREAM,root+Y*rise,Vector3(.388,.215,3.27),32)
+					f.paint(light,.32,.26,.61)
+					f.box(root+Vector3(0,rise*.5,1.396),Vector3(.097,rise-.31,.059))
+			elif deck>=2:
+				var peak:=Vector3(pt.x,height,-2.36)
+				for s in [-1.,1.]:
+					piece(wall,peak+Vector3(1.13*s,1.29,0),Vector3(3.44,.29,3.41),32,true,Basis(Z,-s*.801))
+				piece(BRASS,peak+Y*2.46,Vector3(.273,.378,3.55),32)
+				piece(STEEL,peak+Y*3.367,Vector3(.169,1.82,.169),32,true)
 
 # Fixed eastern bay. The window, escape path, ladder, doors and vertical
 # docking line are all west of this assembly. Ribs stay inside the reveals.

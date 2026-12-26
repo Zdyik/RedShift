@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/prop_print.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/relay_quartz.gdshaderinc"
 #include "res://shaders/relay_masonry.gdshaderinc"
@@ -32,6 +33,21 @@ uniform sampler2D herringbone_parquet_d : source_color, repeat_enable, filter_li
 uniform sampler2D marble_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D marble_01_r : repeat_enable, filter_linear_mipmap;
 uniform sampler2D marble_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+// Suite furnishings have a local origin shared with the suspended lamps.
+// The large shell batches on the permanent storey use the default -1.
+uniform int suite_type=-1;
+uniform vec3 suite_tint : source_color=vec3(1.);
+uniform vec4 pendant_a=vec4(0.);
+uniform vec4 pendant_b=vec4(0.);
+float lantern_light(vec4 source,vec3 pt,vec3 n){
+	vec3 v=source.xyz-pt;
+	float d=dot(v,v)+.06;
+	float cosine=clamp(dot(n,v)*inversesqrt(d),0.,1.);
+	return source.w*(.36+cosine)*2.31/(.62+d);
+}
+uniform sampler2D rough_linen_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rough_linen_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D rough_linen_r : repeat_enable, filter_linear_mipmap;
 varying vec3 point;
 varying vec3 side;
 varying flat int finish;
@@ -63,12 +79,16 @@ void fragment(){
 	vec2 scanned=vec2(.5);
 	float pores=0.;
 	float depth_scale=0.;
+	vec2 projection=p;
+	float micro_fade=1.-smoothstep(.002,.018,length(fwidth(point)));
+	float finish_ao=1.;
 	float metal=.58;
 	float rough=.235;
 	if(finish>=3 && finish<=5){
 		vec4 wall=masonry(p,c,finish==3,finish==5 && abs(n.y)<.2);
 		// Keep full-height courses aligned at the storey joint.
 		if(finish==3){
+			projection=p/vec2(1.56,-1.266667);
 			scanned=texture(red_brick_03_n,p/vec2(1.56,-1.266667)).rg;
 			pores=texture(red_brick_03_r,p/vec2(1.56,-1.266667)).r-0.532;
 			depth_scale=0.86;
@@ -77,6 +97,7 @@ void fragment(){
 			wall.rgb=mix(wall.rgb,bond*.93,.94);
 			wall.a=dot(fired,vec3(.5))*.016;
 		}else if(finish==4){
+			projection=p/vec2(2.94,-1.9);
 			scanned=texture(sandstone_blocks_05_n,p/vec2(2.94,-1.9)).rg;
 			pores=texture(sandstone_blocks_05_r,p/vec2(2.94,-1.9)).r-0.833;
 			depth_scale=0.64;
@@ -92,6 +113,167 @@ void fragment(){
 		metal=.019;
 		rough=finish==3?.83:.61;
 		glow=c*.119;
+	}else if(finish==8){
+		// Flour catches on raised areas of the crust. The darker strip
+		// follows the point where the loaf meets its serving plate.
+		float toast=vnoise2(p*39.);
+		float flour=vnoise2(p*149.);
+		float cooked=smoothstep(.84,.988,point.y);
+		c*=mix(vec3(.73,.61,.39),vec3(1.02,.86,.69),cooked)*(.68+.62*toast);
+		c=mix(c,vec3(.73,.493,.268),smoothstep(.58,.94,flour)*.38);
+		float base=smoothstep(.845,.923,point.y);
+		c*=.46+.54*base;
+		rough=.64+.16*flour;
+		metal=0.;
+		bump+=.003*toast+.00067*flour;
+		glow=c*vec3(.34,.21,.11)*base;
+	}else if(finish==9){
+		// Domed sign paint, gilded rules and a darker rolled perimeter.
+		// Circular end-caps have radial UVs, including the back face.
+		float border=abs(UV2.x-.84133)<.002?.833-length(UV):edge;
+		float pixel=max(.0001,length(fwidth(p)));
+		float band=1.-smoothstep(.009,.016+.48*pixel,abs(border-.046));
+		float hair=1.-smoothstep(.002,.006+.48*pixel,abs(border-.082));
+		float foil=clamp(band*.036/(.036+pixel)+hair*.012/(.012+pixel),0.,1.);
+		float shade=smoothstep(.0,.151,border);
+		projection=p*vec2(1.18,-1.18);
+		scanned=texture(white_plaster_02_n,projection).rg;
+		float chip=texture(white_plaster_02_d,projection).g-.246;
+		depth_scale=.21;
+		float stipple=sin(p.x*272.)*sin(p.y*272.)*(1.-smoothstep(.002,.013,pixel));
+		c*=clamp(.59+.46*shade+chip*1.38+.047*stipple,.47,1.26);
+		c=mix(c,vec3(.88,.564,.189),foil);
+		metal=.065+.81*foil;
+		rough=.404+.43*chip-.133*foil;
+		bump+=.0037*foil+.008*shade;
+		glow=c*vec3(.6,.42,.24)*(.47+.61*shade)+skylight(r,2.7)*(.014+.079*glancing);
+	}else if(finish==14){
+		projection=p*vec2(1.03,-1.03);
+		float linen=texture(rough_linen_d,projection).g-.41;
+		scanned=texture(rough_linen_n,projection).rg;
+		pores=(texture(rough_linen_r,projection).r-.718)*.61;
+		depth_scale=.86;
+		c*=clamp(1.+linen*1.67,.64,1.34);
+		// Sun-faded cotton duck. Retain broad folds when the weave falls
+		// below a pixel. Limit the seam to the bound edges of the cloth.
+		float footprint=length(fwidth(p));
+		if(UV2.x>900. && UV2.y>900.){
+			float ribs=abs(fract(atan(point.z,point.x)*1.90985932+.5)-.5);
+			float seam=1.-smoothstep(.007,.036+footprint,ribs);
+			float drape=sin(6.283185*ribs)*.071;
+			c*=.88+.17*ribs+.149*seam+drape;
+			bump+=.013*drape-.0021*seam;
+		}
+		float warp=sin(3010.*p.x)*cos(2390.*p.y)*(1.-smoothstep(.0007,.002,footprint));
+		float fold=vnoise2(p*vec2(9.,1.7))-.5;
+		float sun=vnoise2(p*2.31);
+		float seam=1.-smoothstep(.002,.008+footprint,abs(edge-.016));
+		seam*=1.-smoothstep(.009,.022,footprint);
+		c=mix(c,vec3(lum+.16),.13*sun);
+		c*=(.88+.12*sun+.15*fold+.098*warp)*(1.-.21*seam);
+		bump+=.003*fold+.00012*warp-.00088*seam;
+		rough=.78+.092*fold;
+		metal=0.;
+		glow=c*(.082+.104*glancing+.066*max(0.,-n.y));
+	}else if(finish==10 && suite_type>=0){
+		// Opal diffuser: milled end stops and a shallow fluted lens.
+		float px=max(.0001,length(fwidth(UV)));
+		float lip_light=smoothstep(.001,.012,lip.y)*smoothstep(.004,.027,lip.x);
+		float flute=sin(UV.y*590.)*(1.-smoothstep(.002,.009,px));
+		float trans=(.58+.42*lip_light)*(.93+.07*flute);
+		glow=c*trans*(.64+.76*max(-n.y,0.));
+		c*=.22;
+		bump+=.00028*flute;
+		metal=0.;
+		rough=.49;
+	}else if(finish==11 && suite_type==5){
+		// Cyanotype on laid paper. The polar grid is printed under the
+		// star positions and terminates within the printer's margin.
+		vec2 centre=UV-vec2((detail.y-.28)*.65,.063);
+		float dist=length(centre);
+		float px=max(.0001,length(fwidth(UV)));
+		float radius_line=abs(fract(dist*6.4+.5)-.5)/6.4;
+		float ruled=1.-smoothstep(.0007,.0027+px,radius_line);
+		float radial=abs(sin(atan(centre.y,centre.x)*12.))*dist/12.;
+		ruled=max(ruled,(1.-smoothstep(.0006,.002+px,radial))*smoothstep(.06,.21,dist));
+		ruled*=smoothstep(.053,.061,edge)*smoothstep(-.474,-.462,UV.y)*.006/(.006+px);
+		float inset=1.-smoothstep(.002,.006+px,abs(edge-.035));
+		projection=UV*1.24+detail.y;
+		float pulp=texture(white_plaster_02_d,projection).r;
+		scanned=texture(white_plaster_02_n,projection).rg;
+		float dye=vnoise2(UV*vec2(2.,3.8)+detail.y);
+		c*=.37+1.44*pulp+.61*dye;
+		c+=vec3(.061,.104,.122)*ruled+vec3(.197,.125,.05)*inset;
+		c*=.49+.51*smoothstep(.0,.062,edge);
+		depth_scale=.33;
+		metal=0.;
+		rough=.81;
+		glow=c*.13;
+	}else if(finish==12 && suite_type>=0){
+		// Backlit paper, with a warmer sleeve at the caps. The stretched
+		// fibre scan follows the longitude and latitude of each lantern.
+		projection=UV*vec2(1.41,3.72);
+		float paper=texture(white_plaster_02_d,projection).g-.246;
+		float pulp=vnoise2(UV*vec2(19.,116.))-.5;
+		float warp=abs(n.y);
+		float joint=1.-smoothstep(.002,.031,abs(sin(UV.x*7.41)));
+		float transmission=(.86+.84*paper+.124*pulp)*(1.-.124*joint);
+		transmission*=1.-.49*warp*warp-.17*smoothstep(.86,.97,warp);
+		glow=c*vec3(1.,.88,.71)*1.93*transmission;
+		c*=.19;
+		bump+=.00039*pulp-.00046*joint;
+		metal=0.;
+		rough=.87;
+	}else if(finish==15){
+		// Linen at book scale. Fade threads before they alias into a grid.
+		float weave=1.-smoothstep(.00032,.0014,length(fwidth(UV)));
+		float yarn=sin(UV.x*4080.)*sin(UV.y*3500.)*weave;
+		float scuff=vnoise2(UV*vec2(161.,31.))-.5;
+		float corner=1.-smoothstep(.001,.004,edge);
+		float flank=smoothstep(.0,.014,max(lip.x,0.));
+		c*=(.72+.17*scuff+.14*yarn)*(.72+.28*flank);
+		finish_ao=.61+.39*smoothstep(.0,.033,lip.y)*flank;
+		c=mix(c,vec3(.49,.385,.24),.089*corner);
+		metal=0.;
+		bump+=.000071*yarn+.00018*scuff;
+		rough=.73+.083*scuff-.13*corner;
+		glow=c*(.066+.14*glancing);
+	}else if(finish==16){
+		// Merchandise recessed under the shelf light. The label and
+		// single foil rule sit on the paper, below a satin overprint.
+		float level=mod(point.y-.42,.449);
+		float label=1.-smoothstep(.037,.049,abs(level-.148));
+		float rule=1.-smoothstep(.004,.009,abs(level-.093));
+		// Register the stamp on the centre of each packet, even when
+		// a missing carton interrupts a whole row.
+		vec2 mark=vec2(mod(abs(point.x)-1.637+.134,.268)-.134,level-.148);
+		float dist=length(mark);
+		float aa=max(.001,length(fwidth(point))*.54);
+		float seal=1.-smoothstep(.019-aa,.019+aa,dist);
+		vec3 ink=mix(c*.22,vec3(.083,.031,.009),.58);
+		c=mix(c,vec3(.52,.412,.263),label*.87);
+		float bleeds=1.-smoothstep(.001,.003+aa,abs(dist-.026));
+		float type=1.-smoothstep(.001,.002+aa,abs(mod(mark.y,.014)-.007));
+		type*=smoothstep(.028,.035,abs(mark.x))*(1.-smoothstep(.062,.074,abs(mark.x)))*.004/(.004+aa);
+		c=mix(c,ink,clamp(seal+bleeds+type,0.,1.)*label);
+		c=mix(c,vec3(.41,.224,.062),rule);
+		metal=rule*.76;
+		rough=.58+.17*label-.24*rule;
+		finish_ao=.43+.57*smoothstep(.022,.097,level);
+		c*=.78*finish_ao;
+		glow=c*vec3(1.,.71,.41)*(.13+.95*level);
+	}else if(finish==17){
+		// Wheel-thrown stoneware. The foot stays unglazed, throwing rings
+		// soften under the glaze and iron specks interrupt the reflection.
+		float rings=sin(UV.y*658.+.57*sin(UV.y*277.))*micro_fade;
+		float glaze=smoothstep(.004,.017,UV.y);
+		float slip=vnoise3(point*37.);
+		float speck=smoothstep(.77,.93,vnoise3(point*387.))*micro_fade;
+		c*=.87+.22*slip-.57*speck+.016*rings;
+		metal=0.;
+		rough=mix(.74,.194+.16*slip+.25*speck,glaze);
+		bump+=rings*.000087+.00038*slip-.00028*speck;
+		glow=skylight(r,2.42)*(.028+glancing*.17)*glaze+c*.031;
 	}else if(finish>=18 && finish<=20){
 		vec2 chart=UV;
 		float offset=float(finish-18)*.292;
@@ -103,45 +285,140 @@ void fragment(){
 		c*=.94+.09*vnoise2(UV*vec2(1024.,527.));
 		rough=.71;
 		metal=.012;
-		glow=c*.093;
+		// A hooded picture rail above the mat lights the paper unevenly.
+		float wash=exp2(-2.32*UV.y)*smoothstep(.0,.23,min(UV.x,1.-UV.x)+.075);
+		c*=.72+.29*wash;
+		glow=c*(vec3(.092)+vec3(.78,.472,.23)*wash);
 	}else if(finish>=22 && finish<=26){
 		// Domestic finishes: plank, veneer, woven fabric, lime and enamel.
-		metal=.025;
+		metal=0.;
 		rough=.57;
 		if(finish<=23){
-			scanned=finish==22?texture(wood_floor_n,p*.33).rg:texture(wood_table_001_n,p*vec2(.67,.39)).rg;
-			pores=finish==22?texture(wood_floor_r,p*.33).r-.472:texture(wood_table_001_r,p*vec2(.67,.39)).r-.235;
-			depth_scale=.61;
-			vec3 grain_c=finish==22?texture(wood_floor,p*.33).rgb:texture(wood_table_001,p*vec2(.67,.39)).rgb;
-			float depth=dot(grain_c,vec3(.37,.5,.13));
-			c*=finish==22?grain_c*vec3(2.1,2.8,3.2):(.24+grain_c*vec3(4.,9.,13.));
-			bump+=depth*.007;
-			rough=clamp(.49-depth*.7,.255,.54);
-			glow=skylight(r,3.)*glancing*.072;
+			bool plank=finish==22;
+			// On the veneer cut with the longest axis of each board. For
+			// floors use one continuous chart through all door openings.
+			vec2 along=UV2.x>UV2.y && UV2.x<500.?UV.yx:UV;
+			float cut_offset=UV2.x>=500.?.14:dot(point,n)*.36;
+			// Recover the centre of each rectangular board from the signed
+			// chart. Adjacent matched boards no longer repeat the same knot.
+			bool face=!plank && abs(n.y)<.02 && UV2.x<20. && max(abs(n.x),abs(n.z))>.99999;
+			float centre=abs(n.x)>.6?point.z+sign(n.x)*UV.x:point.x-sign(n.z)*UV.x;
+			vec2 offset=face?hash22(floor(vec2(centre*93.67+.38,(point.y-UV.y)*73.81+.21))):vec2(0.);
+			projection=plank?p*.33:along*vec2(.94,.61)+vec2(cut_offset,.11)+offset;
+			scanned=plank?texture(wood_floor_n,projection).rg:texture(wood_table_001_n,projection).rg;
+			pores=plank?texture(wood_floor_r,projection).r-.472:texture(wood_table_001_r,projection).r-.235;
+			depth_scale=plank?1.25:1.58;
+			vec3 wood_c=plank?texture(wood_floor,projection).rgb:texture(wood_table_001,projection).rgb;
+			float ring=clamp(plank?(wood_c.r-.218)*4.7:(wood_c.r-.05)*13.4,-.58,.68);
+			c*=plank?vec3(.71,.58,.49):vec3(.487,.397,.337);
+			c*=1.+ring*vec3(.84,.97,1.04);
+			float burnish=vnoise2(p*1.78);
+			bump+=ring*.00054;
+			if(face){
+				float px=max(.0001,length(fwidth(UV)));
+				float rebate=1.-smoothstep(.004,.024+px,lip.x);
+				c*=(.898+.205*offset.y)*(1.-.42*rebate);
+				bump-=.0024*rebate;
+				// Raised stiles and shadow grooves of the fitted sideboard,
+				// lab cupboards and upper kitchen cabinets.
+				if(UV2.x>.24 && UV2.x<.38 && UV2.y>.289 && UV2.y<.418){
+					float rail=min(lip.x,lip.y*.786);
+					float groove=(1.-smoothstep(.003,.012+px,abs(rail-.052)))*.016/(.016+px);
+					float bevel=smoothstep(.052,.063,rail)*(1.-smoothstep(.064,.079,rail));
+					c*=1.-.59*groove+.24*bevel-.13*smoothstep(.069,.085,rail);
+					bump-=.006*groove+.004*smoothstep(.052,.079,rail);
+					finish_ao=1.-.37*groove;
+				}
+				// Narrow vertical battens. The grain on the arris catches
+				// light before falling into the joint at the next strip.
+				if(UV2.y>.32 && UV2.x>.065 && UV2.x<.15){
+					float fillet=1.-smoothstep(.001,.006+px,abs(lip.x-.019));
+					c*=1.-.31*fillet+.13*smoothstep(.01,.03,lip.x);
+					bump-=.0022*fillet;
+					finish_ao=1.-.46*rebate;
+				}
+			}
+			rough=(plank?.55:.472)-ring*.114+.162*(burnish-.5)-.047*roll;
+			glow=skylight(r,3.48)*glancing*.045;
 		}else if(finish==24){
-			scanned=texture(wool_boucle_n,p*1.42).rg;
-			pores=texture(wool_boucle_r,p*1.42).r-0.656;
-			depth_scale=0.65;
+			bool rug=n.y>.94 && point.y<.042;
+			bool pillow=suite_type==2 && detail.y>.7 && !rug;
+			// Upholstery uses the sewn panels' coordinates, so the weave
+			// follows the stuffing over the front and around the corners.
+			if(pillow)p=UV;
+			projection=p*(pillow?2.16:(rug?1.42:2.84));
+			scanned=texture(wool_boucle_n,projection).rg;
+			pores=texture(wool_boucle_r,projection).r-0.656;
+			depth_scale=pillow?.53:.76;
 			float thread=sin(p.x*1210.)*cos(p.y*1008.);
 			float micro=1.-smoothstep(.001,.009,length(fwidth(p)));
-			float loop=dot(texture(wool_boucle,p*1.42).rgb,vec3(.26,.56,.18));
+			float loop=dot(texture(wool_boucle,projection).rgb,vec3(.26,.56,.18));
+			loop=mix(.355,loop,pillow?.35:(rug?.49:.62));
 			c*=(.53+1.38*loop)*(.84+.23*vnoise2(p*159.)+micro*thread*.14);
-			bump+=loop*.004;
-			if(n.y>.94 && point.y<.042){
+			// Much of the fibre height is already in the tangent normal.
+			bump+=loop*.00082;
+			float pile=vnoise2(p*vec2(5.,17.));
+			c*=.93+.13*pile;
+			if(pillow){
+				float piping=1.-smoothstep(.001,.006,abs(edge-.009));
+				float pleat=(vnoise2(p*vec2(36.,6.))-.5)*(1.-smoothstep(.02,.13,lip.y));
+				float settle=smoothstep(.45,.602,point.y);
+				if(detail.y>.86){
+					float band=abs(abs(p.x)-.171);
+					float stripe=1.-smoothstep(.013,.016,band);
+					stripe+=1.-smoothstep(.001,.004,abs(band-.023));
+					c=mix(c,vec3(.54,.34,.153)*(.59+loop),stripe*.73);
+				}
+				c*=.87+.091*piping+.34*pleat;
+				c*=.43+.57*settle;
+				finish_ao=.62+.38*settle;
+				bump+=.0014*piping+.003*pleat;
+			}
+			// Round bar seats use a separate welt above the side gusset.
+			// Their cap UVs are centred on each seat in metres.
+			if(suite_type<0 && abs(point.y-.8)<.0004 && n.y>.99 && abs(UV2.x-.27674)<.002){
+				float radius_=length(UV);
+				float px=max(.0001,length(fwidth(UV)));
+				float piping=1.-smoothstep(.003,.008+px,abs(radius_-.249));
+				float stitch=1.-smoothstep(.001,.003+px,abs(radius_-.231));
+				float polish=1.-smoothstep(.067,.227,radius_);
+				c*=1.+.19*polish-.48*piping+.37*stitch*.006/(.006+px);
+				bump-=.0037*piping+.009*polish;
+				finish_ao=1.-.36*piping;
+			}
+			glow=c*glancing*(.16+.12*pile);
+			if(rug){
 				// Faded wool ground with a cut pile border and opposing twill.
 				float stitch=abs(fract(dot(p,vec2(26.,31.)))-.5);
 				float weave=sin(54.*p.y+sin(43.*p.x))*.06*micro;
 				float nap=.5+.5*sin(2.47*p.y+2.16*sin(p.x*3.));
-				vec3 linen=vec3(.188,.153,.118);
+				vec3 linen=suite_type==5?vec3(.078,.097,.122):vec3(.188,.153,.118);
 				float matting=.23+.14*nap+.08*step(.39,stitch)*micro;
 				c=mix(c,linen,matting)*(.89+weave+.24*vnoise2(p*vec2(7.,21.)));
+				// Inlaid wool along the four edges of the suite runner.
+				vec2 border=vec2(2.545,1.995)-abs(p+vec2(0.,.13));
+				float rim=min(border.x,border.y);
+				// Use the local runner chart so the pattern ends at the
+				// woven edge instead of crossing the middle of small rugs.
+				if(suite_type<0){
+					bool round_mat=abs(UV2.x-1.42814)<.001 || abs(UV2.x-.7272)<.001;
+					border=round_mat?vec2(UV2.x/1.01-length(UV)):lip;
+				}
+				rim=min(border.x,border.y);
+				vec2 cartouche=abs(fract((p+vec2(0.,.13))/.29)-.5);
+				float reed=abs(cartouche.x+cartouche.y-.42);
+				float braid=(1.-smoothstep(.042,.073,reed))*smoothstep(.21,.26,rim)*(1.-smoothstep(.44,.49,rim));
+				float edging=1.-smoothstep(.007,.019,abs(rim-.512));
+				float runners=suite_type<0?smoothstep(.33,.71,min(UV2.x,UV2.y)):1.;
+				c=mix(c,vec3(.24,.139,.058)*(.49+loop),(braid*.47+edging*.65)*(1.-far_)*runners);
 			}
-			rough=.827;
+			rough=.867-.075*pile;
 			bump+=micro*thread*.00014;
 		}else if(finish==25){
 			// Lime plaster follows the wall continuously across cut openings.
 			vec2 tex=vec2(p.x,-p.y)*.795;
 			vec3 lime=texture(white_plaster_02_d,tex).rgb;
+			projection=tex;
 			scanned=texture(white_plaster_02_n,tex).rg;
 			pores=texture(white_plaster_02_r,tex).r-.906;
 			depth_scale=.54;
@@ -149,35 +426,92 @@ void fragment(){
 			float base=smoothstep(.04,.375,point.y);
 			float head=smoothstep(.045,.31,3.62-point.y);
 			float edge_shade=smoothstep(0.,.19,lip.x);
-			c*=.64+.36*base*head*(.71+.29*edge_shade);
+			c*=.61+.39*base*head*(.71+.29*edge_shade);
+			if(UV2.y>1.67 && abs(n.y)<.1){
+				float track=exp2(-3.78*abs(3.27-point.y))*edge_shade;
+				float lower=exp2(-2.77*abs(.92-point.y));
+				c*=vec3(.825,.726,.672)*(.84+.16*edge_shade);
+				// Fitted plaster panels terminate at the actual jambs. A
+				// continuous picture rail caps the upper reveal on each run.
+				if(UV2.x>.46 && UV2.x<40.){
+					float width=UV2.x*2./max(1.,round(UV2.x*2./1.94));
+					float px=max(.0001,length(fwidth(UV)));
+					float end=abs(fract((UV.x+UV2.x)/width+.5)-.5)*width;
+					float field=min(end-.114,min(point.y-1.105,3.112-point.y));
+					float bead=(1.-smoothstep(.006,.018+px,abs(field)))*.036/(.036+px);
+					float recess=(1.-smoothstep(.005,.016+px,abs(field+.014)))*.025/(.025+px);
+					float shadow=1.-smoothstep(.008,.058,abs(field+.019));
+					float rail=1.-smoothstep(.011,.021+px,abs(point.y-3.243));
+					float cap=1.-smoothstep(.004,.011+px,abs(point.y-3.261));
+					float joint=(1.-smoothstep(.002,.006+px,end))*.012/(.012+px);
+					c*=1.+.23*bead-.28*recess-.126*shadow-.21*joint-.31*rail+.26*cap;
+					c*=1.-.086*smoothstep(.013,.041,field)-.22*(1.-smoothstep(.17,.92,point.y));
+					bump+=.009*bead-.004*recess-.003*joint+.013*rail;
+					finish_ao=1.-.24*shadow-.19*recess;
+				}
+				glow+=c*vec3(1.,.566,.228)*(.85*track+.14*lower);
+			}
 			rough=.79;
 		}else{
 			vec2 u=p*vec2(6.,3.);
 			float grout=1.-smoothstep(.012,.025,min(abs(fract(u.x)-.5),abs(fract(u.y)-.5)));
 			c=c*(.82+.34*hash12(floor(u+.5)))+vec3(.055)*grout;
 			bump-=.002*grout;
-			rough=.24;
-			glow=skylight(r,2.)*(.02+.08*glancing);
+			rough=.209+.126*hash12(floor(u+.5))+.48*grout;
+			finish_ao=1.-.33*grout;
+			glow=skylight(r,2.)*(.02+.08*glancing)*(1.-grout);
 		}
 		glow+=c*.047;
 	}else if(finish==27){
-		scanned=texture(terrazzo_tiles_n,p*.37).rg;
-			pores=texture(terrazzo_tiles_r,p*.37).r-0.283;
-			depth_scale=0.31;
-			vec3 chips=texture(terrazzo_tiles,p*.37).rgb;
-		c*=.24+chips*vec3(2.5,3.,3.5);
-		bump+=dot(chips,vec3(.0012));
-		rough=.37;
-		metal=.04;
-		glow=c*.14+skylight(r,3.6)*(.027+glancing*.14);
+		// Small chips are cut flush. Change reflection at aggregate
+		// boundaries instead of embossing every fleck into the counter.
+		projection=p*.52;
+		scanned=texture(terrazzo_tiles_n,projection).rg;
+		pores=texture(terrazzo_tiles_r,projection).r-.283;
+		depth_scale=.59;
+		vec3 chips=texture(terrazzo_tiles,projection).rgb;
+		float stone=smoothstep(.19,.35,chips.r);
+		c*=.186+chips*vec3(2.33,3.09,4.37);
+		bump+=stone*.00011;
+		rough=.527-.163*stone+.09*(vnoise2(p*4.2)-.5);
+		if(suite_type==2 && point.y<.57){
+			// Honed, handled stone, with one broken condensation mark
+			// from a previous cup. It stays on the stone after pickup.
+			c=mix(c,vec3(lum*.765),.33);
+			if(n.y>.96 && abs(point.y-.47)<.002){
+				vec2 mark=p-vec2(-.321,.837);
+				float damp=1.-smoothstep(.001,.005,abs(length(mark)-.054));
+				damp*=smoothstep(.32,.76,vnoise2(p*47.))*micro_fade;
+				rough-=.19*damp;
+				c*=1.-.22*damp;
+			}
+		}
+		if(n.y>.99 && ((suite_type==2 && point.y<.57) || (suite_type==5 && abs(point.y-.912)<.002))){
+			// Waterjet-cut edge band on the round tables, matching the
+			// metal lip below. The lamp base sits directly on the slab.
+			float px=max(.0001,length(fwidth(UV)));
+			float dist=length(UV);
+			float border=UV2.x/1.01-dist;
+			float band=1.-smoothstep(.002,.005+px,abs(border-.047));
+			float edge_cut=1.-smoothstep(.002,.007+px,abs(border-.029));
+			float rim=1.-smoothstep(.023,.029,border);
+			c*=1.-.28*rim-.49*edge_cut;
+			c=mix(c,vec3(.32,.167,.059),band*.79);
+			bump-=.0018*edge_cut;
+			rough-=.18*band;
+			if(suite_type==5)c*=.31+.69*smoothstep(.203,.31,dist);
+		}
+		metal=0.;
+		glow=c*.069+skylight(r,3.6)*(.016+glancing*.087);
 	}else if(finish==21){
 		// Matched oak panels. A setback, a brushed cap and a recessed
 		// plinth use the same return on both sides of a partition.
-		vec2 tex=p*vec2(.63,.43);
+		vec2 tex=p*vec2(.81,.49);
+		projection=tex;
 		vec3 grain_c=texture(wood_table_001,tex).rgb;
 		scanned=texture(wood_table_001_n,tex).rg;
 		pores=texture(wood_table_001_r,tex).r-.235;
-		depth_scale=.55;
+		depth_scale=1.41;
 		float width=UV2.x*2./max(1.,round(UV2.x*2./.624));
 		float along=UV.x+UV2.x;
 		float pitch=max(.0001,fwidth(along));
@@ -186,14 +520,30 @@ void fragment(){
 		float top=1.-smoothstep(.006,.011,lip.y);
 		float skirt=1.-smoothstep(.108,.112,point.y);
 		float seam=(1.-smoothstep(.003,.009,abs(point.y-.123)));
-		c*=.22+grain_c*vec3(3.3,8.2,12.);
+		c*=vec3(.197,.211,.19)+grain_c*vec3(4.9,13.4,22.);
 		c*=.9+.12*hash12(vec2(floor(along/width),.64));
 		c=mix(c,vec3(.025,.024,.023),skirt);
 		c=mix(c,vec3(.28,.177,.081),top);
 		c*=1.-.78*max(seam,cut);
+		if(abs(n.y)<.05 && UV2.x>.43 && UV2.y>.32){
+			// Narrow oak mouldings above the kick, with a rubbed highlight
+			// on the inside return. The top is under the bronze chair rail.
+			float inset=min(joint-.047,min(point.y-.204,.84-point.y));
+			float bevel=1.-smoothstep(.003,.016+pitch,abs(inset));
+			float groove=1.-smoothstep(.002,.011+pitch,abs(inset+.013));
+			float shelf=1.-smoothstep(.011,.072,.92-point.y);
+			c*=1.+.46*bevel-.48*groove-.18*smoothstep(.011,.028,inset)-.39*shelf;
+			bump+=.005*bevel-.005*groove;
+		}else if(n.y<-.93 && suite_type>=0){
+			float slot=abs(fract(UV.x/.093+.5)-.5)*.093;
+			float gap=(1.-smoothstep(.003,.007+pitch,slot))*smoothstep(.061,.074,edge);
+			c*=1.54-.97*gap;
+			bump-=.007*gap;
+		}
 		bump-=.0024*(cut+seam);
-		rough=.45-top*.16;
-		metal=.035+top*.67+skirt*.28;
+		rough=.51-top*.18+.23*cut+.25*seam-.85*(grain_c.r-.05);
+		finish_ao=1.-.53*max(seam,cut);
+		metal=top*.89+skirt*.13;
 		glow=c*.11;
 	}else if(finish==28){
 		// Gypsum panel joints are centred and fade below a pixel.
@@ -207,32 +557,50 @@ void fragment(){
 		vec2 seam=abs(fract((UV+UV2)/size+.5)-.5)*size;
 		float px=max(.0001,length(fwidth(p)));
 		float gasket=(1.-smoothstep(.001,.004+px*.47,min(seam.x,seam.y)))*.015/(.015+px);
+		float line=min(seam.x,seam.y);
+		float rolled=1.-smoothstep(.004,.017+px,abs(line-.016));
+		float join=1.-smoothstep(.003,.015+px,line);
+		float panel=hash12(floor((UV+UV2)/size));
+		// Small recessed fixings in the metal strips at panel corners.
+		float bolt=1.-smoothstep(.005,.009+px,length(seam-vec2(.034)));
+		bolt*=1.-smoothstep(.006,.021,px);
+		c*=(.956+.087*panel)*(1.-.23*join+.096*rolled-.44*bolt);
+		bump+=.0019*rolled-.003*join-.0033*bolt;
 		float cove=1.-smoothstep(.012,.43,edge);
 		float reveal=1.-smoothstep(.038,.047,edge);
 		c*=(.66+lime*vec3(1.22,1.41,1.65))*(1.-.73*gasket)*(1.-.83*reveal);
 		bump-=gasket*.0025+reveal*.004;
 		rough=.78;
 		metal=.008;
-		glow=c*(vec3(.079)+vec3(.43,.31,.184)*cove);
+		// Light returned by the perimeter tray, strongest beside the slots.
+		float strip=abs(lip.x-.44);
+		float fill=exp2(-strip*3.6)*smoothstep(.14,.57,lip.y);
+		c*=vec3(.77,.66,.57)*(.71+.29*smoothstep(.21,.95,edge));
+		glow=c*(vec3(.079)+vec3(1.,.62,.29)*(.43*cove+.91*fill));
 	}else if(finish==29 || finish==30){
 		bool wood=finish==29;
 		vec2 tex=p*(wood?.278:.34);
 		vec3 stone=wood?texture(herringbone_parquet_d,tex).rgb:texture(marble_01_d,tex).rgb;
 		scanned=wood?texture(herringbone_parquet_n,tex).rg:texture(marble_01_n,tex).rg;
 		pores=wood?texture(herringbone_parquet_r,tex).r-.101:texture(marble_01_r,tex).r-.51;
-		depth_scale=wood?.83:.48;
+		depth_scale=wood?1.23:.78;
+		if(!wood) scanned+=vec2(.01,.012);
+		float polish=vnoise2(p*vec2(1.27,2.38))-.5;
+		pores*=wood?1.73:1.46;
 		c*=wood?.14+stone*vec3(2.43,3.48,4.71):.106+stone*vec3(1.76,2.12,3.34);
-		rough=wood?.359:.326;
-		metal=.018;
+		rough=wood?.515+.193*polish-.42*(stone.r-.295):.41+.143*polish-.21*(stone.r-.443);
+		metal=0.;
+		if(wood)c*=vec3(.845,.888,.965);
 		// Mitred border and inlaid pinstripe, only on the floating inserts.
 		if(n.y>.9 && point.y>.002 && point.y<.019){
 			float rim=1.-smoothstep(.122,.129,edge);
 			float band=1.-smoothstep(.002,.007,abs(edge-.117));
 			c=mix(c*(1.-rim*.44),vec3(.39,.223,.081),band);
 			bump+=.00084*band;
-			metal+=band*.57;
+			metal+=band*.84;
+			rough-=.167*band;
 		}
-		glow=c*.091+skylight(r,3.4)*(.016+glancing*.095);
+		glow=c*.062+skylight(r,4.1)*(.01+glancing*.057);
 	}else if(finish==31){
 		vec2 tile=abs(n.y)>.6?vec2(1.61,1.01):vec2(1.26,3.8);
 		Mineral m=stone_face(p+vec2(.17,.08),tile,c,.95);
@@ -240,12 +608,26 @@ void fragment(){
 		bump+=m.relief;
 		metal=m.metal;
 		rough=m.polish;
-		glow=c*(abs(n.y)>.6?.108:.16)+skylight(r,3.4)*(.021+.117*glancing);
+		// The boulevard's long stone runs are exposed to foot traffic.
+		// Honed lanes, darker expansion joints and porous edges age apart.
+		if(UV2.x>15. && n.y>.5 && UV2.x<120.){
+			float tread=1.-smoothstep(.15,.79,abs(UV.y)/max(.25,UV2.y));
+			float track=vnoise2(p*vec2(.76,3.81));
+			float dirt=(1.-smoothstep(.004,.073,lip.y))*(.21+.69*track);
+			c*=.87+.23*track-.37*dirt;
+			rough=clamp(rough+.217-.09*tread+.133*dirt,.43,.92);
+			finish_ao=1.-.54*dirt;
+		}
+		glow=c*(abs(n.y)>.6?.077:.123)+skylight(r,2.4+rough*3.3)*(.011+.078*glancing);
+		scanned=texture(white_plaster_02_n,p*.73).rg-vec2(.008,.007);
+		depth_scale=.37;
+		pores=texture(white_plaster_02_r,p*.73).r-.907;
 	}else if(finish==6){
 		c=vec3(.014,.036,.049);
-		metal=.54;
-		rough=.107;
-		glow=skylight(r,1.31+far_*2.7)*vec3(.46,.66,.74)*(.78+glancing);
+		metal=0.;
+		float dust=(1.-smoothstep(.0,.134,edge))*(.14+.82*vnoise2(p*vec2(12.,3.)));
+		rough=.127+.23*dust;
+		glow=skylight(r,1.31+far_*2.7+dust)*vec3(.46,.66,.74)*(.74+glancing)+vec3(.038,.034,.03)*dust;
 	}else if(finish==1 || finish==2){
 		glow=c*min(2.,detail.z*12.);
 		metal=.25;
@@ -257,19 +639,30 @@ void fragment(){
 		glow=c*.18;
 	}else{
 		// Brushed stainless steel, anodised reveals and champagne edge caps.
-		metal=finish==32?.82:.57;
-		c=mix(vec3(lum),c,.62);
-		c=mix(c,vec3(.65,.69,.72),finish==32?.036:.004);
+		float bare=smoothstep(.37,.56,detail.y);
+		float oxide=vnoise2(p*4.24);
+		float abrasion=roll*micro_fade*smoothstep(.38,.83,oxide+grain*.48);
+		metal=mix(bare*.942,.93,abrasion*.55);
+		c=mix(c,vec3(lum),bare*.14);
+		c=mix(c,vec3(.412,.373,.314),abrasion*.22);
+		c*=.91+oxide*.16;
 		float key=clamp((lum+.13)*1.37,.21,1.);
-		rough=mix(.32,.162,key)+grain*.064*(1.-far_);
-		bump+=grain*.00029*(1.-far_);
-		vec3 refl=skylight(r,1.75+rough*4.1+far_*1.35);
-		float rim=pow(max(0.,1.-abs(r.y-.39)),32.);
-		glow=(refl*(.035+.161*key+.07*glancing)+vec3(.039,.047,.051)*rim*key)*mix(vec3(1.),paint,.44);
-		glow+=c*.127+min(1.,roll)*vec3(.031,.032,.036)*(1.-far_);
+		rough=clamp(detail.x+.069-.108*bare+(oxide-.5)*.19+grain*.21*micro_fade-.121*abrasion,.19,.76);
+		bump+=grain*.00039*micro_fade*(.33+.67*bare);
+		vec3 refl=skylight(r,1.47+rough*5.1+far_*1.35);
+		glow=refl*(.014+.131*bare*key+glancing*.082)*mix(vec3(1.),paint,.44*bare);
+		glow+=c*.086;
+	}
+	if(finish==0 && is_print(UV2)){
+		c=print_colour(UV);
+		metal=.025;
+		rough=.63;
+		finish_ao=1.;
+		glow=vec3(0.);
+		depth_scale=0.;
+		bump=0.;
 	}
 	NORMAL=bump_dd(VERTEX,NORMAL,bump,1.-far_);
-	vec2 projection=depth_scale>0. && (finish==3 || finish==4 || finish==25) ? vec2(p.x,-p.y) : p;
 	NORMAL=relief_normal(VERTEX,NORMAL,projection,scanned,depth_scale*(1.-far_));
 	// Contact under the desk and occupied bay. Only the interior floor
 	// carries the plan index in the spare material channel.
@@ -295,19 +688,54 @@ void fragment(){
 		float d=10.;
 		if(use_id==0) d=length(max(abs(q-vec2(0.,-.93))-vec2(1.14,1.29),vec2(0.)));
 		else if(use_id==1) d=min(length(max(abs(q-vec2(0.,.48))-vec2(1.29,.47),vec2(0.))),length(abs(q-vec2(0.,.48))-vec2(.82,.98))-.28);
-		else if(use_id==2) d=min(length(max(abs(q-vec2(0.,-.75))-vec2(1.18,.48),vec2(0.))),length(q-vec2(-.51,.76))-.31);
+		else if(use_id==2){
+			d=length(max(abs(q-vec2(0.,-.75))-vec2(1.06,.39),vec2(0.)))-.064;
+			d=min(d,length(q-vec2(-.51,.755))-.43);
+			d=min(d,length(q-vec2(1.715,-.75))-.23);
+			d=min(d,length(q-vec2(1.91,.67))-.416);
+			d=min(d,length(q-vec2(-2.61,-.63))-.245);
+		}
 		else if(use_id==3) d=length(vec2(abs(q.x)-.995,q.y-.25))-.28;
 		else if(use_id==4)d=abs(abs(q.x)-2.13)-.64;
 		else if(use_id==6)d=length(max(abs(vec2(abs(q.x)-1.62,q.y+.32))-vec2(1.,.31),vec2(0.)));
 		else if(use_id==7)d=length(vec2(abs(q.x)-1.59,q.y+.39))-.39;
-		else d=length(q-vec2(0.,use_id==5?-.26:-.54))-(use_id==5?.61:.89);
-		float contact=.32+.68*smoothstep(-.157,.35,d);
+		else if(use_id==5){
+			d=length(q-vec2(0.,-.26))-.748;
+			vec2 chair=abs(q-vec2(1.97,.026));
+			d=min(d,length(chair-vec2(.24))-.02);
+		}
+		else d=length(q-vec2(0.,-.54))-.89;
+		float contact=.22+.37*smoothstep(-.1,.11,d)+.41*smoothstep(-.06,.58,d);
 		c*=contact;
 		glow*=contact;
 	}
-	SPECULAR=finish==32?.43:.32;
+	if(n.y>.94 && abs(point.y-.0175)<.0003 && (finish==29 || finish==22 || finish==30)){
+		// Corner pots extend onto the wood beyond the woven border.
+		float rim=min(3.38-abs(point.x),2.635-abs(point.z));
+		float border=.62+.38*smoothstep(0.,.45,rim);
+		if(suite_type==2)border*=.28+.72*smoothstep(.202,.453,length(point.xz-vec2(-2.61,-.63)));
+		if(suite_type==0)border*=.28+.72*smoothstep(.202,.453,length(point.xz-vec2(-2.8,.8)));
+		c*=border;
+		glow*=border;
+	}
+	if(suite_type>=0 && finish!=10 && finish!=12){
+		float pool=lantern_light(pendant_a,point,n)+lantern_light(pendant_b,point,n);
+		float strip=length(point.yz-vec2(3.405,-.27));
+		pool+=.61*exp2(-3.5*strip);
+		// Shelf undersides are recessed from the lamp by 3.8 cm.
+		if((suite_type==2 || suite_type==6) && point.z< -1.94 && point.y<2.56 && point.y>.23){
+			float top=mod(.202-point.y,.465);
+			float under=exp2(-8.3*top)*smoothstep(-2.31,-2.05,point.z)*smoothstep(.0,.049,top);
+			pool+=under*(.53+max(n.z,0.)*1.22);
+			c*=.76+.24*smoothstep(.0,.28,.465-top)*smoothstep(.0,.034,top);
+		}
+		glow+=c*(1.-.57*metal)*suite_tint*pool;
+	}
+	AO=finish_ao;
+	AO_LIGHT_AFFECT=.32;
+	SPECULAR=(finish==24 || finish==14)?.27:.46;
 	ALBEDO=c;
 	METALLIC=metal;
-	ROUGHNESS=filtered_roughness(rough+pores*(1.-far_)*.94,NORMAL);
+	ROUGHNESS=filtered_roughness(clamp(rough+pores*(1.-far_)*.94,.08,1.),NORMAL);
 	EMISSION=glow;
 }

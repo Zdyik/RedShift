@@ -3,6 +3,8 @@ extends RefCounted
 ## including the loose copies on shelves and the one in the captain's hand.
 const C=preload("res://scripts/cargo_list.gd")
 const F=preload("res://scripts/relay_forge.gd")
+const Print=preload("res://scripts/prop_print.gd")
+const Cellar=preload("res://scripts/prop_cellar.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -18,6 +20,19 @@ const H:=Color("704736")
 const TONES:=[Color("744235"),Color("c67534"),Color("92a1ac"),Color("355e54"),Color("3d6084"),Color("9a3931")]
 var f:F
 
+# Cargo meshes use CUSTOM0.w for surface identity. Codes 0/1 remain
+# reserved for the Forge defaults. See cargo_finish.gdshader.
+enum { PAPER=18, CLOTH, GLAZE, TEA, RUBBER, ENAMEL, BOOK_BODY }
+
+static func surface(mesh:F,c:Color,kind:int):
+	match kind:
+		PAPER:mesh.paint(c,.81,0.,0.,kind)
+		CLOTH,BOOK_BODY:mesh.paint(c,.72,0.,0.,kind)
+		GLAZE:mesh.paint(c,.215,0.,0.,kind)
+		TEA:mesh.paint(c,.09,0.,0.,kind)
+		RUBBER:mesh.paint(c,.68,0.,0.,kind)
+		ENAMEL:mesh.paint(c,.455,.02,0.,kind)
+
 func coat(c:Color):
 	if c==G or c==S or c==M:f.paint(c,.255,.84)
 	elif c==T:f.paint(c,.19,.38,.24)
@@ -25,8 +40,9 @@ func coat(c:Color):
 	elif c==B:f.paint(c,.36,.61)
 	else:f.paint(c,.55,.06)
 
-func slab(c:Color,x:float,y:float,z:float,w:float,h:float,d:float,r:=Basis.IDENTITY):
-	coat(c)
+func slab(c:Color,x:float,y:float,z:float,w:float,h:float,d:float,r:=Basis.IDENTITY,kind:=0):
+	if kind:surface(f,c,kind)
+	else:coat(c)
 	if minf(w,minf(h,d))>=12.:
 		f.bevel(Vector3(x,y,z)*.001,Vector3(w,h,d)*.001,r,.0045)
 	else:f.box(Vector3(x,y,z)*.001,Vector3(w,h,d)*.001,r)
@@ -42,10 +58,11 @@ func rim(c:Color,p:Vector3,axis:Vector3,r:float,g:=1.5):
 	coat(c)
 	f.ring(p*.001,axis,r*.001,g*.001,40,6)
 
-func lathe(c:Color,points:Array):
+func lathe(c:Color,points:Array,kind:=0):
 	var profile:=[]
 	for p in points:profile.append(Vector2(p[0],p[1])*.001)
-	coat(c)
+	if kind:surface(f,c,kind)
+	else:coat(c)
 	f.turned(Vector3.ZERO,profile,40)
 
 func knurl(c:Color,p:Vector3,r:float,h:float,count:=24):
@@ -122,38 +139,31 @@ func gear(i:int):
 	label(-36,12,33,S,38)
 
 func drink(i:int):
-	var c:Color=TONES[i]
 	var h:float=[168,203,185,150,242,193][i]
 	var r:float=[37,36,42,39,39,35][i]
-	var neck:float=[23,16,31,14,24,32][i]
-	var shoulder:float=h-[32.,60.,40.,44.,56.,28.][i]
-	lathe(c,[[0,0],[r-6,0],[r-1,3],[r,8],[r,shoulder-6],[r-2,shoulder],[neck+3,h-26],[neck,h-22],[neck,h-14]])
-	rim(S,Y*6,Y,r-1)
-	band(D,h-19,5,neck+1)
-	band(G if i%2 else S,h-14,14,neck+2)
-	knurl(B,Y*(h-7),neck+2,10,32)
-	var paper:=Color("cbc2b0") if i%2 else D
-	band(paper,23,shoulder-38,r+.5)
-	band(G,26,1,r+1)
-	band(G,shoulder-20,1,r+1)
-	var y:=shoulder*.55+9
-	for j in 3:slab(c if i%2 else G,(j-1)*7,y,r+1,5,19+j*4,1.2,Basis(Z,-.32))
-	label(0,36,r+1,G if i%2==0 else D,18)
-	if i in [1,4]:
-		for j in 4:rim(S,Y*(9+j*3.2),Y,r,.8)
+	Cellar.bottle(f,Vector3.ZERO,i+2,r*.001,h*.001)
 
 func tin(i:int):
-	var r:float=[49,61,45,54,56,40][i]
-	var h:float=[95,49,78,118,57,84][i]
+	var r:float=[49,61,45,54,56,40,76][i]
+	var h:float=[95,49,78,118,57,84,224][i]
 	band(S,0,h,r)
-	band(TONES[i],7,h-14,r+.6)
-	for y in [3,h-2]:rim(M,Y*y,Y,r,2.)
-	for j in 3:rim(B,Y*h,Y,r-6-j*3,.66)
-	rim(G,Y*(h+2)+Z*8,Y,10,2.6)
-	band(M,h,4,4)
-	for j in 2:band(W,h*.5-10+j*20,1,r+1)
-	label(0,h*.49,r+1,W,29)
-	for j in 5:slab(W,j*5-10,h*.5+5,r+1,3,3,1)
+	for y in [2,h-2]:
+		rim(M,Y*y,Y,r,1.9)
+		rim(B,Y*(y+(-3 if y>2 else 3)),Y,r,.74)
+	for j in 3:rim(B,Y*h,Y,r-6-j*3,.68)
+	# Recessed scored tab and a flat riveted pull.
+	coat(B)
+	f.ball(Vector3(0,h+.26,-r*.36)*.001,Vector3(.009,.0006,.014))
+	rim(G,Y*(h+2)+Z*8,Y,9,2.2)
+	slab(S,0,h+1.7,-3,10,1.6,15)
+	band(M,h,4,3.3)
+	surface(f,TONES[i%6],PAPER)
+	f.rod(Y*.006,Y*(h-6)*.001,(r+.33)*.001,-1.,48,false)
+	Print.wrap(f,8 if i==6 else 9+i,Y*.006,(r+.82)*.001,(h-12)*.001,clampf((h-12)/r*1.15,1.51,2.53))
+	var old:=f.at
+	f.at*=Transform3D(Basis(Y,PI),Vector3.ZERO)
+	Print.wrap(f,59,Y*.007,(r+.82)*.001,(h-14)*.001,1.36)
+	f.at=old
 
 func pack(i:int):
 	var h:float=[149,184,155,137,156,165][i]
@@ -164,10 +174,11 @@ func pack(i:int):
 		slab(S,s*50,h*.47,0,2,h*.92,39)
 	slab(S,0,h-4,0,105,8,5)
 	for j in 26:slab(B,j*4-50,h-4,3,1.4,7,1)
-	slab(Color("d2c9b3"),0,h*.5,20,81,78,1)
-	for j in 4:slab(c,10*j-15,h*.55,21,7,28+5*j,1,Basis(Z,-.37))
-	label(-19,h*.5-23,21,D,32)
-	slab(G,32,18,20,13,18,1)
+	Print.face(f,15+i,Vector3(0,h*.451,19.5)*.001,.089,h*.00072)
+	Print.face(f,59,Vector3(0,h*.54,-19.5)*.001,.074,h*.00043,Basis(Y,PI))
+	for j in [-1.,1.]:
+		slab(G,45*j,h*.443,19.9,1.2,h*.76,.63)
+	slab(G,0,5,0,102,4,39)
 
 func wheel(i:int):
 	var r:float=[70,61,56,52,43,49][i]
@@ -217,7 +228,7 @@ func board(i:int):
 	if i in [0,3,4]:
 		slab(M,0,h*.54,12,54,54,7)
 		slab(B,0,h*.54,16,48,48,3)
-		label(0,h*.54,18,W,31)
+		Print.face(f,53,Vector3(0,h*.00054,.0179),.043,.033)
 	for s in [-1,1]:pin(G,Vector3(s*(w*.5-5),h-6,3),Z*2,4)
 
 func plug(i:int):
@@ -251,31 +262,53 @@ func reel(i:int):
 	for j in 13:band(c,6+j*(h-7)/13.,(h-7)/13.-.63,r*.85)
 	for j in 8:pin(B,Y*(h+5)+Basis(Y,TAU*j/8.)*Z*r*.69,Y,6)
 
+## Separate cloth boards with a rounded glued spine. Normalised sizes
+## also fit the three thinner shop editions.
+static func binding(f:F,i:int,colour:Color,w:float,h:float,d:float):
+	var head:=h*.5
+	var front:=d*.5
+	var t:=minf(.005,d*.126)
+	var foot:=Vector3(.003,head,0)
+	surface(f,Color("cfbd9c"),PAPER)
+	f.bevel(foot,Vector3(w-.015,h-.012,d-t*2.),Basis.IDENTITY,.0014)
+	# Slight offsets between signatures at the fore-edge.
+	for j in 9:
+		var delta:=(d-2.*t)/9.
+		var z:=(j-4)*delta
+		surface(f,Color("e2d4af").darkened(.046*(j%4)),PAPER)
+		f.box(Vector3(w*.5-.0045,head,z),Vector3(.00072+.00052*sin(j),h-.014,delta*.962))
+	for side in [-1.,1.]:
+		surface(f,colour,BOOK_BODY)
+		f.bevel(Vector3(.003,head,side*(front-t*.5)),Vector3(w-.006,h,t),Basis.IDENTITY,.001)
+		f.paint(G,.32,.69)
+		for y in [.039,.961]:
+			f.box(Vector3(.005,h*y,side*front),Vector3(w*.8,.0011,.0006))
+	surface(f,colour.darkened(.31),CLOTH)
+	f.bevel(Vector3(.008-w*.5,head,0),Vector3(.016,h,d),Basis.IDENTITY,.0032)
+	for j in 4:
+		f.paint(G,.39,.69)
+		f.bevel(Vector3(.003-w*.5,h*[.066,.104,.891,.931][j],0),Vector3(.008,.0017,d*.962),Basis.IDENTITY,.00045)
+	Print.face(f,21+i,Vector3(.006,h*.518,front+.00042),w*.805,h*.803)
+	Print.face(f,29+i,Vector3(-w*.5-.00061,head,0),h*.658,d*.84,Basis(Y,-PI*.5)*Basis(Z,PI*.5))
+	Print.face(f,59,Vector3(-w*.163,h*.164,-front-.0005),w*.397,h*.148,Basis(Y,PI))
+	surface(f,Color("9a4430"),CLOTH)
+	f.box(Vector3(w*.285,h-.003,0),Vector3(.009,.009,.0015))
+	f.box(Vector3(w*.285,h-.002,-front*.53),Vector3(.009,.001,front*1.06))
+
 func archive(i:int):
 	var c:Color=TONES[i%6]
 	if i<3:
 		var h:=118+i*12
-		slab(W,0,h*.5,0,178,h,5)
-		slab(c,0,h-16,3,178,21,1)
-		label(-51,h-14,4,W,57)
-		for j in 6:slab(B,-22-j%3*9,h-44-j*8,3,91-j%3*18,2,1)
-		slab(c,57,40,3,39,46,1)
-		rim(G,Vector3(57,40,4),Z,14)
+		slab(W,0,h*.5,0,178,h,5,Basis.IDENTITY,PAPER)
+		Print.face(f,26+i,Y*h*.0005+Z*.00274,.174,(h-4)*.001)
+		for j in 3:slab(c,0,h*.19+j*3,-2.62,114-j*12,1.,.36,Basis.IDENTITY,PAPER)
 	elif i<6:
-		var d:=18+(i-3)*10
-		slab(W,0,89,0,113,174,d)
-		for s in [-1,1]:slab(c,0,90,s*(d*.5+1),123,180,3)
-		slab(H,-58,90,0,12,180,d+4)
-		for j in 4:
-			slab(G,-58,12+j*51,0,13,3,d+6)
-			rim(G,Vector3(5,94,d*.5+3),Z,14+j*8,.9)
-		label(5,34,d*.5+3,G,54)
-		slab(G,4,153,d*.5+3,64,3,1)
+		binding(f,i-1,c,.123,.18,.022+(i-3)*.01)
 	elif i<9:
 		slab(B,0,50,0,111,100,27)
 		slab(D,0,50,12,103,93,7)
 		slab(c,0,64,16,96,49,2)
-		label(-14,66,18,W,53)
+		Print.face(f,44+i-6,Vector3(0,.064,.0173),.09,.046)
 		for j in 9:slab(G,-36+j*9,12,16,6,19,2)
 		for s in [-1.,1.]:pin(M,Vector3(s*46,28,16),Z*2,3)
 	else:
@@ -284,7 +317,7 @@ func archive(i:int):
 		for j in 6:
 			rim(c if j%2 else S,Vector3(j*3-8,83,5),Z,13+j*5,.95)
 			slab(G,-38+j*14,20,5,7,7+(i*j)%16,1)
-		label(-15,120,6,W,38)
+		Print.face(f,47+i-9,Vector3(-.026,.117,.0064),.039,.025)
 
 func dial(i:int):
 	var y:=92 if i==0 else 58
@@ -431,7 +464,7 @@ func curio(i:int):
 			var p:=rot*Z*28
 			slab(W,p.x,139,p.z,18,15,16,rot)
 	elif i==2:
-		lathe(Color("43726e"),[[0,0],[39,0],[51,9],[69,71],[68,93],[51,125],[26,146],[21,174],[23,206],[31,213]])
+		lathe(Color("43726e"),[[0,0],[39,0],[51,9],[69,71],[68,93],[51,125],[26,146],[21,174],[23,206],[31,213]],GLAZE)
 		band(D,202,4,21)
 		for j in 4:rim(G,Y*(60+j*6),Y,67+j*.87,1.7)
 		rim(G,Y*213,Y,31,2)

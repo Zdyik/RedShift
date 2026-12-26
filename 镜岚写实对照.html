@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<base href="qa/evidence/jing_photo/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜岚 · 同机位写实对照</title>
+<style>
+:root{color-scheme:dark;--ink:#162022;--frame:#223133;--paper:#ecf0ed;--mist:#a7bbba;--brass:#e5c48b}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--paper);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{margin:0 auto;padding:0 clamp(12px,3vw,54px) 22px;max-width:1720px}
+header,nav,.controls,.caption,.switch{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between;min-height:70px;flex-wrap:wrap;padding:12px 0}
+h1,h2{font:normal 26px/1.2 KaiTi,STKaiti,"Songti SC",serif;margin:0}h1{letter-spacing:.06em}h2{font-size:24px;color:var(--brass)}
+button,select,a{cursor:pointer;color:inherit;font:inherit}button,select{border:0;background:transparent}
+select{background:var(--frame);padding:7px 12px;border-radius:5px}option{background:var(--ink)}
+button{padding:5px 12px;color:var(--mist)}button:hover,a:hover{color:white}
+.controls,.switch{gap:8px}.controls{font-size:14px}.controls button{font-size:22px;padding:0 4px}
+a{color:var(--mist);text-decoration:underline;text-underline-offset:.3em}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.stage{max-width:min(100%,calc((100svh - 265px) * 16 / 9));margin:auto}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;--at:46%;background:var(--frame);isolation:isolate}
+figure img{width:100%;height:100%;display:block;position:absolute;inset:0;pointer-events:none}
+#left{clip-path:inset(0 calc(100% - var(--at)) 0 0)}
+figure span{position:absolute;top:14px;padding:3px 10px;background:#0e171bd1;color:white;border-radius:3px;letter-spacing:.08em;font-size:13px}
+#ll{left:14px}#lr{right:14px}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--brass);outline-offset:3px}
+#bar{pointer-events:none;position:absolute;top:0;bottom:0;left:var(--at);width:2px;background:white;box-shadow:0 0 5px #1117}
+#bar:after{content:"‹  ›";position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);font:24px/36px Arial;text-align:center;white-space:pre;width:36px;height:36px;border:2px solid white;border-radius:50%;background:#142327c9;color:white}
+.caption{margin:12px auto 15px;min-height:42px}h2{flex-shrink:0}.caption p{margin:0;flex:1;color:#c8d7d6;font-size:14px}
+.switch{margin-left:auto;flex-shrink:0}.switch button{padding:0 8px;font-size:23px}.switch span{font-variant-numeric:tabular-nums;color:var(--mist)}
+nav{gap:7px;overflow-x:auto;scrollbar-width:thin;padding:4px 2px}
+nav button{position:relative;flex:1 0 81px;padding:0;border:1px solid transparent}
+nav img{width:100%;display:block;aspect-ratio:16/9;opacity:.54}
+nav button:hover img,nav button[aria-pressed=true] img{opacity:1}
+nav button[aria-pressed=true]{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass)}
+nav label{cursor:pointer;position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#101819dc);padding:.8em .2em .2em;color:white;font-size:13px;line-height:1.3}
+footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;color:var(--mist);font-size:13px;margin-top:12px}
+@media(max-width:850px),(max-height:590px){.stage{max-width:100%}.caption{flex-wrap:wrap;gap:9px}.caption p{order:3;flex-basis:100%}header{gap:12px}.controls,.controls select{font-size:13px}.controls select{padding:6px}h1{font-size:23px}figure span{top:6px;padding:1px 5px;font-size:11px}#ll{left:6px}#lr{right:6px}footer{gap:6px}}
+</style>
+<main>
+<header>
+<h1>镜岚 · 同机位对照</h1>
+<div class="controls">
+<select id="a" aria-label="左侧版本"><option value="base">原版</option><option value="light">只改光照</option><option value="photo">写实试验</option></select>
+<button id="swap" title="左右交换" aria-label="左右交换">⇄</button>
+<select id="b" aria-label="右侧版本"><option value="photo">写实试验</option><option value="light">只改光照</option><option value="base">原版</option></select>
+</div>
+</header>
+<div class="stage">
+<figure>
+<img id="right" alt=""><img id="left" alt=""><span id="ll"></span><span id="lr"></span><div id="bar"></div>
+<input type="range" min="0" max="100" value="46" aria-label="左右拖动，调整对比范围">
+</figure>
+<div class="caption" aria-live="polite">
+<h2></h2><p></p>
+<div class="switch"><button id="prev" aria-label="上一处">‹</button><span id="count"></span><button id="next" aria-label="下一处">›</button></div>
+</div>
+</div>
+<nav aria-label="选择机位"></nav>
+<footer><span>拖动分界线，或用方向键微调。人物仍为占位，飞鸟与水波的瞬间位置可能不同。</span>
+<span><a id="xl" target="_blank">左侧原图</a>　<a id="xr" target="_blank">右侧原图</a></span></footer>
+</main>
+<script>
+const shots=[
+["quay","青窑埠","看木桩与水面相接的地方。单改光照能压住亮色，木板年轮和破碎的倒影还需要单独处理。"],
+["wharf","水市栈道","沿木纹看向远处。板缝和磨损强化了进深，连续铺面仍能看出同一种建筑反复出现。"],
+["river","五孔桥","桥洞下的水色、石材接缝和靠近水线的湿痕，是判断材质与空间关系的线索。"],
+["gate","绛京南门","看白天的窗纸、檐口与树冠空隙。衣服做了明度调整，人物和飞禽仍为程序模型。"],
+["street","绛京长街","只改光照时红柱与发光灯笼仍很抢眼。写实版进一步调整了旧漆、石板与遮阴。"],
+["tower","太虚宫","仙山、光轮和瀑布都保留了。近看浮岛仍有规则的圆形边缘，排布和轮廓还需雕刻。"],
+["dusk","绛京晚照","比较逆光下的高光过渡和背阴屋顶。可以在屋脊附近看清不同层次的远山。"],
+["night","夜间灯市","昼夜发光强度会变，灯笼照亮脚下。重复的灯距和过于完整的轮廓仍有人工感。"],
+["mist","晨雾悬山","看中景与后山之间的明暗分离。这里仍有朝向相机的雾片。"],
+["cliff","问剑崖","先比较左右山壁，再看中心巨剑。光照改变了气氛，法器与悬崖几何仍有风格化痕迹。"],
+["hills","山谷远眺","山峰底部更宽，远处岩面加入植被和岩层变化。远山仍有高度场的圆滑轮廓。"],
+["rice","金穗梯田","对照坡度和地表颜色。曲线田埂依然较规则，还缺少灌渠、湿泥与不同生长期的稻穗。"]
+];
+const $=s=>document.querySelector(s),a=$('#a'),b=$('#b'),nav=$('nav');
+let current=0;
+function select(n){
+ current=(n+shots.length)%shots.length;
+ const [id,name,tip]=shots[current];
+ $('h2').textContent=name; $('.caption p').textContent=tip; $('#count').textContent=(current+1)+' / '+shots.length;
+ for(const [sel,img,title,link] of [[a,'#left','#ll','#xl'],[b,'#right','#lr','#xr']]){
+  const file=id+'_'+sel.value+'.png';
+  $(img).src=file; $(link).href=file; $(title).textContent=sel.selectedOptions[0].text;
+  $(img).alt=name+' · '+$(title).textContent;
+ }
+ [...nav.children].forEach((el,i)=>el.setAttribute('aria-pressed',i===current?'true':'false'));
+ const tile=nav.children[current];
+ nav.scrollLeft=tile.offsetLeft-nav.offsetLeft-(nav.clientWidth-tile.clientWidth)/2;
+}
+shots.forEach(([id,name],i)=>{
+ const tile=document.createElement('button'),im=new Image(),title=document.createElement('label');
+ im.alt='';im.src=id+'_photo.png';title.textContent=name;tile.append(im,title);tile.onclick=()=>select(i);nav.append(tile);
+});
+$('#next').onclick=()=>select(current+1);$('#prev').onclick=()=>select(current-1);
+$('input').oninput=e=>{const v=e.target.value;$('figure').style.setProperty('--at',v+'%');$('#ll').hidden=v<15;$('#lr').hidden=v>85};
+$('#swap').onclick=()=>{[a.value,b.value]=[b.value,a.value];select(current)};
+for (const sel of [a,b]) sel.onchange=()=>{if(a.value===b.value)(sel===a?b:a).value=sel.value==='photo'?'base':'photo';select(current)};
+select(0);
+</script>
+</html>

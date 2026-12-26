@@ -1,6 +1,7 @@
 // Homes on the garden terrace. Plaster, clay, slatted timber; a planter on most sills; lamplight behind
 // curtains. Baked boxes: UV is metres from the middle of a face and UV2 the size of it.
 shader_type spatial;
+#include "res://shaders/relay_precast.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 uniform float storey = 3.4;
 uniform float bay = 4.6;
@@ -80,6 +81,8 @@ void fragment(){
 		e=vec3(0.);
 		rough=.92;
 	}
+	float solid=mix((1.-in_)*(1.-wood*.78)*(1.-plant),.59,flat_);
+	precast(m,solid,VERTEX,c,NORMAL,rough);
 	ALBEDO=c;
 	EMISSION=e*mix(1.25,.7,far);
 	ROUGHNESS=rough;

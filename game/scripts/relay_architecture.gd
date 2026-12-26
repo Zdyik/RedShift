@@ -12,12 +12,15 @@ var supports: StaticBody3D
 
 func _init():
 	finishes = {
-		"alloy": Mats.std(Color(.46,.54,.63),.35,.65),
-		"porcelain": Mats.std(Color(.72,.77,.79),.38,.26),
+		# Only scaled unit boxes use the beam finish. Round trim and
+		# rings keep their own surface, without a rectangular flange.
+		"alloy": Mats.sm("interior",{"kind":8,"col":Color(.46,.54,.63),"rough":.391,"alloy":.72}),
+		"alloy_tube": Mats.std(Color(.46,.54,.63),.35,.65),
+		"porcelain": Mats.sm("interior",{"kind":8,"col":Color(.709,.747,.762),"rough":.463,"alloy":.033}),
 		"bronze": Mats.std(Color(.67,.42,.22),.34,.74),
-		"shadow": Mats.std(Color(.054,.085,.13),.48,.46),
-		"rib": Mats.std(Color(.16,.215,.27),.4,.58),
-		"copper": Mats.std(Color(.53,.225,.095),.37,.42),
+		"shadow": Mats.sm("interior",{"kind":8,"col":Color(.092,.122,.159),"rough":.534,"alloy":.14}),
+		"rib": Mats.sm("interior",{"kind":8,"col":Color(.175,.233,.294),"rough":.412,"alloy":.51}),
+		"copper": Mats.sm("interior",{"kind":8,"col":Color(.54,.244,.123),"rough":.389,"alloy":.72}),
 		# Light comes from fittings: a channel with a diffuser. Sizes are metres, so keep the boxes thin.
 		"blue": Mats.sm("relay_lamp",{"tint":Color(.7,.86,1.),"power":1.7}),
 		"warm": Mats.sm("relay_lamp",{"tint":Color(1.,.78,.5),"power":1.9}),
@@ -28,7 +31,8 @@ func _init():
 		# Glass with rooms behind it.
 		"windows": Mats.sm("relay_windows",{"pitch":4.5,"power":1.}),
 		"lounge": Mats.sm("relay_windows",{"pitch":3.4,"power":1.,"lit":.8}),
-		"teak": Mats.std(Color(.34,.165,.085),.54,.08)}
+		"teak": Mats.sm("relay_joinery",{"tint":Color(.37,.201,.105),"rough":.462}),
+		"upholstery": Mats.sm("relay_joinery",{"finish":1,"tint":Color(.459,.192,.119),"rough":.796,"padded":true})}
 	unit.size = Vector3.ONE
 
 func box(key: String, centre: Vector3, size: Vector3, rotation := Basis.IDENTITY):
@@ -61,7 +65,8 @@ func flush(parent: Node3D, district: String) -> Node3D:
 	node.name = district
 	parent.add_child(node)
 	for key in batches:
-		var mi := Kit.multi(node,unit,finishes[key],batches[key],false)
+		var mesh: Mesh = Kit.unit_box() if key=="upholstery" else unit
+		var mi := Kit.multi(node,mesh,finishes[key],batches[key],false)
 		mi.name = str(key).capitalize()
 	batches.clear()
 	frame = Transform3D.IDENTITY
@@ -179,7 +184,8 @@ func _concourse(st: Station):
 	# Echo the wheel overhead, with two suspended rails and a brass inlay
 	# around the existing hologram. Leave the aisle and lift triggers clear.
 	frame.origin = Vector3(0,-205,158)
-	for item in [[11.4,16.8,.29,"bronze"],[11.4,16.5,.065,"warm_tube"],[9.7,17.7,.17,"alloy"],[9.7,17.5,.07,"opal_tube"],[10.45,.01,.04,"bronze"],[10.8,.01,.03,"warm_tube"]]:
+	preload("res://scripts/relay_airside.gd").new().build(inside,frame)
+	for item in [[11.4,16.8,.29,"bronze"],[11.4,16.5,.065,"warm_tube"],[9.7,17.7,.17,"alloy_tube"],[9.7,17.5,.07,"opal_tube"],[10.45,.01,.04,"bronze"],[10.8,.01,.03,"warm_tube"]]:
 		Kit.mi(inside,Geo.torus(item[0],item[2],128,8),finishes[item[3]],frame*Vector3(0,item[1],0),Vector3.ZERO,Vector3.ONE,false)
 	for i in 72:
 		var rot := Basis(Vector3.UP,TAU*i/72)
@@ -220,10 +226,11 @@ func _concourse(st: Station):
 		for x in [6.35,11.65]:
 			box("bronze",Vector3(x*s,3.25,-39.2),Vector3(.42,6.5,.6))
 		pool(inside,frame*Vector3(s*9.5,6,-35),Color(.52,.78,1),4.,16.)
-		pool(inside,frame*Vector3(s*19,9,7),Color(1,.68,.39),3.,32.)
-	pool(inside,frame*Vector3(0,6,1),Color(.26,.72,1),5.,19.)
+		pool(inside,frame*Vector3(s*19,9,7),Color(1,.72,.48),1.94,24.)
+	pool(inside,frame*Vector3(0,6,1),Color(.26,.72,1),3.82,16.)
 	# The Last Light. Slatted timber, low pendants and a curved ceiling cove.
 	frame.origin = Vector3(-56,-205,162)
+	preload("res://scripts/relay_last_light.gd").new().build(inside,frame)
 	var fittings:=Kit.collision_body(inside,frame.origin,frame.basis)
 	for i in 33:
 		box("teak",Vector3(9,6.72,i*1.48-23.68),Vector3(35,.4,.36))
@@ -247,7 +254,7 @@ func _concourse(st: Station):
 		Kit.cyl(inside,.225,.28,finishes.warm_tube,frame*Vector3(.12,3.36,z),Vector3.ZERO,16)
 	for x in [0.,9.,17.]:
 		for z in [-10.,0.,10.]:
-			pool(inside,frame*Vector3(x,4.3,z),Color(1,.51,.24) if x<15 else Color(.7,.36,.54),3.2,15,.68)
+			pool(inside,frame*Vector3(x,4.3,z),Color(1,.51,.24) if x<15 else Color(.7,.36,.54),1.52,13,.8)
 	for x in [10.,19.]:
 		for z in [-16.,10.]:
 			box("bronze",Vector3(x,4.95,z),Vector3(.064,3.2,.064))
@@ -260,9 +267,9 @@ func _concourse(st: Station):
 			for side in [-1.,1.]:
 				Kit.box_part(fittings,Vector3(x,.638,z+side*2.),Vector3(2.46,.925,.17))
 				Kit.box_part(fittings,Vector3(x,.47,z+side*1.7),Vector3(2.36,.09,.52))
-				box("teak",Vector3(x,.62,z+side*2.),Vector3(2.42,.89,.13))
+				box("upholstery",Vector3(x,.62,z+side*2.),Vector3(2.42,.89,.13))
 				box("bronze",Vector3(x,1.08,z+side*2.),Vector3(2.48,.04,.17))
-				box("copper",Vector3(x,.47,z+side*1.7),Vector3(2.36,.09,.52))
+				box("upholstery",Vector3(x,.47,z+side*1.7),Vector3(2.36,.09,.52))
 			box("warm",Vector3(x,.97,z),Vector3(.11,.28,.11))
 	# A recessed runner leads from the entrance to the counter.
 	for s in [-1.,1.]:
@@ -291,7 +298,7 @@ func _city(st: Station):
 	city.transit = Transit.new()
 	city.transit.build(self,city.canyon)
 	market.terrace_doors(self,city.terrace)
-	Garden.new().build(self,city.terrace,st.detail)
+	Garden.new().build(self,city.terrace,st.detail,city.M["grass"])
 	# Four hanging gardens a side run along the high wall in one sweep each, with their light under the lip.
 	var ledge := Mats.std(Color(.40,.35,.29),.85,.0)
 	const Shell := preload("res://scripts/relay_exterior.gd")

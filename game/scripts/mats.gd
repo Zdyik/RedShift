@@ -12,26 +12,35 @@ static func shader(path: String) -> Shader:
 # generated props. Albedo for the domestic set is bound by RelayFinish.
 const SCANS := {
 	"traffic_trim":["fabric_leather_01"],
+	"traffic_body":["metal_plate_02"],
+	"relay_matte":["rusty_metal_sheet"],
+	"relay_facade":["rusty_metal_sheet"],
+	"relay_city":["concrete"],
+	"relay_home":["concrete"],
+	"relay_habitat":["concrete_floor"],
+	"relay_banner":["rough_linen"],
 	"bank_stone":["concrete_floor"],
-	"relay_prop":["metal_plate_02"],
+	"relay_prop":["metal_plate_02","wood_table_001","rough_linen","fabric_leather_01"],
+	"relay_joinery":["wood_table_001","wool_boucle","white_plaster_02","marble_01"],
 	"relay_fleet":["metal_plate_02"],
-	"cargo_finish":["metal_plate_02"],
+	"cargo_finish":["metal_plate_02","rough_linen"],
 	"kestrel_finish":["metal_plate_02"],
 	"ship":["metal_plate_02"],
 	"relay_shell":["metal_plate_02"],
 	"hull":["metal_plate_02"],
 	"relay_deck":["metal_plate_02"],
 	"floor":["metal_plate"],
-	"interior":["wool_boucle"],
+	"interior":["wool_boucle","fabric_leather_01","metal_plate_02"],
 	"relay_bark":["bark_willow"],
 	"relay_meadow":["sparse_grass"],
 	"relay_concourse":["concrete_floor"],
 	"relay_paving":["concrete_floor"],
 	"relay_plaza":["concrete_floor"],
+	"relay_cycleway":["asphalt_01","concrete_floor"],
 	"relay_floor":["asphalt_01"],
-	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles"],
+	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles","rough_linen"],
 	"relay_rainscreen":["red_brick_03","sandstone_blocks_05"]}
-const DIFFUSE := ["white_plaster_02","marble_01","herringbone_parquet","fabric_leather_01","metal_plate_02","metal_plate","asphalt_01","sparse_grass","concrete_floor"]
+const DIFFUSE := ["white_plaster_02","marble_01","herringbone_parquet","fabric_leather_01","metal_plate_02","metal_plate","asphalt_01","sparse_grass","concrete_floor","rusty_metal_sheet","rough_linen","concrete"]
 
 static func _scan(id:String,channel:String)->Texture2D:
 	var path:="res://assets/surfaces/%s_%s_1k.jpg"%[id,channel]
@@ -46,6 +55,14 @@ static func sm(name: String, params := {}) -> ShaderMaterial:
 			m.set_shader_parameter(id+"_n",_scan(id,"nor_gl"))
 			m.set_shader_parameter(id+"_r",_scan(id,"rough"))
 			if id in DIFFUSE:m.set_shader_parameter(id+"_d",_scan(id,"diff"))
+	if name in ["cargo_finish","relay_prop","relay_clad"]:
+		m.set_shader_parameter("print_sheet",preload("res://assets/ui/prop_print.png"))
+	if name=="relay_prop":
+		m.set_shader_parameter("panel_faces",preload("res://assets/ui/panel_faces.png"))
+	if name=="relay_prop" or name=="relay_joinery":
+		m.set_shader_parameter("wood_table_001_d",preload("res://assets/botanical/wood_table_001_diff_1k.jpg"))
+	if name=="relay_joinery":
+		m.set_shader_parameter("wool_boucle_d",preload("res://assets/botanical/wool_boucle_diff_1k.jpg"))
 	for k in params: m.set_shader_parameter(k, params[k])
 	return m
 

@@ -51,12 +51,13 @@ func build(ring:RingCity):
 		preload("res://scripts/relay_landscapes.gd").build(deck,host,host.get_node("Street"))
 
 func sun(deck:int)->Color:
-	if deck<4:return Color(1.,.8,.56)
+	if deck==3:return Color(1.,.84,.644)
+	if deck<3:return Color(1.,.8,.56)
 	return [Color(.85,.95,1.),Color(1.,.76,.53),Color(.63,.78,1.)][deck-4]
 
 func energy(deck:int)->float:
 	if deck<3:return 1.18
-	return [2.1,1.83,1.9,1.16][deck-3]
+	return [2.38,1.83,1.9,1.16][deck-3]
 
 func view(deck:int):
 	if deck==visible_deck:return

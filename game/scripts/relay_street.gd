@@ -5,6 +5,8 @@ const Cargo=preload("res://scripts/cargo_list.gd")
 ## ring_city.gd, which also hands over where the furniture goes. Swept with the tools of relay_exterior.gd.
 const Exterior = preload("res://scripts/relay_exterior.gd")
 const District = preload("res://scripts/relay_district.gd")
+const Forge = preload("res://scripts/relay_forge.gd")
+const Fittings = preload("res://scripts/relay_platform_kit.gd")
 const TF := RingCity.TF
 const SPAN := deg_to_rad(39.75)
 const SEGS := 106
@@ -13,6 +15,10 @@ var host: Node3D
 var globe: Node3D
 var whale: Node3D
 var rain: Node3D
+var rain_skins: Array[ShaderMaterial] = []
+var roof_map: Image
+const TEXELS := 4
+const MARKET_AREA := Rect2i(0,0,256*TEXELS,128*TEXELS)
 
 func build(city: RingCity, canyon: Node3D, spots: Dictionary):
 	host = Node3D.new()
@@ -25,14 +31,37 @@ func build(city: RingCity, canyon: Node3D, spots: Dictionary):
 	_vault()
 	_rail()
 	_bridges(spots.bridges)
+	roof_map = Image.create(MARKET_AREA.size.x,MARKET_AREA.size.y,false,Image.FORMAT_RG8)
+	roof_map.fill(Color.BLACK)
 	_canopies()
 	_furniture(spots)
 	_holograms()
 	_neon()
 	_strung()
+	_market_lights()
+	_catch_basin()
 	_vents()
 	_whale()
-	_rain()
+	_rain(city)
+	if city.st.detail>.8:
+		_rain_air()
+
+func _rain_air():
+	# Low spray over the two exposed tram approaches. Follow the ring so
+	# neither the shop interiors nor the camera inside the lift pick it up.
+	var spray:=FogMaterial.new()
+	spray.density=.0023
+	spray.albedo=Color("82a7cf")
+	spray.emission=Color("31446a")
+	spray.edge_fade=.49
+	spray.height_falloff=.016
+	for i in range(-3,4):
+		var column:=FogVolume.new()
+		column.name="StreetRainAir"
+		column.size=Vector3(92.,32.,56.)
+		column.transform=District.street(76.*i,409.,0.,13.)
+		column.material=spray
+		host.add_child(column)
 
 func _mi(mesh: Mesh, mat: Material, title: String, parent: Node3D = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -190,6 +219,15 @@ func _canopies():
 				posts.append(f*Transform3D(Basis.IDENTITY,Vector3(x-9.2,0,s*60.3)))
 				if j==0 and k==1 and s<0.: continue        # the tea house has its own roof
 				leaves.append(f*Transform3D(Basis(Vector3.RIGHT,s*.10),Vector3(x,0,s*58.)))
+				if abs(j)<=1:
+					# Project the sections of the actual tilted wing, including
+					# the shift along z caused by its pitch about the deck.
+					for n in range(1,path.size()):
+						var half_width := (wide[n-1]+wide[n])*.5*cos(.10)
+						var h := (path[n-1].y+path[n].y)*.5
+						var z:float = s*(58.+h*sin(.10))
+						var base := j*District.FACET+x
+						_shelter(base+path[n-1].x,base+path[n].x,z-half_width,z+half_width,h+.12)
 	_many(Exterior.blade(path,face,wide,thick,18),Mats.sm("relay_arc",{"scales":9.,"comets":1.,"speed":.25,"drive":.45}),leaves,"Canopies")
 	var up := Exterior.curve([Vector3(0,-.05,0),Vector3(0,1.6,0),Vector3(0,4.2,0),Vector3(0,6.1,0)],16)
 	face.clear()
@@ -233,6 +271,65 @@ static func halo(r: float) -> ArrayMesh:
 static func glow_mat(tint: Color, power := .5) -> ShaderMaterial:
 	return Mats.sm("relay_beam",{"form":5,"tint":tint,"power":power})
 
+# Threaded mounting collar, access catches, radial fins and a wash light.
+# The original light discs stay visible as the finer cladding is culled.
+static func _street_base(radius:float,y:float,display:bool)->Mesh:
+	var f:=Forge.new()
+	var top:=Vector3.UP*y
+	var tint:=Color("ff9455") if display else Color("6ce1e6")
+	f.paint(Fittings.FRAME,.47,.32)
+	f.rod(Vector3.ZERO,Vector3.UP*(.12 if display else .54),radius*.6,radius*.51,32)
+	f.paint(Fittings.COPPER,.34,.7)
+	f.ring(Vector3.UP*.125,Vector3.UP,radius*.595,.029,32,5)
+	f.ring(top-Vector3.UP*.083,Vector3.UP,radius,.018,40,5)
+	f.paint(Fittings.STEEL,.39,.51)
+	f.ring(top-Vector3.UP*.012,Vector3.UP,radius*.985,.026,40,5)
+	for j in 16:
+		var turn:=Basis(Vector3.UP,j*TAU/16.)
+		var p:=top+turn*Vector3(0,-.164,radius*1.002)
+		f.paint(Fittings.FRAME,.48,.17)
+		f.bevel(p,Vector3(radius*.303,.12,.039),turn,.006)
+		f.paint(Fittings.ALLOY,.36,.56)
+		f.box(p+turn*Vector3(0,.034,.021),Vector3(radius*.29,.009,.008),turn)
+		f.paint(tint,.32,.09,.84)
+		for k in 3:
+			f.panel(p+turn*Vector3((k-1)*radius*.085,-.006,.021),Vector2(radius*.065,.022),turn)
+		if j%2==0:
+			f.paint(Fittings.COPPER,.36,.64)
+			var heel:=turn.z*radius*.55+Vector3.UP*.129
+			f.rod(heel,heel+Vector3.UP*.048,.052,.041,8)
+	if display:
+		# Raise the centre pad to the actual height of the purchase slots.
+		f.paint(Fittings.FRAME,.49,.14)
+		f.rod(Vector3.UP*.91,Vector3.UP*1.024,1.362,1.321,36)
+		f.paint(Fittings.STEEL,.38,.55)
+		f.ring(Vector3.UP*1.019,Vector3.UP,1.321,.009,36,5)
+		for k in 6:
+			var p:=Basis(Vector3.UP,k*TAU/6.)*Vector3(0,1.024,1.036)
+			f.paint(Fittings.STEEL,.37,.57)
+			f.rod(p,p+Vector3.UP*.056,.169,.146,18)
+			f.paint(tint,.31,.14,1.18)
+			f.ring(p+Vector3.UP*.047,Vector3.UP,.155,.008,18,4)
+		for s:float in [-1.,1.]:
+			var post:=Vector3(radius*.845*s,1.015,0)
+			f.paint(Fittings.STEEL,.34,.62)
+			f.rod(post,post+Vector3.UP*2.071,.051,.033,10)
+			f.paint(Fittings.COPPER,.31,.69)
+			f.rod(post,post+Vector3.UP*.19,.084,.068,10)
+			f.rod(post+Vector3.UP*1.942,post+Vector3.UP*2.104,.063,.087,10)
+	else:
+		# Irrigation deck and segmented collar around the lumen-tree trunk.
+		f.paint(Fittings.FRAME,.69,.05)
+		f.rod(top-Vector3.UP*.11,top-Vector3.UP*.076,2.29,-1.,36)
+		for j in 36:
+			var turn:=Basis(Vector3.UP,j*TAU/36.)
+			f.paint(Fittings.STEEL,.48,.51)
+			f.box(top+turn*Vector3(0,-.066,1.459),Vector3(.06,.022,1.533),turn)
+		f.paint(Fittings.COPPER,.34,.64)
+		for r in [.63,2.183]:
+			f.ring(top-Vector3.UP*.055,Vector3.UP,r,.025,40,6)
+	return f.mesh()
+
 func _furniture(spots: Dictionary):
 	var pearl := Mats.std(Color(.44,.49,.57),.3,.25)
 	pearl.clearcoat_enabled = true
@@ -240,6 +337,7 @@ func _furniture(spots: Dictionary):
 	var lift := func(at: Array, y: float) -> Array: return at.map(func(f): return f*Transform3D(Basis.IDENTITY,Vector3(0,y,0)))
 	# Planters and lumen trees.
 	_many(dish(2.5,1.),pearl,lift.call(spots.planters,.42),"Planters")
+	Forge.many(host,"Irrigation",_street_base(2.5,1.42,false),District.art_mat([]),spots.planters,[],76.,false,0.,190.)
 	_many(halo(2.),glow_mat(Color(.1,.75,.9),.5),lift.call(spots.planters,.03),"PlanterGlow")
 	var stems := []
 	var shells := [[],[]]
@@ -269,38 +367,41 @@ func _furniture(spots: Dictionary):
 	ball.rings = 12
 	_many(ball,Mats.sm("relay_bloom",{}),shells[0],"LeavesTeal")
 	_many(ball,Mats.sm("relay_bloom",{"inner":Color(.09,.02,.13),"tip":Color(.85,.30,1.)}),shells[1],"LeavesViolet")
-	# Stands: a dish for a counter, a disc of light for a roof. What is for sale floats between them.
+	# Stands retain the lens, cell and tonic purchase positions on the
+	# centre pad. Six sealed samples sit on the surrounding plinths.
 	_many(dish(1.75,1.02,.32),pearl,spots.stands,"Stands")
 	_many(halo(1.7),glow_mat(Color(1.,.5,.2),.55),lift.call(spots.stands,.04),"StandGlow")
 	var roof := Geo.lathe(PackedVector2Array([Vector2(.02,0),Vector2(1.5,.02),Vector2(2.1,.12),Vector2(2.16,.2),Vector2(1.7,.34),Vector2(.02,.5)]),40)
 	_many(roof,pearl,lift.call(spots.stands,3.05),"StandRoofs")
 	_many(Geo.torus(1.42,.035,40,8),Mats.std(Color(.9,.6,.3),.3,0.,Color(1.,.68,.38),2.6),lift.call(spots.stands,3.03),"StandLamps")
-	var wares := [[],[]]
-	for n in spots.stands.size():
-		for k in 6:
-			var a: float = TAU*k/6.+n
-			var s := .15+.06*sin(n*5.+k*3.)
-			wares[(n+k)%2].append((spots.stands[n] as Transform3D)*Transform3D(Basis.from_scale(Vector3(s,s*(1.4 if k%3==0 else .9),s)),Vector3(cos(a)*1.05,1.32,sin(a)*1.05)))
-	_many(ball,Mats.sm("relay_brew",{"tint":Color(1.,.38,.10),"bob":.05}),wares[0],"WaresAmber")
-	_many(ball,Mats.sm("relay_brew",{"tint":Color(.12,.85,.62),"bob":.05}),wares[1],"WaresGreen")
+	var wares:={Cargo.CITRUS:[],Cargo.BREW:[],Cargo.WATER:[]}
+	Forge.many(host,"StandHardware",_street_base(1.75,1.02,true),District.art_mat([[Vector3(0,2.71,0),4.1,Color("ffcca6"),1.32]]),spots.stands,[],82.,false,0.,190.)
 	for spot in spots.stands:
 		Cargo.stand(host,spot,[[Cargo.CELL,Vector3(-.33,1.025,0.)],[Cargo.LENS,Vector3(.33,1.025,0.)],[Cargo.TONIC,Vector3(0.,1.025,.53)]],Vector3(0,1.42,0))
-	# Seats: a slab afloat over a strip of light.
-	path.clear()
-	face.clear()
-	wide.clear()
-	thick.clear()
-	for i in 13:
-		var t := i/12.
-		path.append(Vector3(lerpf(-1.7,1.7,t),.52-.05*sin(PI*t),0))
-		face.append(Vector3.DOWN)
-		var body := pow(sin(PI*clampf(t,.02,.98)),.3)
-		wide.append(.05+.34*body)
-		thick.append(.02+.055*body)
-	_many(Exterior.blade(path,face,wide,thick,14),Mats.sm("relay_arc",{"scales":3.,"comets":1.,"speed":.4,"drive":.5}),spots.seats,"Seats")
+		for k in 6:
+			var rot:=Basis(Vector3.UP,k*TAU/6.)
+			var id:int=[Cargo.CITRUS,Cargo.BREW,Cargo.WATER][k%3]
+			wares[id].append(spot*Transform3D(rot,rot*Vector3(0,1.08,1.036)))
+	var catalogue:=preload("res://scripts/cargo_models.gd").new()
+	var finish:=Mats.sm("cargo_finish")
+	for id:int in wares:
+		Forge.many(host,"Sample"+str(id),catalogue.get_mesh(id),finish,wares[id],[],54.,false,0.,70.)
+	var bench:=Forge.new()
+	Fittings.bench(bench,Vector3.ZERO,3.4,.731,.526)
+	bench.paint(Color("a8e6ff"),.38,.08,.97)
+	bench.box(Vector3(0,.416,0),Vector3(3.09,.016,.528))
+	Forge.many(host,"Seats",bench.mesh(),District.art_mat([]),spots.seats,[],121.,false,0.,185.)
 	# Street light: rings that hang in the air. Under each, the pool it throws.
 	_many(Geo.torus(.85,.045,48,8),Mats.std(Color(.7,.8,.9),.3,0.,Color(1.,.86,.70),3.),lift.call(spots.lamps,6.),"LampRings")
 	_many(Geo.torus(1.02,.09,48,8),pearl,lift.call(spots.lamps,6.04),"LampHousings")
+	var lamp:=Forge.new()
+	for k in 12:
+		var b:=Basis(Vector3.UP,TAU*k/12.)
+		lamp.paint(Fittings.FRAME,.43,.36)
+		lamp.box(b*Vector3(0,5.998,1.003),Vector3(.117,.137,.291),b)
+		lamp.paint(Fittings.COPPER,.33,.62)
+		lamp.rod(b*Vector3(0,5.929,1.021),b*Vector3(0,5.909,1.021),.038,.03,8)
+	Forge.many(host,"LampSplices",lamp.mesh(),District.art_mat([]),spots.lamps,[],61.,false,0.,145.)
 	_many(halo(2.6),glow_mat(Color(1.,.78,.55),.16),lift.call(spots.lamps,.03),"LampPools")
 
 func _holograms():
@@ -455,6 +556,142 @@ func _strung():
 		var tint: Color = [Color(1.,.16,.50),Color(.12,.74,1.),Color(1.,.62,.16)][i]
 		_many(ball,Mats.sm("relay_brew",{"tint":tint,"power":1.5}),lamps[i],"StreetLamps%d" % i)
 
+func _market_lights():
+	# The only anchors are the weather drum and the vending bank. Nothing
+	# stands on the walk to the tram. Lamps and their images share centres.
+	var f := Forge.new()
+	f.at = District.street(0.,0.)
+	var left := Vector3(-9.5,7.45,381.)
+	var right := Vector3(9.02,7.16,379.5)
+	var images := []
+	for p in [left,right]:
+		f.paint(District.STEEL,.34,.65)
+		f.rod(Vector3(p.x,4.1 if p.x<0. else 2.1,p.z),p+Vector3.UP*.16,.079,.049,10)
+		f.paint(Color(.67,.33,.13),.35,.66)
+		f.rod(p-Vector3.UP*.23,p+Vector3.UP*.06,.104,.104,10)
+		f.paint(District.WARM,.4,0.,2.2)
+		f.ball(p+Vector3.UP*.15,Vector3.ONE*.092,10,5)
+	var last := left
+	for i in range(1,33):
+		var t := i/32.
+		var p := left.lerp(right,t)-Vector3.UP*(4.*.83*t*(1.-t))
+		f.paint(Color(.19,.16,.14),.54,.24)
+		f.rod(last,p,.022,.022,6,false)
+		last = p
+		if i not in [3,5,9,12,15,19,21,25,28,30]: continue
+		var warm := i in [5,12,21,28]
+		var radius := .258 if warm else .332
+		var centre := p-Vector3.UP*(.5+radius*1.2)
+		f.rod(centre+Vector3.UP*radius,p,.015,.015,6,false)
+		# A translucent shade is brightest around the filament. Bake the
+		# falloff into its folded paper so it needs no per-lantern light.
+		var paper := Color(1.,.72,.38) if warm else Color(1.,.34,.105)
+		for j in 12:
+			var a := (j-6.)*.196
+			var b := a+.196
+			var hot := pow(cos(a+.098),3.)
+			f.paint(paper.lerp(Color(.72,.16,.053),.47*(1.-hot)),.68,0.,.63+1.7*hot)
+			f.turned(centre,[Vector2(cos(a),sin(a)*1.15)*radius,Vector2(cos(a+.098)*1.02,sin(a+.098)*1.15)*radius,Vector2(cos(b),sin(b)*1.15)*radius],16)
+		f.paint(Color(.34,.12,.055),.46,.35)
+		for s in [-1.,1.]:
+			f.ring(centre+Vector3.UP*(radius*.64*s),Vector3.UP,.832*radius,.012,16,4)
+			var cap:Vector3 = centre+Vector3.UP*(radius*1.065*s)
+			f.rod(cap-Vector3.UP*.027,cap+Vector3.UP*.027,radius*.50,radius*.50,12)
+		var tail := centre-Vector3.UP*(radius*1.12)
+		f.rod(tail,tail-Vector3.UP*.16,.014,.014,6)
+		f.paint(Color(.72,.175,.085),.67)
+		f.rod(tail-Vector3.UP*.14,tail-Vector3.UP*.34,.026,.052,8)
+		images.append([rad_to_deg(centre.x/TF),centre.y,centre.z,Vector2(radius*4.6,4.65),.08,1 if warm else 0])
+	f.place(host,"MarketLights",District.art_mat([]),85.)
+	var mat := Mats.sm("relay_mirror",{"bulb":true,"energy":3.9})
+	_mi(_quads(images,Vector2(2,1),true),mat,"MarketReflections").visibility_range_end = 85.
+	# The brightest boxes make a short broken reflection, aligned to the
+	# real face of each bay. Reuse the two-colour lantern shader and atlas.
+	var row_glow:=[]
+	for bay in District.night_bays():
+		var dx:=sin(float(bay[2]))
+		var dz:=cos(float(bay[2]))
+		var distance:=1.48 if bay[5] else .32
+		row_glow.append([rad_to_deg((bay[0]+dx*distance)/TF),2.11,bay[1]+dz*distance,Vector2(bay[3]*1.44,3.73),bay[2],0 if bay[4]==0 else 1])
+	_mi(_quads(row_glow,Vector2(2,1),true),Mats.sm("relay_mirror",{"bulb":true,"energy":1.46}),"NightWindowReflections").visibility_range_end=139.
+
+func _catch_basin():
+	# Flush service cover where the short cross-drain meets the path.
+	# Its address also masks the water in relay_pools.gdshaderinc.
+	var f := Forge.new()
+	var origin:=District.street(.035,375.42)
+	# Cast insert is 1.305 m across. Preserve the width of the channel.
+	f.at = origin.scaled_local(Vector3.ONE*.75)
+	f.paint(Color(.075,.084,.089),.81,.14)
+	f.rod(Vector3(0,-.01,0),Vector3(0,.004,0),.87,.87,48)
+	f.paint(Color(.39,.39,.365),.54,.76)
+	f.turned(Vector3.ZERO,[Vector2(.846,.003),Vector2(.83,.014),Vector2(.658,.014),Vector2(.64,.006)],48)
+	f.paint(Color(.235,.27,.285),.48,.77)
+	f.turned(Vector3.ZERO,[Vector2(.627,.005),Vector2(.612,.013),Vector2(.508,.013),Vector2(.493,.006)],48)
+	f.paint(Color(.56,.535,.49),.31,.88)
+	f.ring(Vector3(0,.011,0),Vector3.UP,.798,.008,48,5)
+	f.ring(Vector3(0,.012,0),Vector3.UP,.606,.007,48,5)
+	for i in 16:
+		var t := Basis(Vector3.UP,i*TAU/16.)
+		var p := t.z*.718
+		# Paired lifting sockets interrupt the knurled bearing ring.
+		if i==4 or i==12:
+			f.paint(Color(.145,.14,.13),.65,.37)
+			f.bevel(p+Vector3.UP*.014,Vector3(.152,.014,.073),t)
+			f.paint(Color(.57,.56,.535),.27,.86)
+			f.box(p+Vector3.UP*.026,Vector3(.026,.015,.08),t)
+			continue
+		f.paint(District.DARK,.61,.49)
+		f.rod(p+Vector3.UP*.013,p+Vector3.UP*.016,.045,.045,10)
+		f.paint(Color(.56,.53,.49) if i%5 else Color(.41,.269,.173),.39,.79 if i%5 else .25)
+		f.rod(p+Vector3.UP*.015,p+Vector3.UP*.023,.026,.026,6)
+		f.paint(Color(.405,.43,.414),.48,.65)
+		for j in 3:
+			var angle:=Basis(Vector3.UP,(j-1)*.11)
+			var cl:=t*angle
+			f.box(cl*Vector3(0,.014,.55),Vector3(.021,.014,.072),cl*Basis(Vector3.UP,.54))
+	for i in range(-5,6):
+		var x := i*.088
+		var width := 2.*sqrt(.249-x*x)
+		f.paint(Color(.36,.385,.38),.47,.61)
+		f.bevel(Vector3(x,.009,0),Vector3(.045,.017,width),Basis.IDENTITY,.005)
+	f.paint(Color(.27,.30,.32),.4,.56)
+	f.bevel(Vector3(0,.016,0),Vector3(1.014,.014,.094),Basis.IDENTITY,.005)
+	f.at=origin
+	for side in [-1.,1.]:
+		f.paint(Color(.32,.36,.35),.4,.65)
+		f.box(Vector3(side*.129,.005,3.838),Vector3(.044,.014,6.424))
+		for j in 4:
+			var z := 1.55+j*1.56
+			f.bevel(Vector3(side*.135,.011,z),Vector3(.082,.019,.19))
+	var ferrule:=Mats.sm("relay_ironwork",{
+		"metal_scan":load("res://assets/surfaces/metal_plate_02_diff_1k.jpg"),
+		"metal_slope":load("res://assets/surfaces/metal_plate_02_nor_gl_1k.jpg")})
+	f.place(host,"CatchBasin",ferrule,65.)
+	# Retrofitted steel flanges sit flush with the existing plinth. Only
+	# the shallow foot and fixings project beyond the weather drum.
+	var shoe:=Forge.new()
+	shoe.paint(Color(.099,.104,.101),.81,.08)
+	shoe.rod(Vector3.DOWN*.01,Vector3.UP*.013,1.073,1.069,48)
+	shoe.paint(Color(.316,.33,.317),.54,.73)
+	shoe.turned(Vector3.ZERO,[Vector2(1.06,.011),Vector2(1.054,.027),Vector2(1.039,.033),Vector2(.974,.033),Vector2(.959,.046),Vector2(.939,.052)],48)
+	shoe.paint(Color(.55,.54,.51),.31,.86)
+	shoe.ring(Vector3.UP*.046,Vector3.UP,.957,.008,48,5)
+	for i in 12:
+		var arm:=Basis(Vector3.UP,i*TAU/12.)
+		var bolt:=arm.z*1.007
+		shoe.paint(Color(.146,.151,.141),.59,.32)
+		shoe.rod(bolt+Vector3.UP*.032,bolt+Vector3.UP*.039,.034,.034,10)
+		shoe.paint(Color(.455,.443,.423),.36,.76)
+		shoe.rod(bolt+Vector3.UP*.038,bolt+Vector3.UP*.057,.023,.022,6)
+		if i%2==0:
+			shoe.paint(Color(.29,.28,.256),.52,.7)
+			shoe.rod(arm.z*.935+Vector3.UP*.108,bolt+Vector3.UP*.033,.022,.016,6)
+	var seats:=[]
+	for point in District.COLUMN_SPOTS:
+		seats.append(District.street(point[0],point[1],point[2]))
+	Forge.many(host,"WeatherFeet",shoe.mesh(),ferrule,seats,[],46.)
+
 func _vents():
 	# Steam from the floor, lit by whichever sign is nearest.
 	var soft := Gradient.new()
@@ -478,14 +715,15 @@ func _vents():
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.7,1.7)
 	quad.material = skin
+	var vents:=[]
 	var n := 0
-	for spot in [[-.95,346.],[-.62,415.],[.42,352.],[.9,398.],[1.6,351.],[-1.8,349.],[-2.6,408.],[2.7,412.],[-.25,508.],[1.2,511.],[-3.6,352.],[3.9,349.]]:
+	for spot in [[-.95,346.],[-.62,415.],[.42,352.],[.9,398.],[1.6,351.],[-1.8,349.],[-2.6,408.],[2.7,412.],[-.25,508.],[1.2,511.],[-3.6,352.],[3.9,349.],[-.173,382.4]]:
 		var p := GPUParticles3D.new()
 		p.amount = 16
 		p.lifetime = 4.2
 		p.preprocess = 4.
 		p.visibility_aabb = AABB(Vector3(-4,-1,-4),Vector3(8,11,8))
-		var tint: Color = [Color(1.,.35,.66),Color(.36,.74,1.),Color(1.,.62,.40)][n%3]
+		var tint: Color = Color(1.,.64,.35) if spot[1]==382.4 else [Color(1.,.35,.66),Color(.36,.74,1.),Color(1.,.62,.40)][n%3]
 		var fade := Gradient.new()
 		fade.offsets = PackedFloat32Array([0.,.18,1.])
 		fade.colors = PackedColorArray([Color(tint*.55,0.),Color(tint*.55,.20),Color(tint*.25,0.)])
@@ -509,8 +747,26 @@ func _vents():
 		p.process_material = motion
 		p.draw_pass_1 = quad
 		p.transform = RingCity.Tf(spot[0],TF-RingCity.PAVING-.05,spot[1])
+		# Project each emitter onto the walkable paving facet, rather
+		# than following the ring's smooth curve through the pavement.
+		vents.append(District.street(deg_to_rad(float(spot[0]))*TF,spot[1]))
 		host.add_child(p)
 		n += 1
+	var grill:=Forge.new()
+	grill.paint(Fittings.FRAME,.58,.24)
+	grill.bevel(Vector3(0,.006,0),Vector3(1.816,.023,.648),Basis.IDENTITY,.004)
+	for side:float in [-1.,1.]:
+		grill.paint(Fittings.ALLOY,.39,.66)
+		grill.box(Vector3(0,.021,side*.303),Vector3(1.823,.017,.039))
+		grill.box(Vector3(.861*side,.021,0),Vector3(.076,.017,.57))
+		for i in 3:
+			var pin:=Vector3(.861*side,.029,(i-1)*.242)
+			grill.paint(Fittings.COPPER,.34,.65)
+			grill.rod(pin,pin+Vector3.UP*.008,.023,-1.,6)
+	for j in 23:
+		grill.paint(Fittings.STEEL,.44,.67)
+		grill.box(Vector3((j-11)*.072,.019,0),Vector3(.034,.025,.559),Basis(Vector3.BACK,.176))
+	Forge.many(host,"VapourGrilles",grill.mesh(),District.art_mat([]),vents,[],63.,false,0.,180.)
 
 func _whale():
 	# Nose toward +x. Body, flukes, fins and dorsal in one mesh; the swimming is in relay_whale.gdshader.
@@ -565,7 +821,53 @@ func _fin(points: Array, half: Array, thickness: Array, out := Vector3.UP) -> Ar
 		thick.append(lerpf(thickness[k],thickness[k+1],u-k))
 	return Exterior.blade(path,face,wide,thick,14)
 
-func _rain():
+# Rasterise the fixed roofs once. Red is the roof height in 20 m units,
+# green the coverage, so filtering across a drip edge preserves height.
+func _shelter(x0:float,x1:float,z0:float,z1:float,h:float):
+	var lo:=Vector2i(roundi(x0*TEXELS),roundi(z0*TEXELS))
+	var hi:=Vector2i(roundi(x1*TEXELS),roundi(z1*TEXELS))
+	var region:=Rect2i(lo+MARKET_AREA.size/2,hi-lo).intersection(MARKET_AREA)
+	if region.has_area():roof_map.fill_rect(region,Color(h/20.,1.,0.))
+
+func _curved_roof(x:float,z:float,r:Vector2,exponent:float,h:float,rise:float):
+	for i in range(roundi((x-r.x)*TEXELS),roundi((x+r.x)*TEXELS)):
+		var u:=absf((i+.5)/TEXELS-x)/r.x
+		var k:=pow(maxf(0.,1.-pow(u,exponent)),1./exponent)
+		_shelter(float(i)/TEXELS,float(i+1)/TEXELS,z-k*r.y,z+k*r.y,h+rise*k)
+
+func _rain(city:RingCity):
+	_curved_roof(District.TEA_SITE.x,District.TEA_SITE.z-430.25,District.TEA_EAVE,2.9,4.02,.44)
+	for p in District.COLUMN_SPOTS:
+		if absf(p[0])<126.:
+			_curved_roof(p[0],p[1]-430.,Vector2.ONE*District.COLUMN_EAVE,2.,3.50,.48)
+	for kind in District.PLAN:
+		if kind=="stalls":continue
+		for entry in District.PLAN[kind]:
+			if absf(entry[0])>120.:continue
+			var w:float=District.SIZE[kind].x*.5-.26
+			var z:float=entry[1]-430.
+			_shelter(entry[0]-w,entry[0]+w,z-District.awning_depth(kind),z+.15,3.51)
+			_shelter(entry[0]-w,entry[0]+w,z,z+District.SIZE[kind].y,3.8)
+	for bay in District.night_bays():
+		if not bay[5]:continue
+		var edge:float=bay[0]+signf(bay[2])*1.72
+		var z:float=bay[1]-430.
+		_shelter(minf(edge,bay[0]),maxf(edge,bay[0]),z-bay[3]*.5,z+bay[3]*.5,3.53)
+	for stall in District.PLAN["stalls"]:
+		if absf(stall[0])<100.:
+			_shelter(stall[0]-9.14,stall[0]+9.14,stall[1]-430.53,stall[1]-427.36,5.36)
+	# The station deck is solid. Keep the openings between track beams.
+	for side:float in [-1.,1.]:
+		_shelter(-128.,128.,side*3.5-.95,side*3.5+.95,11.55)
+		_shelter(6.,82.,side*7.32-2.2,side*7.32+2.2,12.75)
+	roof_map.generate_mipmaps()
+	var cover:=ImageTexture.create_from_image(roof_map)
+	roof_map=null
+	city.M["deckway"].set_shader_parameter("street_canopy",cover)
+	var mirror:=Mats.shader("res://shaders/relay_mirror.gdshader")
+	for child in host.get_children():
+		if child is MeshInstance3D and child.material_override is ShaderMaterial and child.material_override.shader==mirror:
+			child.material_override.set_shader_parameter("street_canopy",cover)
 	rain = Node3D.new()
 	rain.name = "ScrubRain"
 	host.add_child(rain)
@@ -582,12 +884,16 @@ func _rain():
 				nor.append(Vector3(cos(a),0,sin(a)))
 				uv.append(Vector2(i/48.*TAU*shell[0],y))
 				uv2.append(Vector2(1,j))
-		_mi(Exterior._surface(pos,nor,uv,uv2,49,2),Mats.sm("relay_rain",{"width":shell[1],"gap":shell[2],"power":shell[3]}),"Rain%d" % int(shell[0]),rain)
+		var skin:=Mats.sm("relay_rain",{"width":shell[1],"gap":shell[2],"power":shell[3],"street_canopy":cover})
+		rain_skins.append(skin)
+		_mi(Exterior._surface(pos,nor,uv,uv2,49,2),skin,"Rain%d" % int(shell[0]),rain)
 
 ## The rain keeps pace with the eye. ring_city.gd calls this while the street is in view.
 func tick(eye: Vector3):
 	var phi := atan2(eye.x,Station.AY-eye.y)
 	rain.transform = Transform3D(Station.ring_basis(phi),eye)
+	var polar:=Vector3(phi,Vector2(eye.x,Station.AY-eye.y).length(),eye.z-430.)
+	for skin in rain_skins:skin.set_shader_parameter("eye_polar",polar)
 
 static func cone_mesh(r0: float, r1: float, h: float) -> ArrayMesh:
 	# Open cone about +y. UV.x round, UV.y 1 at the foot and 0 at the top.

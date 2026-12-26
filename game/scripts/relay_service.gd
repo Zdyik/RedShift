@@ -4,6 +4,7 @@ extends RefCounted
 ## and open space. Station-local positions. Everything stands clear of the flight path and the camera moves in
 ## chapters/ch01_shots.gd: nothing taller than a cart between x -120 and x 118 except at the pads' far edges.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Hardware=preload("res://scripts/dock_hardware.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const Fleet = preload("res://scripts/relay_fleet.gd")
@@ -92,7 +93,14 @@ func _gantry():
 		Kit.box_part(solid,(a+b)*.5-slope.y*.11,Vector3(1.78,.22,a.distance_to(b)+.08),slope)
 		f.paint(Color(.30,.32,.34),.55,.4)
 		for i in 22:
-			f.box(a.lerp(b,(i+.5)/22.)-Vector3.UP*.025,Vector3(1.78,.06,.41))
+			var tread:=a.lerp(b,(i+.5)/22.)-Vector3.UP*.025
+			f.box(tread,Vector3(1.78,.06,.41))
+			f.paint(SAFETY,.51,.18)
+			f.box(tread+Vector3(0,.031,-.17 if k==0 else .17),Vector3(1.74,.005,.043))
+			f.paint(Color(.30,.32,.34),.55,.4)
+		for side in [-.84,.84]:
+			var off:=Vector3(side,-.169,0)
+			f.box((a+b)*.5+off,Vector3(.09,.25,a.distance_to(b)),slope)
 		f.paint(SAFETY,.55,.3)
 		for s in [-.89,.89]:_guard(f,solid,a+Vector3.RIGHT*s,b+Vector3.RIGHT*s)
 	for z in [-26.,0.,26.]:
@@ -107,9 +115,16 @@ func _gantry():
 		f.box(Vector3(x,.05,0),Vector3(.5,.12,76))
 		for z in [-26.,0.,26.]:
 			f.paint(SAFETY,.55,.3)
-			f.box(Vector3(x,.75,z),Vector3(1.8,.8,3.2))
+			f.bevel(Vector3(x,.75,z),Vector3(1.8,.8,3.2),Basis.IDENTITY,.092)
 			f.paint(DARK,.4,.6)
-			for w in [-1.,1.]: f.rod(Vector3(x-.4,.36,z+w),Vector3(x+.4,.36,z+w),.34,.34,14)
+			for w in [-1.,1.]:
+				f.rod(Vector3(x-.4,.36,z+w),Vector3(x+.4,.36,z+w),.34,.34,14)
+				for s in [-1.,1.]:
+					var boss:=Vector3(x+s*.89,.719,z+w)
+					f.paint(STEEL,.3,.66)
+					f.rod(boss,boss+Vector3.RIGHT*s*.046,.298,.253,14)
+					f.paint(DARK,.4,.6)
+					f.rod(boss+Vector3.RIGHT*s*.046,boss+Vector3.RIGHT*s*.089,.139,-1.,6)
 	# the arms
 	var arms := [[-17.,8.4,14.5],[2.,15.4,11.5],[19.,8.4,14.5]]
 	for a in arms:
@@ -145,10 +160,24 @@ func _gantry():
 	sign_(f,PROPELLANT,Vector3(-1.,18.2,14.),Vector2(6.8,3.4),Basis(Vector3.UP,-PI*.5),.8)
 	# umbilicals coiled at the tail end, ready
 	for k in 3:
-		f.paint([Color(.46,.12,.08),Color(.62,.64,.62),Color(.12,.32,.42)][k],.5,.2)
-		f.rod(Vector3(2.4,3.,21.+k*1.6),Vector3(2.4,3.,21.9+k*1.6),1.5,1.5,22)
+		var spool:=Vector3(2.4,3.,21.48+k*1.6)
+		f.paint([Color(.46,.12,.08),Color(.62,.64,.62),Color(.12,.32,.42)][k],.53,.13)
+		f.rod(spool-Vector3.BACK*.47,spool+Vector3.BACK*.47,1.399,-1.,24)
+		for i in 6:
+			f.ring(spool+Vector3.BACK*(i-2.5)*.151,Vector3.BACK,1.428,.079,24,5)
 		f.paint(DARK,.5,.5)
-		for q in [20.95,21.95]: f.rod(Vector3(2.4,3.,q+k*1.6),Vector3(2.4,3.,q+.06+k*1.6),1.75,1.75,22)
+		for q in [20.95,21.95]: f.rod(Vector3(2.4,3.,q+k*1.6),Vector3(2.4,3.,q+.06+k*1.6),1.71,1.71,28)
+		for side in [-1.,1.]:
+			var face:Vector3=spool+Vector3.BACK*side*.54
+			f.paint(STEEL,.38,.6)
+			for i in 3:f.box(face,Vector3(3.19,.143,.062),Basis(Vector3.BACK,PI*i/3.))
+			f.paint(SAFETY,.38,.2)
+			f.rod(face,face+Vector3.BACK*side*.097,.48,.399,16)
+	f.paint(STEEL,.36,.62)
+	f.rod(Vector3(2.4,3.,20.53),Vector3(2.4,3.,25.68),.199,-1.,16)
+	for z in [20.72,25.45]:
+		f.rod(Vector3(2.4,3.,z),Vector3(2.4,6.91,z),.139,-1.,12)
+		f.box(Vector3(2.4,6.84,z),Vector3(.561,.135,.581))
 	# crew on the fixed decks and at the foot
 	for e in [[2.6,7.1,-22.,1.4,3],[3.4,7.1,-6.,-1.5,1],[2.2,14.1,12.,1.6,3],[-2.4,0.,-9.,1.9,3],[-3.2,0.,-7.6,-1.2,1],[-2.6,0.,24.,1.2,3]]:
 		Crowd.still(f,Vector3(e[0],e[1],e[2]),e[3],e[4],HI_VIS if e[4]==3 else Color(.24,.28,.34),2 if e[4]==3 else 0)
@@ -211,16 +240,30 @@ func _cranes():
 			for z in [-3.,3.]: f.rod(Vector3(x-1.,114.2,z),Vector3(x+1.,114.2,z),.7,.7,14)
 		f.pivot = Vector2(e[2],84. if e[0]<400. else 96.)
 		f.paint(PALE,.45,.4,0.,Forge.TROLLEY)
-		f.box(Vector3(e[1],118.4,0),Vector3(6.4,1.8,6.4))
-		f.box(Vector3(e[1]+2.,120.,0),Vector3(2.,1.6,3.))
+		f.bevel(Vector3(e[1],118.4,0),Vector3(6.4,1.8,6.4),Basis.IDENTITY,.21)
+		f.bevel(Vector3(e[1]+2.,120.,0),Vector3(2.,1.6,3.),Basis.IDENTITY,.17)
+		f.paint(DARK,.36,.6,0.,Forge.TROLLEY)
+		for x in [-1.3,1.3]:
+			f.rod(Vector3(e[1]+x,117.51,-1.73),Vector3(e[1]+x,117.51,1.73),.433,-1.,12)
+		for side in [-1.,1.]:
+			for i in 7:f.box(Vector3(e[1]+(i-3)*.739,118.4,side*3.2),Vector3(.321,1.125,.083),Basis(Vector3.BACK,.44))
 		f.paint(DARK,.5,.6)
 		var rest := 26.
 		for q in [[-1.3,-.8],[1.3,-.8],[-1.3,.8],[1.3,.8]]: f.rope(Vector3(e[1]+q[0],117.5,q[1]),Vector3(e[1]+q[0],117.5-rest*.2,q[1]),.05)
 		f.paint(SAFETY,.5,.4,0.,Forge.HOOK)
-		f.box(Vector3(e[1],112.1,0),Vector3(4.4,.7,3.))
-		f.box(Vector3(e[1],111.4,0),Vector3(6.2,.36,2.7))
+		f.bevel(Vector3(e[1],112.1,0),Vector3(4.4,.7,3.),Basis.IDENTITY,.113)
+		f.bevel(Vector3(e[1],111.4,0),Vector3(6.2,.36,2.7))
+		f.paint(DARK,.41,.49,0.,Forge.HOOK)
+		for x in [-1.3,1.3]:
+			f.rod(Vector3(e[1]+x,111.482,0),Vector3(e[1]+x,111.974,0),.456,-1.,12)
+			for side in [-1.,1.]:
+				f.box(Vector3(e[1]+x*2.063,111.294,side*1.154),Vector3(.426,.415,.409))
 		f.paint(Color(.14,.32,.40) if e[0]<400. else Color(.48,.20,.10),.6,.25,0.,Forge.LOAD)
-		f.box(Vector3(e[1],109.8,0),Vector3(6.1,2.7,2.5))
+		f.bevel(Vector3(e[1],109.8,0),Vector3(6.1,2.7,2.5),Basis.IDENTITY,.079)
+		f.paint(STEEL,.4,.48,0.,Forge.LOAD)
+		for side in [-1.,1.]:
+			for i in 13:f.box(Vector3(e[1]+(i-6)*.456,109.8,side*1.252),Vector3(.119,2.571,.106))
+			f.box(Vector3(e[1],108.61,side*1.252),Vector3(6.014,.206,.157))
 		f.paint(Color(1.,.55,.08),.4,0.,12.,Forge.BLINK)
 		f.pivot = Vector2.INF
 		for x in [-141.,141.]: f.ball(Vector3(x,118.4,0),Vector3.ONE*.4,8,5)
@@ -251,10 +294,17 @@ func _freight():
 			for x in [-2.,2.]: f.box(Vector3(x,.3+lev*3.6,z),Vector3(.2,.26,7.))
 			if rng.randf()<.20: continue
 			f.paint(hues[rng.randi()%hues.size()]*rng.randf_range(.8,1.1),.62,.25)
-			f.box(Vector3(0,1.85+lev*3.6,z),Vector3(3.7,2.7,6.1))
+			f.bevel(Vector3(0,1.85+lev*3.6,z),Vector3(3.7,2.7,6.1),Basis.IDENTITY,.09)
 			Kit.box_part(rack,Vector3(0,1.85+lev*3.6,z),Vector3(3.7,2.7,6.1))
 			f.paint(DARK,.6,.3)
 			for q in [-2.,0.,2.]: f.box(Vector3(1.88,1.85+lev*3.6,z+q),Vector3(.05,2.4,.10))
+			for h in [.693,3.01]:f.box(Vector3(1.884,h+lev*3.6,z),Vector3(.074,.124,5.871))
+			if lev<2:
+				f.paint(PALE,.39,.59)
+				for j in 8:
+					f.box(Vector3(1.861,1.831+lev*3.6,z+(j-3.5)*.692),Vector3(.048,1.994,.079))
+				f.paint(SAFETY,.54,.21)
+				f.box(Vector3(1.93,2.57+lev*3.6,z+1.31),Vector3(.054,.415,1.057))
 			f.paint([Color(.3,1.,.5),Color(1.,.55,.15)][rng.randi()%2],.3,0.,4.,Forge.LAMP)
 			f.box(Vector3(2.12,.52+lev*3.6,z+2.6),Vector3(.06,.12,.4))
 	# the stacker: a mast that runs the length of the wall
@@ -270,7 +320,7 @@ func _freight():
 	Kit.box_part(stacker,Vector3(4.6,9.6,2),Vector3(2.2,2.3,3.))
 	var mast:=Forge.new()
 	mast.paint(SAFETY,.55,.3)
-	mast.box(Vector3(4.6,.8,2),Vector3(1.6,1.2,4.6))
+	mast.bevel(Vector3(4.6,.8,2),Vector3(1.6,1.2,4.6),Basis.IDENTITY,.154)
 	for s in [-1.,1.]: mast.box(Vector3(4.6,8.2,2+s*1.6),Vector3(.5,14.4,.5))
 	mast.box(Vector3(4.6,15.4,2),Vector3(1.2,.8,4.))
 	mast.paint(PALE,.45,.4)
@@ -278,6 +328,21 @@ func _freight():
 	mast.box(Vector3(5.3,10.,.6),Vector3(1.2,2.4,1.3))
 	mast.paint(Color(.48,.20,.10),.6,.25)
 	mast.box(Vector3(4.4,9.9,2.4),Vector3(1.8,2.2,2.))
+	mast.paint(DARK,.51,.26)
+	mast.bevel(Vector3(5.903,10.11,.6),Vector3(.065,1.568,1.073))
+	mast.bevel(Vector3(5.401,.789,2.),Vector3(.067,.894,2.104))
+	mast.paint(Color("428193"),.13,.22,0.,Forge.GLASS)
+	mast.bevel(Vector3(5.934,10.11,.6),Vector3(.031,1.452,.957))
+	for s in [-1.,1.]:
+		mast.paint(PALE,.34,.68)
+		var leg:=Vector3(4.848,1.423,2.+s*1.6)
+		mast.rod(leg,leg+Vector3.UP*13.631,.068,-1.,10)
+		mast.rod(leg-Vector3.UP*1.032,leg-Vector3.UP*.57,.175,-1.,12)
+		mast.paint(DARK,.48,.37)
+		mast.rod(leg-Vector3.UP*.74,leg+Vector3.RIGHT*.572-Vector3.UP*.74,.267,-1.,16)
+		mast.paint(STEEL,.34,.59)
+		mast.rod(leg+Vector3.RIGHT*.572-Vector3.UP*.74,leg+Vector3.RIGHT*.644-Vector3.UP*.74,.147,-1.,8)
+	for i in 6:mast.box(Vector3(5.44,.464+i*.125,2),Vector3(.081,.05,1.88),Basis(Vector3.BACK,.413))
 	mast.place(stacker,"Mast",art_mat([]))
 	sign_(f,CRANE,Vector3(2.4,16.2,44.),Vector2(7.,3.5),Basis(Vector3.UP,PI*.5),.75)
 	var lamps := []
@@ -289,16 +354,51 @@ func _freight():
 	g.paint(Color(.035,.04,.045),.7,.2)
 	g.box(Vector3(0,6.1,.2),Vector3(19.,12.2,.3))
 	g.paint(STEEL,.5,.5)
-	for s in [-1.,1.]: g.box(Vector3(s*10.2,6.6,1.3),Vector3(1.8,13.2,2.6))
-	g.box(Vector3(0,13.4,1.3),Vector3(22.2,2.,2.6))
+	for s in [-1.,1.]:
+		g.paint(STEEL,.45,.5)
+		g.bevel(Vector3(s*10.2,6.6,1.3),Vector3(1.8,13.2,2.6),Basis.IDENTITY,.19)
+		g.paint(DARK,.43,.41)
+		g.box(Vector3(s*9.477,6.48,2.62),Vector3(.292,12.86,.177))
+		g.box(Vector3(s*10.836,6.48,2.62),Vector3(.28,12.86,.177))
+		g.paint(PALE,.34,.69)
+		g.rod(Vector3(s*9.252,.159,1.022),Vector3(s*9.252,12.42,1.022),.088,-1.,12)
+		for j in 8:
+			g.box(Vector3(s*10.15,3.125+j*1.184,2.613),Vector3(.912,.921,.149))
+			g.paint(DARK,.46,.48)
+			for k in 4:g.box(Vector3(s*10.15,2.948+j*1.184+k*.121,2.693),Vector3(.654,.057,.086),Basis(Vector3.RIGHT,.41))
+			g.paint(PALE,.34,.69)
+		Hardware.switchbox(g,Vector3(s*10.17,1.452,2.596))
+		g.paint(SAFETY,.41,.21)
+		g.box(Vector3(s*10.2,.306,2.611),Vector3(1.49,.51,.131))
+		g.paint(STEEL,.36,.59)
+		g.rod(Vector3(s*10.17,.543,2.664),Vector3(s*10.17,1.181,2.664),.044,-1.,10)
+	g.paint(STEEL,.4,.54)
+	g.bevel(Vector3(0,13.4,1.3),Vector3(22.2,2.,2.6),Basis.IDENTITY,.211)
+	g.paint(DARK,.51,.26)
+	g.box(Vector3(0,13.4,2.614),Vector3(18.41,1.221,.314))
+	g.paint(PALE,.38,.68)
+	for i in 23:g.box(Vector3((i-11)*.778,13.4,2.783),Vector3(.266,1.032,.236),Basis(Vector3.BACK,.371))
 	for i in 9:
 		g.paint(Color(.72,.52,.07) if i%2==0 else Color(.05,.05,.05),.6,.1)
 		g.box(Vector3(-8.8+i*2.2,.06,2.4),Vector3(2.2,.05,1.3))
 	g.paint(Color(.26,.28,.30),.5,.5)
-	for i in 4: g.box(Vector3(0,12.2-i*.7,.9-i*.08),Vector3(18.4,.62,.18))
+	for i in 4:
+		var y:=12.2-i*.7
+		g.paint(STEEL,.45,.52)
+		g.bevel(Vector3(0,y,.9-i*.08),Vector3(18.4,.68,.18))
+		g.paint(DARK,.46,.4)
+		for j in 9:g.box(Vector3((j-4)*2.,y,1.-i*.08),Vector3(.111,.713,.058))
+	g.paint(SAFETY,.42,.2)
+	g.bevel(Vector3(0,9.729,.828),Vector3(18.42,.212,.531))
+	g.paint(DARK,.43,.24)
+	for i in 29:g.box(Vector3((i-14)*.621,9.729,1.096),Vector3(.302,.229,.016),Basis(Vector3.BACK,.52))
 	for i in 3:
 		g.paint(hues[(i*2+1)%6],.62,.25)
-		g.box(Vector3(-5.6+i*5.4,1.7+.0*i,1.0),Vector3(4.6,2.9,1.4))
+		var crate:=Vector3(-5.6+i*5.4,1.7,1.0)
+		g.bevel(crate,Vector3(4.6,2.9,1.4),Basis.IDENTITY,.083)
+		Hardware.container(g,crate+Vector3.BACK*.701,4.6,2.9)
+		g.paint(DARK,.57,.34)
+		g.bevel(crate-Vector3.UP*1.57,Vector3(4.517,.256,1.361))
 	g.paint(SODIUM,.3,0.,5.,Forge.LAMP)
 	g.box(Vector3(0,12.2,1.6),Vector3(16.,.2,.3))
 	sign_(g,CARGO,Vector3(0,16.6,2.4),Vector2(7.6,3.8),Basis.IDENTITY,1.0)
@@ -417,39 +517,51 @@ func _air():
 		for k in 10:
 			d.box(Vector3(s*118.,-95.1,242.+k*42.),Vector3(2.,1.6,6.))
 		d.paint(Color(.42,.44,.46),.42,.5)
+	var grate:=Forge.new()
+	grate.paint(Color("141a21"),.61,.21)
+	grate.bevel(Vector3.UP*.02,Vector3(4.2,.081,4.2))
+	grate.paint(STEEL,.4,.71)
+	for i in 17:
+		grate.box(Vector3((i-8)*.224,.088,0),Vector3(.084,.068,3.812),Basis(Vector3.BACK,.29))
+	for i in 9:
+		grate.box(Vector3(0,.074,(i-4)*.429),Vector3(3.861,.029,.047))
+	for i in 4:
+		grate.at=Transform3D(Basis(Vector3.UP,PI*.5*i),Vector3.ZERO)
+		grate.paint(PALE,.36,.64)
+		grate.bevel(Vector3(-.094,.079,1.996),Vector3(3.947,.064,.183))
+		grate.paint(DARK,.38,.39)
+		for j in 5:
+			var stud:=Vector3((j-2)*.817,.109,1.992)
+			grate.rod(stud,stud+Vector3.UP*.018,.037,-1.,6)
+	var drains:=[]
 	for e in [[-126.,392.],[-120.,334.],[122.,342.],[122.,474.],[-60.,226.],[112.,226.],[70.,636.],[-72.,636.]]:
-		d.paint(DARK,.6,.5)
-		d.box(Vector3(e[0],FLOOR+.03,e[1]),Vector3(4.2,.10,4.2))
-		d.paint(STEEL,.4,.7)
-		for i in 9: d.box(Vector3(e[0]-1.8+i*.45,FLOOR+.09,e[1]),Vector3(.12,.08,3.8))
+		drains.append(Transform3D(Basis.IDENTITY,Vector3(e[0],FLOOR,e[1])))
 		for i in 3: steam.append([Transform3D(Basis.from_scale(Vector3(1.6,1.9,1.6)*(1.+.3*i)),Vector3(e[0]-1.+i,FLOOR+.1,e[1]-.8+i*.7)),.75])
+	Forge.many(root,"DeckStrainers",grate.mesh(),art_mat([]),drains,[],128.,false,0.,128.)
 	d.place(root,"Ducts",art_mat([]))
 
 # ------------------------------------------------------------------ crews at the other pads
 func _pads():
 	var f := Forge.new()
 	# a tool trolley, a fuel bowser with its hose out, a work stand, and the people using them
-	f.paint(Color(.50,.13,.08),.45,.2)
-	f.box(Vector3(0,.75,0),Vector3(1.5,1.1,.8))
-	f.paint(DARK,.5,.5)
-	for i in 4: f.box(Vector3(0,.42+i*.26,.41),Vector3(1.4,.03,.02))
-	f.paint(STEEL,.4,.7)
-	for i in 6: f.box(Vector3(-.5+i*.2,1.34,.05*(i%3)),Vector3(.05,.06,.34),Basis(Vector3.UP,i*.7))
+	Hardware.tool_cart(f)
 	Crowd.still(f,Vector3(-.3,0,1.),0.,3,HI_VIS,2)
 	# bowser
 	f.at = Transform3D(Basis.IDENTITY,Vector3(-7.,0,-3.))
 	f.paint(PALE,.4,.4)
-	f.turned(Vector3(0,2.1,0),[Vector2(.3,-3.2),Vector2(1.2,-3.),Vector2(1.35,-2.4),Vector2(1.35,2.4),Vector2(1.2,3.),Vector2(.3,3.2)],22,Basis(Vector3(0,0,1),PI*.5))
+	f.turned(Vector3(0,2.1,0),[Vector2(.3,-3.2),Vector2(.884,-3.117),Vector2(1.2,-3.),Vector2(1.323,-2.77),Vector2(1.35,-2.4),Vector2(1.35,2.4),Vector2(1.323,2.77),Vector2(1.2,3.),Vector2(.884,3.117),Vector2(.3,3.2)],32,Basis(Vector3.BACK,PI*.5))
 	f.paint(SAFETY,.5,.3)
-	f.box(Vector3(0,.75,0),Vector3(7.,.4,2.2))
-	f.box(Vector3(-4.3,1.4,0),Vector3(1.6,1.7,2.1))
+	f.bevel(Vector3(0,.75,0),Vector3(7.,.4,2.2),Basis.IDENTITY,.082)
+	f.bevel(Vector3(-4.3,1.4,0),Vector3(1.6,1.7,2.1),Basis.IDENTITY,.131)
 	f.paint(Color(.02,.03,.04),.1,.2)
 	f.box(Vector3(-5.12,1.7,0),Vector3(.04,.7,1.8))
 	f.paint(DARK,.7,.1)
 	for x in [-3.6,-1.2,1.2,2.6]:
-		for s in [-1.,1.]: f.rod(Vector3(x,.5,s*1.0),Vector3(x,.5,s*1.32),.5,.5,16)
+		for s in [-1.,1.]: f.rod(Vector3(x,.5,s*1.0),Vector3(x,.5,s*1.32),.5,.5,24)
+	Hardware.bowser(f)
 	f.paint(Color(.05,.05,.055),.6)
-	f.pipe([Vector3(3.3,1.2,.3),Vector3(4.6,.16,1.6),Vector3(8.,.12,2.4),Vector3(11.,.12,.8),Vector3(14.6,.2,1.4),Vector3(17.,2.2,2.)],.10,8)
+	f.pipe([Vector3(3.46,1.2,.3),Vector3(3.84,1.2,.3),Vector3(4.24,.60,.93),Vector3(4.6,.16,1.6),Vector3(8.,.12,2.4),Vector3(11.,.12,.8),Vector3(14.6,.2,1.4),Vector3(16.1,1.91,1.77),Vector3(16.4,2.2,2.)],.10,8)
+	Hardware.coupling(f,Vector3(16.34,2.14,1.96),Vector3(.3,.29,.23).normalized(),.106)
 	f.paint(Color(1.,.55,.08),.4,0.,11.,Forge.BLINK)
 	f.ball(Vector3(-4.3,2.4,0),Vector3.ONE*.14,8,5)
 	Crowd.still(f,Vector3(4.6,0,2.6),2.6,3,HI_VIS)
@@ -460,12 +572,9 @@ func _pads():
 	for p in [[7.,-1.],[9.4,-1.],[7.,1.],[9.4,1.]]: f.rod(Vector3(p[0],0,p[1]),Vector3(p[0],3.2,p[1]),.06,.06,6)
 	f.box(Vector3(8.2,3.2,0),Vector3(2.8,.12,2.4))
 	Works.railing(f,Vector3(6.9,3.26,-1.1),Vector3(9.5,3.26,-1.1),1.,1.3)
-	for i in 8: f.box(Vector3(6.2-.0*i,.35+i*.38,-1.+i*.02),Vector3(.7,.05,.5))
+	for i in 8: f.box(Vector3(6.2,.35+i*.38,-1.+i*.02),Vector3(.7,.05,.591))
 	Crowd.still(f,Vector3(8.4,3.26,.2),-PI*.4,3,HI_VIS,2)
-	f.paint(DARK,.5,.5)
-	f.rod(Vector3(5.,0,2.2),Vector3(5.,3.8,2.2),.05,.04,6)
-	f.paint(WHITE_,.3,0.,10.,Forge.LAMP)
-	f.box(Vector3(5.25,3.8,2.2),Vector3(.16,.5,.9))
+	Hardware.work_stand(f)
 	var lamps := [[Vector3(6.4,3.6,2.4),15.,WHITE_,2.4],[Vector3(-7.,4.,3.),10.,SODIUM,1.4]]
 	var at := []
 	for e in [[-110.,538.,.4],[-112.,404.,-.3],[-62.,272.,PI+.5],[116.,296.,2.7],[118.,540.,PI]]: at.append(Transform3D(Basis(Vector3.UP,e[2]),Vector3(e[0],FLOOR,e[1])))

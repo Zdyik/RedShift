@@ -53,7 +53,7 @@ func base_at(point:Vector3)->Transform3D:
 	return Q.frame(deck,arc(point),point.z)
 
 func _batch_for(v:Car)->Dictionary:
-	var key:=Vector2i(v.kind,v.driver_id%4)
+	var key:=Vector2i(v.kind,v.paint_id)
 	if not batches.has(key):
 		var mm:=MultiMesh.new()
 		mm.transform_format=MultiMesh.TRANSFORM_3D
@@ -103,7 +103,7 @@ func _populate(pos:Vector3):
 		var data:={"z":line[0],"height":line[1],"speed":absf(line[2]),"group":line[4],"size":pitch*n}
 		lane_cars[line[0]]=[]
 		for j in n:
-			var k:int=4+(j+step)%2 if line[4]==0 else (j+step)%4
+			var k:int=[4,8,5,9][(j+step)%4] if line[4]==0 else [0,1,6,3,7,2][(j+step)%6]
 			var car:=spawn(k,deck)
 			car.batch=_batch_for(car)
 			traffic.append(car)
@@ -128,7 +128,14 @@ func _populate(pos:Vector3):
 		step+=1
 
 func _lane_pose(car:Car)->Transform3D:
-	var q:=Q.frame(deck,car.run,car.lane.z,-car.facing*PI*.5)
+	var z:float=car.lane.z
+	# The Cedar Rise taxi stream passed directly across the GT's launch
+	# column. Keep the stops either side fixed and skirt the pad between them.
+	if deck==3 and z==620.8:
+		var hub:Dictionary=blocks.neighbourhoods.hubs[deck]
+		var pad:Vector3=hub.frame*Vector3(5.11,1.04,7.81)
+		z+=maxf(0.,pad.z+3.84-z)*(1.-smoothstep(3.92,9.7,absf(car.run-pad.x)))
+	var q:=Q.frame(deck,car.run,z,-car.facing*PI*.5)
 	q.origin+=q.basis.y*car.clearance
 	return q
 
@@ -155,6 +162,8 @@ func _deck_change(value:int,pos:Vector3):
 	if not first_car.has(deck):
 		var hub:Dictionary=blocks.neighbourhoods.hubs[deck]
 		var car:=spawn(0,deck)
+		car.paint_id=0
+		car.chassis.set_instance_shader_parameter("fleet_paint",models.livery(car.kind,car.paint_id))
 		car.transform=hub.frame.translated_local(Vector3(5.11,1.04,7.81))
 		first_car[deck]=car
 		parked.append(car)

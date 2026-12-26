@@ -21,6 +21,20 @@ godot --headless --path game --import
 godot --path game
 ```
 
+## Explore the three planets
+
+The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
+
+| Planet | Windows launcher | Godot scene |
+| --- | --- | --- |
+| [Vesper](VESPER.md) | [Run_Vesper.bat](Run_Vesper.bat) | [vesper.tscn](game/scenes/vesper.tscn) |
+| [Jinglan](JINGLAN.md) | [Run_Jinglan.bat](Run_Jinglan.bat) | [jinglan.tscn](game/worlds/jing/jinglan.tscn) |
+| [Brumere](BRUMERE.md) | [Run_Brumere.bat](Run_Brumere.bat) | [brumere.tscn](game/worlds/brumere/brumere.tscn) |
+
+On a planet, press **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
+
+[Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
+
 ## Playing with sound
 
 On Windows, double-click **Run_Game.bat** in this folder or drop the Godot 4.8 executable onto it. The launcher imports the game on first use. F5 in the editor also uses the normal audio device. **Run_Benchmark.bat** deliberately selects the silent Dummy driver.
@@ -70,7 +84,7 @@ Each residential deck combines ten room functions with two furnishing variants. 
 
 ## Collection update
 
-The inventory holds 120 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 12 weapons and pieces of armour. A new Chapter 1 session starts with 25 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
+The inventory holds 129 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 21 weapons and pieces of armour. A new Chapter 1 session starts with 34 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
 
 - Press **C** near a loose item with empty hands. Use **X** to inspect the next item, **E** to collect or **Q** to take it in hand. **Esc** or the right mouse button returns to play.
 - In the pack, **Space** opens a larger 3D inspection view. Drag to rotate, scroll to zoom, then use **A** and **D** to move between models. The dimensions come from the actual mesh.
@@ -88,18 +102,34 @@ The inventory holds 120 different types across 9 gear modules, 25 provisions, 32
 
 ## Personal arsenal
 
-On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. All eight weapons and four pieces of protective gear are initially in the backpack. They count toward the base 24 kg limit. Select an item and press **F** to equip or remove it. Drag the preview to rotate it and use the wheel to zoom. The torso slot holds either the Weave Vest or the Atlas Plate. Combine the latter with the helmet and bracers for 43% damage reduction and 52 shield points.
+On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twelve firearms, five melee weapons and four pieces of protective gear are in the backpack from the start. Weapons ride on their own sling. Armour counts toward the 24 kg pack limit. Select an item and press **F** to equip or remove it. Drag the preview to rotate it and use the wheel to zoom. The torso slot holds either the Weave Vest or the Atlas Plate. Combine the latter with the helmet and bracers for 43% damage reduction and 52 shield points.
+
+| Key | First weapon | Second weapon |
+| --- | --- | --- |
+| 1 | **VX-9 Pistol**. Semi-automatic, ember rounds. | **Vesper Revolver**. Six heavy rounds, speed loader. |
+| 2 | **Kite Rifle**. Automatic, ion slugs. | **Gale LMG**. Three barrels that spin up before they fire. Right mouse spins them early. |
+| 3 | **Rook SMG**. Very fast, breaks into squares of light. | **Tempest Projector**. Lightning that jumps to as many as three more targets nearby. |
+| 4 | **Bore Shotgun**. Eight pellets, pushes targets back, loads shell by shell. Fire to interrupt the reload. | **Meteor Launcher**. Lobs charges that burst on contact. Aim to see the arc. The blast can hurt you. |
+| 5 | **Sable DMR**. Bolt action with a scope. | **Perihelion Rail**. Hold to charge. Passes through everyone in line. Release early to cancel. |
+| 6 | **Iris Carbine**. Three-round burst. All three on one target add a prismatic hit. | **Helion Beam**. Damage climbs while it stays on target. Overheats after about four seconds. |
+| 7 | **Kiri Tachi**. Four-cut chain. Hits fill the spirit gauge and **R** spends it on a spirit combo. | **Eclipse Charge Blade**. Sword and shield. Hits load up to five phials. **R** locks the shield onto the blade as an axe that detonates them. |
+| 8 | **Talon Dagger**. Quick cuts, critical from behind. **R** dashes in. | **Anvil Hammer**. Tap to swing, hold through three charge rings, release for the slam. |
+| 9 | **Wisp Glaive**. Wide sweeps. **R** throws a crescent. | |
 
 | Control | Action |
 | --- | --- |
-| 1 / 2 / 3 / 4 | VX-9 pistol, Kite rifle, Rook SMG, Bore shotgun |
-| 5 / 6 / 7 / 8 | Sable marksman rifle, Iris burst carbine, Kiri katana, Talon knife |
-| Mouse wheel, H or 0 | Cycle available weapons or holster |
-| Left mouse | Attack. Hold for automatic fire or a melee combo. Tap once per burst, shotgun blast or precision shot. |
-| Right mouse | Aim down sights, use the Sable scope or guard against frontal attacks with a blade |
-| V | Toggle first person with a firearm |
-| R / B | Reload from reserves or convert one flux cell into up to three spare magazines |
+| 1 to 9 | Draw the weapon last used on that key. Press again for the other one. |
+| Middle mouse, held | Weapon wheel. Move the mouse to choose and let go. |
+| Mouse wheel, H or 0 | Cycle carried weapons or holster |
+| Left mouse | Attack. Hold for automatic fire, a melee chain or a charge. |
+| Right mouse | Aim down sights, use the Sable scope or guard with a melee weapon. Raise the tachi or the dagger just before a hit lands to parry it. |
+| V | Swap a firearm between first person (the default) and the shoulder view. The choice is kept. Melee weapons always use the shoulder view. |
+| R | Reload a firearm, or use the technique of a melee weapon |
+| Y | Look over the firearm in hand |
+| B | Convert one flux cell into up to three spare magazines |
 | T | Use a provision for first aid |
+
+Every firearm shows its rounds on the weapon itself. The count changes as the magazine seats. Each weapon has its own muzzle light, tracer, impact, mark on the wall and finisher. Numbers, a hit marker and a flash across the target confirm a hit. Gold means critical, ice blue means the shield took it and red means down.
 
 The ship's armory table replenishes ammunition once the captain's terminal has released the seal. The medical scanner restores health. You can also recover slowly after six seconds without damage. When buying back equipment at a trade counter, use the Arsenal tab to select a missing item.
 
@@ -145,7 +175,7 @@ Inside the backpack, click an item or navigate with **WASD**. **Tab** cycles fil
 - **F** fits equipment, consumes a provision, reads a record or holds an object. **Q** takes an item in hand. **G** places one unit directly from a stack. **T** sells one unit at a nearby shop counter while COUNTER ONLINE is visible.
 - **7** opens Workshop. Select a blueprint and press **F**. A lamp requires a cell and lens. A surveyor also needs a logic wafer. A drive uses a cell and two coils.
 - The drive increases sprint speed by 12%. Provisions give another 8% for a limited time. Further servings extend the timer up to five minutes.
-- The pack carries 24 kg by default, including held and equipped items. Each pickup comes from a specific world location. Loose stock, placed items and equipment persist when returning to a floor or leaving the station in the same chapter session. Restarting the chapter resets them. Mission objects, infrastructure, fixed machinery, large furnishings and decorative elements still use their existing rules.
+- The pack carries 24 kg by default, including held items and fitted armour. Weapons are not counted. Each pickup comes from a specific world location. Loose stock, placed items and equipment persist when returning to a floor or leaving the station in the same chapter session. Restarting the chapter resets them. Mission objects, infrastructure, fixed machinery, large furnishings and decorative elements still use their existing rules.
 
 ## Seven connected decks
 
@@ -334,6 +364,7 @@ After the first import, Windows users can drag a Godot 4.8 executable onto Run_B
 - [game/scripts](game/scripts) contains gameplay, chapter logic, dialogue and the audio mixer. The entry scene is [main.tscn](game/scenes/main.tscn).
 - [game/assets](game/assets) contains models, fonts, textures and UI resources. See the credits for [plants](game/assets/botanical/SOURCES.md), [furniture](game/assets/furniture/SOURCES.md) and [surfaces](game/assets/surfaces/SOURCES.md).
 - [game/addons](game/addons), [game/shaders](game/shaders) and [game/bin](game/bin) contain the rendering code, shaders and native lighting extension. Keep the libraries alongside the extension descriptor.
+- [tools/arsenal](tools/arsenal) contains the sources of the weapons, the gloves, their stencils, icons and sounds. The finished files are game/assets/arsenal and game/audio/arsenal.res, so nothing there has to be run to play. bank.gd gathers the loose sounds and pictures into arsenal.res and sheets.res. To replace one weapon sound, put an .ogg with its name (such as rifle_0.ogg) in game/audio/arsenal.
 - [game/tests](game/tests) contains the playable routes and automated checks. Keep resource `.import` and `.uid` files in Git. Godot recreates the local `game/.godot` cache.
 
 This project covers Chapter 1 in English. Keep changes to ship motion, cockpit lighting, native antialiasing and High preset reflections under review. Include hardware details and comparable in-game captures when reporting visual issues.
@@ -352,6 +383,8 @@ godot --headless --path game --fixed-fps 60 --script res://tests/ch01_clearance.
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_clearance.gd -- test=clearance ch=1 q=2 docked=1 manual_dialog=1 stress=1
 godot --path game --windowed --resolution 1440x810 --fixed-fps 60 --script res://tests/ch01_clearance.gd -- test=clearance ch=1 q=2 docked=1 manual_dialog=1
 godot --headless --path game --script res://tests/ch01_arcade_rules.gd
+godot --headless --path game --fixed-fps 60 --script res://tests/ch01_combat.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
+godot --headless --path game --fixed-fps 60 --script res://tests/ch01_arsenal.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --fixed-fps 20 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_crew.gd -- test=crew ch=1 docked=1 q=2 manual_dialog=1 survey=1

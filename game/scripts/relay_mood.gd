@@ -3,12 +3,18 @@ extends RefCounted
 ## (vents, breath and engine effects) remain independent of this profile.
 const Lift=preload("res://scripts/relay_lift.gd")
 const KEYS := ["glow_intensity","glow_hdr_threshold","adjustment_saturation",
-	"adjustment_contrast","ssao_radius","ssao_intensity"]
+	"adjustment_contrast","ssao_radius","ssao_intensity","ssao_light_affect",
+	"tonemap_exposure"]
+# Scale contact to the photographed space. Lift the midtones in the
+# transfer passages, hold highlights in the ship and the glazed garden.
 const LOOK := {
-	"cabin":[.195,1.82,.97,1.075,.78,2.24],
-	"hall":[.25,1.55,.95,1.09,1.48,2.38],
-	"canyon":[.21,1.75,.90,1.11,1.12,2.32],
-	"terrace":[.29,1.57,1.,1.066,1.06,2.36]}
+	"cabin":[.132,2.15,.939,1.055,.48,2.62,.49,.866],
+	"hall":[.161,2.02,.926,1.061,1.16,2.57,.42,.972],
+	"lounge":[.137,2.22,.936,1.068,.69,2.63,.43,.82],
+	"transfer":[.124,2.39,.905,1.061,.73,2.63,.46,.864],
+	"airlock":[.235,1.65,.956,1.088,1.18,2.44,.34,1.015],
+	"canyon":[.166,2.14,.916,1.074,.72,2.61,.46,.947],
+	"terrace":[.152,2.24,.923,1.064,.61,2.69,.51,.957]}
 var env: Environment
 var base := []
 var now := []

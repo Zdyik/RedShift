@@ -1,0 +1,226 @@
+extends Node3D
+## Independent destination. This scene can be loaded directly or with
+## change_scene_to_file. It never constructs a station or advances a chapter.
+const Plan = preload("res://scripts/vesper/plan.gd")
+const RADIUS := 7
+const TOTAL := (2 * RADIUS + 1) * (2 * RADIUS + 1)
+var street := preload("res://scripts/vesper/streetscape.gd").new()
+var weather := preload("res://scripts/vesper/weather.gd").new()
+var transit := preload("res://scripts/vesper/transit.gd").new()
+var crowd := preload("res://scripts/vesper/crowd.gd").new()
+var player: PlayerTP
+var overlook := Camera3D.new()
+var hud := preload("res://scripts/vesper/atlas.gd").new()
+var visits := preload("res://scripts/vesper/visits.gd").new()
+var sfx := Sfx.new()
+var origin := Vector2i.ZERO
+var center := Vector2i.ZERO
+var blocks := {}
+var jobs: Array[Vector2i] = []
+var loading := true
+var mouse := Vector2.ZERO
+var job_count := 0
+var capture := false
+var sensitivity := 1.
+var invert_y := false
+
+func _ready() -> void:
+	# Rebase after the character has moved, before the next physics tick.
+	process_physics_priority = 1
+	capture = DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("review")
+	var keys := {"f":[KEY_W,KEY_UP],"b":[KEY_S,KEY_DOWN],"l":[KEY_A,KEY_LEFT],
+		"r":[KEY_D,KEY_RIGHT],"sprint":[KEY_SHIFT],"down":[KEY_CTRL],"jump":[KEY_SPACE]}
+	for action in keys:
+		if InputMap.has_action(action): continue
+		InputMap.add_action(action)
+		for key in keys[action]:
+			var event := InputEventKey.new()
+			event.physical_keycode = key
+			InputMap.action_add_event(action,event)
+	var config := ConfigFile.new()
+	var quality := 2
+	if config.load("user://settings.cfg") == OK:
+		for bus in sfx.levels:
+			sfx.levels[bus] = clampf(config.get_value("audio",bus,sfx.levels[bus]),0.,1.)
+		sensitivity = config.get_value("s","sens",1.)
+		invert_y = config.get_value("s","invert",false)
+		quality = config.get_value("s","quality",2)
+		var volume: float = config.get_value("s","volume",.8)
+		AudioServer.set_bus_mute(0,volume <= 0.)
+		AudioServer.set_bus_volume_db(0,linear_to_db(maxf(volume,.001)))
+	add_child(sfx)
+	if capture: sfx.scene("vesper","","street","wind")
+	add_child(weather)
+	if quality == 0:
+		weather.env.volumetric_fog_enabled = false
+		weather.env.ssr_enabled = false
+		weather.env.ssao_enabled = false
+	get_viewport().msaa_3d = Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_DISABLED
+	get_viewport().use_taa = quality >= 2
+	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	add_child(transit)
+	# One continuous road collider avoids capsule snagging at chunk seams.
+	var ground := StaticBody3D.new()
+	var collider := CollisionShape3D.new()
+	collider.shape = BoxShape3D.new()
+	collider.shape.size = Vector3(4800.,2.,4800.)
+	collider.position.y = -1.
+	ground.add_child(collider)
+	add_child(ground)
+	player = PlayerTP.make(self, {"top":Color("ae421c"),"pants":Color("1f2431")})
+	player.minimum_y = -4.
+	player.fov0 = 68.
+	player.cam_dist = 3.35
+	player.cam.far = 1500.
+	add_child(player)
+	overlook.far = player.cam.far
+	overlook.near = 1.
+	overlook.fov = 64.
+	add_child(overlook)
+	add_child(crowd)
+	crowd.player = player
+	crowd.populate()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(hud)
+	layer.add_child(visits)
+	hud.map_changed.connect(_map_changed)
+	arrive(Plan.STOPS[0])
+
+func _map_changed(open: bool) -> void:
+	player.control = not open and not hud.aerial
+	mouse = Vector2.ZERO
+	if capture: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+	if capture: sfx.play("tablet" if open else "select",-9.)
+
+func _aerial(on: bool) -> void:
+	hud.aerial = on
+	hud.queue_redraw()
+	player.control = not on and not hud.open
+	mouse = Vector2.ZERO
+	if not on:
+		player.cam.current = true
+		return
+	# Look down from the nearest intersection, clear of the tall buildings.
+	var p := player.position
+	overlook.position = Vector3(snappedf(p.x,Plan.BLOCK),218.,snappedf(p.z,Plan.BLOCK))
+	overlook.rotation_degrees = Vector3(-48.,player.yaw-24.,0.)
+	overlook.current = true
+
+# Initial landing and isolated test fixtures only. Districts share this world.
+func arrive(stop: Vector2i) -> void:
+	visits.reset(self)
+	if hud.aerial: _aerial(false)
+	loading = true
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	player.cam.clear_current(false)
+	for node in blocks.values(): node.queue_free()
+	blocks.clear()
+	origin = stop
+	var market := stop == Plan.STOPS[0]
+	player.position = Plan.spawn_at(stop)
+	player.velocity = Vector3.DOWN * .5
+	player.pitch = 8. if market else 12.
+	player.face(9. if market else -40.)
+	player._reset_after_warp()
+	weather.last = Vector2i.MAX
+	_schedule(stop)
+	job_count = jobs.size()
+	hud.level = 0.
+	hud.district = Plan.district(stop)
+	hud.queue_redraw()
+	mouse = Vector2.ZERO
+
+func take_mouse() -> Vector2:
+	var delta := mouse
+	mouse = Vector2.ZERO
+	return delta
+
+func _input(event: InputEvent) -> void:
+	if loading: return
+	if visits.handle(self,event): return
+	if hud.handle(event): return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var movement: Vector2 = event.relative * Vector2(sensitivity,-sensitivity if invert_y else sensitivity)
+		if hud.aerial:
+			var turn := overlook.rotation_degrees
+			turn.x = clampf(turn.x - movement.y*.1,-85.,6.)
+			turn.y -= movement.x*.12
+			overlook.rotation_degrees = turn
+		else:
+			mouse += movement
+	if hud.aerial and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP: overlook.position.y = maxf(85.,overlook.position.y-15.)
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: overlook.position.y = minf(440.,overlook.position.y+15.)
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_B: _aerial(not hud.aerial)
+			KEY_V:
+				if hud.aerial: _aerial(false)
+				else: player.first_person = 1. - player.first_person
+
+func _schedule(c: Vector2i) -> void:
+	center = c
+	jobs.clear()
+	for cell: Vector2i in blocks.keys():
+		var d := (cell - center).abs()
+		if maxi(d.x,d.y) > RADIUS:
+			blocks[cell].queue_free()
+			blocks.erase(cell)
+	# Load inside-out. Retain the previous representation until replacement.
+	for r in range(RADIUS + 1):
+		for x in range(-r,r+1):
+			for z in range(-r,r+1):
+				if maxi(absi(x),absi(z)) != r: continue
+				var cell := center + Vector2i(x,z)
+				if not Plan.valid(cell): continue
+				if not blocks.has(cell) or blocks[cell].get_meta("lod") != Plan.lod(cell-center):
+					jobs.append(cell)
+
+func _stream() -> void:
+	var until := Time.get_ticks_usec() + (13500 if loading else 1600)
+	while not jobs.is_empty():
+		var cell: Vector2i = jobs.pop_front()
+		var lod := Plan.lod(cell-center)
+		var node := street.build(cell,lod,transit)
+		node.position = Plan.offset(cell-origin)
+		node.set_meta("lod",lod)
+		if blocks.has(cell): blocks[cell].queue_free()
+		add_child(node)
+		blocks[cell] = node
+		if Time.get_ticks_usec() >= until: break
+
+func _physics_process(_dt: float) -> void:
+	if loading: return
+	var cell := Plan.cell_at(player.position,origin)
+	if cell == center: return
+	var shift := cell-origin
+	if maxi(absi(shift.x),absi(shift.y)) >= 6:
+		origin = cell
+		for c: Vector2i in blocks: blocks[c].position = Plan.offset(c-origin)
+		player.shift_origin(-Plan.offset(shift))
+		if hud.aerial: overlook.position -= Plan.offset(shift)
+	_schedule(cell)
+
+func _process(delta: float) -> void:
+	if not jobs.is_empty(): _stream()
+	if loading:
+		hud.level = 1. - jobs.size()/float(job_count)
+		hud.queue_redraw()
+		if not jobs.is_empty(): return
+		loading = false
+		player.process_mode = Node.PROCESS_MODE_INHERIT
+		player.cam.current = true
+		if capture: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	transit.update_view(player.position,origin,delta)
+	visits.update(self,delta)
+	weather.rain.visible = not hud.aerial and not visits.inside
+	weather.follow(player.position,player.cam,origin,delta)
+	crowd.follow(player.position,origin,delta)
+	var bearing := overlook.rotation_degrees.y if hud.aerial else player.yaw
+	hud.locate(player.position+Plan.offset(origin),center,bearing,delta)
+
+func _exit_tree() -> void:
+	for child in sfx.get_children():
+		if child is AudioStreamPlayer or child is AudioStreamPlayer3D: child.stop()
+	if capture: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

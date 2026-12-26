@@ -10,6 +10,11 @@ var data := {"keys_status": ["SYS", "SHLD", "DMG", "LOG"], "keys_scanner": ["RNG
 var stick: Node3D
 var throttle_lever: Node3D
 var blinkers: Array = []
+var _lamp_index:=0
+var _fittings:={}
+var _button: ArrayMesh
+var _cap: ArrayMesh
+var _keywell: ArrayMesh
 var font: Font
 var tt := 0.0
 var M := {}
@@ -31,8 +36,14 @@ func _cache_screens():
 func _process(_delta:float):
 	var camera:=get_viewport().get_camera_3d()
 	if not camera:return
-	var d2:=camera.global_position.distance_squared_to(global_position)
+	var eye:=to_local(camera.global_position)
+	var d2:=eye.length_squared()
 	var show:=d2<48.*48. if visible else d2<42.*42.
+	if not with_frame:
+		# The Kestrel's opaque exterior encloses the flight deck. Leave a
+		# sightline down the open passage, but skip all five displays from
+		# underneath the ship and along the adjacent service lane.
+		show=show and eye.y> -1.48 and eye.y<6.4 and absf(eye.x)<9.1 and eye.z> -14.2
 	if visible!=show:visible=show
 	# The screen bank lies just forward of the seat. A crew member facing
 	# the exit can keep the seat and its shadows without drawing five LCDs.
@@ -51,17 +62,17 @@ func build(f: Font) -> void:
 	M.panel_lt = Mats.sm("interior", {"kind": 1, "col": Color(0.46, 0.45, 0.42), "rough": 0.5, "wear": 0.12, "dust": 0.4})
 	M.dark = Mats.sm("interior", {"kind": 0, "col": Color(0.05, 0.052, 0.056), "rough": 0.7})
 	M.recess = Mats.sm("interior", {"kind": 1, "col": Color(0.1, 0.1, 0.105), "rough": 0.6, "wear": 0.3})
-	M.brushed = Mats.sm("interior", {"kind": 2, "col2": Color(0.6, 0.6, 0.6)})
-	M.leather = Mats.sm("interior", {"kind": 3, "col": Color(0.2, 0.14, 0.1), "rough": 0.55})
-	M.leather_dk = Mats.sm("interior", {"kind": 3, "col": Color(0.07, 0.06, 0.055), "rough": 0.6})
+	M.brushed = Mats.sm("interior", {"kind": 2, "col2": Color(0.68, 0.69, 0.7), "rough": 0.37})
+	M.leather = Mats.sm("interior", {"kind": 5, "col": Color(0.235, 0.159, 0.105), "rough": 0.595, "dust": 0.1})
+	M.leather_dk = Mats.sm("interior", {"kind": 6, "col": Color(0.094, 0.081, 0.072), "rough": 0.55, "dust": 0.05})
 	M.gloss = Mats.std(Color(0.012, 0.013, 0.015), 0.22, 0.0)
 	M.gloss.clearcoat_enabled = true; M.gloss.clearcoat = 0.4; M.gloss.clearcoat_roughness = 0.2
-	M.rubber = Mats.std(Color(0.02, 0.02, 0.02), 0.85)
-	M.titanium = Mats.std(Color(0.58,0.56,0.51), 0.31, 0.76)
-	M.enamel = Mats.std(Color(0.69,0.72,0.73), 0.34, 0.16)
-	M.fascia = Mats.std(Color(0.065,0.095,0.132), 0.37, 0.37)
+	M.rubber = Mats.sm("interior", {"kind":0,"col":Color(.038,.04,.043),"rough":.83,"dust":.12})
+	M.titanium = Mats.sm("interior", {"kind": 2, "col2": Color(0.72,0.695,0.63), "rough": 0.318, "dust": 0.09})
+	M.enamel = Mats.sm("interior", {"kind": 1, "col": Color(0.69,0.72,0.73), "rough": 0.435, "wear": 0.13})
+	M.fascia = Mats.sm("interior", {"kind": 1, "col": Color(0.079,0.115,0.148), "rough": 0.505, "wear": 0.16})
 	M.tick = Mats.std(Color(0.28,0.38,0.46),0.43,0.24,Color(0.47,0.75,0.88),0.8)
-	M.key = Mats.std(Color(0.12, 0.12, 0.125), 0.5)
+	M.key = Mats.sm("interior", {"kind":0,"col":Color(.121,.124,.137),"rough":.54,"dust":.05})
 	M.warm = Mats.std(Color(0.5, 0.35, 0.2), 0.3, 0.0, Color(1.0, 0.74, 0.42), 5.0)
 	M.white = Mats.std(Color(0.6, 0.65, 0.7), 0.3, 0.0, Color(0.85, 0.92, 1.0), 4.0)
 	M.amber = Mats.std(Color(0.3, 0.15, 0.03), 0.4, 0.0, Color(1.0, 0.55, 0.12), 4.0)
@@ -75,9 +86,25 @@ func build(f: Font) -> void:
 	_consoles()
 	_seats()
 	_props()
+	for shape in _fittings:
+		for paint in _fittings[shape]:
+			Kit.multi(self,shape,paint,_fittings[shape][paint])
+	_fittings.clear()
 	_lights()
 
 # ------------------------------------------------------------------ helpers
+# Combine the screws, button caps and fixed indicators in cockpit space.
+# Stick, throttle, selector and flashing lights retain their own transforms.
+func _fitting(parent:Node3D, shape:Mesh, paint:Material, pos:Vector3, turn:=Basis.IDENTITY):
+	var at:=Transform3D(turn,pos)
+	var mount:=parent
+	while mount!=self:
+		at=mount.transform*at
+		mount=mount.get_parent() as Node3D
+	if not _fittings.has(shape):_fittings[shape]={}
+	if not _fittings[shape].has(paint):_fittings[shape][paint]=[]
+	_fittings[shape][paint].append(at)
+
 func _bp(parent: Node3D, w: float, h: float, d: float, mat: Material, pos: Vector3, rot := Vector3.ZERO, r := 0.012, bevel := 0.006) -> MeshInstance3D:
 	return Kit.mi(parent, Geo.bprism(Geo.rrect(w, h, minf(r, minf(w, h) * 0.45)), d, bevel), mat, pos, rot)
 
@@ -88,7 +115,7 @@ func _module(parent: Node3D, w: float, h: float, d: float, pos: Vector3, rot := 
 	_bp(n, w - 0.03, h - 0.03, 0.006, M.recess, Vector3(0, 0, d * 0.5 + 0.001), Vector3.ZERO, 0.01, 0.002)
 	var scr := Geo.cyl(0.0045, 0.004, 8)
 	for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		Kit.mi(n, scr, M.brushed, Vector3(c.x * (w * 0.5 - 0.009), c.y * (h * 0.5 - 0.009), d * 0.5 + 0.002), Vector3(90, 0, 0))
+		_fitting(n,scr,M.brushed,Vector3(c.x*(w*.5-.009),c.y*(h*.5-.009),d*.5+.002),Basis(Vector3.RIGHT,PI*.5))
 	if vents > 0:
 		var vx := []
 		for k in vents:
@@ -180,12 +207,17 @@ func _dash() -> void:
 			dial_pointer = Node3D.new()
 			blk.add_child(dial_pointer)
 			Kit.box(dial_pointer, Vector3(0.003,0.019,0.004),M.amber,Vector3(0,0.015,0.076),Vector3.ZERO,0.001)
+			Kit.cyl(dial_pointer,.012,.003,M.titanium,Vector3(0,0,.076),Vector3(90,0,0),20)
+			for j in 28:
+				var b:=Basis(Vector3.BACK,j*TAU/28.)
+				_fitting(blk,Kit.unit_box(),M.rubber,b*Vector3(0,.028,.067),b.scaled_local(Vector3(.002,.002,.013)))
 			for j in 11:
 				var a := lerpf(-2.2,2.2,j*0.1)
-				Kit.box(blk,Vector3(0.002,0.005,0.002),M.tick,Vector3(sin(a)*0.048,cos(a)*0.048,0.052),Vector3(0,0,-rad_to_deg(a)),0.0)
-			for s in [-1.0, 1.0]: _keys(blk, Vector3(s * 0.095, 0, 0.045), 1, 2, [M.amber, M.white])
+				_fitting(blk,Kit.unit_box(),M.tick,Vector3(sin(a)*.048,cos(a)*.048,.052),Basis(Vector3.BACK,-a).scaled_local(Vector3(.002,.008 if j%5==0 else .004,.002)))
+			for s in [-1.0, 1.0]: _keys(blk, Vector3(s * 0.095, 0, 0.05), 1, 2, [M.amber, M.white],["REV   IDL" if s<0 else "SET   MAX"])
 		else:
-			_keys(blk, Vector3(0, 0.005, 0.05), 2, 5, [M.tick, M.key, M.tick, M.key, M.amber])
+			var keys:=["SYS   THM   AUX   ENG   APU","BUS   PWR   GEN   BAT   CUT"] if i==0 else ["NAV   CRS   ALT   RTE   WPT","MAP   ZIN   OUT   CLR   ENT"]
+			_keys(blk, Vector3(0, 0.005, 0.05), 2, 5, [M.tick, M.key, M.tick, M.key, M.amber],keys)
 		Kit.box(self, Vector3(0.1, 0.006, 0.006), M.blue, Vector3(x, -0.735, -0.73), Vector3(-48, 0, 0), 0.002)
 	# dash face segmentation: flanking modules, seams, vents, stickers
 	for side in [-1.0, 1.0]:
@@ -199,16 +231,29 @@ func _dash() -> void:
 	# lower dash fascia: vents, kick panel
 	_module(self, 0.9, 0.16, 0.05, Vector3(0, -0.88, -0.74), Vector3(-10, 0, 0), 9, M.panel)
 
-func _keys(parent: Node3D, c: Vector3, rows: int, cols: int, lit: Array) -> void:
-	var kb := Geo.bprism(Geo.rrect(0.032, 0.026, 0.004), 0.014, 0.003)
-	var cap := Geo.rrect(0.018, 0.006, 0.002)
+func _keys(parent: Node3D, c: Vector3, rows: int, cols: int, lit: Array, legends:Array) -> void:
+	if not _button:
+		_button=Geo.bprism(Geo.rrect(.032,.026,.004),.014,.003)
+		_cap=Geo.bprism(Geo.rrect(.018,.006,.002),.003,.0005)
+		_keywell=Geo.bprism(Geo.rrect(.037,.031,.005),.008,.002)
+		Ui.init()
 	for r in rows:
+		# Three characters and three spaces per key. Single text draw per row.
+		var label:=Kit.label(parent,legends[r],c+Vector3(0,((rows-1)*.5-r)*.034-.004,.0076),40,Color("c6d7d7"),1.,Vector3.ZERO,Ui.mono)
+		label.pixel_size=.04/Ui.mono.get_string_size("000000",HORIZONTAL_ALIGNMENT_LEFT,-1,40).x
+		label.visibility_range_end=3.2
+		label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for k in cols:
 			var p := c + Vector3((k - (cols - 1) * 0.5) * 0.04, ((rows - 1) * 0.5 - r) * 0.034, 0)
-			Kit.mi(parent, kb, M.key, p)
+			_fitting(parent,_keywell,M.rubber,p-Vector3.BACK*.002)
+			_fitting(parent,_button,M.key,p)
 			var mat: Material = lit[(r * cols + k) % lit.size()]
-			var l := Kit.mi(parent, Geo.bprism(cap, 0.003, 0.0005), mat, p + Vector3(0, 0.005, 0.008))
-			if mat != M.key: blinkers.append(l)
+			var cap_pos:=p+Vector3(0,.005,.008)
+			if mat!=M.key and _lamp_index%5==0:
+				blinkers.append(Kit.mi(parent,_cap,mat,cap_pos))
+			else:
+				_fitting(parent,_cap,mat,cap_pos)
+			if mat!=M.key:_lamp_index+=1
 
 # ------------------------------------------------------------------ side display pods
 func _side_pods() -> void:
@@ -217,7 +262,7 @@ func _side_pods() -> void:
 		_bp(pod, 0.5, 0.32, 0.1, M.panel, Vector3(0, 0, -0.04), Vector3.ZERO, 0.025, 0.012)
 		_bp(pod, 0.44, 0.26, 0.02, M.gloss, Vector3(0, 0.015, 0.016), Vector3.ZERO, 0.01, 0.004)
 		Mfd.make(pod, "planet" if side < 0 else "graph", Vector2(0.42, 0.24), Vector2i(700, 400), font, Vector3(0, 0.015, 0.0265), Vector3.ZERO, data)
-		_keys(pod, Vector3(0, -0.135, 0.015), 1, 5, [M.key, M.white, M.key, M.amber, M.key])
+		_keys(pod, Vector3(0, -0.135, 0.015), 1, 5, [M.key, M.white, M.key, M.amber, M.key],["HUD   MFD   DIM   BRT   TST"])
 		# chunky housing below the pod, hazard trim
 		var hs := _module(self, 0.42, 0.32, 0.36, Vector3(side * 0.9, -0.78, -0.62), Vector3(0, -side * 38.0, 0), 6)
 		Kit.box(hs, Vector3(0.42, 0.025, 0.02), M.hazard, Vector3(0, 0.16, 0.185), Vector3.ZERO, 0.004)
@@ -230,42 +275,193 @@ func _consoles() -> void:
 		_bp(n, 0.32, 0.9, 0.32, M.panel, Vector3(0, -0.12, 0), Vector3(-90, 0, 0), 0.03, 0.012)
 		var top := Node3D.new(); top.position = Vector3(0, 0.045, 0); top.rotation_degrees.x = -90; n.add_child(top)
 		_bp(top, 0.28, 0.86, 0.01, M.recess, Vector3.ZERO, Vector3.ZERO, 0.02, 0.004)
-		var sm := _module(top, 0.24, 0.16, 0.03, Vector3(0, 0.22, 0.012))
+		# Separate the screen, full stick travel, key rows and wrist rest.
+		var sm := _module(top, 0.24, 0.16, 0.03, Vector3(0, 0.349, 0.012))
 		Mfd.make(sm, "power" if side < 0 else "comms", Vector2(0.2, 0.12), Vector2i(400, 240), font, Vector3(0, 0, 0.022), Vector3.ZERO, data)
-		_keys(top, Vector3(0, -0.02, 0.012), 2, 5, [M.key, M.green, M.key, M.amber])
-		_bp(n, 0.11, 0.42, 0.07, M.leather, Vector3(-side * 0.1, 0.09, 0.14), Vector3(-90, 0, 0), 0.03, 0.015)
-	var tq := Node3D.new(); tq.position = Vector3(-0.62, -0.63, -0.18); add_child(tq)
-	_bp(tq, 0.1, 0.24, 0.03, M.recess, Vector3.ZERO, Vector3(-90, 0, 0))
+		_keys(top, Vector3(0, -0.02, 0.012), 2, 5, [M.key, M.green, M.key, M.amber],["CH1   CH2   CH3   CH4   SEL","TX1   TX2   PTT   MIC   VOL"] if side>0 else ["AUX   AC1   AC2   GEN   BUS","PMP   PWR   FWD   AFT   CUT"])
+		_bp(n, 0.11, 0.325, 0.07, M.leather, Vector3(-side * 0.095, 0.09, 0.242), Vector3(-90, 0, 0), 0.03, 0.015)
+	var tq := Node3D.new(); tq.position = Vector3(-0.62, -0.63, -0.128); add_child(tq)
+	_bp(tq, 0.1, 0.148, 0.03, M.recess, Vector3.ZERO, Vector3(-90, 0, 0))
 	throttle_lever = Node3D.new(); tq.add_child(throttle_lever)
 	Kit.cyl(throttle_lever, 0.008, 0.12, M.brushed, Vector3(0, 0.06, 0))
 	_bp(throttle_lever, 0.05, 0.08, 0.06, M.leather_dk, Vector3(0, 0.13, 0), Vector3(0, 90, 0), 0.02, 0.01)
 	Kit.box(throttle_lever, Vector3(0.012, 0.012, 0.012), M.red, Vector3(0.022, 0.15, -0.01), Vector3.ZERO, 0.003)
-	var sb := Node3D.new(); sb.position = Vector3(0.62, -0.63, -0.22); add_child(sb)
+	var lever:=preload("res://scripts/relay_forge.gd").new()
+	lever.paint(Color("a0aeae"),.28,.71)
+	lever.rod(Vector3(-.033,.13,0),Vector3(.033,.13,0),.019,-1.,20)
+	lever.paint(Color("1c2426"),.7,.1)
+	for i in 5:
+		lever.bevel(Vector3(0,.098+.011*i,.024),Vector3(.045,.005,.005))
+	lever.paint(Color("f59a49"),.32,.19,.51)
+	lever.box(Vector3(0,.171,0),Vector3(.039,.003,.008))
+	lever.place(throttle_lever,"PowerGrip",Mats.sm("relay_prop"),4.).layers=4
+	var sb := Node3D.new(); sb.position = Vector3(0.62, -0.63, -0.128); add_child(sb)
 	Kit.mi(sb, Geo.lathe(PackedVector2Array([Vector2(0.06, 0), Vector2(0.055, 0.02), Vector2(0.035, 0.05), Vector2(0.016, 0.07)]), 16), M.leather_dk)
 	stick = Node3D.new(); stick.position.y = 0.04; sb.add_child(stick)
 	Kit.cyl(stick, 0.011, 0.12, M.brushed, Vector3(0, 0.06, 0))
 	var grip := PackedVector2Array([Vector2(-0.02, 0.0), Vector2(0.022, 0.0), Vector2(0.026, 0.06), Vector2(0.018, 0.11), Vector2(-0.005, 0.125), Vector2(-0.024, 0.1), Vector2(-0.026, 0.04)])
 	Kit.mi(stick, Geo.bprism(grip, 0.044, 0.01), M.dark, Vector3(0, 0.11, 0), Vector3(0, 90, 0))
 	Kit.cyl(stick, 0.007, 0.012, M.red, Vector3(0.0, 0.238, -0.008))
+	var hat:=preload("res://scripts/relay_forge.gd").new()
+	hat.paint(Color("39434c"),.49,.2)
+	hat.bevel(Vector3(0,.209,.014),Vector3(.066,.045,.054),Basis(Vector3.RIGHT,.45),.009)
+	hat.paint(Color("aab4bb"),.27,.62)
+	hat.rod(Vector3(-.012,.217,.031),Vector3(-.012,.224,.046),.014,-1.,12)
+	hat.paint(Color("141a1e"),.58,.08)
+	hat.rod(Vector3(-.012,.224,.046),Vector3(-.012,.228,.054),.012,.015,8)
+	for i in 4:
+		hat.box(Vector3(0,.127+.012*i,.025),Vector3(.039,.004,.006))
+	hat.paint(Color("cd5017"),.4,.2)
+	hat.rod(Vector3(.015,.214,.031),Vector3(.015,.219,.047),.007,-1.,12)
+	hat.bevel(Vector3(0,.176,-.029),Vector3(.026,.034,.01),Basis(Vector3.RIGHT,-.33))
+	hat.place(stick,"TrimHat",Mats.sm("relay_prop"),4.).layers=4
 
 func _seats() -> void:
-	# crew seats either side, seen at the lower corners
+	# Attach the chair and throttle bases to the moving cockpit, 1.15 m from
+	# eye to floor. Its single mesh sleeps with the rest of the instrument bank.
+	var frames := preload("res://scripts/relay_forge.gd").new()
+	var ink := Color("152532")
+	var alloy := Color("89969c")
+	var ochre := Color("cd702f")
+	# Flared non-reflective lips outside the active pixels. Use the existing
+	# static hardware surface, leaving each SubViewport free to sleep.
+	frames.at=Transform3D(Basis(Vector3.RIGHT,deg_to_rad(-24.)),Vector3(0,-.457,-.92))
+	frames.paint(ink,.69,.12)
+	frames.bevel(Vector3(0,.158,.026),Vector3(.994,.017,.047))
+	frames.paint(alloy,.36,.64)
+	for i in 13:frames.box(Vector3((i-6)*.077,.158,.051),Vector3(.029,.005,.004))
 	for side in [-1.0, 1.0]:
+		frames.at=Transform3D(Basis.from_euler(Vector3(deg_to_rad(-26.),deg_to_rad(-side*38.),0)),Vector3(.86*side,-.47,-.7))
+		frames.paint(ink,.67,.13)
+		frames.bevel(Vector3(0,.148,.018),Vector3(.449,.015,.059))
+		preload("res://scripts/service_hardware.gd").pull(frames,Vector3(.234*side,0,.012),.213,.008)
+		frames.at=Transform3D(Basis(Vector3.RIGHT,-PI*.5),Vector3(side*.62,-.623,-.299))
+		frames.paint(ink,.63,.11)
+		frames.bevel(Vector3(0,.069,.021),Vector3(.194,.009,.021))
+		for j in 2:
+			frames.paint(ochre if j==0 else alloy,.4,.27)
+			frames.box(Vector3((j-.5)*.083,-.069,.02),Vector3(.069,.005,.006))
+		frames.at=Transform3D(Basis(Vector3.RIGHT,deg_to_rad(-93.)),Vector3(side*.332,-.254,-1.146))
+		frames.paint(ink,.53,.25)
+		for j in 5:frames.box(Vector3((j-2)*.068,0,.009),Vector3(.008,.076,.012))
 		var s := Node3D.new(); s.position = Vector3(side * 1.05, -0.55, 0.18); s.rotation_degrees.y = side * 8.0; add_child(s)
 		_bp(s, 0.5, 0.8, 0.14, M.leather, Vector3(0, 0.1, 0), Vector3(-8, 0, 0), 0.08, 0.03)
 		_bp(s, 0.34, 0.22, 0.12, M.leather, Vector3(0, 0.62, 0.02), Vector3(-6, 0, 0), 0.06, 0.03)
-		for x in [-0.27, 0.27]:
-			_bp(s, 0.08, 0.7, 0.18, M.leather_dk, Vector3(x, 0.05, 0.02), Vector3(-8, 0, 0), 0.03, 0.015)
 		_bp(s, 0.52, 0.12, 0.2, M.panel, Vector3(0, -0.35, 0.02), Vector3.ZERO, 0.03, 0.01)
+		# Seat pan, mounting carriage and the two slides under it.
+		_bp(s,.465,.104,.402,M.leather,Vector3(0,-.29,-.196),Vector3.ZERO,.045,.021)
+		frames.at = s.transform
+		frames.paint(ink,.4,.49)
+		frames.bevel(Vector3(0,-.487,-.089),Vector3(.416,.155,.399))
+		frames.bevel(Vector3(0,-.385,-.183),Vector3(.44,.094,.447))
+		# One broad bolted shoe below the slides. The sole is exactly flush
+		# with the deck at y = -1.15, including when the suspension settles.
+		frames.paint(Color("394955"),.38,.54)
+		frames.bevel(Vector3(0,-.576,-.063),Vector3(.517,.048,.789))
+		frames.paint(alloy,.34,.59)
+		frames.bevel(Vector3(0,-.509,.095),Vector3(.356,.13,.125))
+		frames.paint(ochre,.36,.25)
+		frames.box(Vector3(0,-.521,.16),Vector3(.218,.035,.013))
+		for x in [-.16,.16]:
+			frames.paint(alloy,.29,.68)
+			frames.bevel(Vector3(x,-.536,-.092),Vector3(.086,.04,.672))
+			frames.rod(Vector3(x,-.553,.277),Vector3(x,-.526,.277),.028,-1.,6)
+			frames.rod(Vector3(x,.45,-.031),Vector3(x,.593,.02),.018)
+			frames.paint(ink,.5,.38)
+			frames.box(Vector3(x,-.514,.196),Vector3(.05,.024,.088))
+		# Rear harness shell and the release catch above the maintenance cover.
+		frames.at = s.transform * Transform3D(Basis(Vector3.RIGHT,deg_to_rad(-8.)),Vector3(0,.1,0))
+		# Harness straps, edge binding and sliding buckles on the seat face.
+		for side_belt in [-1.,1.]:
+			var belt:=Basis(Vector3.BACK,-.116*side_belt)
+			var mid:=Vector3(.119*side_belt,.017,-.073)
+			frames.paint(Color("292827"),.79,.03)
+			frames.box(mid,Vector3(.054,.642,.009),belt)
+			frames.paint(Color("956341"),.72,.06)
+			for x in [-.021,.021]:
+				frames.box(mid+belt*Vector3(x,0,-.005),Vector3(.002,.626,.002),belt)
+			frames.paint(alloy,.29,.64)
+			frames.bevel(mid+belt*Vector3(0,.148,-.009),Vector3(.063,.042,.011),belt)
+			frames.paint(ink,.57,.15)
+			frames.box(mid+belt*Vector3(0,.148,-.015),Vector3(.05,.022,.003),belt)
+		# Contoured bolsters taper at the waist and shoulder. Anchor the
+		# harness guides in the back shell and terminate in the hinge pins.
+		for hand in [-1.,1.]:
+			frames.paint(Color("43352f"),.62,.035)
+			frames.turned(Vector3(.242*hand,0,-.019),[Vector2(.034,-.379),Vector2(.078,-.342),
+				Vector2(.083,-.281),Vector2(.057,-.117),Vector2(.06,.094),
+				Vector2(.084,.192),Vector2(.076,.239),Vector2(.034,.304),Vector2(0.,.321)],12)
+			frames.paint(ink,.43,.32)
+			frames.bevel(Vector3(.211*hand,.008,.067),Vector3(.066,.446,.084),Basis(Vector3.BACK,-hand*.104),.026)
+			frames.paint(alloy,.35,.63)
+			frames.pipe([Vector3(.168*hand,.206,.071),Vector3(.211*hand,.223,.126),
+				Vector3(.214*hand,.106,.14),Vector3(.184*hand,.082,.077)],.015,8)
+			var pin:=Vector3(.238*hand,-.313,-.013)
+			frames.rod(pin,pin+Vector3.RIGHT*(hand*.083),.062,.058,12)
+			frames.paint(ochre,.31,.38)
+			frames.rod(pin+Vector3.RIGHT*(hand*.079),pin+Vector3.RIGHT*(hand*.094),.038,.036,10)
+		frames.paint(ink,.33,.42)
+		frames.bevel(Vector3(0,-.051,.074),Vector3(.404,.609,.053))
+		frames.paint(alloy,.31,.68)
+		frames.bevel(Vector3(0,-.026,.104),Vector3(.328,.416,.021))
+		frames.paint(ink,.43,.23)
+		frames.bevel(Vector3(0,.044,.117),Vector3(.261,.194,.014))
+		for j in 5:
+			frames.box(Vector3(0,-.122-j*.021,.117),Vector3(.248,.011,.011))
+		frames.paint(ochre,.38,.27)
+		frames.bevel(Vector3(0,.214,.11),Vector3(.184,.047,.036))
+		for x in [-.136,.136]:
+			frames.paint(ink,.35,.54)
+			for y in [-.21,.156]:
+				frames.rod(Vector3(x,y,.111),Vector3(x,y,.122),.009,-1.,6)
+		# Raised rear panel of the stick/throttle housing and its floor feet.
+		frames.at = Transform3D(Basis.IDENTITY,Vector3(.62*side,0,.05))
+		frames.paint(ink,.38,.52)
+		frames.bevel(Vector3(0,-1.043,0),Vector3(.263,.182,.765))
+		frames.bevel(Vector3(0,-1.134,0),Vector3(.335,.032,.921))
+		frames.bevel(Vector3(0,-.802,.453),Vector3(.253,.202,.025))
+		frames.paint(alloy,.33,.62)
+		for j in 4:
+			frames.box(Vector3(0,-.85+j*.034,.469),Vector3(.179,.009,.013))
+		frames.paint(ochre,.4,.24)
+		frames.box(Vector3(0,-.679,.452),Vector3(.207,.014,.013))
+		# Side-pod hinge and cable boot join the angled screen to its plinth.
+		frames.at=Transform3D(Basis(Vector3.UP,deg_to_rad(-side*38.)),Vector3(side*.882,-.619,-.651))
+		frames.paint(ink,.42,.21)
+		frames.rod(Vector3(-.195,0,0),Vector3(.195,0,0),.047,-1.,12)
+		frames.paint(alloy,.33,.6)
+		for x in [-.164,.164]:
+			frames.rod(Vector3(x-.017,0,0),Vector3(x+.017,0,0),.054,-1.,12)
+	frames.at = Transform3D.IDENTITY
+	frames.paint(ink,.43,.51)
+	frames.bevel(Vector3(0,-1.118,-1.),Vector3(2.31,.064,.602))
+	frames.place(self,"SeatFrames",preload("res://scripts/relay_works.gd").lit([],{"wear":.24,"grime":.17}),39.).layers=4
 
 func _props() -> void:
-	# thermos on the left shelf
-	var th := Node3D.new(); th.position = Vector3(-0.68, -0.262, -1.1); add_child(th)
-	Kit.cyl(th,0.058,0.016,M.fascia,Vector3(0,0.008,0),Vector3.ZERO,36)
-	Kit.mi(th,Geo.torus(0.043,0.006,36,8),M.titanium,Vector3(0,0.019,0))
-	Kit.mi(th, Geo.lathe(PackedVector2Array([Vector2(0.0, 0), Vector2(0.034, 0), Vector2(0.036, 0.01), Vector2(0.036, 0.17), Vector2(0.03, 0.18), Vector2(0.0, 0.18)]), 24), M.brushed)
-	Kit.cyl(th, 0.033, 0.03, M.dark, Vector3(0, 0.195, 0), Vector3.ZERO, 24)
-	Kit.cyl(th, 0.0365, 0.015, M.rubber, Vector3(0, 0.06, 0), Vector3.ZERO, 24)
+	# Vacuum flask in a magnetic cradle, with an elastomer sleeve and
+	# a hinged drinking cap. The shelf and forward sightline stay unchanged.
+	var f:=preload("res://scripts/relay_forge.gd").new()
+	var up:=Vector3.UP
+	f.at=Transform3D(Basis(up,.49),Vector3(-.68,-.262,-1.1))
+	f.paint(Color("182d3c"),.41,.33)
+	f.rod(Vector3.ZERO,up*.016,.058,.055,36)
+	f.paint(Color("bec0b9"),.27,.73)
+	f.ring(up*.018,up,.043,.006,32,7)
+	f.turned(Vector3.ZERO,[Vector2(.033,.014),Vector2(.036,.021),Vector2(.036,.164),Vector2(.035,.169),Vector2(.029,.177),Vector2(.029,.181)],36)
+	f.paint(Color("194354"),.51,.17)
+	f.rod(up*.034,up*.113,.038,-1.,32)
+	f.paint(Color("162127"),.72,.04)
+	for i in 6:
+		f.rod(up*(.041+.007*i),up*(.044+.007*i),.039,-1.,32)
+	f.rod(up*.177,up*.201,.033,.035,32)
+	f.rod(up*.201,up*.209,.035,.032,32)
+	f.bevel(Vector3(0,.209,.015),Vector3(.038,.009,.023))
+	f.paint(Color("a04d24"),.32,.19)
+	for h in [.114,.183]:f.ring(up*h,up,.036 if h<.16 else .033,.002,32,5)
+	f.bevel(Vector3(0,.216,.002),Vector3(.025,.008,.045),Basis(Vector3.RIGHT,-.18))
+	f.paint(Color("c8bb9d"),.33,.64)
+	f.rod(Vector3(-.021,.21,-.017),Vector3(.021,.21,-.017),.006,-1.,12)
+	f.place(self,"VacuumFlask",Mats.sm("relay_prop",{"wear":.15,"grime":.12}),8.).layers=4
 	# grab handles on the frame
 	for side in ([-1.0, 1.0] if with_frame else []):
 		Kit.mi(self, Geo.tube(PackedVector3Array([Vector3(side * 1.02, 0.55, -0.62), Vector3(side * 1.0, 0.62, -0.58), Vector3(side * 0.96, 0.66, -0.5)]), 0.012, 8), M.brushed)
@@ -287,6 +483,6 @@ func tick(delta: float, steer: Vector2, roll: float, thr: float) -> void:
 	if stick: stick.rotation_degrees = stick.rotation_degrees.lerp(Vector3(clampf(-steer.y * 0.6, -18, 18), 0, clampf(-steer.x * 0.6 + roll * 0.2, -18, 18)), clampf(delta * 10.0, 0, 1))
 	if throttle_lever: throttle_lever.rotation_degrees.x = lerpf(throttle_lever.rotation_degrees.x, lerpf(25.0, -30.0, thr), clampf(delta * 8.0, 0, 1))
 	for i in blinkers.size():
-		if i % 5 == 0: blinkers[i].visible = fmod(tt * 0.7 + i * 0.37, 1.6) < 1.2
+		blinkers[i].visible = fmod(tt * 0.7 + i * 5 * 0.37, 1.6) < 1.2
 	if dial_pointer: dial_pointer.rotation.z = lerpf(2.2,-2.2,clampf(thr,0.0,1.0))
 	data.throttle = thr
