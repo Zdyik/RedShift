@@ -167,7 +167,7 @@ class Clamp:
 static func clamps(pad: Node3D) -> Array[Clamp]:
 	var kit := parts()
 	var group: Array[Clamp] = []
-	var steel := Mats.std(Color(0.48,0.54,0.61), 0.3, 0.7)
+	var steel := Mats.solid(Color(0.48,0.54,0.61), 0.3, 0.7)
 	var rail_mesh := Geo.cyl(0.124, 1.0, 12)
 	for side in [-1.0, 1.0]:
 		for target: Vector2 in CONTACTS:

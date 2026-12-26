@@ -25,7 +25,7 @@ const NAMES:=["Freight Row","Beacon Yard","Meridian Market","Orchard Walk","Lago
 const TONES:=[Color("9b7351"),Color("5c8798"),Color("664459"),Color("967655"),Color("40978e"),Color("ac563a"),Color("627eaa")]
 const LIGHT:=[Color("ffbd73"),Color("81cff7"),Color("ffaa83"),Color("ffc783"),Color("7adccc"),Color("ffa866"),Color("adc7fd")]
 const WALL:=[Color("425164"),Color("527382"),Color("423346"),Color("746055"),Color("85b8be"),Color("b76440"),Color("677b9a")]
-const SKINS:=[Color("744737"),Color("4d3733"),Color("c7ac86"),Color("293e4d"),Color("adaba2"),Color("425250")]
+const SKINS:=[Color("363b42"),Color("c9cbc9"),Color("c4bcae"),Color("22344c"),Color("aeb8c0"),Color("3c5148")]
 
 static func enamel(d:Dictionary)->Color:
 	var base:Color=WALL[d.deck].lerp(TONES[d.deck],.13+.15*(d.id%5))

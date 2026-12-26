@@ -273,9 +273,16 @@ func _core(ground:bool,top:bool,lining:Color) -> void:
 		for i in 18:
 			var y:=rise*(i+1)
 			var z:=-1.42-(i+.5)*run
-			block(TRIM,Vector3(6.4,y-.117,z),Vector3(2.37,.234,run+.002))
-			block(SILVER,Vector3(6.4,y-.018,z+.11),Vector3(2.34,.036,.033))
-			if i%3==0: block(GOLD,Vector3(7.21,y-.055,z+.125),Vector3(.23,.03,.022),false,.85)
+			# timber on a bent plate, a metal nose, the riser set back in its shadow
+			block(OAK if home else TRIM,Vector3(6.4,y-.020,z+.008),Vector3(2.10,.040,run+.030))
+			block(SILVER,Vector3(6.4,y-.022,z+run*.5+.022),Vector3(2.10,.046,.006))
+			block(INK,Vector3(6.4,y-.135,z+run*.5-.022),Vector3(2.10,.190,.010))
+			if i%3==0: block(GOLD,Vector3(6.4,y-.052,z+run*.5-.012),Vector3(1.9,.008,.006),false,.6)
+		# stringers that carry the treads, cut to the slope
+		for sx in [5.335,7.465]:
+			var turn_:=Basis(Vector3.RIGHT,atan2(H,4.4))
+			f.paint(Color("3a4148"),.45,.35)
+			f.box(Vector3(sx,H*.5-.06,-3.62),Vector3(.030,.36,Vector2(H,4.4).length()+.10),turn_)
 		collider(Vector3(6.4,H*.5-.048,-3.62),Vector3(2.4,.21,Vector2(H,4.4).length()),Basis(Vector3.RIGHT,atan2(H,4.4)))
 		for x in [5.3,7.29]:
 			post(Vector3(x,.88,-1.42),Vector3(x,H+.88,-5.82),.055)
@@ -296,10 +303,6 @@ func _core(ground:bool,top:bool,lining:Color) -> void:
 			block(INK,Vector3(x+.19,.46+i*.67,-10.31),Vector3(.18,.045,.03))
 
 func _entry(deck:int) -> void:
-	if not home and compact:
-		block(INK,Vector3(-1.,3.19,.65),Vector3(6.26,.13,1.38))
-		block(accent,Vector3(-1.,3.21,1.34),Vector3(6.32,.21,.12))
-		block(IVORY,Vector3(-1.,3.1,1.2),Vector3(5.85,.04,.09),false,1.2)
 	surface(INK,Vector3(-3.5,1.97,.147),Vector3(2.55,.81,.09),false,32)
 	for y in [1.56,2.38]:surface(SILVER,Vector3(-3.5,y,.15),Vector3(2.55,.025,.084),false,32)
 	if home:

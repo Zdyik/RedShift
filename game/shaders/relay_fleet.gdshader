@@ -37,7 +37,7 @@ void fragment(){
 	vec2 scan_uv=UV*.47;
 	float response=clamp(kind==0 ? .78 : 0.,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
-	ALBEDO*=1.+response*clamp(variation*3.2,-.57,.56);
+	ALBEDO*=1.+response*clamp(variation*.5,-.08,.08);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.31);
 	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
 	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.42*micro_r,NORMAL);

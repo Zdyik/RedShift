@@ -4,18 +4,18 @@ shader_type spatial;
 // Brushed alloys, painted cases and paper all use the same per-vertex
 // material data. The softbox reflection is only present in the turntable.
 #include "res://shaders/surface_response.gdshaderinc"
-uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/relief.gdshaderinc"
 uniform bool studio = false;
 varying vec3 paint;
 varying vec3 finish;
 varying vec3 pos;
+varying flat float face;                 // relay_forge.gd marks flat rectangles
 
 void vertex(){
 	paint=COLOR.rgb;
 	finish=CUSTOM0.xyz;
 	pos=VERTEX;
+	face=COLOR.a;
 }
 void fragment(){
 	vec3 base=pow(max(paint,vec3(0.)),vec3(2.2));
@@ -26,23 +26,47 @@ void fragment(){
 	float chamfer=clamp(1.-min(remain.x,remain.y)/radius,0.,1.);
 	float grain=vnoise2(UV*vec2(102.,1890.))-.5;
 	float mark=vnoise2((UV+pos.xy)*vec2(32.,120.))-.5;
-	float patina=grain*.14+mark*.07;
+	float patina=grain*.08+mark*.02;
 	float worn=chamfer*(.51+.4*mark);
 	vec3 coating=mix(base,vec3(.49,.515,.55),worn*.45*metal);
-	NORMAL=bump_dd(VERTEX,NORMAL,-radius*chamfer*chamfer*.42+fine*grain*.000035,1.);
 	ALBEDO=coating*(1.+patina*fine);
-	ROUGHNESS=clamp(finish.x+.04+(grain*.18+mark*.1)*fine-worn*.17,.12,.91);
+	ROUGHNESS=clamp(finish.x+.04+(grain*.12+mark*.03)*fine-worn*.17,.12,.91);
 	METALLIC=metal;
 	SPECULAR=.43;
 	EMISSION=base*finish.z*6.;
 
-	vec2 scan_uv=UV*2.34;
-	float response=clamp(finish.z<.01 ? .87 : 0.,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
-	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
-	ALBEDO*=1.+response*clamp(variation*3.6,-.57,.56);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.21);
-	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.42*micro_r,NORMAL);
+	vec2 cx=dFdx(UV);
+	vec2 cy=dFdy(UV);
+	float px=max(length(cx),length(cy));
+	vec3 along;
+	vec3 up;
+	relief_frame(VERTEX,NORMAL,cx,cy,along,up);
+	Relief r=relief_flat();
+	bool flat_=face>.06;
+	if(relief_detail>.5 && finish.z<.01){
+		float hard=smoothstep(.10,.30,metal)*(1.-smoothstep(.66,.76,finish.x));
+		float narrow=min(UV2.x,UV2.y)*2.;
+		if(flat_ && hard>0. && narrow>.045 && px<narrow*.10){
+			vec2 run=vec2(dot(VIEW,along),dot(VIEW,up))/max(dot(VIEW,NORMAL),.18);
+			// These are small things: always a module of their own, never the narrow-face rule.
+			Module m=relief_split(UV,UV2,face,1.35);
+			float h=fract(face*31.7);
+			int layer=narrow<.07?PLATE:relief_choice(h,1.);
+			relief_add(r,relief_show(m,layer,cx,cy,run,px,relief_dither(FRAGCOORD.xy,TIME)),hard*(1.-smoothstep(.05,.10,px/narrow)));
+		}
+		if(px<.004){
+			int stuff=relief_stuff(base,finish.x,metal,fract(face*5.7));
+			relief_add(r,relief_grain(stuff,UV+face*vec2(3.7,9.1),false,.28,cx,cy),relief_stuff_gain(stuff)*.8*(1.-smoothstep(.0015,.004,px)));
+		}
+	}
+	if(flat_) r.slope+=relief_round(UV,UV2,radius*1.6,px);
+	NORMAL=relief_tilt(NORMAL,along,up,r.slope);
+	ALBEDO*=mix(1.,r.ao,.6);
+	AO=r.ao;
+	AO_LIGHT_AFFECT=.5;
+	float rgh=clamp(ROUGHNESS+r.rough,.07,1.);
+
+	ROUGHNESS=relief_rough(filtered_roughness(rgh,NORMAL),r);
 	if(studio){
 		vec3 r=reflect(-VIEW,NORMAL);
 		float fres=pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);

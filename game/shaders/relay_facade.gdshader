@@ -81,6 +81,15 @@ void fragment(){
 	float w=max(px.x,px.y);
 	float glass=(1.-smoothstep(-w*.6,w*.6,sd))*front;
 	float rim=(1.-smoothstep(.05,.05+w,abs(sd-.10)))*front;
+	// The pane stands a hand and a half back in the ceramic: from the side the cut edge of the opening shows.
+	vec2 set=clamp(ray.xy/max(ray.z,.12),vec2(-4.),vec2(4.))*.34*(1.-smoothstep(.03,.14,w));
+	float inner=glass;
+	if(set!=vec2(0.)){
+		vec2 qq=vec2(max(half_h+.55-min(left+set.x,right-set.x),0.),y+set.y);
+		inner=glass*(1.-smoothstep(-w*.6,w*.6,length(qq)-half_h));
+	}
+	float reveal=glass-inner;
+	glass=inner;
 	float seed=hash12(vec2(first,row+rows*3.))*97.;
 	float use=step(hash11(seed+3.),lit*mix(1.,.30+.95*hash11(pid*3.9),plot));
 	vec3 tint=hue(hash12(vec2(floor(first/5.),floor(row/2.)+rows)));
@@ -109,9 +118,8 @@ void fragment(){
 		// Cladding: ribs on some, tiles on others, plain ceramic on the rest.
 		float style=hash11(pid*7.7);
 		if(style<.36) tone*=1.-.45*smoothstep(.25,.5,abs(fract(u/.62)-.5))*(1.-smoothstep(.12,.45,px.x));
-		else if(style<.62){ vec2 g=abs(fract(vec2(u/1.8,v*tall/.9))-.5); tone*=1.-.5*max(smoothstep(.46,.5,g.x),smoothstep(.44,.5,g.y))*(1.-smoothstep(.2,.7,w)); tone*=.86+.28*mix(hash12(floor(vec2(u/1.8,v*tall/.9))),.5,smoothstep(.4,1.6,w)); }
-		// Rain has been running down it since the day it was finished.
-		tone*=.72+.42*vnoise2(vec2(u*.55,v*tall*.045+pid));
+		else if(style<.62){ vec2 g=abs(fract(vec2(u/1.8,v*tall/.9))-.5); tone*=1.-.5*max(smoothstep(.46,.5,g.x),smoothstep(.44,.5,g.y))*(1.-smoothstep(.2,.7,w)); tone*=.95+.10*mix(hash12(floor(vec2(u/1.8,v*tall/.9))),.5,smoothstep(.4,1.6,w)); }
+		tone*=.95+.05*vnoise2(vec2(u*.55,v*tall*.045+pid));
 		// Party walls: a dark joint and a pair of risers between one plot and the next.
 		float party=1.-smoothstep(.9,1.1+px.x,edge);
 		glass*=1.-party;
@@ -120,15 +128,16 @@ void fragment(){
 	}
 	ALBEDO=mix(skin*tone*(1.-.5*seam),vec3(.008,.011,.016),glass);
 	ALBEDO=mix(ALBEDO,vec3(.40,.38,.35),rim*(1.-far));
+	ALBEDO=mix(ALBEDO,skin*.55+vec3(.03),reveal);
 	METALLIC=mix(.3,.1,glass);
-	ROUGHNESS=mix(.42,.16,glass);
+	ROUGHNESS=mix(.42,.02,glass);          // see relay_windows.gdshader
 	CLEARCOAT=.3*(1.-glass);
 	CLEARCOAT_ROUGHNESS=.3;
 	SPECULAR=.4;
 	third*=front*air*mix(1.,step(.45,hash11(pid*9.1)),plot);
 	EMISSION=seen*front*mix(glass,mix(.0,.45,use),smoothstep(1.6,4.5,w))+skin*vec3(.05,.07,.10)*(1.-glass)
 		+third*(mix(energy,vec3(.75,.93,1.),.4)*core*(.8+4.*comet)+energy*exp(-d*3.2)*(.07+.6*comet))*(1.-glass)
-		+tint*rim*use*.10;
+		+tint*(rim*.10+reveal*.16)*use;
 	float h=3810.-length(off);
 	float thick=air_thick(distance(p,eye))*air;
 	EMISSION=mix(EMISSION,air_tint(h,UV.x),thick);

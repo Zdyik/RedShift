@@ -66,15 +66,16 @@ Finish prop_finish(vec2 uv, vec2 half_, float ndv, vec3 tint, float tinted){
 	float has=step(size,500.);
 	float lip=min(.03,size*.22);
 	float edge=(1.-smoothstep(lip*.3,lip+px,e))*has*lip/max(lip+px*.33,1e-4);
-	float rub=edge*smoothstep(.45,.62,mid+.25*fine-.1)*wear*near*step(pay.x,.69);   // cloth and skin have no paint to lose
+	float rub=edge*smoothstep(.45,.62,mid+.25*fine-.1)*wear*.35*near*step(pay.x,.69);   // cloth and skin have no paint to lose
 	float inner=exp(-max(e,0.)*9.)*has*near;
-	float dirt=grime*(.35*smoothstep(.45,.85,big)+.30*smoothstep(.55,.9,mid)*near+.25*inner);
+	// Painted steel is one even colour. What dirt there is lies along the edges, not in clouds across the face.
+	float dirt=grime*.10*inner;
 	c*=1.-dirt*.75;
 	c=mix(c,vec3(.42,.41,.39),rub*.75);
 	f.metal=mix(metal,.9,rub);
-	f.rough=clamp(pay.x+.20*(mid-.5)*near+.10*(fine-.5)*near+dirt*.22-rub*.22,.06,1.);
+	f.rough=clamp(pay.x+.03*(fine-.5)*near+dirt*.22-rub*.22,.06,1.);
 	f.glow=vec3(0.);
-	f.ao=1.-.35*exp(-max(e,0.)*14.)*has*near;
+	f.ao=1.-.20*exp(-max(e,0.)*22.)*has*near;
 	float glow=pay.z*12.*gain;
 	if(k==1) f.glow=raw*glow;
 	else if(k==2){ float b=fract(TIME*.55+seed*7.3+floor(at.x*.7+at.z*.3)*.37); f.glow=raw*glow*(smoothstep(.0,.03,b)*smoothstep(.18,.08,b)+.04); }

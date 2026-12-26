@@ -10,6 +10,7 @@ const Forge = preload("res://scripts/relay_forge.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const Garden = preload("res://scripts/relay_garden.gd")
+const Town = preload("res://scripts/town.gd")
 const FACET := 99.75                      # the deck is flat for this many metres
 const BACK := 3.14159265                          # turns a front to face the lift
 const WARM := Color(1.,.70,.40)
@@ -62,6 +63,7 @@ func build(architecture, canyon: Node3D, detail_ := 1.):
 	canyon.add_child(root)
 	_shops()
 	_small()
+	_kerbside()
 	_cliff_work()
 	_cloudworks()
 	_mist()
@@ -717,126 +719,28 @@ static func tower() -> Array:
 
 ## Four stalls under one frame: fish, fruit, cloth and other people's belongings.
 static func stalls() -> Array:
+	# The stalls themselves are art/town/street.py. These are the people behind and in front of them.
 	var f := Forge.new()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
 	var cloth := [Color(.16,.42,.54),Color(.70,.34,.10),Color(.46,.12,.28),Color(.44,.38,.25)]
 	for k in 4:
 		var x := -6.6+k*4.4
-		f.paint(STEEL,.5,.5)
-		for p in [[-2.,0.],[2.,0.],[-2.,-2.6],[2.,-2.6]]: f.rod(Vector3(x+p[0],0,p[1]),Vector3(x+p[0],2.9 if p[1]<0. else 2.55,p[1]),.04,.04,6)
-		# awning in strips, sagging a little where the water sits
-		for i in 8:
-			f.paint(cloth[k] if i%2==0 else Color(.66,.62,.54),.8)
-			f.box(Vector3(x-1.92+i*.55,2.72-.05*sin(PI*i/7.),-1.1),Vector3(.55,.03,3.6),Basis(Vector3.RIGHT,.12))
-			f.paint((cloth[k] if i%2==0 else Color(.66,.62,.54))*.9,.8,0.,0.,Forge.SWAY)
-			f.box(Vector3(x-1.92+i*.55,2.36,.69),Vector3(.53,.28,.02))
-		f.paint(Color(.38,.26,.16),.6)
-		f.box(Vector3(x,.45,-.5),Vector3(3.8,.9,1.2))
-		f.box(Vector3(x,1.2,-2.4),Vector3(3.8,.06,.5))
-		lantern(f,Vector3(x-1.1,2.1,-.3),.15,Color(1.,.74,.42),1.9)
-		lantern(f,Vector3(x+1.1,2.1,-.3),.15,Color(1.,.74,.42),1.9)
-		sign_(f,FISH+k,Vector3(x,3.45,.2),Vector2(2.4,1.2),Basis(Vector3.RIGHT,-.06),1.15)
-		f.paint(STEEL,.5,.5)
-		for s in [-1.,1.]: f.rod(Vector3(x+s*1.,2.6,.0),Vector3(x+s*1.,3.1,.1),.03,.03,5)
-		match k:
-			0:
-				f.paint(Color(.30,.72,.86),.08,0.,.8,Forge.LAMP)
-				f.box(Vector3(x-1.,1.35,-.6),Vector3(1.5,.8,.8))
-				for i in 6:
-					f.paint(Color(.75,.40,.25),.3)
-					f.ball(Vector3(x-1.6+i*.24,1.15+.09*(i%4),-.19),Vector3(.14,.05,.02),8,5)
-				f.paint(Color(.80,.84,.88),.35)
-				f.box(Vector3(x+1.,.95,-.5),Vector3(1.6,.08,1.),Basis(Vector3.RIGHT,.12))
-				for i in 9:
-					f.paint(Color(.52,.58,.64) if i%3 else Color(.72,.38,.30),.2,.5)
-					f.ball(Vector3(x+.36+(i%5)*.31,1.04,-.75+(i/5)*.45),Vector3(.10,.045,.26),9,5,Basis(Vector3.UP,.3))
-			1:
-				for i in 4:
-					f.paint(Color(.45,.31,.18),.7)
-					var c := Vector3(x-1.4+i*.94,1.,-.45)
-					f.box(c,Vector3(.86,.18,1.),Basis(Vector3.RIGHT,.25))
-					f.paint([Color(.86,.42,.06),Color(.72,.12,.08),Color(.44,.60,.12),Color(.80,.66,.12)][i],.45)
-					for m in 20: f.ball(c+Basis(Vector3.RIGHT,.25)*Vector3(-.34+(m%5)*.17,.13+.05*(m%2),-.38+(m/5)*.25),Vector3.ONE*.085,7,5)
-			2:
-				for i in 11:
-					f.paint(Color.from_hsv(fposmod(i*.17,1.),.55,.52),.85)
-					f.rod(Vector3(x-1.75+i*.35,.95,-.9),Vector3(x-1.75+i*.35,.95,-.05),.13,.13,10)
-				for i in 7:
-					f.paint(Color.from_hsv(fposmod(i*.31+.1,1.),.50,.50),.85,0.,0.,Forge.SWAY)
-					f.box(Vector3(x-1.7+i*.56,1.95,-2.3),Vector3(.50,1.3,.02))
-			_:
-				for i in 12:
-					f.paint([Color(.5,.5,.5),Color(.44,.24,.12),Color(.20,.28,.34),Color(.62,.50,.22)][rng.randi()%4],.45,.5)
-					var q := Vector3(x-1.7+(i%6)*.66,.95,-.8+(i/6)*.6)
-					if i%3==0: f.rod(q,q+Vector3(0,.3,0),.14,.10,10)
-					else: f.box(q+Vector3(0,.12,0),Vector3(.36,.24,.28),Basis(Vector3.UP,i))
-				f.paint(Color(.35,1.,.6),.4,0.,1.5,Forge.SCREEN)
-				f.panel(Vector3(x+1.1,1.45,-2.2),Vector2(.8,.5))
 		Crowd.still(f,Vector3(x+.4,0,-1.7),PI,k,cloth[(k+1)%4]*1.1,2 if k%2==0 else 0)
 		if k!=2: Crowd.still(f,Vector3(x-.5+k*.3,0,.95),.2,(k+1)%3,Color.from_hsv(fposmod(k*.37+.55,1.),.35,.40),2)
-	f.paint(Color(1.,.80,.5),.3,0.,3.,Forge.LAMP)
-	for i in 28: f.ball(Vector3(-8.7+i*.644,2.92+.10*cos(i*1.43),.86),Vector3.ONE*.035,6,4)
 	return [f.mesh(),[[Vector3(-6.6,2.2,-.2),5.5,WARM,2.6],[Vector3(-2.2,2.2,-.2),5.5,WARM,2.6],[Vector3(2.2,2.2,-.2),5.5,WARM,2.6],[Vector3(6.6,2.2,-.2),5.5,WARM,2.6]],Vector3(17.6,2.6,2.6),Color(1.,.72,.42),[]]
 
 ## Vending bank: hot one side, cold the other, somebody always stuck in front of it.
 static func vending() -> Array:
 	var f := Forge.new()
-	var body := [Color(.66,.10,.08),Color(.08,.28,.58),Color(.80,.80,.78),Color(.10,.36,.30),Color(.86,.56,.08)]
-	for i in 5:
-		var x := -2.5+i*1.24
-		f.paint(body[i],.35,.2)
-		f.box(Vector3(x,1.02,-.42),Vector3(1.16,2.04,.82))
-		f.paint(WHITE_ if i%2==0 else COOL,.2,0.,2.1,Forge.GOODS)
-		f.panel(Vector3(x-.12,1.32,.0),Vector2(.80,1.16))
-		f.paint(Color(.03,.03,.04),.3)
-		f.box(Vector3(x,.35,.0),Vector3(.86,.24,.03))
-		f.paint([Color(.3,1.,.6),Color(1.,.6,.2)][i%2],.4,0.,2.,Forge.SCREEN)
-		f.panel(Vector3(x+.43,1.45,.005),Vector2(.17,.40))
-	sign_(f,HOTCOLD,Vector3(-1.9,2.42,-.1),Vector2(1.5,.7),Basis.IDENTITY,1.5)
-	sign_(f,COLA,Vector3(1.3,2.60,-.1),Vector2(2.2,1.1),Basis.IDENTITY,1.5)
-	f.paint(STEEL,.5,.4)
-	f.box(Vector3(0,2.10,-.42),Vector3(6.5,.10,1.1))
-	f.rod(Vector3(3.6,0,-.4),Vector3(3.6,.95,-.4),.26,.30,12)
 	Crowd.still(f,Vector3(-1.1,0,.85),0.,2,Color(.30,.28,.42),2)
 	return [f.mesh(),[[Vector3(-1.6,1.4,1.3),4.5,WHITE_,1.5],[Vector3(1.6,1.4,1.3),4.5,WHITE_,1.5]],Vector3(6.6,2.2,1.),Color(.95,.92,1.),[]]
 
 ## A street column: maps and lost-property notices round a drum, and the weather on top.
 static func column() -> Array:
-	var f := Forge.new()
-	f.paint(Color(.12,.15,.17),.45,.4)
-	f.turned(Vector3.ZERO,[Vector2(.95,0),Vector2(.95,.35),Vector2(.80,.45),Vector2(.80,3.5),Vector2(1.05,3.62),Vector2(1.05,3.85),Vector2(.3,4.2),Vector2(0,4.2)],24)
-	var cells := [MAP,LOST,CISTERN,OXYGEN,OUTBOUND,WET]
-	for i in 6:
-		var t := Basis(Vector3.UP,TAU*i/6.)
-		f.paint(Color.WHITE,.3,0.,1.2,Forge.ART)
-		f.panel(Vector3(0,1.35,0)+t*Vector3(0,0,.835),Vector2(.80,.40),t,cells[i],CELLS)
-		f.panel(Vector3(0,2.5,0)+t*Vector3(0,0,.835),Vector2(.80,.40),t,[RINSE,TODAY,MAP,COLA,LOST,RINSE][i],CELLS)
-	f.paint(Color(.35,.85,1.),.3,0.,3.,Forge.LAMP)
-	f.ring(Vector3(0,3.58,0),Vector3.UP,.98,.025,28,5)
-	for s in [0.,PI*.5]: sign_(f,RINSE,Vector3(0,5.1,0)+Basis(Vector3.UP,s)*Vector3(0,0,.5 if s==0. else .5),Vector2(2.2,1.1),Basis(Vector3.UP,s),1.8)
-	f.paint(STEEL,.5,.5)
-	f.rod(Vector3(0,4.,0),Vector3(0,5.6,0),.06,.06,8)
-	return [f.mesh(),[[Vector3(0,3.4,1.4),4.,COOL,1.2],[Vector3(1.2,3.4,-.7),4.,COOL,1.2],[Vector3(-1.2,3.4,-.7),4.,COOL,1.2]],Vector3(1.9,4.,1.9),Color(.5,.85,1.),[]]
+	return [null,[],Vector3(1.9,4.,1.9),Color(.5,.85,1.),[]]
 
 ## A place to sit out of the rain: a tree in a tub, a bench round it, whoever is waiting for whoever.
 static func bench() -> Array:
 	var f := Forge.new()
-	f.paint(Color(.30,.32,.34),.5,.2)
-	f.turned(Vector3.ZERO,[Vector2(1.02,0),Vector2(1.12,.12),Vector2(1.12,.58),Vector2(1.02,.66),Vector2(.9,.60)],28)
-	f.paint(Color(.14,.10,.07),.9)
-	f.rod(Vector3(0,.4,0),Vector3(0,.60,0),1.,1.,20)
-	f.paint(Color(.44,.29,.17),.45)
-	for i in 28:
-		var a := TAU*i/28.
-		if i%14 in [6,7]: continue
-		f.box(Vector3(cos(a)*1.42,.44,sin(a)*1.42),Vector3(.46,.07,.29),Basis(Vector3.UP,-a))
-	f.paint(STEEL,.4,.6)
-	for i in 6:
-		var a := TAU*i/6.+.3
-		f.pipe([Vector3(cos(a)*1.1,.25,sin(a)*1.1),Vector3(cos(a)*1.5,.25,sin(a)*1.5),Vector3(cos(a)*1.5,.40,sin(a)*1.5)],.03,6)
-	f.paint(Color(1.,.74,.42),.3,0.,2.6,Forge.LAMP)
-	f.ring(Vector3(0,.14,0),Vector3.UP,1.15,.018,36,5)
 	# the tree itself is one of the terrace's small oranges: see _small()
 	Crowd.still(f,Vector3(1.38,-.06,.15),-PI*.5,0,Color(.42,.24,.22),1)
 	Crowd.still(f,Vector3(1.30,-.06,-.65),-PI*.5-.4,2,Color(.24,.36,.42),1)
@@ -846,27 +750,6 @@ static func bench() -> Array:
 ## Hot things on a stick, from a cart that floats when the wheels are up.
 static func cart_food() -> Array:
 	var f := Forge.new()
-	f.paint(Color(.62,.16,.10),.42,.2)
-	f.box(Vector3(0,.75,0),Vector3(2.3,.75,1.1))
-	f.paint(Color(.72,.68,.60),.5)
-	f.box(Vector3(0,.76,.56),Vector3(2.1,.55,.03))
-	f.paint(Color(.60,.61,.62),.25,.9)
-	f.box(Vector3(0,1.15,0),Vector3(2.4,.06,1.2))
-	f.paint(Color(1.,.34,.08),.5,0.,2.6,Forge.PULSE)
-	f.box(Vector3(-.5,1.19,0),Vector3(1.1,.02,.7))
-	for i in 9:
-		f.paint(Color(.45,.22,.10),.4)
-		f.rod(Vector3(-.95+i*.11,1.26,-.35),Vector3(-.95+i*.11,1.26,.30),.035,.035,6)
-	for p in [[-1.05,-.5],[1.05,-.5],[-1.05,.5],[1.05,.5]]:
-		f.paint(STEEL,.4,.6)
-		f.rod(Vector3(p[0],1.1,p[1]),Vector3(p[0],2.4,p[1]),.025,.025,6)
-	for i in 6:
-		f.paint(Color(.66,.62,.54) if i%2 else Color(.62,.16,.10),.8)
-		f.box(Vector3(-1.05+i*.42,2.46,0),Vector3(.42,.04,1.5))
-	lantern(f,Vector3(.8,2.1,.45),.14,Color(1.,.70,.36),1.9)
-	lantern(f,Vector3(-.8,2.1,.45),.14,Color(1.,.70,.36),1.9)
-	f.paint(Color(.05,.05,.06),.7)
-	for s in [-1.,1.]: f.rod(Vector3(s*.95,.30,-.62),Vector3(s*.95,.30,.62),.30,.30,16)
 	Crowd.still(f,Vector3(0,0,-1.0),PI,3,Color(.80,.76,.68),2)
 	Crowd.still(f,Vector3(-.5,0,1.3),0.,2,Color(.28,.34,.46))
 	Crowd.still(f,Vector3(.4,0,1.35),.3,1,Color(.46,.26,.30))
@@ -887,6 +770,7 @@ func _shops():
 			if i==0 or absf(e[0])<90.: _real_lamp(f*Vector3(0,2.6,2.6),got[3])
 			for s in got[4]: steam.append([f*Transform3D(Basis.IDENTITY,s),1.])
 		Forge.many(root,kind.capitalize(),got[0],art_mat(got[1]),at,[],620.)
+		Town.rows(root,"stalls",at,420.,90.)
 
 func _solid(f: Transform3D, size: Vector3):
 	arch.frame = f
@@ -928,13 +812,57 @@ func _small():
 				arch.block(Vector3(0,got[2].y*.5,0),got[2])
 				arch.frame = Transform3D.IDENTITY
 			else: _solid(f,got[2])
-		Forge.many(root,kind.capitalize(),got[0],art_mat(got[1]),at,[],260.)
+		if got[0]: Forge.many(root,kind.capitalize(),got[0],art_mat(got[1]),at,[],260.)
+		Town.rows(root,{"vending":"vending","column":"column","bench":"seat","cart_food":"cart"}[kind],at,260.)
 		if kind!="bench": continue
 		var tree: Array = Garden.tree(3,7)
 		var stood := []
 		for i in at.size(): stood.append(at[i]*Transform3D(Basis(Vector3.UP,i*1.9).scaled(Vector3.ONE*(1.02+.12*sin(i*2.))),Vector3(0,.55,0)))
 		Forge.many(root,"BenchTrunks",tree[0],Mats.sm("relay_prop",{"wear":0.,"grime":.8,"air":1.}),stood,[],260.)
 		Forge.many(root,"BenchLeaves",tree[1],Mats.sm("relay_leaf",{"fill":Color(.13,.12,.24)}),stood,[],260.)
+
+# ------------------------------------------------------------------ along the kerbs
+## Light masts, guide pylons, docks and the rest of what a deck collects. The deck itself, with its trims, crossings
+## and covers, is shaders/town_street.gdshaderinc; the numbers here are the same ones.
+const ROAD := Vector2(411.7,441.9)
+const CROSSINGS := [[-3.,10.5],[49.4,2.8],[-50.6,2.8],[-95.,2.8],[95.,2.8],[157.,2.8],[-186.,2.8]]
+func _kerbside():
+	var put := {}
+	var stand := func(kind: String, x: float, z: float, yaw := 0., solid := Vector3.ZERO, room := .4):
+		if kind!="pylon" and kind!="bollard" and taken(x,z,room): return
+		if not put.has(kind): put[kind] = []
+		var f := street(x,z,yaw)
+		put[kind].append(f)
+		if solid!=Vector3.ZERO:
+			arch.frame = f
+			arch.block(Vector3(0,solid.y*.5,0),solid)
+			arch.frame = Transform3D.IDENTITY
+	var near_crossing := func(x: float, room: float) -> bool: return CROSSINGS.any(func(c): return absf(x-c[0])<c[1]+room)
+	var thin := Vector3(.26,3.,.26)
+	# Light masts: over the guideway from its north edge, and over both promenades, each with its own stretch.
+	for k in range(-16,17):
+		var x := k*24.+9.
+		if not near_crossing.call(x,.8): stand.call("lamp",x,ROAD.y+.72,PI,thin)
+		stand.call("lamp",x+12.,381.6,PI,thin,.2)
+		stand.call("lamp",x+4.,478.4,0.,thin,.2)
+	for c in CROSSINGS:
+		for s in [-1.,1.]:
+			var x: float = c[0]+s*(c[1]+1.1)
+			if s>0.: stand.call("pylon",x,ROAD.y+1.5,PI,Vector3(.84,2.4,.16))
+			else: stand.call("pylon",x,ROAD.x-1.5,0.,Vector3(.84,2.4,.16))
+			for j in 3: stand.call("bollard",x+s*(1.6+j*1.6),(ROAD.y+.75) if s>0. else (ROAD.x-.75),0.,Vector3(.16,.9,.16))
+		stand.call("box",c[0]+c[1]+8.6,ROAD.y+.9,PI,Vector3(1.3,1.4,.5))
+		stand.call("bins",c[0]-c[1]-9.4,ROAD.y+.95,PI,Vector3(1.7,1.1,.6))
+	for j in 7:
+		stand.call("bollard",-12.+j*3.,ROAD.y+.55,0.,Vector3(.16,.9,.16))
+	# In front of the shops and along the walks.
+	for e in [["sleds",-23.,383.4,0.],["sleds",28.4,383.4,0.],["sleds",108.,383.4,0.],["sleds",-133.,383.4,0.],["sleds",27.,479.4,PI],["sleds",-104.,479.4,PI]]: stand.call(e[0],e[1],e[2],e[3],Vector3(4.2,1.,2.1))
+	for e in [[-49.9,391.6],[-35.1,391.6],[29.6,391.8],[-68.8,391.6],[44.,445.6],[-20.6,445.6],[6.2,445.4],[73.8,445.6],[-54.4,445.6],[96.8,391.8]]: stand.call("planter",e[0],e[1],PI,Vector3(2.,1.,.7))
+	for e in [[-37.2,391.4,2.9],[25.2,391.8,3.3],[-53.4,391.4,3.0],[42.2,391.8,3.3],[-25.2,445.4,3.0],[18.6,445.4,3.3],[40.6,445.4,2.9],[84.,391.8,3.2]]: stand.call("aboard",e[0],e[1],e[2],Vector3(.4,.2,.4))
+	for e in [[-14.6,383.,PI],[62.,383.,PI],[-84.,383.,PI],[30.6,444.2,PI],[-40.,444.2,PI]]: stand.call("post",e[0],e[1],e[2],Vector3(1.1,1.8,1.1),.8)
+	for x in [-66.,-18.,54.,90.,-112.]: stand.call("bins",x,383.2,PI,Vector3(1.7,1.1,.55))
+	for x in [-30.,46.,118.,-150.]: stand.call("box",x,480.,0.,Vector3(1.3,1.4,.5))
+	for kind in put: Town.rows(root,kind,put[kind],{"lamp":520.,"pylon":300.,"sleds":190.,"planter":190.}.get(kind,130.))
 
 # ------------------------------------------------------------------ the weather and where it comes from
 ## Cloudworks, Condenser 2. The deck's breath goes in at the top, the water it held comes down the outside.

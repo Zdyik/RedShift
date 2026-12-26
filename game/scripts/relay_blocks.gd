@@ -48,6 +48,7 @@ var travel:Dictionary={}
 var elapsed:=0.
 var parcel:Dictionary={}
 const Works=preload("res://scripts/relay_workshops.gd")
+const Town=preload("res://scripts/town.gd")
 var workshops:=Works.new()
 var action_text:=""
 var facades:Dictionary={}
@@ -113,6 +114,33 @@ func build(ring:RingCity) -> void:
 	neighbourhoods.dress(plots)
 	architecture.build(self)
 	streetscape.build(self)
+	_storefronts()
+
+## The shops in the street are walk-in rooms with a building round and over each (art/town/shops.py). The room
+## itself is only there within a few metres; from across the street a lit model of it stands in its place.
+func _storefronts() -> void:
+	var kinds:=D.PLAN.keys()
+	for d in plots:
+		if d.style>=0:continue
+		var kind:String=kinds[d.theme]
+		var host:Node3D=city.districts.hosts[d.deck]
+		Town.stand(host,kind,d.frame)
+		d.front=Town.stand(host,kind+"_in",d.frame,320.)
+		# The corner piers and the plant along the side walls stand a little outside the room's own walls.
+		var body:=StaticBody3D.new()
+		body.transform=d.frame
+		host.add_child(body)
+		for side in [-1.,1.]:
+			_solid(body,Vector3(side*(d.size.x*.5+.12),1.7,-.07),Vector3(.30,3.4,.46))
+			_solid(body,Vector3(side*(d.size.x*.5+.10),1.7,-(d.size.y+5.)*.5),Vector3(.30,3.4,d.size.y-5.))
+		_solid(body,Vector3(0,1.7,-d.size.y-.10),Vector3(d.size.x,3.4,.20))
+
+func _solid(body:StaticBody3D,p:Vector3,size:Vector3) -> void:
+	var shape:=CollisionShape3D.new()
+	shape.shape=BoxShape3D.new()
+	shape.shape.size=size
+	shape.position=p
+	body.add_child(shape)
 
 func _skywalks() -> void:
 	# Bridges stay inside one gravity facet. Portals use local left/right
@@ -260,6 +288,7 @@ func _batch(key:Vector3i,row:Array) -> void:
 	neighbourhoods.silhouette(key,row,inst)
 
 func _far(d:Dictionary,i:int) -> Transform3D:
+	if d.style<0:return d.frame.scaled_local(Vector3.ONE*.0001)
 	return d.frame.translated_local(Vector3.UP*i*H).scaled_local(Vector3(d.size.x/FULL.x,1.,d.size.y/FULL.y))
 
 func _courts() -> void:
@@ -330,6 +359,7 @@ func _stream(lp:Vector3,force:=false) -> void:
 		if keep.has(id):continue
 		var r:Dictionary=live[id]
 		r.d.mm.set_instance_transform(r.d.offset+r.i,_far(r.d,r.i))
+		if r.d.has("front"):r.d.front.show()
 		if shore and shore.cargo:
 			shore.cargo.unmount("unit/%d/%d"%[id.x,id.y])
 			if r.has("suites"):
@@ -469,6 +499,7 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	node.transform=d.frame.translated_local(Vector3.UP*i*H)
 	city.districts.hosts[d.deck].add_child(node)
 	d.mm.set_instance_transform(d.offset+i,node.transform.scaled_local(Vector3.ONE*.0001))
+	if d.has("front"):d.front.hide()
 	_collisions(node,kit.shapes)
 	if i==d.n-1 and d.n>=2:Quarters.roof_collision(node,d)
 	architecture.attach(node,d,i)

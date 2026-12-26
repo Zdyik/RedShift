@@ -4,6 +4,7 @@ const Cargo=preload("res://scripts/cargo_list.gd")
 ## corridor, negative Z into the room. Thresholds share the walking surface.
 const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
+const Bay=preload("res://scripts/bay_dressing.gd")
 const Atlas=preload("res://scripts/atlas_space.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
@@ -117,7 +118,7 @@ func _portal(ri,i:int):
 	var n:=_node(self,"Entry"+str(i),AT[i])
 	var c:Color=ACC[i]
 	var f:=F.new()
-	ri._door(AT[i]-Z*(.98 if i<2 else .5),2.48,4.52,Mats.std(NAVY,.31,.51),Mats.std(c*.19,.3,.1,c,1.22))
+	ri._door(AT[i]-Z*(.98 if i<2 else .5),2.48,4.52,Mats.solid(NAVY,.31,.51),Mats.std(c*.19,.3,.1,c,1.22))
 	var gate:Dictionary=ri.doors.back()
 	gate.r=7.7
 	for j in 2:
@@ -619,10 +620,13 @@ func _promenade():
 func _gallery_details():
 	# Continuous cable racks and light strips run out from the transfer hall.
 	var n:=_node(self,"DockControl",Vector3(0,-155,192))
+	var bay:=0
 	for s in [-1.,1.]:
 		var f:=F.new()
 		f.paint(NAVY,.33,.44)
 		f.box(Vector3(s*37.,9.15,1.12),Vector3(68.,1.15,2.18))
+		# a duct is lengths of folded sheet with a flange at each end and a crease to stiffen the middle
+		for j in 36:f.box(Vector3(s*(3.06+1.886*j),9.15,1.12),Vector3(.052,1.23,2.26))
 		for j in 5:
 			f.paint(COPPER if j==1 else ALLOY,.29,.6)
 			f.rod(Vector3(s*3.,8.91,2.56+j*.49),Vector3(s*71.,8.91,2.56+j*.49),.168)
@@ -638,21 +642,10 @@ func _gallery_details():
 			f.box(Vector3(x,11.05,9.84),Vector3(.122,.128,6.23))
 		for j in [6.5,11.,23.,27.5,32.,36.5,41.,54.,65.]:
 			var x:float=s*j
-			var o:=Vector3(x,4.25,.133)
-			f.paint(NAVY,.39,.47)
-			f.box(o,Vector3(4.38,8.39,.24))
-			f.paint(INK,.32,.57)
-			f.box(o+Z*.128,Vector3(3.83,2.43,.13))
-			f.paint(Color("63b3d8"),.25,.08,.98,F.SCREEN)
-			f.panel(o+Z*.207,Vector2(3.63,2.17))
-			for h in [-1.,1.]:
-				f.paint(ALLOY,.3,.56)
-				for k in 8:
-					f.box(o+Y*h*(1.64+k*.16)+Z*.141,Vector3(3.63,.083,.103))
-				f.paint(COPPER,.28,.49)
-				f.rod(o+X*h*2.073-Y*4.,o+X*h*2.073+Y*4.,.111)
-				f.paint(ICE,.28,.14,1.42)
-				f.box(o+Y*h*3.23+Z*.181,Vector3(2.28,.047,.051))
+			# racks, a screen and an air grille, modelled (art/control.py)
+			Bay.stand(n,"gal_wall_%d"%(8+bay%8),Transform3D(Basis.IDENTITY,Vector3(x,0,0)),{},95.)
+			Kit.col_box(n,Vector3(4.0,2.5,.42),Vector3(x,1.25,.21))
+			bay+=3
 		for i in ([2,3] if s<0 else [4,5]):
 			var x:float=AT[i].x
 			var c:Color=ACC[i]
@@ -661,21 +654,14 @@ func _gallery_details():
 				f.box(Vector3(x+3.87*h,4.19,.18),Vector3(.72,8.38,.37))
 				f.paint(c,.26,.19,1.24)
 				f.box(Vector3(x+3.87*h,4.19,.399),Vector3(.127,7.62,.073))
-				f.box(Vector3(x+2.21*h,.027,7.09),Vector3(.061,.027,2.19))
+				f.box(Vector3(x+2.21*h,.004,7.09),Vector3(.061,.006,2.19))
 			f.paint(c,.3,.13,1.18)
-			f.box(Vector3(x,.027,8.13),Vector3(4.47,.033,.049))
+			f.box(Vector3(x,.004,8.13),Vector3(4.47,.006,.049))
 			for k in 16:
 				var dist:=absf(x)-13.+k*1.81
 				if dist<5. or dist>62.:continue
-				f.box(Vector3(s*dist,.024,10.8),Vector3(1.7,.022,.061))
+				f.box(Vector3(s*dist,.004,10.8),Vector3(1.7,.006,.061))
 			_light(n,Vector3(x,6.37,6.19),c.lerp(BONE,.45),2.96,12.4)
-		for i in 4:
-			var x:float=s*(i+1)*16.
-			f.paint(INK,.38,.58)
-			f.box(Vector3(x,1.41,12.44),Vector3(5.87,.971,.291),Basis(X,-.33))
-			Kit.col_box(n,Vector3(5.87,.971,.291),Vector3(x,1.41,12.44),Vector3(-18.91,0,0))
-			f.paint(ICE,.32,.13,.96,F.SCREEN)
-			for k in 3:f.panel(Vector3(x+(k-1)*1.86,1.48,12.27),Vector2(1.75,.72),Basis(Y,PI)*Basis(X,.33))
 		f.place(n,"ControlRack",W.lit([[Vector3(s*16.,5.36,7.),23.,ICE,2.],[Vector3(s*48.,5.36,7.),23.,ICE,2.]]),116.)
 	var chart:=F.new()
 	for j in 2:

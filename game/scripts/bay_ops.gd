@@ -223,6 +223,7 @@ func _fixtures():
 				return "Tug floodlights  /  "+("switch off" if spot.visible else "switch on"),func():
 				spot.visible=not spot.visible
 				folder.visible=spot.visible
+				if tug.has_meta("lamps"): tug.get_meta("lamps").set_shader_parameter("energy",5. if spot.visible else .03)
 				game.sfx.play("lock",-10.,1.18),2.42)
 	# Four sides of the existing orrery can be reached without climbing onto the base.
 	for j in 4:

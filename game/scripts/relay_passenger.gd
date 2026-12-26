@@ -39,13 +39,13 @@ func _platform(index:int,way:int):
 	var pt:=Vector3(T.DOOR,0,-7.03)
 	var g:=F.new()
 	g.paint(Color("102134"),.38,.52)
-	g.box(pt+Vector3(0,3.63,-1.86),Vector3(7.6,1.17,.18))
+	g.box(pt+Vector3(0,3.08,-1.80),Vector3(7.6,.56,.14))
 	var c:=Color("50ffda") if way>0 else Color("ffbf61")
 	g.paint(c,.3,.28,1.8)
-	g.box(pt+Vector3(0,3.08,-1.86),Vector3(7.6,.06,.23))
+	g.box(pt+Vector3(0,2.78,-1.80),Vector3(7.6,.035,.17))
 	for i in 2:
 		var yaw:=180. if i else 0.
-		var l:=Kit.label(n,sign_text,pt+Vector3(0,3.66,-1.75-i*.22),80,c,1.3,Vector3(0,yaw,0),Ui.head)
+		var l:=Kit.label(n,sign_text,pt+Vector3(0,3.08,-1.72-i*.17),66,c,1.3,Vector3(0,yaw,0),Ui.head)
 		l.pixel_size=.0054
 		l.visibility_range_end=80.
 		# The entrance and the return route are on opposite sides of the tracks.

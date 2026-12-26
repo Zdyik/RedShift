@@ -53,7 +53,7 @@ Open **N** on M2 or R3–R6 and select a landmark under Places. Follow the line 
 
 All 9,639 original building addresses remain. The 482 new buildings bring the total to 10,121. The original multistorey service core still measures 15.2 × 11.4 m. Typical outer towers occupy 1,088 to 1,600 m², with larger 2,600 to 5,328 m² blocks and five 6,400 m² landmarks beyond the crossing. These are exterior footprints. The space between the front door and rear wall is playable. Suites use eight furniture layouts, with stock linked to the building, floor and room. Compact shops and shallow blocks get deeper shop floors or a rear seating and storage bay.
 
-The outer blocks use six street-front families. Look for red brick lofts with split windows, iron escape stairs, stepped Art Deco crowns, glazed exchanges, limestone arches and metal arcades. The roof structures contain mechanical equipment. Playable storeys end at the roof deck. The operable window, sill, entry and ladder have their normal human scale.
+The outer blocks use six street-front families. Look for graphite modules with copper trim, pearl modules with round ports and glazed outside stairs, ribbed spires with stepped crowns, dark glass exchanges, blocks with capsule windows and green modules with hooded ports. The roof structures contain mechanical equipment. Playable storeys end at the roof deck. The operable window, sill, entry and ladder have their normal human scale.
 
 ## Residential habitats
 
@@ -70,7 +70,7 @@ Each residential deck combines ten room functions with two furnishing variants. 
 
 ## Collection update
 
-The inventory holds 120 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 12 weapons and pieces of armour. A new Chapter 1 session starts with 25 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
+The inventory holds 129 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 21 weapons and pieces of armour. A new Chapter 1 session starts with 34 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
 
 - Press **C** near a loose item with empty hands. Use **X** to inspect the next item, **E** to collect or **Q** to take it in hand. **Esc** or the right mouse button returns to play.
 - In the pack, **Space** opens a larger 3D inspection view. Drag to rotate, scroll to zoom, then use **A** and **D** to move between models. The dimensions come from the actual mesh.
@@ -88,18 +88,34 @@ The inventory holds 120 different types across 9 gear modules, 25 provisions, 32
 
 ## Personal arsenal
 
-On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. All eight weapons and four pieces of protective gear are initially in the backpack. They count toward the base 24 kg limit. Select an item and press **F** to equip or remove it. Drag the preview to rotate it and use the wheel to zoom. The torso slot holds either the Weave Vest or the Atlas Plate. Combine the latter with the helmet and bracers for 43% damage reduction and 52 shield points.
+On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twelve firearms, five melee weapons and four pieces of protective gear are in the backpack from the start. Weapons ride on their own sling and no longer count toward the 24 kg limit. Armour still does. Select an item and press **F** to equip or remove it. Drag the preview to rotate it and use the wheel to zoom. The torso slot holds either the Weave Vest or the Atlas Plate. Combine the latter with the helmet and bracers for 43% damage reduction and 52 shield points.
+
+| Key | First weapon | Second weapon |
+| --- | --- | --- |
+| 1 | **VX-9 Pistol**. Semi-automatic, ember rounds. | **Vesper Revolver**. Six heavy rounds, speed loader. |
+| 2 | **Kite Rifle**. Automatic, ion slugs. | **Gale LMG**. Three barrels that spin up before they fire. Right mouse spins them early. |
+| 3 | **Rook SMG**. Very fast, breaks into squares of light. | **Tempest Projector**. Lightning that jumps to as many as three more targets nearby. |
+| 4 | **Bore Shotgun**. Eight pellets, pushes targets back, loads shell by shell. Fire to interrupt the reload. | **Meteor Launcher**. Lobs charges that burst on contact. Aim to see the arc. The blast can hurt you. |
+| 5 | **Sable DMR**. Bolt action with a scope. | **Perihelion Rail**. Hold to charge. Passes through everyone in line. Release early to cancel. |
+| 6 | **Iris Carbine**. Three-round burst. All three on one target add a prismatic hit. | **Helion Beam**. Damage climbs while it stays on target. Overheats after about four seconds. |
+| 7 | **Kiri Tachi**. Four-cut chain. Hits fill the spirit gauge and **R** spends it on a spirit combo. | **Eclipse Charge Blade**. Sword and shield. Hits load up to five phials. **R** locks the shield onto the blade as an axe that detonates them. |
+| 8 | **Talon Dagger**. Quick cuts, critical from behind. **R** dashes in. | **Anvil Hammer**. Tap to swing, hold through three charge rings, release for the slam. |
+| 9 | **Wisp Glaive**. Wide sweeps. **R** throws a crescent. | |
 
 | Control | Action |
 | --- | --- |
-| 1 / 2 / 3 / 4 | VX-9 pistol, Kite rifle, Rook SMG, Bore shotgun |
-| 5 / 6 / 7 / 8 | Sable marksman rifle, Iris burst carbine, Kiri katana, Talon knife |
-| Mouse wheel, H or 0 | Cycle available weapons or holster |
-| Left mouse | Attack. Hold for automatic fire or a melee combo. Tap once per burst, shotgun blast or precision shot. |
-| Right mouse | Aim down sights, use the Sable scope or guard against frontal attacks with a blade |
-| V | Toggle first person with a firearm |
-| R / B | Reload from reserves or convert one flux cell into up to three spare magazines |
+| 1 to 9 | Draw the weapon last used on that key. Press again for the other one. |
+| Middle mouse, held | Weapon wheel. Move the mouse to choose and let go. |
+| Mouse wheel, H or 0 | Cycle carried weapons or holster |
+| Left mouse | Attack. Hold for automatic fire, a melee chain or a charge. |
+| Right mouse | Aim down sights, use the Sable scope or guard with a melee weapon. Raise the tachi or the dagger just before a hit lands to parry it. |
+| V | Swap a firearm between first person (the default) and the shoulder view. The choice is kept. Melee weapons always use the shoulder view. |
+| R | Reload a firearm, or use the technique of a melee weapon |
+| Y | Look over the firearm in hand |
+| B | Convert one flux cell into up to three spare magazines |
 | T | Use a provision for first aid |
+
+Every firearm shows its rounds on the weapon itself. The count changes when the magazine seats, not when the reload ends. Each weapon has its own muzzle light, tracer, impact, mark on the wall and finisher. Numbers, a hit marker and a flash across the target confirm a hit. Gold means critical, ice blue means the shield took it and red means down.
 
 The ship's armory table replenishes ammunition once the captain's terminal has released the seal. The medical scanner restores health. You can also recover slowly after six seconds without damage. When buying back equipment at a trade counter, use the Arsenal tab to select a missing item.
 
@@ -125,7 +141,7 @@ Inter-deck flight still uses the Transfer Atrium. Its aircraft and the hangar fl
 
 ## Station architecture
 
-Open **N** on foot, tap **W** twice from the first place, then **Enter**. Visit the mixed façades on Orchard Walk (R3) or the market streets under the illuminated canopy on M2. Use the exterior ladder for a view of the skyline. The side lights and fixed glass stay solid. The marked sliding window above each split canopy still opens with **F**. The steel fire escapes are architectural detail. The existing vertical ladder and grab rail are the playable climbing route.
+Open **N** on foot, tap **W** twice from the first place, then **Enter**. Visit the mixed fronts on Orchard Walk (R3) or the market streets under the illuminated canopy on M2. Use the exterior ladder for a view of the skyline. The side lights and fixed glass stay solid. The marked sliding window above each split canopy still opens with **F**. The glazed outside stairs are architectural detail. The existing vertical ladder and grab rail are the playable climbing route.
 
 ## Personal cargo
 
@@ -145,7 +161,7 @@ Inside the backpack, click an item or navigate with **WASD**. **Tab** cycles fil
 - **F** fits equipment, consumes a provision, reads a record or holds an object. **Q** takes an item in hand. **G** places one unit directly from a stack. **T** sells one unit at a nearby shop counter while COUNTER ONLINE is visible.
 - **7** opens Workshop. Select a blueprint and press **F**. A lamp requires a cell and lens. A surveyor also needs a logic wafer. A drive uses a cell and two coils.
 - The drive increases sprint speed by 12%. Provisions give another 8% for a limited time. Further servings extend the timer up to five minutes.
-- The pack carries 24 kg by default, including held and equipped items. Each pickup comes from a specific world location. Loose stock, placed items and equipment persist when returning to a floor or leaving the station in the same chapter session. Restarting the chapter resets them. Mission objects, infrastructure, fixed machinery, large furnishings and decorative elements still use their existing rules.
+- The pack carries 24 kg by default, including held items and fitted armour. Weapons are not counted. Each pickup comes from a specific world location. Loose stock, placed items and equipment persist when returning to a floor or leaving the station in the same chapter session. Restarting the chapter resets them. Mission objects, infrastructure, fixed machinery, large furnishings and decorative elements still use their existing rules.
 
 ## Seven connected decks
 
@@ -174,7 +190,7 @@ Open **N** on foot. From the first entry in Places, tap **W** twice, then **Ente
 | R5 | Kiln Square | Terracotta, bronze and sunshades |
 | R6 | Frostlight | Faceted roofs, snow pines and blue light |
 
-The residential strips grow from 458 to 1,168 m across the ring. Six architectural families share these streets. Look for brick lofts with rooftop water tanks, walk-ups with steel fire escapes, stepped Art Deco spires, glazed offices, limestone courts and cast-iron arcades. The appearance is fixed by address. The distant skyline uses the placement and heights of the playable buildings. Room layouts and props are shared and load near you.
+The residential strips grow from 458 to 1,168 m across the ring. Six architectural families share these streets. They are the six makes of residential module described above, with foil-wrapped cisterns, stepped spires or radiators on their roofs. Tall blocks have rounded edges and a lit service ring every seven storeys. The appearance is fixed by address. The distant skyline uses the placement and heights of the playable buildings. Room layouts and props are shared and load near you.
 
 Try the four workshops on the inner side of the new promenade, near the central crossing. Stand by the desk, press **F** and follow the controls below. **Space** leaves the activity. The first completion of each activity per deck awards 28 cr in the current chapter session.
 
@@ -325,15 +341,35 @@ godot --path game --windowed --resolution 1600x900 --fixed-fps 30 --script res:/
 godot --path game --windowed --resolution 1600x900 --fixed-fps 30 --script res://tests/ch01_light.gd -- test=relay ch=1 q=2 clarity=1 tag=review docked=1
 ```
 
+## Materials and lived-in spaces
+
+Every hard surface is now put together from parts at real size. Panels have joints of a few millimetres, rolled edges and fasteners sized for the job, and the material's own grain on top. Surfaces are clean: paint is one even colour, and nothing is stained, smeared or worn by noise. The only marks are faint tyre tracks in the hangar's drive lanes and chipped corners on freight cases. The code is in [relief.gdshaderinc](game/shaders/relief.gdshaderinc) and the tiles are described in [assets/relief](game/assets/relief/SOURCES.md).
+
+The Kestrel's mess, berths, captain's cabin, medical bay, armoury, navigation room, engine room and hold are furnished for the people who use them, and Hangar Bay 3 has the ground equipment a parked ship needs. A room is drawn only while its door is open. The models come from the scripts in [art](art/README.md).
+
+Lamps are fittings with a housing and a diffuser. In the ship's rooms an area light the size of the ceiling panels casts the soft light. The [redshift_surface](native/README.md) extension traces short shadows for lamps that have no shadow map. It runs on High only and the game works without it.
+
+The city is modelled the same way. Shops, homes, Line 3 and everything on the deck come from the scripts in [art/town](art/README.md), as pressure modules, ports, service mains and ceramic pavers. Each model stores the light of its own lamps and signs, so a building costs three or four draws on every preset.
+
+Before and after pictures from the player's own camera, with costs, are in [review](review/README.md). To take them again:
+
+```text
+godot --path game --windowed --resolution 1920x1080 --script res://tests/ch01_stills.gd -- ch=1 docked=1 q=2 tag=mine
+```
+
+The pictures go to Godot's user folder unless you add out= with a folder ending in a slash.
+
 ## Performance checks
 
-After the first import, Windows users can drag a Godot 4.8 executable onto Run_Benchmark.bat. It runs nine camera routes on High and writes ch01_bench.csv beside this file. It replaces an earlier CSV. Save any previous run before starting. Include hardware, resolution, average FPS and 1% lows when reporting performance.
+After the first import, Windows users can drag a Godot 4.8 executable onto Run_Benchmark.bat. It runs thirteen camera routes on High and writes ch01_bench.csv beside this file. It replaces an earlier CSV. Save any previous run before starting. Include hardware, resolution, average FPS and 1% lows when reporting performance.
 
 ## Project layout
 
 - [game/scripts](game/scripts) contains gameplay, chapter logic, dialogue and the audio mixer. The entry scene is [main.tscn](game/scenes/main.tscn).
-- [game/assets](game/assets) contains models, fonts, textures and UI resources. See the credits for [plants](game/assets/botanical/SOURCES.md), [furniture](game/assets/furniture/SOURCES.md) and [surfaces](game/assets/surfaces/SOURCES.md).
-- [game/addons](game/addons), [game/shaders](game/shaders) and [game/bin](game/bin) contain the rendering code, shaders and native lighting extension. Keep the libraries alongside the extension descriptor.
+- [game/assets](game/assets) contains models, fonts, textures and UI resources. See the credits for [plants](game/assets/botanical/SOURCES.md), [furniture](game/assets/furniture/SOURCES.md), [surfaces](game/assets/surfaces/SOURCES.md), [equipment](game/assets/aboard/SOURCES.md) and [the city](game/assets/town/SOURCES.md).
+- [game/addons](game/addons), [game/shaders](game/shaders) and [game/bin](game/bin) contain the rendering code, shaders and the two native extensions. Keep the libraries alongside the extension descriptor.
+- [art](art) builds the props and printed matter, and [native](native) is the source of the surface extension.
+- [tools/arsenal](tools/arsenal) contains the sources of the weapons, the gloves, their stencils, icons and sounds. The finished files are game/assets/arsenal and game/audio/arsenal.res, so nothing there has to be run to play. bank.gd gathers the loose sounds and pictures into arsenal.res and sheets.res. To replace one weapon sound, put an .ogg with its name (such as rifle_0.ogg) in game/audio/arsenal.
 - [game/tests](game/tests) contains the playable routes and automated checks. Keep resource `.import` and `.uid` files in Git. Godot recreates the local `game/.godot` cache.
 
 This project covers Chapter 1 in English. Keep changes to ship motion, cockpit lighting, native antialiasing and High preset reflections under review. Include hardware details and comparable in-game captures when reporting visual issues.
@@ -352,6 +388,8 @@ godot --headless --path game --fixed-fps 60 --script res://tests/ch01_clearance.
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_clearance.gd -- test=clearance ch=1 q=2 docked=1 manual_dialog=1 stress=1
 godot --path game --windowed --resolution 1440x810 --fixed-fps 60 --script res://tests/ch01_clearance.gd -- test=clearance ch=1 q=2 docked=1 manual_dialog=1
 godot --headless --path game --script res://tests/ch01_arcade_rules.gd
+godot --headless --path game --fixed-fps 60 --script res://tests/ch01_combat.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
+godot --headless --path game --fixed-fps 60 --script res://tests/ch01_arsenal.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --fixed-fps 20 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_crew.gd -- test=crew ch=1 docked=1 q=2 manual_dialog=1 survey=1

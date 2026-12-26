@@ -15,6 +15,7 @@ enum { BEACON=96, MEMO, RECORD, PLATELOG, ORBIT, CIPHER }
 enum { WATCH=102, COMPASS, GAUGE, RADIO, METER, DECK }
 enum { BINOCULARS=108, SCOPE, FILM, FLASK, WALLET, BADGE }
 enum { LOCKET=114, TOKEN, SEXTANT, CHESS, VASE, LANTERN }
+enum { REVOLVER=120, LMG, LAUNCHER, RAIL, ARC, BEAM, ECLIPSE, HAMMER, GLAIVE }
 const GROUPS:=["All","Gear","Provisions","Components","Archives","Objects","Arsenal"]
 const CODES:=["","EQ","PR","CP","AR","OB","AX"]
 const ARMOR:={VEST:["Torso",15,18],CUIRASS:["Torso",26,32],HELMET:["Head",10,12],BRACERS:["Arms",7,8]}
@@ -26,8 +27,20 @@ const ARMS:={
 	SHOTGUN:["PUMP",14,7,.78,2.27,.077,3.1,32.,.634],
 	MARKSMAN:["SCOPE",87,5,1.02,2.35,.003,3.6,190.,.779],
 	BURST:["BURST",27,24,.35,1.72,.009,.72,84.,.473],
-	KATANA:["SLASH",54,0,.54,0.,.47,0.,2.62,1.035],
-	KNIFE:["STAB",33,0,.295,0.,.72,0.,1.73,.268]}
+	KATANA:["TACHI",54,0,.54,0.,.47,0.,2.62,1.186],
+	KNIFE:["DAGGER",33,0,.295,0.,.72,0.,1.73,.262],
+	REVOLVER:["HEAVY",68,6,.42,2.30,.006,3.2,110.,.304],
+	LMG:["ROTARY",17,90,.055,3.40,.020,.42,90.,.660],
+	LAUNCHER:["LOB",90,6,.62,2.90,.004,3.0,70.,.524],
+	RAIL:["CHARGE",145,4,1.15,2.60,.0015,4.6,260.,.930],
+	ARC:["CHAIN",34,12,.34,2.10,.010,1.1,34.,.480],
+	BEAM:["BEAM",8,100,.05,2.40,.001,.12,58.,.566],
+	ECLIPSE:["MORPH",46,0,.46,0.,.40,0.,2.45,1.000],
+	HAMMER:["MAUL",74,0,.80,0.,.36,0.,2.70,.840],
+	GLAIVE:["POLE",42,0,.46,0.,.12,0.,3.25,1.140]}
+# Number keys. Press one again for the other weapon on the same key.
+const KEYS:=[[PISTOL,REVOLVER],[RIFLE,LMG],[SMG,ARC],[SHOTGUN,LAUNCHER],[MARKSMAN,RAIL],[BURST,BEAM],[KATANA,ECLIPSE],[KNIFE,HAMMER],[GLAIVE]]
+const RACK:=[PISTOL,RIFLE,SMG,SHOTGUN,MARKSMAN,BURST,REVOLVER,LMG,ARC,LAUNCHER,RAIL,BEAM,KATANA,KNIFE,ECLIPSE,HAMMER,GLAIVE]
 const STOCK:=[
 	["Arc surveyor",1,870,245,"A short-range induction scanner. Marks loose objects in sight up to 9 m away."],
 	["Helio lamp",1,420,115,"A shoulder light with a soft white beam. Follows the direction of your gaze."],
@@ -59,14 +72,14 @@ const STOCK:=[
 	["Torque driver",5,960,68,"A ratcheting driver from a maintenance kit. Useful stock for the repair stalls."],
 	["Berth cushion",5,740,26,"A vacuum-packed sleeping cushion, soft enough for an overnight watch."],
 	["Slate terminal",5,510,88,"A pocket terminal still displaying the last route traced by its owner."],
-	["VX-9 Pistol",6,510,180,"Compact semi-automatic sidearm. Tap to fire individual shots. Use the sight for precise follow-ups."],
-	["Kite Rifle",6,1520,420,"Service rifle with a reflex sight. Short bursts keep the reticle tight while moving."],
-	["Rook SMG",6,930,360,"Rapid automatic fire for close quarters. High capacity, with a wider spread at a distance."],
-	["Bore Shotgun",6,1750,460,"Eight pellets per shell. Each pellet can hit a different surface. Aim to tighten the pattern."],
-	["Sable DMR",6,1940,540,"Precision rifle with a magnified optic. Hold the right mouse button to look through the scope."],
-	["Iris Carbine",6,1240,400,"Three-round burst. Each round has its own trajectory and recoil. One pull per burst."],
-	["Kiri Katana",6,740,350,"Sweeping cuts can strike several targets. Chain three attacks for a heavier finisher. Hold right mouse to guard."],
-	["Talon Knife",6,180,95,"Fast, short thrusts. Attack from behind for a critical hit. Hold right mouse to guard."],
+	["VX-9 Pistol",6,510,180,"Compact semi-automatic sidearm. Tap to fire individual shots. The counter rides on the slide."],
+	["Kite Rifle",6,1520,420,"Ion-coated slugs from a twelve-stage coil. Climbs up and to the right, then settles. Short bursts stay tight."],
+	["Rook SMG",6,930,360,"Rapid automatic fire for close quarters. The rounds break up into squares of light on impact."],
+	["Bore Shotgun",6,1750,460,"Eight molten pellets per shell. Knocks light targets back. Loads one shell at a time and can fire mid-reload."],
+	["Sable DMR",6,1940,540,"Precision rifle with a magnified optic. The shot leaves a veil of dark smoke along its path."],
+	["Iris Carbine",6,1240,400,"Three-round burst, one colour per round. Land all three on one target for a bonus prismatic hit."],
+	["Kiri Tachi",6,1180,350,"A long curved blade. Hits fill the spirit gauge. R spends it on a three-cut spirit combo. Guard at the last moment to parry."],
+	["Talon Dagger",6,180,95,"Four quick cuts. R dashes in with the point first. Any strike from behind is a critical hit."],
 	["Weave Vest",6,580,225,"Light torso protection. Replaces the heavier cuirass. Shield charge recovers out of combat."],
 	["Atlas Plate",6,1580,410,"Heavy ceramic torso shell. Replaces the light vest and adds a higher capacity shield."],
 	["Arc Helmet",6,440,240,"Ballistic face shield and insulated crown. Stacks with either torso shell."],
@@ -148,7 +161,16 @@ const STOCK:=[
 	["Star finder",5,210,185,"Three calibrated rings for locating a star through the station glass."],
 	["Ivory rook",5,165,81,"A heavy ceramic chess piece with a chipped battlement and a felt base."],
 	["Kiln vase",5,530,106,"A narrow stoneware vessel banded in oxidised copper."],
-	["Storm lantern",5,420,135,"A caged lamp from the emergency shelters. A little charge remains in the core."]
+	["Storm lantern",5,420,135,"A caged lamp from the emergency shelters. A little charge remains in the core."],
+	["Vesper Revolver",6,1240,430,"Six heavy rounds and a barrel that throws the hand up. Each hit rocks the target back. Take your time between shots."],
+	["Gale LMG",6,6200,690,"Three barrels turned by a motor. Hold right mouse to spin them up first. Accuracy improves as they reach full speed."],
+	["Meteor Launcher",6,4300,760,"Lobs plasma charges that burst on contact. Mind the blast radius. Aim to see where the charge will land."],
+	["Perihelion Rail",6,5100,880,"Hold fire to charge the rails, then the slug goes through everything in its line. Release early to cancel."],
+	["Tempest Projector",6,2700,640,"A bottled storm. The discharge jumps from the first target to as many as three more nearby."],
+	["Helion Beam",6,2900,620,"A continuous cutting beam. Damage rises while it stays on target. Let the gills vent before it overheats."],
+	["Eclipse Charge Blade",6,5400,820,"Sword and shield. Hits charge the phials. R locks the shield over the blade as an axe that spends them."],
+	["Anvil Hammer",6,9800,700,"Tap for swings, hold to charge three rings of gravity, release to slam. The shock reaches everyone nearby."],
+	["Wisp Glaive",6,2600,560,"Long sweeping cuts that keep a crowd at bay. R throws the crescent of light ahead of the blade."]
 ]
 const PAGES:=[
 	["The far garden   /   118","After the last ship left, we kept the orchard on station time. Every morning at six the branches turned to face a sun that had been gone for years."],
@@ -176,15 +198,21 @@ const FORMULAE:={
 	CELL:{CAP:1,FUSE:1}, CIRCUIT:{SOLDER:1,RELAY:1}, COIL:{WIRE:1,LINK:1},
 	GYRO:{VENT:1,ENCODER:1}, GEL:{SALTS:1,SEAL:1}, TOOL:{CORD:1,LINK:1}}
 const START:={SCAN:1,LAMP:1,TEA:2,TONIC:1,CELL:2,COIL:1,BOOK:1,TOOL:1,
-	PISTOL:1,RIFLE:1,SMG:1,SHOTGUN:1,MARKSMAN:1,BURST:1,KATANA:1,KNIFE:1,VEST:1,CUIRASS:1,HELMET:1,BRACERS:1,COFFEE:1,RELAY:1,FIBRE:1,LETTER:1,WATCH:1}
+	PISTOL:1,RIFLE:1,SMG:1,SHOTGUN:1,MARKSMAN:1,BURST:1,KATANA:1,KNIFE:1,REVOLVER:1,LMG:1,LAUNCHER:1,RAIL:1,ARC:1,BEAM:1,ECLIPSE:1,HAMMER:1,GLAIVE:1,VEST:1,CUIRASS:1,HELMET:1,BRACERS:1,COFFEE:1,RELAY:1,FIBRE:1,LETTER:1,WATCH:1}
 const LIMIT:=24000
 
 static func title(id:int)->String:return STOCK[id][0]
 static func group(id:int)->int:return STOCK[id][1]
+static func melee(id:int)->bool:return ARMS.has(id) and ARMS[id][2]==0
+## The number key that draws a weapon.
+static func slot(id:int)->int:
+	for i in KEYS.size():
+		if KEYS[i].has(id):return i+1
+	return 0
 static func weight(id:int)->int:return STOCK[id][2]
 static func price(id:int)->int:return STOCK[id][3]
 static func code(id:int)->String:return CODES[group(id)]+"-%03d"%(id+1)
-static func is_arm(id:int)->bool:return id>=PISTOL and id<=BRACERS
+static func is_arm(id:int)->bool:return (id>=PISTOL and id<=BRACERS) or id>=REVOLVER
 static func archive(id:int)->Array:return PAGES[id-BOOK if id<=TAPE else id-LETTER+4]
 static func duration(id:int)->int:
 	if id<COFFEE:return [55,60,90,40,75,80,120][id-TEA]

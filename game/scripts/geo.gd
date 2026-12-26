@@ -3,58 +3,96 @@ extends RefCounted
 ## Mesh construction helpers: bevelled boxes, tubes, wall panels with openings.
 
 static var _cache := {}
+static var _plans := {}
 
-## Box with rounded (bevelled) edges. UVs are in metres per face.
+## Box with rolled edges. UVs are metres from the middle of each face and UV2 is the face's half size, so a
+## shader can fit detail to it. With no bevel the width is negative: the shader rolls the edge itself.
+## From far enough away the bevel is dropped and twelve triangles are left.
 static func rbox(size: Vector3, r := 0.01) -> ArrayMesh:
 	var key := "rb%s_%.4f" % [size, r]
 	if _cache.has(key): return _cache[key]
-	r = min(r, min(size.x, min(size.y, size.z)) * 0.49)
-	var h := size * 0.5
-	var inner := h - Vector3(r, r, r)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var faces := [[Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)], [Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0)],
-		[Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, -1)], [Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)],
-		[Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)], [Vector3(0, 0, -1), Vector3(-1, 0, 0), Vector3(0, 1, 0)]]
-	for fd in faces:
-		var n: Vector3 = fd[0]; var u: Vector3 = fd[1]; var v: Vector3 = fd[2]
-		var hu: float = abs(u.dot(h)); var hv: float = abs(v.dot(h)); var hn: float = abs(n.dot(h))
-		var us := _coords(hu, r); var vs := _coords(hv, r)
-		var grid := []
-		for j in vs.size():
-			for i in us.size():
-				var p: Vector3 = n * hn + u * us[i] + v * vs[j]
-				var c := Vector3(clamp(p.x, -inner.x, inner.x), clamp(p.y, -inner.y, inner.y), clamp(p.z, -inner.z, inner.z))
-				var d := p - c
-				var nn := n if d.length() < 1e-6 else d.normalized()
-				var q := c + nn * r
-				grid.append([q, nn, Vector2(us[i], -vs[j])])
-		var w := us.size()
-		for j in vs.size() - 1:
-			for i in w - 1:
-				var a = grid[j * w + i]; var b = grid[j * w + i + 1]; var c2 = grid[(j + 1) * w + i + 1]; var d2 = grid[(j + 1) * w + i]
-				for t in [a, c2, b, a, d2, c2]:
-					st.set_normal(t[1]); st.set_uv(t[2]); st.add_vertex(t[0])
-	st.generate_tangents()
-	var m := st.commit()
+	r = minf(r, minf(size.x, minf(size.y, size.z)) * 0.49)
+	if r <= 0.0005: r = 0.0
+	var t: Dictionary = _box_plan(0 if r == 0.0 else (1 if r < 0.05 else (2 if r < 0.2 else 3)))
+	var h := size * 0.5; var inner := h - Vector3(r, r, r)
+	var side: PackedVector3Array = t.side; var normal: PackedVector3Array = t.normal
+	var face: PackedVector3Array = t.face; var at: PackedVector2Array = t.at; var past: PackedVector2Array = t.past
+	var pos := PackedVector3Array(); var uv := PackedVector2Array(); var uv2 := PackedVector2Array()
+	pos.resize(side.size()); uv.resize(side.size()); uv2.resize(side.size())
+	for i in side.size():
+		pos[i] = side[i] * inner + normal[i] * r if i < t.rolled else side[i] * h
+		var half_ := Vector2(h.x, h.y) if face[i].z != 0.0 else (Vector2(h.z, h.y) if face[i].x != 0.0 else Vector2(h.x, h.z))
+		uv[i] = at[i] * (half_ - Vector2(r, r)) + past[i] * r if i < t.rolled else at[i] * half_
+		uv2[i] = half_ if r > 0.0 else Vector2(-half_.x, half_.y)
+	var arrays := []; arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pos; arrays[Mesh.ARRAY_NORMAL] = normal; arrays[Mesh.ARRAY_TANGENT] = t.tangent
+	arrays[Mesh.ARRAY_TEX_UV] = uv; arrays[Mesh.ARRAY_TEX_UV2] = uv2; arrays[Mesh.ARRAY_INDEX] = t.index
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {r * 0.42: t.plain} if r > 0.0 else {})
+	if r > 0.0: m.set_meta("plain", [t.plain, r * 0.42])
 	_cache[key] = m
 	return m
 
-static func _coords(hh: float, r: float) -> PackedFloat32Array:
-	var a := PackedFloat32Array()
-	if r <= 0.0005: a.append_array([-hh, hh]); return a
-	var segs := 3
-	for k in segs + 1:
-		var t := float(k) / segs
-		a.append(-hh + r * (1.0 - sin(t * PI * 0.5)))
-	for k in range(segs - 1, -1, -1):
-		var t := float(k) / segs
-		a.append(hh - r * (1.0 - sin(t * PI * 0.5)))
-	# remove duplicates when r ~ half
-	var out := PackedFloat32Array()
-	for x in a:
-		if out.is_empty() or x - out[out.size() - 1] > 1e-5: out.append(x)
+## Several single-surface meshes joined into one, each with its own placing. Rolled boxes keep their cheap
+## version for distance.
+static func weld(parts: Array) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	var plain := PackedInt32Array()
+	var error := 0.0
+	var first := 0
+	for part in parts:
+		var mesh: Mesh = part[0]
+		tool.append_from(mesh, 0, part[1])
+		var arrays := mesh.surface_get_arrays(0)
+		var own = arrays[Mesh.ARRAY_INDEX]
+		if mesh.has_meta("plain"):
+			own = mesh.get_meta("plain")[0]
+			error = maxf(error, mesh.get_meta("plain")[1])
+		elif own == null: own = PackedInt32Array(range(arrays[Mesh.ARRAY_VERTEX].size()))
+		for i in own: plain.append(first + i)
+		first += arrays[Mesh.ARRAY_VERTEX].size()
+	if error == 0.0: return tool.commit()
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, tool.commit_to_arrays(), [], {error: plain})
 	return out
+
+## Everything about a rolled box that does not depend on its size. Each face reaches round to the middle of
+## its edges, 45 degrees over, where it meets its neighbour. Four square corners per face come last.
+static func _box_plan(segs: int) -> Dictionary:
+	if _plans.has(segs): return _plans[segs]
+	var side := PackedVector3Array(); var normal := PackedVector3Array(); var face := PackedVector3Array()
+	var at := PackedVector2Array(); var past := PackedVector2Array(); var tangent := PackedFloat32Array()
+	var index := PackedInt32Array(); var plain := PackedInt32Array()
+	var axes := [[Vector3.RIGHT, Vector3.FORWARD, Vector3.UP], [Vector3.LEFT, Vector3.BACK, Vector3.UP],
+		[Vector3.UP, Vector3.RIGHT, Vector3.FORWARD], [Vector3.DOWN, Vector3.RIGHT, Vector3.BACK],
+		[Vector3.BACK, Vector3.RIGHT, Vector3.UP], [Vector3.FORWARD, Vector3.LEFT, Vector3.UP]]
+	var lines := []                    # [which side, how far past the flat, in radii]
+	if segs > 0:
+		for k in segs + 1: lines.append([-1.0, -tan(PI * 0.25 * (1.0 - float(k) / segs))])
+		for k in range(segs, -1, -1): lines.append([1.0, tan(PI * 0.25 * (1.0 - float(k) / segs))])
+	var put := func(n: Vector3, u: Vector3, v: Vector3, su: float, sv: float, ou: float, ov: float):
+		var nn := (n + u * ou + v * ov).normalized()
+		var tt := (u - nn * nn.dot(u)).normalized()
+		side.append(n + u * su + v * sv); normal.append(nn); face.append(n)
+		at.append(Vector2(su, -sv)); past.append(Vector2(ou, -ov))
+		tangent.append_array([tt.x, tt.y, tt.z, 1.0])
+	var w := lines.size()
+	for ax in axes:
+		var first := side.size()
+		for row in lines:
+			for col in lines: put.call(ax[0], ax[1], ax[2], col[0], row[0], col[1], row[1])
+		for j in w - 1:
+			for i in w - 1:
+				var a := first + j * w + i
+				index.append_array([a, a + w + 1, a + 1, a, a + w, a + w + 1])
+	var rolled := side.size()
+	for ax in axes:
+		var a := side.size()
+		for c in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]: put.call(ax[0], ax[1], ax[2], c[0], c[1], 0.0, 0.0)
+		plain.append_array([a, a + 2, a + 1, a, a + 3, a + 2])
+	_plans[segs] = {"side": side, "normal": normal, "face": face, "at": at, "past": past, "tangent": tangent,
+		"index": index if segs > 0 else plain, "plain": plain, "rolled": rolled}
+	return _plans[segs]
 
 ## Flat wall panel in the XY plane (facing +Z) with rectangular openings. holes: Array of Rect2 in local metres.
 static func wall_panel(w: float, h: float, holes: Array) -> ArrayMesh:

@@ -12,12 +12,12 @@ var supports: StaticBody3D
 
 func _init():
 	finishes = {
-		"alloy": Mats.std(Color(.46,.54,.63),.35,.65),
-		"porcelain": Mats.std(Color(.72,.77,.79),.38,.26),
-		"bronze": Mats.std(Color(.67,.42,.22),.34,.74),
-		"shadow": Mats.std(Color(.054,.085,.13),.48,.46),
-		"rib": Mats.std(Color(.16,.215,.27),.4,.58),
-		"copper": Mats.std(Color(.53,.225,.095),.37,.42),
+		"alloy": Mats.solid(Color(.46,.54,.63),.35,.65),
+		"porcelain": Mats.solid(Color(.72,.77,.79),.38,.26),
+		"bronze": Mats.solid(Color(.67,.42,.22),.34,.74),
+		"shadow": Mats.solid(Color(.054,.085,.13),.48,.46),
+		"rib": Mats.solid(Color(.16,.215,.27),.4,.58),
+		"copper": Mats.solid(Color(.53,.225,.095),.37,.42),
 		# Light comes from fittings: a channel with a diffuser. Sizes are metres, so keep the boxes thin.
 		"blue": Mats.sm("relay_lamp",{"tint":Color(.7,.86,1.),"power":1.7}),
 		"warm": Mats.sm("relay_lamp",{"tint":Color(1.,.78,.5),"power":1.9}),
@@ -28,7 +28,7 @@ func _init():
 		# Glass with rooms behind it.
 		"windows": Mats.sm("relay_windows",{"pitch":4.5,"power":1.}),
 		"lounge": Mats.sm("relay_windows",{"pitch":3.4,"power":1.,"lit":.8}),
-		"teak": Mats.std(Color(.34,.165,.085),.54,.08)}
+		"teak": Mats.solid(Color(.34,.165,.085),.54,.08)}
 	unit.size = Vector3.ONE
 
 func box(key: String, centre: Vector3, size: Vector3, rotation := Basis.IDENTITY):
@@ -61,7 +61,7 @@ func flush(parent: Node3D, district: String) -> Node3D:
 	node.name = district
 	parent.add_child(node)
 	for key in batches:
-		var mi := Kit.multi(node,unit,finishes[key],batches[key],false)
+		var mi := Kit.multi(node,unit,Mats.boxed(finishes[key]),batches[key],false)
 		mi.name = str(key).capitalize()
 	batches.clear()
 	frame = Transform3D.IDENTITY
@@ -104,29 +104,17 @@ func pool(st: Node3D, p: Vector3, tint: Color, energy: float, radius: float, att
 func _hall(st: Station):
 	# Triangulated crane rails and elevated service rooms, clear of the six pads.
 	var dock := st.hangar
+	var knees := preload("res://scripts/relay_forge.gd").new()
 	for s in [-1.,1.]:
 		for k in 11:
 			var z := 235.0+k*40
-			box("shadow",Vector3(s*148,-171,z),Vector3(3.5,18,35))
-			box("windows" if k%3 else "lounge",Vector3(s*145.8,-170,z),Vector3(1,9,31))
-			for y in [-176.,-164.]:
-				box("alloy",Vector3(s*144,y,z),Vector3(8,1.7,35))
-			for j in 6:
-				box("rib",Vector3(s*144.5,-170,z-15+j*6),Vector3(2,10,.48))
-				box("alloy",Vector3(s*139.7,-174,z-15+j*6),Vector3(.19,2.8,.19))
-			box("bronze",Vector3(s*139.7,-172.7,z),Vector3(.23,.24,35))
-			box("warm",Vector3(s*139.7,-176,z),Vector3(.25,.22,23))
 			for j in [-1.,1.]:
-				bar("alloy",Vector3(s*144,-131,z+j*18),Vector3(s*123,-84,z+j*18),3,3)
-				bar("rib",Vector3(s*145,-154,z+j*18),Vector3(s*140,-176,z+j*16),1.8,1.8)
-				box("porcelain",Vector3(s*145,-115,z+j*15),Vector3(4,35,3))
-				box("blue",Vector3(s*142.8,-113,z+j*15),Vector3(.32,17,.46))
-			box("shadow",Vector3(s*148,-111,z),Vector3(3,24,26))
-			for j in 6: box("rib",Vector3(s*145.6,-120+j*3.4,z),Vector3(2,1.65,26))
-			box("opal", Vector3(s*143,-185,z),Vector3(.42,.54,14))
-			box("rib",Vector3(s*146,-184.4,z),Vector3(6,1.2,20))
+				# Knees from the columns to the crane runway: lattice, gusseted at both ends.
+				knees.paint(Color(.30,.35,.40),.5,.3)
+				knees.truss(Vector3(s*144.6,-131,z+j*18),Vector3(s*123,-84,z+j*18),2.5,2.5,.15,12,Vector3(0,0,1))
+				for e in [Vector3(s*144.4,-130.6,z+j*18),Vector3(s*123.4,-84.8,z+j*18)]: knees.box(e,Vector3(2.4,2.2,2.9),Basis(Vector3.BACK,-s*1.15))
 			if k%2==0:
-				pool(dock,Vector3(s*125,-155,z),Color(.53,.74,1.),4.4,75,.31)
+				pool(dock,Vector3(s*125,-155,z),Color(.86,.93,1.),3.8,75,.31)
 		for y in [-86,-94]:
 			box("bronze",Vector3(s*125,y,435),Vector3(3,1.5,440))
 		for c in [300.,520.]:
@@ -137,34 +125,26 @@ func _hall(st: Station):
 			box("rib",Vector3(s*67,-82.7,c),Vector3(134,1,7))
 		# Walkway lights at deck level are flush. A break marks each crossing.
 		for k in 35:
-			box("alloy",Vector3(s*47,-204.965,225.+k*12),Vector3(.38,.05,11.8))
+			box("alloy",Vector3(s*47,-204.997,225.+k*12),Vector3(.38,.012,11.94))
 			box("opal",Vector3(s*47,-204.92,225.+k*12),Vector3(.13,.046,3.2))
-		for k in 10:
-			var x: float = s * (7. + 14.*k)
-			box("rib",Vector3(x,-116,216.3),Vector3(13.7,29,2))
-			box("windows",Vector3(x,-108,217.6),Vector3(13.1,9,.8))
-			box("alloy",Vector3(x,-115,218),Vector3(14,.9,5))
-			if k>0:
-				box("rib",Vector3(x,-180,216.6),Vector3(13.45,22,2))
-				for h in 5: box("shadow",Vector3(x,-177+h*2,217.8),Vector3(10,.9,.6))
-				box("opal",Vector3(x,-190,218),Vector3(9,.28,1.3))
-		for k in 4:
-			var x: float = s*(30.+k*30)
-			bar("alloy",Vector3(x,-203,217),Vector3(x,-155,221),2.1,3.2)
-			box("bronze",Vector3(x,-113,220),Vector3(2.2,60,3))
 		for h in [-156.5,-144.4]:
 			box("rib",Vector3(s*52,h,217),Vector3(104,1.45,5))
 			box("blue",Vector3(s*52,h,219.7),Vector3(100,.23,.45))
-		box("lounge",Vector3(s*53,-162.8,217),Vector3(96,7,.8))
 		# Deep, chamfered canopy draws the eye to the concourse, without blocking the sliding doors.
 		bar("alloy",Vector3(s*11,-192,218),Vector3(s*17,-185,218),2.4,6)
 		box("warm",Vector3(s*11.3,-198,219),Vector3(.32,13.4,.45))
 		box("rib",Vector3(s*10,-186,218),Vector3(13,1.5,7))
-		pool(dock,Vector3(s*14,-195,224),Color(1.,.64,.36),3.6,24)
-		pool(dock,Vector3(s*63,-156,240),Color(.46,.7,1),5.8,103,.29)
-		pool(dock,Vector3(s*87,-129,620),Color(.45,.72,1),3.7,99,.28)
+		pool(dock,Vector3(s*14,-195,224),Color(1.,.84,.66),3.2,24)
+		pool(dock,Vector3(s*63,-156,240),Color(.84,.92,1),5.0,103,.29)
+		pool(dock,Vector3(s*87,-129,620),Color(.84,.92,1),3.3,99,.28)
 	for x in [-114.,114.]:
-		box("shadow",Vector3(x,-134,221),Vector3(21,64,5))
+		# A board on a frame hung clear of the wall.
+		box("shadow",Vector3(x,-134,223.2),Vector3(20.6,63.6,.35))
+		for e in [-1.,1.]:
+			box("alloy",Vector3(x+e*10.45,-134,223.1),Vector3(.32,64.2,.72))
+			box("alloy",Vector3(x,-134+e*32.,223.1),Vector3(21.2,.32,.72))
+		for y in [-158.,-134.,-110.]:
+			for e in [-7.,7.]: box("rib",Vector3(x+e,y,220.6),Vector3(.45,.45,5.))
 		box("copper",Vector3(x,-108,224),Vector3(18,9,1))
 		var badge := Kit.label(dock,"03",Vector3(x,-131,224.2),144,Color(.8,.89,1),1.15)
 		badge.pixel_size = .097
@@ -173,6 +153,7 @@ func _hall(st: Station):
 	for i in 10:
 		box("alloy",Vector3(0,-204.96,226+i*8),Vector3(.6,.055,6))
 		box("warm",Vector3(0,-204.92,226+i*8),Vector3(.25,.034,3))
+	knees.place(dock,"RunwayKnees",preload("res://scripts/relay_works.gd").lit([]),0.,false)
 	flush(dock,"ServiceDecks")
 func _concourse(st: Station):
 	var inside := st.interiors
@@ -293,7 +274,7 @@ func _city(st: Station):
 	market.terrace_doors(self,city.terrace)
 	Garden.new().build(self,city.terrace,st.detail)
 	# Four hanging gardens a side run along the high wall in one sweep each, with their light under the lip.
-	var ledge := Mats.std(Color(.40,.35,.29),.85,.0)
+	var ledge := Mats.solid(Color(.40,.35,.29),.85,.0)
 	const Shell := preload("res://scripts/relay_exterior.gd")
 	for s in [-1.,1.]:
 		for k in 4:

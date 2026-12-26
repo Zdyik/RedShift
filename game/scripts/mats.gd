@@ -13,24 +13,16 @@ static func shader(path: String) -> Shader:
 const SCANS := {
 	"traffic_trim":["fabric_leather_01"],
 	"bank_stone":["concrete_floor"],
-	"relay_prop":["metal_plate_02"],
 	"relay_fleet":["metal_plate_02"],
-	"cargo_finish":["metal_plate_02"],
-	"kestrel_finish":["metal_plate_02"],
-	"ship":["metal_plate_02"],
-	"relay_shell":["metal_plate_02"],
-	"hull":["metal_plate_02"],
-	"relay_deck":["metal_plate_02"],
-	"floor":["metal_plate"],
-	"interior":["wool_boucle"],
 	"relay_bark":["bark_willow"],
 	"relay_meadow":["sparse_grass"],
 	"relay_concourse":["concrete_floor"],
 	"relay_paving":["concrete_floor"],
 	"relay_plaza":["concrete_floor"],
 	"relay_floor":["asphalt_01"],
-	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles"],
-	"relay_rainscreen":["red_brick_03","sandstone_blocks_05"]}
+	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles"]}
+# Shaders that read the sculpted relief arrays (shaders/relief.gdshaderinc, assets/relief).
+const RELIEF := ["relay_prop","hull","solid","display","ship","floor","interior","relay_deck","relay_matte","relay_shell","cargo_finish","kestrel_finish","floor_paint"]
 const DIFFUSE := ["white_plaster_02","marble_01","herringbone_parquet","fabric_leather_01","metal_plate_02","metal_plate","asphalt_01","sparse_grass","concrete_floor"]
 
 static func _scan(id:String,channel:String)->Texture2D:
@@ -46,8 +38,47 @@ static func sm(name: String, params := {}) -> ShaderMaterial:
 			m.set_shader_parameter(id+"_n",_scan(id,"nor_gl"))
 			m.set_shader_parameter(id+"_r",_scan(id,"rough"))
 			if id in DIFFUSE:m.set_shader_parameter(id+"_d",_scan(id,"diff"))
+	if name in RELIEF:
+		m.set_shader_parameter("relief_n",_relief("normal"))
+		m.set_shader_parameter("relief_m",_relief("mask"))
 	for k in params: m.set_shader_parameter(k, params[k])
 	return m
+
+static func _relief(channel: String) -> TextureLayered:
+	var path := "res://assets/relief/relief_%s.webp" % channel
+	if not cache.has(path): cache[path] = load(path)
+	return cache[path]
+
+## One paint or metal all over, with the rims, screws and grain it would have been made with. Use this for
+## anything opaque that does not glow; std() is for lamps, glass and parts whose colour a script changes.
+static func solid(c: Color, rough := 0.5, metal := 0.0, more := {}) -> ShaderMaterial:
+	var key := "solid%s_%.3f_%.3f_%s" % [c.to_html(false), rough, metal, more]
+	if not cache.has(key): cache[key] = sm("solid", {"colour": c, "rough": rough, "metal": metal}.merged(more))
+	return cache[key]
+
+## The same finish for one metre boxes that a transform scales into place. The shader reads their size from it.
+static func boxed(m: Material) -> Material:
+	if not m is ShaderMaterial or m.shader != shader("res://shaders/solid.gdshader"): return m
+	var key := "boxed%d" % m.get_instance_id()
+	if not cache.has(key):
+		cache[key] = m.duplicate()
+		cache[key].set_shader_parameter("unit", true)
+	return cache[key]
+
+## A light fitting: housing, end caps and a diffuser (shaders/lamp.gdshader). For boxes and imported meshes.
+static func lamp(c: Color, energy := 3.0, more := {}) -> ShaderMaterial:
+	var key := "lamp%s%s%s" % [c, energy, more]
+	if not cache.has(key):
+		var params := {"colour": c, "energy": energy}; params.merge(more)
+		cache[key] = sm("lamp", params)
+	return cache[key]
+
+## One of the ship's readouts on a screen: 0 coolant, 1 reactor, 2 power, 3 stores, 4 medical, 5 captain,
+## 6 navigation, 7 hull.
+static func display(page: int, energy := 1.35) -> ShaderMaterial:
+	var key := "display%d_%s" % [page, energy]
+	if not cache.has(key): cache[key] = sm("display", {"art": load("res://assets/aboard/%s.webp" % ("screens" if page < 8 else "dock")), "page": page % 8, "energy": energy})
+	return cache[key]
 
 static func std(c: Color, rough := 0.5, metal := 0.0, emit := Color.BLACK, emit_e := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -89,18 +120,18 @@ static func _make(key: String) -> Material:
 		"quarters": return sm("hull", {"base_col": Color(0.17, 0.18, 0.19), "alt_col": Color(0.13, 0.135, 0.14), "accent_col": Color(0.5, 0.35, 0.15), "accent": 0.03, "scale": 1.6, "grime": 0.6, "wear": 0.45, "metal": 0.45, "rough": 0.55, "world_space": true, "lights": 0.02})
 		"crate_grey": return sm("hull", {"base_col": Color(0.4, 0.41, 0.4), "alt_col": Color(0.34, 0.35, 0.34), "accent_col": Color(0.78, 0.56, 0.1), "accent": 0.15, "hazard": 0.5, "scale": 2.0, "grime": 0.6, "wear": 0.7, "metal": 0.4, "rough": 0.55})
 		"crate_olive": return sm("hull", {"base_col": Color(0.24, 0.26, 0.2), "alt_col": Color(0.2, 0.22, 0.17), "accent_col": Color(0.75, 0.6, 0.2), "accent": 0.1, "scale": 2.0, "grime": 0.6, "wear": 0.6, "metal": 0.3, "rough": 0.6})
-		"pipe_yellow": return std(Color(0.7, 0.48, 0.08), 0.45, 0.5)
-		"pipe_steel": return std(Color(0.5, 0.5, 0.5), 0.35, 0.9)
-		"rubber": return std(Color(0.03, 0.03, 0.03), 0.8)
-		"steel": return std(Color(0.56, 0.57, 0.58), 0.3, 0.95)
-		"chrome": return std(Color(0.85, 0.85, 0.85), 0.12, 1.0)
-		"brass": return std(Color(0.72, 0.52, 0.28), 0.3, 1.0)
-		"black_metal": return std(Color(0.05, 0.05, 0.055), 0.35, 0.7)
-		"gunmetal": return std(Color(0.12, 0.125, 0.13), 0.38, 0.8)
-		"plastic_dark": return std(Color(0.05, 0.052, 0.056), 0.42)
-		"plastic_white": return std(Color(0.72, 0.72, 0.7), 0.45)
-		"fabric_dark": return std(Color(0.08, 0.08, 0.085), 0.9)
-		"leather": return std(Color(0.18, 0.1, 0.06), 0.6)
+		"pipe_yellow": return solid(Color(0.7, 0.48, 0.08), 0.45, 0.5)
+		"pipe_steel": return solid(Color(0.5, 0.5, 0.5), 0.35, 0.9)
+		"rubber": return solid(Color(0.03, 0.03, 0.03), 0.8)
+		"steel": return solid(Color(0.56, 0.57, 0.58), 0.3, 0.95)
+		"chrome": return solid(Color(0.85, 0.85, 0.85), 0.12, 1.0)
+		"brass": return solid(Color(0.72, 0.52, 0.28), 0.3, 1.0)
+		"black_metal": return solid(Color(0.05, 0.05, 0.055), 0.35, 0.7)
+		"gunmetal": return solid(Color(0.12, 0.125, 0.13), 0.38, 0.8)
+		"plastic_dark": return solid(Color(0.05, 0.052, 0.056), 0.42)
+		"plastic_white": return solid(Color(0.72, 0.72, 0.7), 0.45)
+		"fabric_dark": return solid(Color(0.08, 0.08, 0.085), 0.9)
+		"leather": return solid(Color(0.18, 0.1, 0.06), 0.6)
 		"glass": return _glass()
 		# floors / ground
 		"plaza": return sm("floor", {"kind": 0, "col_a": Color(0.36, 0.36, 0.37), "col_b": Color(0.26, 0.26, 0.28), "tile": 2.0, "polish": 0.5, "grime": 0.5, "inlay": 0.0})

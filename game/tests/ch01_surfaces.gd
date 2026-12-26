@@ -106,7 +106,16 @@ func routes():
 				var tex=m.get_shader_parameter(key+channel)
 				if not listed.has(key+channel) or not tex is Texture2D or tex.get_width()!=1024 or (DisplayServer.get_name()!="headless" and not tex.get_image().has_mipmaps()):bad.append(shader+" "+key+channel)
 				else:unique[tex]=true
-	check(bad.is_empty() and unique.size()==41,"Material bindings "+str(unique.size())+" textures, bad "+str(bad))
+	check(bad.is_empty() and unique.size()==38,"Material bindings "+str(unique.size())+" textures, bad "+str(bad))
+	var unbound:=[]
+	for shader in Mats.RELIEF:
+		var m:=Mats.sm(shader)
+		var listed:={}
+		for item in m.shader.get_shader_uniform_list():listed[item.name]=true
+		for key in ["relief_n","relief_m"]:
+			var tiles=m.get_shader_parameter(key)
+			if listed.has(key) and (not tiles is TextureLayered or tiles.get_layers()!=20):unbound.append(shader+" "+key)
+	check(unbound.is_empty(),"Relief tiles "+str(unbound))
 	var traffic:=preload("res://scripts/traffic_models.gd").new()
 	for k in 6:
 		var near_model:Mesh=traffic.build(k,0)[0]

@@ -2,6 +2,7 @@ extends RefCounted
 ## Full-width street walls on a metre grid. The central bay is owned by
 ## relay_housefronts, including the retractable panel and service ladder.
 const F=preload("res://scripts/relay_forge.gd")
+const Town=preload("res://scripts/town.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -10,7 +11,7 @@ const STONE:=Color("cfc1a8")
 const ZINC:=Color("667379")
 const BRASS:=Color("b5874e")
 const BULB:=Color("ffda95")
-const PAINT:=[Color("87412f"),Color("693b32"),Color("c59e6d"),Color("375266"),Color("c7bca9"),Color("3e5554")]
+const PAINT:=[Color("363b42"),Color("c9cbc9"),Color("c4bcae"),Color("22344c"),Color("aeb8c0"),Color("3c5148")]
 const AWNING:=[Color("254d40"),Color("85372e"),Color("856337"),Color("223646"),Color("273438"),Color("2e5650")]
 var cache:={}
 var roofs:={}
@@ -182,16 +183,26 @@ func build(b):
 		var retail:={}
 		var ladders:=[]
 		var cornices:=[]
+		var corners:=[]
+		var rings:={}
 		for d in b.plots:
 			if d.deck!=deck or d.style<0:continue
 			var t:Transform3D=d.frame
 			var h:float=d.n*3.8
 			var k:int=d.style
-			var shade:Color=PAINT[k].lerp(b.Quarters.TONES[deck],.122)
+			var shade:Color=PAINT[k].lerp(b.Quarters.TONES[deck],.06)
 			shade=shade.lightened((d.id%5)*.024)
 			if not walls.has(d.size):walls[d.size]=[[],[]]
 			walls[d.size][0].append(t.scaled_local(Vector3(1.,h,1.)))
 			walls[d.size][1].append(Color(shade.r,shade.g,shade.b,d.n*8+k))
+			if d.n>=10:
+				# What makes a tower of it: rounded edges the whole way up, a gallery every seven storeys, a rim.
+				for s in [-1.,1.]:
+					for z in [-.30,-d.size.y+.36]:corners.append(t.translated_local(Vector3(s*(d.size.x*.5-.12),0,z)).scaled_local(Vector3(1.,h,1.)))
+				var plan:="%sx%s"%[_tidy(d.size.x),_tidy(d.size.y)]
+				if not rings.has(plan):rings[plan]=[[],[]]
+				for level in range(7+d.id%3,d.n-2,7):rings[plan][0].append(t.translated_local(Y*level*3.8))
+				if not d.landmark:rings[plan][1].append(t.translated_local(Y*h))
 			if d.size.x<30.:continue
 			_roof(k)
 			_shop(k)
@@ -218,43 +229,22 @@ func build(b):
 					for y in [7.6,h-3.8,h]:cornices.append(front.translated_local(Y*y))
 				if k==1:
 					for level in range(2,d.n):ladders.append(t.translated_local(Vector3(d.size.x*.5-4.45,3.8*level,0)))
-		# Stepped cornices throw a real shadow over the arched windows.
-		f=F.new()
-		_part(INK,Vector3(0,-.37,.476),Vector3(1.002,.221,.42))
-		_part(STONE,Vector3(0,-.271,.572),Vector3(1.004,.166,.522),4)
-		_part(STONE,Vector3(0,-.115,.666),Vector3(1.009,.139,.696),4)
-		_part(ZINC,Vector3(0,-.035,.721),Vector3(1.012,.062,.744))
-		for i in 36:
-			_part(STONE,Vector3((i-17.5)/36.,-.49,.56),Vector3(.009,.254,.324),4)
-		if not cornices.is_empty():F.many(host,"StoneCoping",f.mesh(),b.cladding[deck],cornices,[],202.,true,0.,112.)
-		if not ladders.is_empty():
-			_escape()
-			F.many(host,"IronGalleries",f.mesh(),b.cladding[deck],ladders,[],153.,true,0.,92.)
+		# The lip between storeys, the outside stairs, the crowns and the shop bays are art/town/blocks.py.
+		if not cornices.is_empty():Town.stack(host,"Lip","cope",cornices,240.,112.,true)
+		if not ladders.is_empty():Town.stack(host,"Galleries","gallery",ladders,170.,92.)
+		if not corners.is_empty():Town.stack(host,"Corners","corner",corners,900.,300.,true)
+		for plan in rings:
+			if not rings[plan][0].is_empty():Town.stack(host,"Collar","collar_"+plan,rings[plan][0],700.,300.,true)
+			if not rings[plan][1].is_empty():Town.stack(host,"Cap","cap_"+plan,rings[plan][1],900.,300.,true)
 		var wall_mat:=Mats.sm("relay_rainscreen")
-		for texture in ["red_brick_03","sandstone_blocks_05"]:
-			wall_mat.set_shader_parameter(texture,load("res://assets/botanical/"+texture+"_diff_1k.jpg"))
 		for dims in walls:
 			F.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
 		for k in skyline:
-			F.many(host,"Setback",roofs[k][0],b.cladding[deck],skyline[k],[],633.,true,0.,242.)
-			if not retail[k].is_empty():F.many(host,"Storefront",shops[k][0],b.cladding[deck],retail[k],[],139.,true,0.,113.)
+			Town.stack(host,"Crown%d"%k,"crown%d"%k,skyline[k],640.,242.,true)
+			if not retail[k].is_empty():Town.stack(host,"Shops%d"%k,"shop%d"%k,retail[k],170.,113.,true)
 	f=null
 
-func _escape():
-	f=F.new()
-	_part(INK,Vector3(0,.092,1.32),Vector3(4.8,.184,1.75))
-	for j in 23:
-		_part(INK,Vector3((j-11)*.21,.685,2.12),Vector3(.042,1.18,.044))
-	for h in [.38,1.23]:
-		_part(INK,Vector3(0,h,2.12),Vector3(4.86,.082,.092))
-		for x in [-2.34,2.34]:
-			_part(INK,Vector3(x,h,1.3),Vector3(.082,.082,1.72))
-	for x in [-2.,2.]:
-		_part(INK,Vector3(x,-.547,1.194),Vector3(.11,1.69,.142),32,false,Basis(X,.799))
-	for z in [.781,1.618]:
-		_part(INK,Vector3(0,1.96,z),Vector3(.079,4.929,.093),32,false,Basis(Z,-.701))
-	for j in 17:
-		_part(ZINC,Vector3((j-8)*.187,.225+j*.224,1.199),Vector3(.229,.052,.862))
+func _tidy(v:float)->String:return str(int(v)) if is_equal_approx(v,roundf(v)) else "%.1f"%v
 
 func attach(node:StaticBody3D,d:Dictionary,i:int):
 	if not modules.has(d.id):return

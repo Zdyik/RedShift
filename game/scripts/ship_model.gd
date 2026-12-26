@@ -5,6 +5,7 @@ extends RefCounted
 ## navigation lights and, for the courier, the flight-deck shell (floor, bulkhead, glass).
 
 static var _mats := {}
+static var _fits := {}          # imported mesh -> the same mesh with its panels measured
 
 static func paint(name: String, masks: Texture2D) -> Material:
 	var key := name + str(masks.get_instance_id() if masks else 0)
@@ -22,8 +23,8 @@ static func paint(name: String, masks: Texture2D) -> Material:
 		"DECAL_DARK": m = Mats.sm("ship", {"base_col": Color(0.07, 0.07, 0.075), "metallic": 0.1, "roughness": 0.6, "wear_amt": 1.0, "grime_amt": 0.4, "tone_amt": 0.0, "masks": masks})
 		"PAINT_GRAPHITE": m = Mats.sm("ship", {"base_col": Color(0.085, 0.09, 0.095), "chip_col": Color(0.36, 0.36, 0.37), "metallic": 0.45, "roughness": 0.42, "wear_amt": 0.7, "grime_amt": 0.45, "grime_col": Color(0.04, 0.04, 0.04), "masks": masks})
 		"PAINT_GREY": m = Mats.sm("ship", {"base_col": Color(0.24, 0.25, 0.26), "chip_col": Color(0.45, 0.45, 0.46), "metallic": 0.4, "roughness": 0.45, "wear_amt": 0.75, "grime_amt": 0.55, "grime_col": Color(0.06, 0.06, 0.06), "masks": masks})
-		"INT_PANEL": m = Mats.sm("ship", {"base_col": Color(0.5, 0.51, 0.52), "chip_col": Color(0.3, 0.3, 0.31), "metallic": 0.2, "roughness": 0.5, "wear_amt": 0.5, "grime_amt": 0.6, "streak_amt": 0.2, "micro": 0.2, "masks": masks})
-		"INT_DARK": m = Mats.sm("ship", {"base_col": Color(0.12, 0.125, 0.13), "chip_col": Color(0.35, 0.35, 0.36), "metallic": 0.5, "roughness": 0.42, "wear_amt": 0.6, "grime_amt": 0.4, "streak_amt": 0.1, "masks": masks})
+		"INT_PANEL": m = Mats.sm("ship", {"base_col": Color(0.5, 0.51, 0.52), "chip_col": Color(0.3, 0.3, 0.31), "metallic": 0.2, "roughness": 0.5, "wear_amt": 0.5, "grime_amt": 0.6, "streak_amt": 0.2, "micro": 0.2, "lined": 3.9, "masks": masks})
+		"INT_DARK": m = Mats.sm("ship", {"lined": 3.9, "base_col": Color(0.12, 0.125, 0.13), "chip_col": Color(0.35, 0.35, 0.36), "metallic": 0.5, "roughness": 0.42, "wear_amt": 0.6, "grime_amt": 0.4, "streak_amt": 0.1, "masks": masks})
 		"FLOOR": m = Mats.sm("floor", {"kind": 1, "col_a": Color(0.16, 0.165, 0.17), "col_b": Color(0.12, 0.125, 0.13), "tile": 0.6, "grime": 0.6, "wet": 0.0, "line_col": Color(0.04, 0.04, 0.04)})
 		"FABRIC": m = Mats.sm("interior", {"kind": 3, "col": Color(0.18, 0.15, 0.13), "rough": 0.6})
 		"PAINT_STATION": m = Mats.sm("ship", {"base_col": Color(0.55, 0.555, 0.56), "chip_col": Color(0.3, 0.3, 0.31), "metallic": 0.55, "roughness": 0.4, "wear_amt": 0.7, "grime_amt": 0.8, "masks": masks})
@@ -40,11 +41,23 @@ static func dress(root: Node, masks: Texture2D, overrides := {}) -> void:
 		dress_mesh(mi, masks, overrides)
 
 static func dress_mesh(mi: MeshInstance3D, masks: Texture2D, overrides := {}) -> void:
-	var mesh: Mesh = mi.mesh
-	for i in mesh.get_surface_count():
-		var src := mesh.surface_get_material(i)
+	var coats: Array[Material] = []
+	var panelled := false
+	for i in mi.mesh.get_surface_count():
+		var src := mi.mesh.surface_get_material(i)
 		var nm := src.resource_name if src else ""
-		mi.set_surface_override_material(i, overrides[nm] if overrides.has(nm) else paint(nm, masks))
+		var coat: Material = overrides[nm] if overrides.has(nm) else paint(nm, masks)
+		coats.append(coat)
+		panelled = panelled or coat is ShaderMaterial and coat.shader == Mats.shader("res://shaders/ship.gdshader")
+	if panelled: mi.mesh = _fitted(mi.mesh)
+	for i in coats.size(): mi.set_surface_override_material(i, coats[i])
+
+## The same mesh with the size of every flat panel written into it, so ship.gdshader can give each one its
+## own rim and screws (native/src/face_fitter.cpp). Without the extension the panels stay plain.
+static func _fitted(mesh: Mesh) -> Mesh:
+	if not ClassDB.class_exists("FaceFitter"): return mesh
+	if not _fits.has(mesh): _fits[mesh] = ClassDB.class_call_static("FaceFitter", "fit", mesh, 0.12)
+	return _fits[mesh]
 
 ## Instance a dressed station/structure model (cached scene + masks).
 static func instance(name: String, overrides := {}) -> Node3D:

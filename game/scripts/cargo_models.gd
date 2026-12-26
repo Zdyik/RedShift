@@ -3,6 +3,7 @@ extends RefCounted
 ## draw the same mesh, with its local origin resting on the support surface.
 const C=preload("res://scripts/cargo_list.gd")
 const F=preload("res://scripts/relay_forge.gd")
+const Arsenal=preload("res://scripts/arsenal_data.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -16,9 +17,14 @@ const W:=Color("a56239")
 const G:=Color("6d9b64")
 const L:=Color("395779")
 var shapes:={}
+
+## Weapons carry their own finish. Everything else shares one.
+static func finish(id:int,common:Material,studio:=false)->Material:
+	return Arsenal.material(id,studio) if C.ARMS.has(id) else common
 var f:F
 
 func get_mesh(id:int)->Mesh:
+	if C.ARMS.has(id):return Arsenal.mesh(id)
 	if not shapes.has(id):
 		f=F.new()
 		if id>=C.ARRAY:

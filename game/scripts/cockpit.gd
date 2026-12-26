@@ -56,12 +56,12 @@ func build(f: Font) -> void:
 	M.leather_dk = Mats.sm("interior", {"kind": 3, "col": Color(0.07, 0.06, 0.055), "rough": 0.6})
 	M.gloss = Mats.std(Color(0.012, 0.013, 0.015), 0.22, 0.0)
 	M.gloss.clearcoat_enabled = true; M.gloss.clearcoat = 0.4; M.gloss.clearcoat_roughness = 0.2
-	M.rubber = Mats.std(Color(0.02, 0.02, 0.02), 0.85)
-	M.titanium = Mats.std(Color(0.58,0.56,0.51), 0.31, 0.76)
-	M.enamel = Mats.std(Color(0.69,0.72,0.73), 0.34, 0.16)
-	M.fascia = Mats.std(Color(0.065,0.095,0.132), 0.37, 0.37)
+	M.rubber = Mats.solid(Color(0.02, 0.02, 0.02), 0.85)
+	M.titanium = Mats.solid(Color(0.58,0.56,0.51), 0.31, 0.76)
+	M.enamel = Mats.solid(Color(0.69,0.72,0.73), 0.34, 0.16)
+	M.fascia = Mats.solid(Color(0.065,0.095,0.132), 0.37, 0.37)
 	M.tick = Mats.std(Color(0.28,0.38,0.46),0.43,0.24,Color(0.47,0.75,0.88),0.8)
-	M.key = Mats.std(Color(0.12, 0.12, 0.125), 0.5)
+	M.key = Mats.solid(Color(0.12, 0.12, 0.125), 0.5)
 	M.warm = Mats.std(Color(0.5, 0.35, 0.2), 0.3, 0.0, Color(1.0, 0.74, 0.42), 5.0)
 	M.white = Mats.std(Color(0.6, 0.65, 0.7), 0.3, 0.0, Color(0.85, 0.92, 1.0), 4.0)
 	M.amber = Mats.std(Color(0.3, 0.15, 0.03), 0.4, 0.0, Color(1.0, 0.55, 0.12), 4.0)
@@ -121,7 +121,7 @@ func _frame() -> void:
 		Kit.beam(self, b, Vector3(side * 1.0, 0.82, 0.35), 0.16, 0.14, M.panel, Vector3.UP, 0.03)
 		# hoses and cable loom on the pillar back
 		Kit.mi(self, Geo.tube(PackedVector3Array([a + Vector3(side * 0.1, 0.1, 0.12), a.lerp(b, 0.5) + Vector3(side * 0.13, 0, 0.14), b + Vector3(side * 0.1, -0.08, 0.16)]), 0.014, 8), M.rubber)
-		Kit.mi(self, Geo.tube(PackedVector3Array([a + Vector3(side * 0.13, 0.1, 0.08), a.lerp(b, 0.5) + Vector3(side * 0.16, 0, 0.1), b + Vector3(side * 0.13, -0.08, 0.12)]), 0.01, 8), Mats.std(Color(0.5, 0.18, 0.06), 0.6))
+		Kit.mi(self, Geo.tube(PackedVector3Array([a + Vector3(side * 0.13, 0.1, 0.08), a.lerp(b, 0.5) + Vector3(side * 0.16, 0, 0.1), b + Vector3(side * 0.13, -0.08, 0.12)]), 0.01, 8), Mats.solid(Color(0.5, 0.18, 0.06), 0.6))
 		# stencil
 		_label(self, "CANOPY · DO NOT FORCE", a.lerp(b, 0.3) + Vector3(-side * 0.075, 0.0, 0.135), Vector3(0, -side * 40, 70 * side), 22, Color(0.9, 0.6, 0.2))
 	# header beam across the top with a light pair

@@ -122,6 +122,9 @@ func _apply_settings() -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_DISABLED
 	get_viewport().use_taa = quality >= 2
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	# Sculpted relief on every hard surface (shaders/relief.gdshaderinc). Depth inside the fittings on High.
+	RenderingServer.global_shader_parameter_set("relief_detail", 2.0 if quality >= 2 else 1.0)
+	ProjectSettings.set_setting("rendering/lights_and_shadows/contact_shadow/enabled", quality >= 2)
 	get_viewport().mesh_lod_threshold = 0.5 if quality >= 2 else 1.0
 	RenderingServer.directional_shadow_atlas_set_size(8192 if quality >= 2 else (4096 if quality == 1 else 2048), true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW)

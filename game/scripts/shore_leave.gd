@@ -234,8 +234,8 @@ func _ship_interactables() -> void:
 			_say([{"s": "orin", "k": "Sidearm checked out. I'll note it in the log as 'precaution', not 'mood'."}]), 1.6)
 	# engineering: coolant loop B (ORIN's job)
 	for s in [-1.0, 1.0]:
-		var vp := V(s * 4.3, -8.0, 1.4)
-		_valve(vp, s)
+		var vp := V(s * 4.3, -8.5, 1.1)
+		_valve(V(s * 4.27, -8.5, .60), s)          # on the plinth under the console, clear of the readout
 		var key := "valve_%d" % int(s)
 		ch.add_use(vp, func(): return "Reseat coolant valve (hold)" if jobs.has("coolant") and not flags.has(key) else ("Coolant valve: seated" if flags.has(key) else "Coolant valve"), func():
 			if not jobs.has("coolant") or flags.has(key): return
@@ -248,22 +248,22 @@ func _ship_interactables() -> void:
 
 func _panel(p: Vector3, rot: Vector3) -> void:
 	var n := Node3D.new(); add_child(n); n.global_position = p; n.global_rotation_degrees = vessel.global_rotation_degrees + rot
-	var b := Kit.box(n, Vector3(0.36, 0.5, 0.06), Mats.std(Color(0.1, 0.1, 0.11), 0.4, 0.5), Vector3.ZERO, Vector3.ZERO, 0.01)
+	var b := Kit.box(n, Vector3(0.36, 0.5, 0.06), Mats.solid(Color(0.1, 0.1, 0.11), 0.4, 0.5), Vector3.ZERO, Vector3.ZERO, 0.01)
 	var s := Kit.box(n, Vector3(0.28, 0.34, 0.02), Mats.std(Color(0.1, 0.3, 0.2), 0.3, 0.0, Color(0.4, 1.0, 0.6), 2.5), Vector3(0, 0, 0.04), Vector3.ZERO, 0.0, false)
 	b.layers = 4; s.layers = 4
 
 func _valve(p: Vector3, side: float) -> void:
 	var n := Node3D.new(); add_child(n); n.global_position = p
 	n.global_rotation = vessel.global_rotation
-	var w := Kit.mi(n, Geo.torus(0.22, 0.03, 24, 6), Mats.std(Color(0.8, 0.15, 0.1), 0.4, 0.4), Vector3.ZERO, Vector3(0, 0, 90))
-	var hub := Kit.cyl(n, 0.05, 0.3, Mats.std(Color(0.3, 0.3, 0.3), 0.4, 0.7), Vector3(side * 0.12, 0, 0), Vector3(0, 0, 90), 8)
+	var w := Kit.mi(n, Geo.torus(0.22, 0.03, 24, 6), Mats.solid(Color(0.8, 0.15, 0.1), 0.4, 0.4), Vector3.ZERO, Vector3(0, 0, 90))
+	var hub := Kit.cyl(n, 0.05, 0.3, Mats.solid(Color(0.3, 0.3, 0.3), 0.4, 0.7), Vector3(side * 0.12, 0, 0), Vector3(0, 0, 90), 8)
 	w.layers = 4; hub.layers = 4
 
 ## A room door in a corridor wall (wall plane at Blender x = wx, centre y = wy): one leaf sliding along the wall.
 func _ship_door_x(wx: float, wy: float, mat: Material, locked: String) -> void:
 	var body := AnimatableBody3D.new(); body.sync_to_physics = false
 	var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.06, 2.3, 1.3); cs.shape = bs; body.add_child(cs)
-	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.05, 2.3, 1.3); bm.material = mat; mi.mesh = bm; mi.layers = 4; body.add_child(mi)
+	Kit.box(body, Vector3(0.05, 2.3, 1.3), mat, Vector3.ZERO, Vector3.ZERO, 0.012).layers = 4
 	var lm := Mats.std(Color(0.1, 0.1, 0.1), 0.3, 0.0, Color(1.0, 0.25, 0.2) if locked != "" else Color(0.4, 0.9, 1.0), 3.0)
 	var stripe := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(0.07, 0.05, 1.0); sm.material = lm; stripe.mesh = sm; stripe.layers = 4
 	stripe.position = Vector3(0, 0.3, 0); body.add_child(stripe)
@@ -277,7 +277,7 @@ func _ship_door_bridge(mat: Material) -> void:
 	for s in [-1.0, 1.0]:
 		var body := AnimatableBody3D.new(); body.sync_to_physics = false
 		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.85, 2.3, 0.06); cs.shape = bs; body.add_child(cs)
-		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.85, 2.3, 0.05); bm.material = mat; mi.mesh = bm; mi.layers = 4; body.add_child(mi)
+		Kit.box(body, Vector3(0.85, 2.3, 0.05), mat, Vector3.ZERO, Vector3.ZERO, 0.012).layers = 4
 		var closed := Vector3(s * 0.425, 4.0 + 1.15, -25.0 + 0.08)
 		preload("res://scripts/kestrel_interior.gd").leaf(body,0.)
 		body.position = closed; vessel.add_child(body)
@@ -509,26 +509,26 @@ func _ring_node(phi: float, rf: float, h: float, z: float) -> Node3D:
 	return n
 
 func _city_dressing() -> void:
-	var WOOD := Mats.std(Color(0.45, 0.3, 0.18), 0.7, 0.0)
-	var MET := Mats.std(Color(0.55, 0.56, 0.58), 0.35, 0.8)
+	var WOOD := Mats.solid(Color(0.45, 0.3, 0.18), 0.7, 0.0)
+	var MET := Mats.solid(Color(0.55, 0.56, 0.58), 0.35, 0.8)
 	# Pell's seed stall in the canyon market
 	var ss := _ring_node(4.0, RingCity.deck_r(4.0, RingCity.TF - RingCity.PAVING), 0.0, 455.0)
 	Kit.solid(ss, Vector3(4.6, 1.1, 1.6), WOOD, Vector3(0, 0.55, 0))
 	for sx in [-2.1, 2.1]:
 		for sz in [-0.7, 1.9]: Kit.box(ss, Vector3(0.12, 3.0, 0.12), MET, Vector3(sx, 1.5, sz))
-	Kit.box(ss, Vector3(4.9, 0.15, 3.2), Mats.std(Color(0.3, 0.5, 0.2), 0.8, 0.0), Vector3(0, 3.05, 0.6))
+	Kit.box(ss, Vector3(4.9, 0.15, 3.2), Mats.solid(Color(0.3, 0.5, 0.2), 0.8, 0.0), Vector3(0, 3.05, 0.6))
 	for k in 12:
-		Kit.box(ss, Vector3(0.3, 0.08, 0.22), Mats.std(Color.from_hsv(randf(), 0.6, 0.8), 0.7, 0.0), Vector3(-1.9 + k * 0.34, 1.15, -0.4 + (k % 2) * 0.35))
+		Kit.box(ss, Vector3(0.3, 0.08, 0.22), Mats.solid(Color.from_hsv(randf(), 0.6, 0.8), 0.7, 0.0), Vector3(-1.9 + k * 0.34, 1.15, -0.4 + (k % 2) * 0.35))
 	for k in 5:
-		var pot := Kit.cyl(ss, 0.22, 0.4, Mats.std(Color(0.6, 0.3, 0.2), 0.8, 0.0), Vector3(-2.6 - (k % 2) * 0.6, 0.2, -1.2 + k * 0.55), Vector3.ZERO, 10)
-		Kit.mi(ss, Geo.sphere(0.35, 8), Mats.std(Color(0.2, 0.45, 0.18), 0.8, 0.0), pot.position + Vector3(0, 0.45, 0))
+		var pot := Kit.cyl(ss, 0.22, 0.4, Mats.solid(Color(0.6, 0.3, 0.2), 0.8, 0.0), Vector3(-2.6 - (k % 2) * 0.6, 0.2, -1.2 + k * 0.55), Vector3.ZERO, 10)
+		Kit.mi(ss, Geo.sphere(0.35, 8), Mats.solid(Color(0.2, 0.45, 0.18), 0.8, 0.0), pot.position + Vector3(0, 0.45, 0))
 	var lb := Kit.label(ss, "PELL'S SEEDS · CUTTINGS · SOIL", Vector3(0, 2.6, -0.85), 110, Color(0.85, 1.0, 0.7), 2.0)
 	lb.rotation_degrees.y = 180.0
 	# a skewer stand across the street
 	var fs := _ring_node(-3.0, RingCity.deck_r(-3.0, RingCity.TF - RingCity.PAVING), 0.0, 405.0)
-	Kit.solid(fs, Vector3(4.0, 1.1, 1.6), Mats.std(Color(0.5, 0.15, 0.1), 0.6, 0.1), Vector3(0, 0.55, 0))
+	Kit.solid(fs, Vector3(4.0, 1.1, 1.6), Mats.solid(Color(0.5, 0.15, 0.1), 0.6, 0.1), Vector3(0, 0.55, 0))
 	Kit.box(fs, Vector3(3.2, 0.1, 1.0), Mats.std(Color(0.2, 0.1, 0.05), 0.3, 0.0, Color(1.0, 0.4, 0.1), 2.5), Vector3(0, 1.15, 0), Vector3.ZERO, 0.0, false)
-	Kit.box(fs, Vector3(4.4, 0.15, 3.0), Mats.std(Color(0.85, 0.65, 0.2), 0.8, 0.0), Vector3(0, 3.0, -0.4))
+	Kit.box(fs, Vector3(4.4, 0.15, 3.0), Mats.solid(Color(0.85, 0.65, 0.2), 0.8, 0.0), Vector3(0, 3.0, -0.4))
 	for sx in [-1.9, 1.9]: Kit.box(fs, Vector3(0.12, 3.0, 0.12), MET, Vector3(sx, 1.5, -1.6))
 	Kit.label(fs, "SKEWERS · 8 CR", Vector3(0, 2.5, 0.85), 110, Color(1.0, 0.85, 0.6), 2.0)
 	var stm := GPUParticles3D.new(); fs.add_child(stm); stm.position = Vector3(0, 1.3, 0); stm.amount = 24; stm.lifetime = 2.5
@@ -546,7 +546,7 @@ func _city_dressing() -> void:
 	Kit.solid(fc, Vector3(3.0, 0.9, 1.4), WOOD, Vector3(0, 0.75, 0))
 	for k in 18:
 		var c := Color.from_hsv([0.0, 0.08, 0.14, 0.85, 0.6][k % 5], 0.7, 0.95)
-		Kit.mi(fc, Geo.sphere(0.16, 6), Mats.std(c, 0.7, 0.0), Vector3(-1.3 + (k % 9) * 0.32, 1.35, -0.4 + (k / 9) * 0.7))
+		Kit.mi(fc, Geo.sphere(0.16, 6), Mats.solid(c, 0.7, 0.0), Vector3(-1.3 + (k % 9) * 0.32, 1.35, -0.4 + (k / 9) * 0.7))
 	for sx in [-1.2, 1.2]: Kit.cyl(fc, 0.35, 0.1, MET, Vector3(sx, 0.35, 0.8), Vector3(90, 0, 0), 12)
 	Kit.label(fc, "FLOWERS · INES", Vector3(0, 1.9, -0.75), 90, Color(1.0, 0.8, 0.85), 1.6).rotation_degrees.y = 180.0
 	# park benches for residents
@@ -555,7 +555,7 @@ func _city_dressing() -> void:
 		Kit.solid(bn, Vector3(2.4, 0.12, 0.6), WOOD, Vector3(0, 0.45, 0))
 		Kit.box(bn, Vector3(2.4, 0.5, 0.08), WOOD, Vector3(0, 0.75, 0.3))
 	# the far-side chapel, built on the inner face facing the hollow: tiny from here, clear in the telescope
-	var CH := Mats.std(Color(0.85, 0.82, 0.76), 0.6, 0.0)
+	var CH := Mats.solid(Color(0.85, 0.82, 0.76), 0.6, 0.0)
 	var WIN := Mats.std(Color(0.5, 0.35, 0.15), 0.3, 0.0, Color(1.0, 0.76, 0.42), 4.0)
 	var cn := Node3D.new(); add_child(cn)
 	cn.global_transform = st.global_transform * Transform3D(Station.ring_basis(PI), Station.ring_at(PI, Station.R_IN - 2.0, 270.0))
@@ -726,7 +726,7 @@ func _station_interactables() -> void:
 	ch.add_use(S(cy.pt.telescope + Vector3(0, 1.4, 0)), func(): return "Look through the telescope", _telescope, 2.4)
 	# Vasquez's manifest, blinking by pad 5's crates
 	var mp := S(Vector3(-118.0, -204.75, 268.0))
-	var pad := Kit.box(self, Vector3(0.3, 0.04, 0.22), Mats.std(Color(0.1, 0.1, 0.12), 0.4, 0.4), Vector3.ZERO, Vector3.ZERO, 0.01)
+	var pad := Kit.box(self, Vector3(0.3, 0.04, 0.22), Mats.solid(Color(0.1, 0.1, 0.12), 0.4, 0.4), Vector3.ZERO, Vector3.ZERO, 0.01)
 	pad.global_position = mp
 	var blink := Kit.box(pad, Vector3(0.22, 0.02, 0.14), Mats.std(Color(0.1, 0.3, 0.5), 0.3, 0.0, Color(0.35, 0.8, 1.0), 6.0), Vector3(0, 0.025, 0), Vector3.ZERO, 0.0, false)
 	var bl := OmniLight3D.new(); bl.light_color = Color(0.35, 0.8, 1.0); bl.light_energy = 0.8; bl.omni_range = 2.5; bl.light_cull_mask = 0xFFFFF & ~4; pad.add_child(bl)
@@ -808,7 +808,7 @@ func _spawn_tea() -> void:
 	if flags.has("tea_node"): return
 	var c := Node3D.new(); add_child(c)
 	c.global_position = S(Vector3(-66.0, -204.8, 552.0))
-	var body := Kit.solid(c, Vector3(1.0, 0.7, 0.7), Mats.std(Color(0.6, 0.12, 0.08), 0.55, 0.2), Vector3(0, 0.35, 0), Vector3.ZERO, 0.04)
+	var body := Kit.solid(c, Vector3(1.0, 0.7, 0.7), Mats.solid(Color(0.6, 0.12, 0.08), 0.55, 0.2), Vector3(0, 0.35, 0), Vector3.ZERO, 0.04)
 	Kit.label(c, "KESSARI", Vector3(0, 0.4, 0.36), 70, Color(0.95, 0.85, 0.6), 1.0)
 	flags["tea_node"] = c
 	var it = ch.add_use(c.global_position + Vector3(0, 0.6, 0), func(): return "Pick up the tea crate" if carry == null else "", func():
@@ -977,6 +977,8 @@ func _ship_doors(delta: float, p: Node3D) -> void:
 			for lf in d.leaves: (lf[0] as Node3D).position = (lf[1] as Vector3).lerp(lf[2], e)
 		if d.stripe and d.locked == "":
 			(d.stripe as StandardMaterial3D).emission = Color(0.4, 1.0, 0.55) if d.k > 0.5 else Color(0.4, 0.9, 1.0)
+	var view := get_viewport().get_camera_3d()
+	if view and vessel.living: vessel.living.view(vessel.to_local(view.global_position), ship_doors)
 
 func _npcs(delta: float, p: Node3D) -> void:
 	for id in npcs:

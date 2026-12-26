@@ -163,7 +163,7 @@ func _furnish() -> void:
 	for i in 7:
 		Kit.box(vessel,Vector3(.12,.012,.45),cyan,Vector3(-.94,4.018,-25.+i),Vector3.ZERO,0.,false).layers = 4
 	# The original NAV stencil is above the doorway. Attach a lit header to the frame.
-	var dark := Mats.std(Color(.023,.042,.06),.32,.6)
+	var dark := Mats.solid(Color(.023,.042,.06),.32,.6)
 	Kit.box(vessel,Vector3(.08,.25,1.55),dark,Vector3(-1.06,6.38,-18.92)).layers = 4
 	Kit.label(vessel,"02   /   ARCHIVES",Vector3(-1.012,6.38,-18.92),40,Ui.DATA,1.25,Vector3(0,90,0),Ui.head).layers = 4
 	_archive_wall(dark,amber)
@@ -186,7 +186,7 @@ func _furnish() -> void:
 	hologram.add_child(lamp)
 
 func _archive_wall(dark: Material, amber: Material) -> void:
-	var metal := Mats.std(Color(.17,.21,.24),.43,.48)
+	var metal := Mats.solid(Color(.17,.21,.24),.43,.48)
 	archive_strips = Mats.std(Color(.08,.13,.18),.38,0.,Ui.DATA,1.15)
 	# Shallow data banks along the rear bulkhead, clear of the desk and doorway.
 	for column in 5:
