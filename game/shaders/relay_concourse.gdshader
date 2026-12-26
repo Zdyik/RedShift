@@ -28,11 +28,11 @@ void fragment(){
 	float fine=mix(.5,vnoise2(p*71.),near_);
 	float scuff=vnoise2(p*vec2(4.,32.));
 	vec3 stone=upper?vec3(.031,.037,.046):vec3(.067,.073,.085);
-	vec3 c=stone*(.71+.23*seed+.21*patches+.17*fine);
+	vec3 c=stone*(.84+.09*seed+.06*patches+.10*fine);
 	float r=(upper?.35:.32)+.17*(patches-.5)+.06*near_*(scuff-.5);
 	float m=upper?.4:.30;
 	float h=-.005*seam+.00074*fine;
-	Mineral slab=stone_face(p,unit,c*1.33,.52);
+	Mineral slab=stone_face(p,unit,c*1.33,.20);
 	c=slab.base;
 	h=slab.relief;
 	r=slab.polish;
@@ -102,8 +102,8 @@ void fragment(){
 	vec2 scan_uv=p*.245;
 	float response=clamp((1.-brass)*(.48+.46*polish),0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(concrete_floor_d,scan_uv).g-0.244;
-	ALBEDO*=1.+response*clamp(variation*3.4,-.57,.56);
+	ALBEDO*=1.+response*clamp(variation*.55,-.10,.10);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(concrete_floor_n,scan_uv).rg,response*.31);
 	float micro_r=texture(concrete_floor_r,scan_uv).r-0.834;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.51*micro_r,NORMAL);
+	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.30*micro_r,NORMAL);
 }

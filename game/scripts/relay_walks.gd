@@ -5,6 +5,7 @@ const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Crowd=preload("res://scripts/relay_crowd.gd")
 const D=preload("res://scripts/relay_district.gd")
+const Town=preload("res://scripts/town.gd")
 const G=preload("res://scripts/relay_garden.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
@@ -93,18 +94,21 @@ func _deck(at:Vector3,w:float,d:float,outdoor:=false):
 	for s:float in [-1.,1.]:
 		f.paint(INK,.28,.5)
 		f.box(at+Z*(d*.5-.09)*s-Y*.24,Vector3(w,.49,.23))
-		f.paint(tint,.24,.33,1.36)
-		f.box(at+Z*(d*.5+.029)*s-Y*.14,Vector3(w,.074,.031))
+		f.paint(Color("4a5761"),.45,.35)
+		for h in [-.475,.012]: f.box(at+Z*(d*.5+.055)*s+Y*h,Vector3(w,.026,.13))
+		f.paint(tint,.24,.33,1.0)
+		f.box(at+Z*(d*.5+.030)*s-Y*.448,Vector3(w,.020,.028))
 
 func _guard(a:Vector3,b:Vector3):
 	var along:=(b-a).normalized()
 	var across:=along.cross(Y).normalized()
 	f.paint(SILVER,.36,.59)
 	W.railing(f,a,b,1.18,1.86)
-	f.paint(tint,.24,.28,1.0)
-	f.rod(a+Y*1.16,b+Y*1.16,.052)
-	f.paint(INK,.35,.47)
-	f.rod(a+Y*.16,b+Y*.16,.077)
+	# brass to hold on to, with the light tucked in under it
+	f.paint(BRASS,.34,.55)
+	f.rod(a+Y*1.185,b+Y*1.185,.030,-1.,10)
+	f.paint(tint,.24,.28,.8)
+	f.rod(a+Y*1.150,b+Y*1.150,.008,-1.,5)
 	Kit.box_part(body,(a+b)*.5+Y*.6,Vector3(a.distance_to(b),1.24,.13),Basis(along,across.cross(along),across))
 
 func _stairs(low:Vector3,high:Vector3):
@@ -117,28 +121,26 @@ func _stairs(low:Vector3,high:Vector3):
 	var mid:=(low+high)*.5
 	var tilt:=Basis(slope,up,cross_)
 	var rise:=(high-low)/30.
-	f.paint(INK,.33,.57)
-	f.box(mid-up*.19,Vector3(length,.37,3.46),tilt)
+	W.flight(f,low,high,3.44,30,Color("56636d"),Color("6b7780"),Color("c9a05a"))
 	# Single smooth top surface. Do not leave a capsule-sized wedge under the first steps.
 	Kit.box_part(body,mid-up*.21,Vector3(length+.09,.42,3.46),tilt)
 	# Stepped infill follows the underside, always below the ramp. A full
 	# height block at the toe would present a vertical face on the way up.
 	for j in range(2,11):
 		var h:=j*.5*rise.y/rise.dot(dir)-.38
-		_solid(low+dir*(j*.5+.25)+Y*h*.5,Vector3(.50,h,3.27),INK,frame)
-	for i in 30:
-		var q:=low+rise*(i+.5)
-		f.paint(STEEL,.4,.35)
-		f.box(q-Y*.07,Vector3(rise.dot(dir),.19,3.38),frame)
-		f.paint(tint,.3,.22,1.13 if i%3==0 else .42)
-		f.box(q-dir*.138+Y*.032,Vector3(.046,.017,3.16),frame)
+		var box_:=low+dir*(j*.5+.25)+Y*h*.5
+		Kit.box_part(body,box_,Vector3(.50,h,3.27),frame)
+		# Closed in below with sheet on a frame: a joint every half metre, a kick strip, a cap under the flight.
+		f.paint(Color("3b4750"),.5,.3)
+		f.box(box_-Y*.03,Vector3(.488,h-.14,3.20),frame)
+		f.paint(INK,.6,.1)
+		f.box(low+dir*(j*.5+.25)+Y*.05,Vector3(.50,.10,3.16),frame)
+	for i in range(1,30,3):
+		f.paint(tint,.3,.22,.55)
+		f.box(low+rise*(i+.5)-dir*.142-Y*.012,Vector3(.004,.010,2.9),frame)
 	for s:float in [-1.,1.]:
 		var off:=cross_*s*1.68
 		_guard(low+off,high+off)
-		f.paint(BRASS,.31,.55)
-		f.rod(low+off,high+off,.084)
-		f.paint(tint,.32,.19,1.22)
-		f.rod(low+off-Y*.14,high+off-Y*.14,.027)
 
 func _balcony():
 	_start(world,"SignalWalk",Transform3D(Basis.IDENTITY,Vector3(0,-155,0)),SKY)
@@ -328,17 +330,11 @@ func _market():
 			_lantern(q,ROSE if i%3==0 else PEACH,.49)
 		for k:float in [-1.,1.]:
 			var q:=Vector3(s*8.,0,k*5.4)
-			_solid(q+Y*.55,Vector3(1.36,1.1,5.),INK)
-			for j in 7:
-				var a:=q+Z*(j*.65-2.)+Y*1.1
-				f.paint([STEEL,BRASS,WOOD][j%3],.29,.4)
-				f.rod(a,a+Y*.33,.19,.26,14)
-				f.paint([JADE,ROSE,PEACH][j%3],.25,.23,1.52)
-				f.ring(a+Y*.29,Y,.264,.032,16)
-				f.ball(a+Y*.37,Vector3(.184,.19,.184))
+			# The booth is art/town/street.py: counter, galley and picture. The solids keep to its counter and its back.
+			Kit.box_part(body,q+Y*.55,Vector3(1.36,1.1,5.))
+			Kit.box_part(body,q+X*s*1.82+Y*.5,Vector3(.44,1.,4.7))
+			Town.stand(host,"booth_a" if k*s>0 else "booth_b",Transform3D(Basis(Y,-s*PI*.5),q),225.)
 			Crowd.still(f,q+X*s*1.03,-s*PI*.5,2,WOOD)
-			var board:=q+X*s*1.8+Y*2.66
-			D.sign_(f,D.BOWLS if k*s>0 else D.RACER,board,Vector2(4.7,2.3),Basis(Y,-s*PI*.5),1.22)
 			_light(q+Y*3.,PEACH,9.)
 	for side:float in [-1.,1.]:
 		var base:=Z*side*11.

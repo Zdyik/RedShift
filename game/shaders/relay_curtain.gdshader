@@ -46,7 +46,7 @@ void fragment(){
 		float blend=smoothstep(109.,218.,length(VERTEX));
 		if(lamp.a>0. && blend>.0){
 			float style=lamp.a-1.;
-			vec3 shell=style<1.5?vec3(.123,.053,.034):(style==2.?vec3(.335,.241,.153):(style==4.?vec3(.283,.263,.236):vec3(.039,.063,.079)));
+			vec3 shell=style<.5?vec3(.037,.044,.054):(style<1.5?vec3(.58,.60,.58):(style<2.5?vec3(.55,.50,.42):(style<3.5?vec3(.016,.034,.072):(style<4.5?vec3(.42,.48,.53):vec3(.045,.082,.065)))));
 			vec2 borders=abs(fract(p)-.5);
 			float pane=1.-smoothstep(.336,.452,max(borders.x,borders.y));
 			lit=mix(lit,shell*.37,blend*(1.-pane));

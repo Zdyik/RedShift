@@ -47,6 +47,8 @@ var rams: Array = []                # [{a, b, segs: Array[MeshInstance3D], ls, r
 var interior_lights: Array = []
 var landing_lamps: Array = []
 const Refit = preload("res://scripts/kestrel_refit.gd")
+const Living = preload("res://scripts/kestrel_living.gd")
+var living: Living                  # the furnished rooms, drawn only when their doors are open
 var wings: Array[Refit.Wing] = []
 var sweep_travel := 0.0
 var sweep_goal := 0.0
@@ -102,15 +104,16 @@ func _build(with_pit: bool) -> void:
 		"SCREEN": _screen_mat(),
 		"EMIT_RED": Mats.std(Color(0.4, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.15, 0.1), 4.0),
 		"EMIT_ENGINE": engine_mat,
-		"EMIT_GREEN": Mats.std(Color(0.05, 0.25, 0.1), 0.3, 0.0, Color(0.3, 1.0, 0.5), 3.5),
+		"EMIT_GREEN": Mats.std(Color(0.05, 0.25, 0.1), 0.3, 0.0, Color(0.3, 1.0, 0.5), 1.35),
 		"EMIT_CYAN": cyan_mat,
 	}
 	# Interior fixtures must not share the exterior strobes or their animation.
 	var cabin := overrides.duplicate()
-	cabin["EMIT_WHITE"] = Mats.std(Color(0.24, 0.28, 0.32), 0.5, 0.0, Color(0.78, 0.89, 1.0), 0.85)
+	cabin["EMIT_WHITE"] = Mats.lamp(Color(0.92, 0.96, 1.0), 1.7, {"case_col": Color(.62, .62, .60)})
 	cabin["EMIT_CYAN"] = Mats.std(Color(0.05, 0.2, 0.25), 0.5, 0.0, Color(0.23, 0.72, 1.0), 0.85)
-	cabin["EMIT_GREEN"] = Mats.std(Color(0.04, 0.22, 0.13), 0.5, 0.0, Color(0.22, 0.95, 0.6), 0.7)
-	cabin["EMIT_AMBER"] = Mats.std(Color(0.24, 0.1, 0.04), 0.5, 0.0, Color(1.0, 0.54, 0.19), 1.1)
+	cabin["EMIT_GREEN"] = Mats.std(Color(0.30, 0.46, 0.34), 0.6, 0.0, Color(0.30, 0.95, 0.55), 0.16)     # photoluminescent tape
+	cabin["FLOOR"] = Mats.sm("floor", {"kind": 1, "col_a": Color(0.25, 0.255, 0.26), "col_b": Color(0.21, 0.215, 0.22), "tile": 0.9, "grime": 0.35, "wet": 0.0, "line_col": Color(0.06, 0.06, 0.06)})
+	cabin["EMIT_AMBER"] = Mats.lamp(Color(1.0, 0.54, 0.19), 1.3)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var nm: String = mi.name
 		if nm.begins_with("COLLIDER") or nm.begins_with("HULL_COL"):
@@ -122,12 +125,15 @@ func _build(with_pit: bool) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			continue
 		if nm.begins_with("Interior"):
+			if with_pit: mi.mesh = Living.clear(mi.mesh)          # furnished below
 			ShipModel.dress(mi, int_m, cabin)
 			# interior on render layer 3: outside lights (station, engines, their bounces) skip it, so
 			# nothing leaks in through the hull
 			mi.layers = 4
 		else:
+			if with_pit and nm.begins_with("RAMP"): mi.mesh = Living.clear(mi.mesh, Living.TOE if nm.begins_with("RAMP_EXT") else Living.LEAF)
 			ShipModel.dress(mi, ext_m, overrides)
+			if with_pit and nm.begins_with("RAMP"): mi.layers = 1 | 4         # its walking face is the hold's floor
 		if nm.ends_with("_FWD") or nm.contains("_FWD"):
 			# the nose forward of the bridge: render layer 2, which the cockpit camera skips (one-way view out)
 			mi.layers = 2
@@ -187,9 +193,9 @@ func _build(with_pit: bool) -> void:
 			n.add_child(sp); landing_lamps.append(sp)
 		elif nm.begins_with("LIGHT_"):
 			# Keep light inside the ship even past the local shadow budget.
-			var col := Color(1.0, 0.87, 0.74)
-			if nm.begins_with("LIGHT_C"): col = Color(0.66, 0.84, 1.0)
-			elif nm.begins_with("LIGHT_A"): col = Color(1.0, 0.62, 0.3)
+			var col := Color(1.0, 0.945, 0.88)
+			if nm.begins_with("LIGHT_C"): col = Color(0.88, 0.945, 1.0)
+			elif nm.begins_with("LIGHT_A"): col = Color(1.0, 0.80, 0.58)
 			var o := OmniLight3D.new(); o.position = n.position; o.light_color = col
 			o.light_energy = float(ex.get("energy", 1.0)) * (1.04 if n.position.y > 6.55 else 1.12); o.omni_range = float(ex.get("range", 6.0)); o.omni_attenuation = 1.1
 			o.shadow_enabled = int(ex.get("shadow", 1)) == 1; o.shadow_bias = 0.031; o.shadow_normal_bias = .73
@@ -203,7 +209,7 @@ func _build(with_pit: bool) -> void:
 			o.light_volumetric_fog_energy = 0.0
 			par.add_child(o); interior_lights.append(o)
 			o.add_to_group("gi_source")
-		elif nm.begins_with("SIGN_"): _sign(par, n.position, ex)
+		elif nm.begins_with("SIGN_"): _sign(par, n.position, ex, nm)
 		elif nm.begins_with("PA_"): pa[nm.substr(3)] = [n, ex]
 		elif nm.begins_with("PB_"): pb[nm.substr(3)] = n
 		elif nm == "PILOT": pilot_local = n.position
@@ -222,7 +228,10 @@ func _build(with_pit: bool) -> void:
 		pit.build(Ui.body if Ui.ready else load("res://assets/fonts/ui.ttf"))
 	wings = Refit.fit(model, kit, coatings)
 	model.add_child(coupling)
-	if with_pit: preload("res://scripts/kestrel_interior.gd").new().fit(self)
+	if with_pit:
+		preload("res://scripts/kestrel_interior.gd").new().fit(self)
+		living = Living.new()
+		living.build(self)
 	_apply()
 
 func _make_strobes() -> void:
@@ -381,29 +390,36 @@ func _make_static(mi: MeshInstance3D) -> void:
 	sb.add_child(cs); sb.transform = mi.transform
 	mi.get_parent().add_child(sb)
 
-func _sign(par: Node3D, p: Vector3, ex: Dictionary) -> void:
+const SIGN_AT := {"SIGN_9": Vector3(-.6, 4.62, 19.235), "SIGN_10": Vector3(-4.215, 2.32, 24.95), "SIGN_11": Vector3(0, 2.90, 16.312),
+	"SIGN_7": Vector3(0, 6.80, 15.195), "SIGN_8": Vector3(0, 6.80, 15.262),
+	"SIGN_0": Vector3(-1.150, 6.625, 9.5), "SIGN_1": Vector3(-1.150, 6.625, -5), "SIGN_2": Vector3(-1.150, 6.625, -18.92), "SIGN_3": Vector3(1.150, 6.625, 9.5), "SIGN_4": Vector3(1.150, 6.625, -5), "SIGN_5": Vector3(1.150, 6.625, -18.92)}
+func _sign(par: Node3D, p: Vector3, ex: Dictionary, id := "") -> void:
 	Ui.init()
+	if SIGN_AT.has(id): p = SIGN_AT[id]
 	var l := Label3D.new()
 	l.text = str(ex.get("text", ""))
 	l.font = Ui.head
 	l.font_size = 96
-	l.pixel_size = 0.0045 * float(ex.get("size", 1.0))
+	l.pixel_size = 0.0045 * float(ex.get("size", 1.0)) * (.62 if id in ["SIGN_7", "SIGN_8", "SIGN_9"] else 1.)
 	var c := str(ex.get("col", "white"))
-	l.modulate = Color(0.45, 1.0, 0.6) if c == "green" else (Color(1.0, 0.7, 0.3) if c == "amber" else Color(0.9, 0.93, 0.97))
-	l.outline_size = 10; l.outline_modulate = Color(0, 0, 0, 0.75)
+	var ink := Color(0.45, 1.0, 0.6) if c == "green" else (Color(1.0, 0.7, 0.3) if c == "amber" else Color(0.9, 0.93, 0.97))
+	l.modulate = Color(ink.r, ink.g, ink.b) * .92
+	l.outline_size = 0
 	l.double_sided = false; l.shaded = false
 	l.position = p; l.rotation_degrees.y = float(ex.get("yaw", 0.0))
 	par.add_child(l)
-	if l.text.begins_with("EXIT"):
-		l.position.z = -25.412
-		l.layers = 4
-		# Matte backing keeps the legend readable against the corridor light.
-		var backing := StandardMaterial3D.new()
-		backing.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		backing.albedo_color = Color(0.025, 0.085, 0.10)
-		var width := l.font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * l.pixel_size
-		var plate := Kit.box(l, Vector3(width + 0.26, 0.4, 0.025), backing, Vector3(0, 0, -0.025), Vector3.ZERO, 0.01, false)
-		plate.layers = 4
+	if l.text.begins_with("EXIT"): l.position.z = -25.412
+	if id == "SIGN_11": return                                # the door frame has a box for this one
+	var wide := l.font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * l.pixel_size + .16
+	var tall := l.font_size * l.pixel_size * 1.02
+	var box := preload("res://scripts/crew_kit.gd").new()
+	box.at = Transform3D(l.basis, l.position)
+	box.box("graphite", Vector3(0, 0, -.034), Vector3(wide, tall, .058), Vector3.ZERO, .010)
+	box.box("dark", Vector3(0, 0, -.0045), Vector3(wide - .035, tall - .035, .004), Vector3.ZERO, .002)
+	for s in [-1., 1.]:
+		if id == "SIGN_9": box.box("steel", Vector3(s * wide * .36, -tall * .5 - .012, -.044), Vector3(.030, .10, .010))
+		elif absf(l.position.x) < 1.: box.box("steel", Vector3(s * wide * .36, tall * .5 + .10, -.034), Vector3(.016, .22, .016))
+	box.place(par, "SignBox", 4, 40., false)
 
 func _make_rams(pa: Dictionary, pb: Dictionary) -> void:
 	var dark := Mats.get_m("black_metal"); var chrome := Mats.get_m("pipe_steel")

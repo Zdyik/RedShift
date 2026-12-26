@@ -1,0 +1,29 @@
+#!/usr/bin/env python
+"""Builds the REDSHIFT surface and shadow extension into game/bin.
+
+    git clone https://github.com/godotengine/godot-cpp            (MIT, next to this file or anywhere)
+    scons platform=windows target=template_release api_version=4.8 godot_cpp=../../godot-cpp
+    scons platform=linux   target=template_release api_version=4.8 godot_cpp=../../godot-cpp
+
+Add use_mingw=yes to build the Windows library with MinGW, on Windows or from Linux.
+"""
+import os
+
+cpp = ARGUMENTS.pop("godot_cpp", "godot-cpp")
+if not os.path.exists(os.path.join(cpp, "SConstruct")):
+    print("godot-cpp was not found at '%s'. Pass godot_cpp=<path>." % cpp)
+    Exit(1)
+ARGUMENTS.setdefault("build_profile", File("build_profile.json").abspath)
+env = SConscript(os.path.join(cpp, "SConstruct"))
+env.Append(CPPPATH=["src"])
+if env["platform"] == "windows" and env.get("use_mingw", False):
+    # One self-contained DLL: no compiler runtime to ship beside it.
+    env.Append(LINKFLAGS=["-static", "-static-libgcc", "-static-libstdc++", "-s"])
+elif env["platform"] == "linux":
+    env.Append(LINKFLAGS=["-static-libgcc", "-static-libstdc++", "-s"])
+env.VariantDir("build/%s" % env["platform"], "src", duplicate=0)
+env["SHLIBPREFIX"] = ""
+suffix = ".dll" if env["platform"] == "windows" else ".so"
+name = "../game/bin/libredshift_surface.%s.%s.%s%s" % (env["platform"], env["target"], env["arch"], suffix)
+library = env.SharedLibrary(name, Glob("build/%s/*.cpp" % env["platform"]))
+Default(library)

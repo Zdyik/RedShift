@@ -79,9 +79,9 @@ static func planet(body:Node3D,i:int) -> void:
 
 func _relay(body:Node3D) -> void:
 	# A miniature relay with rotating habitat sections, docking spokes and the core.
-	var ceramic := Mats.std(Color("d6d5c8"),.33,.38)
-	var metal := Mats.std(Color("292f3d"),.28,.64)
-	var gold := Mats.std(Color("d07c3d"),.32,.4)
+	var ceramic := Mats.solid(Color("d6d5c8"),.33,.38)
+	var metal := Mats.solid(Color("292f3d"),.28,.64)
+	var gold := Mats.solid(Color("d07c3d"),.32,.4)
 	var lights := Mats.std(Color("54bdd4"),.4,.1,Color("60e2ff"),3.5)
 	body.rotation_degrees = Vector3(-4.,-12.,-18.)
 	var wheel := Node3D.new()

@@ -1,147 +1,44 @@
 extends Node3D
+## What the armed player looks like: the first-person weapon, the same weapon in the character's hands,
+## and the armour worn over the suit. Combat asks for things here without caring which view is up.
 const C=preload("res://scripts/cargo_list.gd")
+const D=preload("res://scripts/arsenal_data.gd")
 const F=preload("res://scripts/relay_forge.gd")
+const View=preload("res://scripts/arsenal_view.gd")
+const Body=preload("res://scripts/arsenal_body.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
-const GRIP:=Vector3(0,.113,0)
 var c
-var weapon:MeshInstance3D
+var view:=View.new()
+var body:=Body.new()
 var fitted:=[]
-var viewport:SubViewport
-var hand:Node3D
-var sight:MeshInstance3D
-var support:MeshInstance3D
-var right:MeshInstance3D
-var blaze:MeshInstance3D
-var flash_t:=0.
-var bob:=0.
-var arc:=MeshInstance3D.new()
-var points:=[]
-var jet:=StandardMaterial3D.new()
-var sparks:=StandardMaterial3D.new()
-var scar:=StandardMaterial3D.new()
-var hostile:=StandardMaterial3D.new()
-var slug:=StandardMaterial3D.new()
-var streak:=StandardMaterial3D.new()
-var debris:=[]
-var tube:=CylinderMesh.new()
-var slug_mesh:=CylinderMesh.new()
-var mark:=CylinderMesh.new()
-var flash_mesh:Mesh
-var marks:=[]
+var stale:=false
 
 func setup(system):
 	c=system
-	for pair in [[jet,Color("ffd080")],[sparks,Color("fff3d5")],[hostile,Color("ff6650")]]:
-		var mat:StandardMaterial3D=pair[0]
-		mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color=pair[1]
-		mat.emission_enabled=true
-		mat.emission=pair[1]
-		mat.emission_energy_multiplier=3.4 if mat==sparks else 1.75
-	slug.albedo_color=Color("d39957")
-	slug.metallic=.62
-	slug.roughness=.28
-	scar.albedo_color=Color("1b1e20")
-	scar.roughness=.82
-	tube.radial_segments=5
-	tube.top_radius=.5
-	tube.bottom_radius=.5
-	tube.height=1.
-	slug_mesh.radial_segments=7
-	slug_mesh.top_radius=.006
-	slug_mesh.bottom_radius=.006
-	slug_mesh.height=.036
-	mark.radial_segments=9
-	mark.top_radius=.031
-	mark.bottom_radius=.043
-	mark.height=.007
-	var f:=F.new()
-	f.paint(Color.WHITE,.4,.1,3.4)
-	f.rod(Vector3.ZERO,X*.223,.042,.002,9)
-	for i in 7:
-		var d:=Y.rotated(X,i*TAU/7.)
-		f.rod(X*.037,X*(.101+.03*(i%3))+d*(.056+i*.005),.015,.001,5)
-	flash_mesh=f.mesh()
-	add_child(arc)
-	arc.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	streak.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	streak.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	streak.vertex_color_use_as_albedo=true
-	streak.cull_mode=BaseMaterial3D.CULL_DISABLED
-	arc.material_override=streak
+	view.setup(system)
+	add_child(body)
+	body.setup(system)
 
-func _make_view():
-	if viewport or DisplayServer.get_name()=="headless":return
-	viewport=SubViewport.new()
-	viewport.transparent_bg=true
-	viewport.own_world_3d=true
-	viewport.msaa_3d=Viewport.MSAA_2X
-	viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	add_child(viewport)
-	var cam:=Camera3D.new()
-	viewport.add_child(cam)
-	cam.near=.018
-	cam.far=4.
-	cam.fov=60.
-	var env:=Environment.new()
-	env.background_mode=Environment.BG_COLOR
-	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color=Color("bbd6ec")
-	env.ambient_light_energy=.59
-	env.tonemap_mode=Environment.TONE_MAPPER_ACES
-	cam.environment=env
-	for item in [[Vector3(3.,5.,2.),Color("ffe1b9"),1.89],[Vector3(-4.,3.,-4.),Color("84c9ff"),3.7]]:
-		var lamp:=DirectionalLight3D.new()
-		viewport.add_child(lamp)
-		lamp.position=item[0]
-		lamp.look_at(Vector3.ZERO)
-		lamp.light_color=item[1]
-		lamp.light_energy=item[2]
-	hand=Node3D.new()
-	viewport.add_child(hand)
-	sight=MeshInstance3D.new()
-	sight.material_override=c.bag.material
-	hand.add_child(sight)
-	right=Kit.mi(hand,_glove(false),c.bag.material)
-	support=Kit.mi(hand,_glove(true),c.bag.material)
-	blaze=Kit.mi(hand,flash_mesh,sparks)
-	blaze.hide()
-
-func _glove(left:bool)->Mesh:
-	# Local forearms and a segmented, padded grip, relative to the weapon.
-	var f:=F.new()
-	var side:float=-1. if left else 1.
-	var start:=Vector3(-.38,-.18,side*.20)
-	var wrist:=Vector3(-.065,-.036,side*.038)
-	f.paint(Color("293e50"),.63,.09)
-	f.rod(start,wrist,.087,.056,13)
-	for j in 3:
-		var a:=start.lerp(wrist,.62+j*.114)
-		f.paint(Color("131f29") if j!=1 else Color("516172"),.49,.21)
-		f.rod(a,a+(wrist-start)*.08,.075-j*.006,-1.,12)
-	f.paint(Color("1c2832"),.57,.24)
-	f.ball(wrist+X*.047,Vector3(.068,.071,.045),14,8)
-	f.paint(Color("3b4b59"),.42,.26)
-	f.box(wrist+X*.046+Z*side*.036,Vector3(.069,.086,.026))
-	for i in 4:
-		var pt:=Vector3(.027,.024-i*.022,side*.029)
-		f.paint(Color("26333d"),.64,.13)
-		f.rod(pt,pt-Z*side*.068,.013,.011,9)
-		f.paint(Color("4e5a60"),.55,.19)
-		f.rod(pt,pt-Z*side*.02,.014,-1.,9)
-	f.paint(Color("283642"),.51,.09)
-	f.rod(Vector3(-.047,-.011,-side*.027),Vector3(.012,.04,-side*.032),.022,.016,10)
-	return f.mesh()
+func _exit_tree():
+	# The first-person rig lives under a camera that can go away before this does.
+	if is_instance_valid(view) and not view.is_inside_tree():view.free()
 
 func rebind():
 	fitted.clear()
-	weapon=null
+	if not is_instance_valid(view):
+		view=View.new()
+		view.setup(c)
+	view.wield(-1)
+	view.hide()
 	if not is_instance_valid(c.p):return
+	view.attach(c.p)
+	body.attach(c.p)
 	suit()
 	change_weapon()
 
+# ------------------------------------------------------------------ armour
 func _attach(parent:Node3D,id:int,at:Vector3,scale_factor:=1.):
 	var part:=Kit.mi(parent,c.bag.models.get_mesh(id),c.bag.material)
 	part.layers=int(c.p.get_meta("lyr",17))
@@ -174,159 +71,85 @@ func _bracer()->Mesh:
 		f.box(from-Y*.022-Z*.066,Vector3(.062,.006,.01))
 	return f.mesh()
 
+# ------------------------------------------------------------------ the weapon
 func change_weapon():
-	if is_instance_valid(weapon):
-		weapon.hide()
-		weapon.queue_free()
-	weapon=null
-	suspend()
+	if not is_instance_valid(view):return
+	view.wield(-1)
+	body.wield(-1)
+	view.hide()
 	if c.weapon<0 or not is_instance_valid(c.p):return
-	weapon=Kit.mi(c.p.actor,c.bag.models.get_mesh(c.weapon),c.bag.material)
-	weapon.layers=int(c.p.get_meta("lyr",17))
-	if c.gun():
-		_make_view()
-		if viewport:
-			sight.mesh=weapon.mesh
-			right.position=GRIP
-			support.position=Vector3(.213 if c.weapon!=C.SMG else .164,.131,0)
-			support.visible=c.weapon!=C.PISTOL
-			blaze.position=Vector3(c.stats[8],.205,0)
+	body.wield(c.weapon)
+	if c.gun():view.wield(c.weapon)
+	_layers()
+
+func _layers():
+	var l:=int(c.p.get_meta("lyr",17))
+	if is_instance_valid(body.rig):body.rig.layer_to(l)
+	view.dress(l)
 
 func suspend():
-	if is_instance_valid(weapon):weapon.hide()
-	if viewport and viewport.render_target_update_mode!=SubViewport.UPDATE_DISABLED:
-		viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	points.clear()
-	arc.hide()
+	if is_instance_valid(view):view.hide()
+	if is_instance_valid(body.rig):body.rig.hide()
+	body.samples.clear()
+	body.ribbon.mesh=null
+	body.relax()
+
+func close()->bool:return c.gun() and c.p.first_person>.55
+func scoped()->bool:return c.weapon==C.MARKSMAN and c.p.optic>.88
+
+func events()->Array:return view.rig.events().duplicate() if view.rig else []
 
 func muzzle()->Vector3:
-	var p:PlayerTP=c.p
-	return p.global_position+p.up_direction*1.39+p.cam.global_basis.x*.159+c.focus.dir*(float(c.stats[8])+.36)
+	if close():return view.muzzle().origin
+	if is_instance_valid(body.rig):return body.muzzle().origin
+	return c.focus.from
 
-func _fp_pose(dt:float):
-	var p:PlayerTP=c.p
-	var ads:=p.optic
-	var size:=get_viewport().get_visible_rect().size
-	var dims:=Vector2i(size*minf(1.,1280./size.x))
-	if viewport.size!=dims:viewport.size=dims
-	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
-	var load_phase:=sin(p.actor.reload_phase*PI)
-	var moving:=minf(1.,p.velocity.length()*.25)
-	bob+=dt*(2.4+moving*6.)
-	var lift:=.245 if c.weapon==C.PISTOL else (.302 if c.weapon==C.MARKSMAN else .286)
-	var hip:=Vector3(.138,-.329,-.366) if c.weapon==C.PISTOL else Vector3(.195,-.383,-.417)
-	var pos:=hip.lerp(Vector3(0.,-lift,-.376 if c.weapon!=C.PISTOL else -.421),ads)
-	pos+=Vector3(sin(bob)*.009,cos(bob*2.)*.006,0)*(.28+moving)*(1.-ads)
-	pos+=Vector3(.035,-.131,.114)*load_phase
-	pos+=Vector3(0.,.008,.044)*p.actor.kick
-	var turn:=Basis.from_euler(Vector3(p.actor.kick*.088-.29*load_phase,.113*(1.-ads)+load_phase*.46,-load_phase*.65))
-	hand.transform=Transform3D(turn*Basis(Y,PI*.5),pos)
-	support.position.y=.131-.279*load_phase
-	blaze.visible=flash_t>0.
+func fire(i:int):
+	var ads:float=c.p.optic
+	if close():
+		view.fire(ads)
+		if not scoped():c.fx.muzzle(c.weapon,view.muzzle_near(),true,i,lerpf(1.,.28,ads))
+	elif is_instance_valid(body.rig):c.fx.muzzle(c.weapon,body.muzzle(),false,i)
+	c.fx.flare(c.weapon,muzzle(),lerpf(1.,.30,ads))
+
+func eject(id:int):
+	if id!=c.weapon or not is_instance_valid(c.p):return
+	var b:Basis=c.p.cam.global_basis
+	var r:RandomNumberGenerator=c.rng
+	var v:Vector3=b.x*r.randf_range(2.0,2.8)+b.y*r.randf_range(1.2,1.9)+b.z*r.randf_range(-.2,.7)+c.p.velocity
+	if id==C.LMG:v=b.x*r.randf_range(1.6,2.6)-b.y*r.randf_range(-.3,.6)+c.p.velocity
+	if close():
+		if not scoped():c.fx.casing(id,view.port().origin,v,.30)
+	elif is_instance_valid(body.rig):c.fx.casing(id,body.port().origin,v,1.)
+
+## Loose things that leave the weapon while it is being loaded.
+func reload_event(what:String):
+	if what!="dump":return
+	var n:=6 if c.weapon==C.REVOLVER else 4
+	var b:Basis=c.p.cam.global_basis
+	var from:Transform3D=view.port() if close() else body.port()
+	for i in n:
+		var side:Vector3=b.x*c.rng.randf_range(-.5,.1)+b.z*c.rng.randf_range(.1,.7)+b.y*c.rng.randf_range(-.4,.5)
+		c.fx.casing(c.weapon,from.origin+side*.02,side+c.p.velocity,.30 if close() else 1.)
+
+func vent():
+	if close():
+		var m:=view.muzzle_near()
+		for i in 5:c.fx.puff(m.origin+m.basis.x*(-.12-.05*i),Vector3(c.rng.randf_range(-.3,.3),.55,-.1),.04,.24,.34,1.1,Color(.70,.86,.78,.10),true)
+	c.fx.sprite(c.fx.RING,muzzle(),.12,.3,c.fx.ink(c.weapon,2.))
 
 func update_pose(dt:float):
-	flash_t=maxf(0.,flash_t-dt)
-	if not is_instance_valid(weapon):return
+	if c.weapon<0 or not is_instance_valid(body.rig):
+		body.relax()
+		return
 	var p:PlayerTP=c.p
-	var a:=p.actor
-	var forward:Vector3=c.focus.dir
-	var grip:=a.prop_r.global_position
-	var up:=p.up_direction
-	var turn:=Basis.looking_at(forward,up)*Basis(Y,PI*.5)
 	if c.gun():
-		var show_fp:bool=p.first_person>.72 and not (c.weapon==C.MARKSMAN and p.optic>.88)
-		if viewport:
-			if show_fp:_fp_pose(dt)
-			else:viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
-		turn=turn*Basis(Z,.13*a.kick+.49*sin(PI*a.reload_phase))
+		var fp:=close()
+		view.visible=fp and not scoped()
+		body.rig.visible=not fp
+		if fp:view.update(dt,c.state,p.optic,c.in_sight,c.state.shot<.18 or c.trigger_held)
+		else:body.show_gun(dt,c.state,c.in_sight)
 	else:
-		var t:=a.slash
-		var slash:=smoothstep(.09,.71,t)
-		var move:=sin(t*PI)
-		var yaw:=lerpf(-.79,(slash-.5)*3.14*a.swing_side,move)
-		var lift:=lerpf(.31,.67-slash*1.15,move)
-		if c.guard:
-			yaw=1.04
-			lift=.88
-		turn=a.global_basis*Basis(Y,PI*.5+yaw)*Basis(Z,lift)
-	weapon.global_transform=Transform3D(turn,grip-turn*GRIP)
-	var tip:=weapon.global_transform*Vector3(c.stats[8],.16 if not c.gun() else .205,0.)
-	var block:Dictionary=c.ray(grip,tip,[p.get_rid()])
-	weapon.visible=p.first_person<.72 and (not block or c.who(block)!=null)
-	if not c.gun():_ribbon(grip,tip,a.slash)
-
-func _ribbon(base:Vector3,tip:Vector3,phase:float):
-	if phase>.07 and phase<.86 and weapon.visible:
-		points.append([to_local(base.lerp(tip,.29)),to_local(tip),c.tick_time])
-	while points and c.tick_time-points[0][2]>.14:points.pop_front()
-	arc.visible=points.size()>=2
-	if not arc.visible:return
-	var im:=ImmediateMesh.new()
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for pair in points:
-		var age:=clampf(1.-(c.tick_time-float(pair[2]))/.14,0.,1.)
-		im.surface_set_color(Color(.29,.77,.99,.024*age))
-		im.surface_add_vertex(pair[0])
-		im.surface_set_color(Color(.67,.95,1.,.76*age))
-		im.surface_add_vertex(pair[1])
-	im.surface_end()
-	arc.mesh=im
-
-func _effect(mesh:Mesh,mat:Material,at:Vector3,life:float)->MeshInstance3D:
-	var m:=Kit.mi(self,mesh,mat)
-	m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	m.global_position=at
-	var tw:=m.create_tween()
-	tw.tween_interval(life)
-	tw.tween_callback(m.queue_free)
-	return m
-
-func tracer(a:Vector3,b:Vector3,enemy:bool):
-	var d:=b-a
-	if d.length()<.12:return
-	var start:=a.lerp(b,.07)
-	var m:=_effect(tube,hostile if enemy else jet,(start+b)*.5,.064)
-	m.global_basis=Basis(Quaternion(Y,d.normalized())).scaled_local(Vector3(.009,d.length()*.93,.009))
-
-func flash():
-	flash_t=.055
-	var p:PlayerTP=c.p
-	var pos:=muzzle()
-	if p.first_person<.72 and is_instance_valid(weapon) and weapon.visible:
-		var m:=_effect(flash_mesh,sparks,pos,.057)
-		m.global_transform=weapon.global_transform.translated_local(Vector3(c.stats[8],.205,0))
-	var light:=Kit.omni(self,to_local(pos),Color("ffab5e"),1.72,2.65,false)
-	var tween:=light.create_tween()
-	tween.tween_property(light,"light_energy",0.,.084)
-	tween.tween_callback(light.queue_free)
-	var shell:=_effect(slug_mesh,slug,pos,.58)
-	var v:=p.cam.global_basis
-	shell.global_position=p.global_position+p.up_direction*1.47-v.z*.48+v.x*.24
-	debris.append([shell,v.x*1.68+v.y*1.36+v.z*.66,p.up_direction])
-
-func _process(dt:float):
-	for i in range(debris.size()-1,-1,-1):
-		var part:Array=debris[i]
-		if not is_instance_valid(part[0]):
-			debris.remove_at(i)
-			continue
-		part[1]-=part[2]*dt*9.8
-		part[0].global_position+=part[1]*dt
-		part[0].rotate_object_local(Z,dt*16.)
-
-func impact(hit:Dictionary,actor:bool):
-	var n:Vector3=hit.normal
-	if n.length_squared()<.8:return
-	var at:Vector3=hit.position+n*.007
-	if not actor and hit.collider is StaticBody3D and not hit.collider.has_meta("liner_velocity"):
-		var hole:=_effect(mark,scar,at,7.)
-		hole.global_basis=Basis(Quaternion(Y,n))
-		marks.append(weakref(hole))
-		if marks.size()>48:
-			var oldest=marks.pop_front().get_ref()
-			if oldest:oldest.queue_free()
-	for j in (4 if actor else 7):
-		var d:Vector3=(n+Vector3(c.rng.randf_range(-1.,1.),c.rng.randf_range(-1.,1.),c.rng.randf_range(-1.,1.))).normalized()
-		var spark:=_effect(tube,sparks if actor else jet,at,.146)
-		spark.global_basis=Basis(Quaternion(Y,d)).scaled_local(Vector3(.009,.063,.009))
-		spark.create_tween().tween_property(spark,"global_position",at+d*c.rng.randf_range(.14,.59),.137).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		view.hide()
+		body.rig.visible=true
+		c.blade.show(dt,c.guard)

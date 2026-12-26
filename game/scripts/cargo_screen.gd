@@ -97,6 +97,7 @@ func _thumbnails():
 func _pitch(id:int)->float:
 	if id in range(C.ROTOR,C.RELAY) or id in range(C.FIBRE,C.LETTER) or id in [C.PLATE,C.MEAL,C.TIN]:return .75
 	if id in range(C.LETTER,C.WATCH) or id==C.WATCH:return .14
+	if C.ARMS.has(id):return .16
 	return .31
 
 func _studio(dim:Vector2i,span:float,once:bool)->SubViewport:
@@ -133,7 +134,7 @@ func _mesh(parent:Node3D,id:int,span:float):
 	var mesh:Mesh=bag.models.get_mesh(id)
 	var bounds:=mesh.get_aabb()
 	var scale_factor:=span/bounds.size.length()
-	var node:=Kit.mi(parent,mesh,display_mat)
+	var node:=Kit.mi(parent,mesh,bag.Models.finish(id,display_mat,true))
 	node.scale=Vector3.ONE*scale_factor
 	node.position=-bounds.get_center()*scale_factor
 	if parent==spin:_decals(node,id)
@@ -185,7 +186,7 @@ func _refresh():
 	var current:=selected
 	items.clear()
 	if group==6:items=C.FORMULAE.keys()
-	elif group==7:items=range(C.PISTOL,C.BRACERS+1)
+	elif group==7:items=range(C.PISTOL,C.BRACERS+1)+range(C.REVOLVER,C.GLAIVE+1)
 	else:
 		for id in C.STOCK.size():
 			if group==8:
@@ -466,11 +467,11 @@ func _tile(slot:int):
 	if bag.enabled.has(id) or bag.hand==id:
 		_txt(x+10,y+22,"ON" if bag.enabled.has(id) else "HELD",14,ice,Ui.mono)
 	elif C.is_arm(id) and num==0:_txt(x+10,y+22,"BUY",14,stripe,Ui.mono)
-	elif C.ARMS.has(id):_txt(x+10,y+22,"0%d"%(id-C.PISTOL+1),14,COOL,Ui.mono)
+	elif C.ARMS.has(id):_txt(x+10,y+22,"0%d"%C.slot(id),14,COOL,Ui.mono)
 	if group==8:_txt(x+87,y+22,"%d CR"%bag.cost(id),14,PAPER,Ui.mono,72,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif num>1 or group==6:_txt(x+87,y+22,"×%d"%num,15,PAPER,Ui.mono,72,HORIZONTAL_ALIGNMENT_RIGHT)
 	if current:_poly(Rect2(x,y+124,169,35),Color("cd2841"),13.)
-	_txt(x+5,y+147,C.title(id),18,PAPER,Ui.body_m,159,HORIZONTAL_ALIGNMENT_CENTER)
+	_txt(x+5,y+147,C.title(id),18 if C.title(id).length()<19 else 16,PAPER,Ui.body_m,159,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _stage(r:Rect2):
 	var c:=r.get_center()

@@ -5,9 +5,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/relief.gdshaderinc"
 uniform vec2 belt = vec2(.3,.7);         // glass, as a share of the width. Equal values for none
 uniform vec2 rails = vec2(-1.);          // energy lines, same units
 uniform float drive = .6;
@@ -131,11 +129,33 @@ void fragment(){
 		ALBEDO*=1.-thick;
 	}
 
-	vec2 scan_uv=vec2(UV.x,v*UV2.x)*.041;
-	float response=clamp(1.-glass,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
-	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
-	ALBEDO*=1.+response*clamp(variation*4.7,-.57,.56);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.37);
-	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.58*micro_r,NORMAL);
+	// The scales are armour: raked strakes, ribs and long hatches at the size of the plate, and sheets of a
+	// dozen metres inside them once you are close enough to tell.
+	Relief r=relief_flat();
+	if(relief_detail>.5 && glass<.5){
+		vec3 along_;
+		vec3 up_;
+		vec2 chart=vec2(UV.x,v*UV2.x);
+		vec2 cx=dFdx(chart);
+		vec2 cy=dFdy(chart);
+		relief_frame(VERTEX,NORMAL,cx,cy,along_,up_);
+		float foot=max(length(cx),length(cy));
+		vec2 run=vec2(dot(VIEW,along_),dot(VIEW,up_))/max(dot(VIEW,NORMAL),.18);
+		Module m;
+		m.size=vec2(plate,UV2.x/rows);
+		m.q=vec2(fract(x),1.-fract(v*rows))*m.size;
+		m.id=tone;
+		float wide=min(m.size.x,m.size.y);
+		float far_=1.-smoothstep(.05,.10,foot/wide);
+		if(far_>0.) relief_add(r,relief_show(m,tone<.5?ARMOUR:relief_dress(vec2(2.),fract(tone*7.7),.42),cx,cy,run,foot,.5),far_*.8*(1.-glass));
+		Module s=relief_sheets(m,9.);
+		wide=min(s.size.x,s.size.y);
+		float near_=1.-smoothstep(.05,.10,foot/wide);
+		if(near_>0.) relief_add(r,relief_show(s,s.id<.22?ARMOUR:relief_dress(vec2(2.),fract(s.id*7.7),.66),cx,cy,run,foot,.5),near_*.7*(1.-glass));
+		NORMAL=relief_tilt(NORMAL,along_,up_,r.slope);
+	}
+	ALBEDO*=mix(1.,r.ao,.7);
+	AO=r.ao;
+	AO_LIGHT_AFFECT=.5;
+	ROUGHNESS=relief_rough(filtered_roughness(clamp(ROUGHNESS+r.rough,.05,1.),NORMAL),r);
 }

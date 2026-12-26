@@ -55,7 +55,7 @@ void fragment(){
 		float rim=exp(-abs(sd-.02)*26.)+exp(-abs(sd)*2.6)*.07;
 		ALBEDO=mix(vec3(.105,.115,.135),vec3(.008),open);
 		METALLIC=mix(.4,0.,open);
-		ROUGHNESS=mix(.35,.12,open);
+		ROUGHNESS=mix(.35,.02,open);          // see relay_windows.gdshader
 		SPECULAR=.4;
 		EMISSION=((room*.79+sheen)*open+brand*rim*(1.-.9*asleep)*.75*(1.-.5*far))*front;
 		float thick=air_thick(distance(p,eye));
@@ -99,7 +99,7 @@ void fragment(){
 		float ledge=1.-.5*smoothstep(.2,.0,at.y)*(1.-far);
 		ALBEDO=mix(paint*ledge,vec3(.014,.018,.022),pane);
 		METALLIC=mix(housing?.05:.35,0.,pane);
-		ROUGHNESS=mix(.52,.2,pane);
+		ROUGHNESS=mix(.52,.02,pane);
 		SPECULAR=mix(.5,.3,pane);
 		EMISSION=mix((seen+sheen)*open,even,far)*front;
 	}

@@ -12,7 +12,7 @@ if not exist "%GODOT%" (
   exit /b 1
 )
 if not exist "%~dp0game\.godot\global_script_class_cache.cfg" goto import
-for %%G in ("%~dp0game\.godot\imported\orbit.ogg-*.oggvorbisstr") do if exist "%%G" goto play
+for %%G in ("%~dp0game\.godot\imported\town_signs.webp-*.ctex") do if exist "%%G" goto play
 :import
 "%GODOT%" --headless --path "%~dp0game" --import
 if errorlevel 1 (

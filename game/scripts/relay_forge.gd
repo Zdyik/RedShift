@@ -18,6 +18,12 @@ var _col := PackedColorArray()
 var _pay := PackedByteArray()
 var _idx := PackedInt32Array()
 var _c := Color.WHITE
+# What sort of face is being laid down, carried in the alpha of COLOR: 0 curved, ROUND the end of a rod, and
+# above that a rectangle whose UV2 is its half size, with a number of its own. shaders/relief.gdshaderinc
+# fits rims, screws and louvres to the rectangles.
+const ROUND := .04
+var _tag := 0.
+var _made := 0
 var _p := PackedByteArray([128,0,0,0])
 
 ## Paint for what follows. Colour as you would pick it on screen; glow in emission units.
@@ -45,14 +51,19 @@ func _v(p: Vector3, n: Vector3, uv: Vector2, uv2: Vector2):
 	_nor.append((at.basis*n).normalized())
 	_uv.append(uv)
 	_uv2.append(uv2 if pivot==Vector2.INF else pivot)
-	_col.append(_c)
+	_col.append(Color(_c.r,_c.g,_c.b,_tag))
 	_pay.append_array(_p)
+
+func _rectangle():
+	_made += 1
+	_tag = .08+.92*fposmod(_made*.61803399,1.)
 
 const FACES := [[Vector3(0,0,1),Vector3(1,0,0),Vector3(0,1,0)],[Vector3(0,0,-1),Vector3(-1,0,0),Vector3(0,1,0)],[Vector3(1,0,0),Vector3(0,0,-1),Vector3(0,1,0)],
 	[Vector3(-1,0,0),Vector3(0,0,1),Vector3(0,1,0)],[Vector3(0,1,0),Vector3(1,0,0),Vector3(0,0,-1)],[Vector3(0,-1,0),Vector3(1,0,0),Vector3(0,0,1)]]
 
 func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 	var h := size*.5
+	_rectangle()
 	for f in FACES:
 		var n: Vector3 = f[0]
 		var u: Vector3 = f[1]
@@ -64,6 +75,7 @@ func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 		for c in [[-1.,-1.],[1.,-1.],[-1.,1.],[1.,1.]]:
 			_v(centre+turn*(n*hn+u*hu*c[0]+w*hw*c[1]),turn*n,Vector2(hu*c[0],hw*c[1]),Vector2(hu,hw))
 		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	_tag = 0.
 
 ## Milled casing. Keep the outer span, pivot and paint of box(). Six flats,
 ## twelve tangent strips and eight corner cuts. Only used on close fittings.
@@ -74,6 +86,7 @@ func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
 		box(centre,size,turn)
 		return
 	var span:=h-Vector3.ONE*r
+	_rectangle()
 	for f in FACES:
 		var n:Vector3=f[0]
 		var u:Vector3=f[1]
@@ -84,6 +97,7 @@ func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
 			var uv:Vector2=limits*sign2
 			_v(centre+turn*(n*h+u*uv.x+v*uv.y),turn*n,uv,limits)
 		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	_tag=0.
 	# u cross v is the tangent. The UVs on the cut are separate from
 	# the flats so no derivatives cross a texture seam.
 	for pair in [[Vector3.RIGHT,Vector3.UP],[Vector3.UP,Vector3.BACK],[Vector3.BACK,Vector3.RIGHT]]:
@@ -113,11 +127,13 @@ func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
 ## A flat panel facing +z of 'turn'. uv covers a cell of an art sheet when cells is set.
 func panel(centre: Vector3, size: Vector2, turn := Basis.IDENTITY, cell := -1, cells := Vector2.ONE):
 	var k := _pos.size()
+	_rectangle()
 	for c in [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]]:
 		var uv := Vector2(c[0]*size.x,c[1]*size.y)
 		if cell>=0: uv = (Vector2(cell%int(cells.x),cell/int(cells.x))+Vector2(.5+c[0],.5-c[1]))/cells
 		_v(centre+turn*Vector3(c[0]*size.x,c[1]*size.y,0),turn.z,uv,size*.5)
 	_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	_tag = 0.
 
 func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true):
 	if r1<0.: r1 = r0
@@ -135,6 +151,7 @@ func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true)
 		var i := k+j*2
 		_idx.append_array(PackedInt32Array([i,i+1,i+2,i+2,i+1,i+3]))
 	if not caps: return
+	_tag = ROUND
 	for e in [[a,-d,r0],[b,d,r1]]:
 		if e[2]<.004: continue
 		k = _pos.size()
@@ -145,6 +162,7 @@ func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true)
 		for j in segs:
 			if e[1]==d: _idx.append_array(PackedInt32Array([k,k+2+j,k+1+j]))
 			else: _idx.append_array(PackedInt32Array([k,k+1+j,k+2+j]))
+	_tag = 0.
 
 func pipe(path: Array, r: float, segs := 8):
 	for i in path.size()-1:

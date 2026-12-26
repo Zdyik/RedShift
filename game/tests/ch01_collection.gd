@@ -22,12 +22,12 @@ func audit():
 		check(box.has_volume() and not names.has(label) and not meshes.has(model),C.code(id)+" "+label)
 		names[label]=true
 		meshes[model]=true
-		if id>=C.ARRAY:
+		if id>=C.ARRAY and not C.ARMS.has(id):
 			if box.size.x>.24 or box.size.z>.24 or box.position.y<-.002:check(false,"Shelf fit "+label+str(box))
 		if C.group(id)==4 and C.archive(id)[1].length()<45:check(false,"Archive text "+label)
 		if C.group(id)==2 and (C.duration(id)<1 or C.healing(id)<1):check(false,"Food "+label)
 		if C.group(id) in [2,3] and bag.cost(id)<=roundi(C.price(id)*1.15):check(false,"Margin "+label)
-	check(counts==[0,9,25,32,16,26,12],"Catalogue "+str(counts))
+	check(counts==[0,9,25,32,16,26,21],"Catalogue "+str(counts))
 	var placed:={}
 	var kit:={"home":false,"loose":[],"kind":0,"desk":Vector3.ZERO}
 	for j in 36:kit.loose.append([C.TEA,Vector3.ZERO,.01])
@@ -110,7 +110,7 @@ func routes():
 	await snap("watch")
 	await key(KEY_SPACE)
 	await key(KEY_8)
-	check(bag.menu.items.size()==12,"Arsenal remains isolated")
+	check(bag.menu.items.size()==21,"Arsenal remains isolated")
 	await snap("arsenal")
 	await key(KEY_ESCAPE)
 	await create_timer(.3).timeout

@@ -7,6 +7,7 @@ const Forge = preload("res://scripts/relay_forge.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const Fleet = preload("res://scripts/relay_fleet.gd")
+const Dressing = preload("res://scripts/bay_dressing.gd")
 const FLOOR := -205.0
 const STEEL := Color(.38,.40,.43)
 const DARK := Color(.11,.12,.14)
@@ -91,8 +92,20 @@ func _gantry():
 		var slope:=Basis(Vector3.RIGHT,-atan((b.y-a.y)/(b.z-a.z)))
 		Kit.box_part(solid,(a+b)*.5-slope.y*.11,Vector3(1.78,.22,a.distance_to(b)+.08),slope)
 		f.paint(Color(.30,.32,.34),.55,.4)
-		for i in 22:
-			f.box(a.lerp(b,(i+.5)/22.)-Vector3.UP*.025,Vector3(1.78,.06,.41))
+		# open treads between two plate stringers, each with a turned-down nose and a painted edge
+		var way:=signf(b.z-a.z)
+		for i in 28:
+			var p:=a.lerp(b,(i+.5)/28.)
+			f.paint(Color(.30,.32,.34),.55,.4)
+			f.box(p-Vector3.UP*.012,Vector3(1.70,.024,.29))
+			f.box(p+Vector3(0,-.055,-way*.143),Vector3(1.70,.075,.012))
+			for s in [-1.,1.]: f.box(p+Vector3(s*.845,-.05,0),Vector3(.012,.10,.26))
+			f.paint(SAFETY,.55,.2)
+			f.box(p+Vector3(0,.001,-way*.128),Vector3(1.70,.006,.036))
+		f.paint(STEEL,.5,.55)
+		for s in [-.872,.872]:
+			f.box((a+b)*.5+Vector3.RIGHT*s-slope.y*.06,Vector3(.016,.32,a.distance_to(b)+.30),slope)
+			for h in [-.16,.16]: f.box((a+b)*.5+Vector3.RIGHT*(s+signf(s)*.035)+slope.y*(h-.06),Vector3(.075,.016,a.distance_to(b)+.30),slope)
 		f.paint(SAFETY,.55,.3)
 		for s in [-.89,.89]:_guard(f,solid,a+Vector3.RIGHT*s,b+Vector3.RIGHT*s)
 	for z in [-26.,0.,26.]:
@@ -175,7 +188,22 @@ func _gantry():
 		riders.append(mi)
 
 func _gantry_plate(f:Forge,body:StaticBody3D,p:Vector3,size:Vector3):
-	f.box(p,size)
+	# Chequer plate on rolled beams with a channel all round, not a slab.
+	f.box(p+Vector3.UP*(size.y*.5-.012),Vector3(size.x,.024,size.z))
+	for s in [-1.,1.]:
+		f.box(p+Vector3(s*(size.x*.5-.012),-.09,0),Vector3(.024,.36,size.z))
+		f.box(p+Vector3(0,-.09,s*(size.z*.5-.012)),Vector3(size.x,.36,.024))
+		for y in [-.258,.075]:
+			f.box(p+Vector3(s*(size.x*.5+.035),y,0),Vector3(.09,.022,size.z))
+			f.box(p+Vector3(0,y,s*(size.z*.5+.035)),Vector3(size.x,.022,.09))
+	var n:=maxi(1,int(size.z/2.9))
+	for i in n:
+		var z:=-size.z*.5+(i+.5)*size.z/n
+		f.box(p+Vector3(0,-.02,z),Vector3(size.x-.05,.20,.012))
+		f.box(p+Vector3(0,-.12,z),Vector3(size.x-.05,.016,.11))
+	if size.x>5.: for x in [-1.4,1.4]:
+		f.box(p+Vector3(x,-.10,0),Vector3(.014,.30,size.z-.05))
+		f.box(p+Vector3(x,-.25,0),Vector3(.15,.018,size.z-.05))
 	Kit.box_part(body,p,size)
 
 func _guard(f:Forge,body:StaticBody3D,a:Vector3,b:Vector3):
@@ -429,38 +457,19 @@ func _air():
 func _pads():
 	var f := Forge.new()
 	# a tool trolley, a fuel bowser with its hose out, a work stand, and the people using them
-	f.paint(Color(.50,.13,.08),.45,.2)
-	f.box(Vector3(0,.75,0),Vector3(1.5,1.1,.8))
-	f.paint(DARK,.5,.5)
-	for i in 4: f.box(Vector3(0,.42+i*.26,.41),Vector3(1.4,.03,.02))
-	f.paint(STEEL,.4,.7)
-	for i in 6: f.box(Vector3(-.5+i*.2,1.34,.05*(i%3)),Vector3(.05,.06,.34),Basis(Vector3.UP,i*.7))
 	Crowd.still(f,Vector3(-.3,0,1.),0.,3,HI_VIS,2)
 	# bowser
 	f.at = Transform3D(Basis.IDENTITY,Vector3(-7.,0,-3.))
-	f.paint(PALE,.4,.4)
-	f.turned(Vector3(0,2.1,0),[Vector2(.3,-3.2),Vector2(1.2,-3.),Vector2(1.35,-2.4),Vector2(1.35,2.4),Vector2(1.2,3.),Vector2(.3,3.2)],22,Basis(Vector3(0,0,1),PI*.5))
-	f.paint(SAFETY,.5,.3)
-	f.box(Vector3(0,.75,0),Vector3(7.,.4,2.2))
-	f.box(Vector3(-4.3,1.4,0),Vector3(1.6,1.7,2.1))
-	f.paint(Color(.02,.03,.04),.1,.2)
-	f.box(Vector3(-5.12,1.7,0),Vector3(.04,.7,1.8))
-	f.paint(DARK,.7,.1)
-	for x in [-3.6,-1.2,1.2,2.6]:
-		for s in [-1.,1.]: f.rod(Vector3(x,.5,s*1.0),Vector3(x,.5,s*1.32),.5,.5,16)
-	f.paint(Color(.05,.05,.055),.6)
-	f.pipe([Vector3(3.3,1.2,.3),Vector3(4.6,.16,1.6),Vector3(8.,.12,2.4),Vector3(11.,.12,.8),Vector3(14.6,.2,1.4),Vector3(17.,2.2,2.)],.10,8)
-	f.paint(Color(1.,.55,.08),.4,0.,11.,Forge.BLINK)
-	f.ball(Vector3(-4.3,2.4,0),Vector3.ONE*.14,8,5)
+	# the hose sags where it is unsupported and lies in long bends where it is not
+	var hose:=Curve3D.new()
+	for h in [[Vector3(4.18,1.02,.55),Vector3(.5,0,0)],[Vector3(5.7,.066,1.5),Vector3(.9,-.10,.7)],[Vector3(8.2,.066,2.7),Vector3(1.3,0,.3)],[Vector3(11.2,.066,1.0),Vector3(1.3,0,-.5)],[Vector3(14.4,.066,1.5),Vector3(1.4,0,.5)],[Vector3(17.,2.2,2.),Vector3(.1,1.1,.1)]]:
+		hose.add_point(h[0],-h[1],h[1])
+	f.paint(Color(.05,.05,.055),.72)
+	f.pipe(hose.tessellate(5,3.),.062,12)
 	Crowd.still(f,Vector3(4.6,0,2.6),2.6,3,HI_VIS)
 	f.at = Transform3D.IDENTITY
 	sign_(f,PROPELLANT,Vector3(-7.,2.1,-1.60),Vector2(2.6,1.3),Basis.IDENTITY,.7)
 	# work stand with a lamp on a stalk
-	f.paint(SAFETY,.55,.3)
-	for p in [[7.,-1.],[9.4,-1.],[7.,1.],[9.4,1.]]: f.rod(Vector3(p[0],0,p[1]),Vector3(p[0],3.2,p[1]),.06,.06,6)
-	f.box(Vector3(8.2,3.2,0),Vector3(2.8,.12,2.4))
-	Works.railing(f,Vector3(6.9,3.26,-1.1),Vector3(9.5,3.26,-1.1),1.,1.3)
-	for i in 8: f.box(Vector3(6.2-.0*i,.35+i*.38,-1.+i*.02),Vector3(.7,.05,.5))
 	Crowd.still(f,Vector3(8.4,3.26,.2),-PI*.4,3,HI_VIS,2)
 	f.paint(DARK,.5,.5)
 	f.rod(Vector3(5.,0,2.2),Vector3(5.,3.8,2.2),.05,.04,6)
@@ -473,7 +482,11 @@ func _pads():
 	# Share the MultiMesh placement with the physical assembly.
 	for t:Transform3D in at:
 		var crew:=Kit.collision_body(root,t.origin,t.basis)
-		Kit.box_part(crew,Vector3(0,.75,0),Vector3(1.5,1.1,.82))
+		Dressing.stand(crew,"bowser",Transform3D(Basis(Vector3.UP,PI*.5),Vector3(-7.,0,-3.)),{"lamp_flood":Mats.lamp(Color(1.,.95,.86),.05)})
+		for k in 2: Dressing.stand(crew,"tool_cabinet",Transform3D(Basis(Vector3.UP,.05-.13*k),Vector3(-.42+k*.96,0,-.04*k)),{},120.)
+		Dressing.stand(crew,"drip_tray",Transform3D(Basis(Vector3.UP,.2),Vector3(1.9,0,.5)),{},60.)
+		Dressing.stand(crew,"work_stand",Transform3D(Basis.IDENTITY,Vector3(8.2,0,0)),{},260.)
+		Kit.box_part(crew,Vector3(0.05,.6,0),Vector3(1.9,1.1,.6))
 		Kit.box_part(crew,Vector3(-11.3,1.4,-3.),Vector3(1.6,1.7,2.1))
 		Kit.box_part(crew,Vector3(-7.27,.56,-3.),Vector3(7.54,.94,2.46))
 		Kit.cylinder_part(crew,Vector3(-7.,2.1,-3.),1.35,6.08,Basis(Vector3.BACK,PI*.5))

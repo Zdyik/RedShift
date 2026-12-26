@@ -189,7 +189,7 @@ func _blocks(view:Node3D,deck:int):
 				var key:=Vector3i(deck,d.style,2 if i==d.n else int(i==0))
 				if not trims.has(key):trims[key]=[]
 				trims[key].append(Transform3D(Basis.IDENTITY,point+Y*i*blocks.H))
-	for key in trims:F.many(view,"HouseTrim",blocks.architecture.meshes[key],blocks.cladding[deck],trims[key],[],362.,false,0.,125.)
+	for key in trims:preload("res://scripts/town.gd").stack(view,"HouseTrim%d%d"%[key.y,key.z],"bay%d_%s"%[key.y,["f","g","t"][key.z]],trims[key],362.,125.)
 	if not spots.is_empty():F.many(view,"StreetFront",blocks.facades[deck],blocks.curtain[deck],spots,colours,0.,false,0.,125.)
 	if not bridges.empty():bridges.place(view,"Skybridges",mat)
 

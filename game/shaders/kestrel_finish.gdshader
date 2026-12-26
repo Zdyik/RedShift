@@ -4,9 +4,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 // Shared topcoat for the swept planes, shell and drive housings.
 // 0 nacre, 1 smoked canopy, 2 titanium, 3 recessed trim.
 #include "res://shaders/surface_response.gdshaderinc"
-uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/relief.gdshaderinc"
 uniform int finish = 0;
 uniform bool hull = false;
 uniform bool foil = false;
@@ -19,11 +17,18 @@ uniform bool bay_coat = false;
 varying vec3 object_axis;
 varying vec3 local_pos;
 varying vec3 bay_pos;
+varying vec3 ax;
+varying vec3 ay;
+varying vec3 az;
 
 void vertex() {
 	local_pos = VERTEX;
 	object_axis = NORMAL;
 	bay_pos = (world_to_bay * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	mat4 mv = VIEW_MATRIX * MODEL_MATRIX;
+	ax = normalize(mv[0].xyz);
+	ay = normalize(mv[1].xyz);
+	az = normalize(mv[2].xyz);
 }
 
 float inlay(float d, float width) {
@@ -153,11 +158,23 @@ void fragment() {
 		ROUGHNESS += 0.12*cut;
 	}
 
-	vec2 scan_uv=local_chart(local_pos,object_axis)*.17;
-	float response=clamp(finish==1 ? 0. : (finish==0 ? .37 : .85),0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
-	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
-	ALBEDO*=1.+response*clamp(variation*2.6,-.57,.56);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.14);
-	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.38*micro_r,NORMAL);
+	// Flush panels under the lacquer: hairline joints and countersunk screws on the shell, bare plate on the metal.
+	Relief rl = relief_flat();
+	if (finish != 1 && relief_detail > 0.5) {
+		vec2 chart, cx, cy;
+		vec3 along, up;
+		relief_project(local_pos, object_axis, mat3(ax, ay, az), NORMAL, VERTEX, chart, cx, cy, along, up);
+		float px = max(length(cx), length(cy));
+		Module m = relief_plating(chart, finish == 0 ? 3.4 : 1.7, 0.21);
+		float wide = min(m.size.x, m.size.y);
+		float show = 1.0 - smoothstep(0.05, 0.10, px / wide);
+		if (show > 0.0) relief_add(rl, relief_show(m, PLATE, cx, cy, vec2(0.0), px, 0.0), show * (finish == 0 ? 0.34 : 0.8));
+		if (px < 0.012) relief_add(rl, relief_grain(finish == 0 ? PEEL : (finish == 2 ? BRUSHED : PEEL), chart, false, 0.7, cx, cy), (finish == 0 ? 0.22 : 0.7) * (1.0 - smoothstep(0.005, 0.012, px)));
+		NORMAL = relief_tilt(NORMAL, along, up, rl.slope);
+		ALBEDO *= mix(1.0, rl.ao, 0.6);
+		EMISSION *= rl.ao;
+		AO = rl.ao;
+		AO_LIGHT_AFFECT = 0.5;
+	}
+	ROUGHNESS = relief_rough(filtered_roughness(clamp(ROUGHNESS + rl.rough * 0.6, 0.05, 1.0), NORMAL), rl);
 }

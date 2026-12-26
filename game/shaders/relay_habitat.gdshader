@@ -18,7 +18,7 @@ void fragment(){
 	bool avenue=q.y<5.1 || q.y>61.9;
 	if(avenue){
 		vec3 shade=region==0?vec3(.194,.277,.29):(region==1?vec3(.346,.238,.166):vec3(.305,.355,.428));
-		Mineral floor_=stone_face(p,vec2(2.85,1.42),mix(shade,paint,.17)*.51,.55);
+		Mineral floor_=stone_face(p,vec2(2.85,1.42),mix(shade,paint,.17)*.51,.28);
 		paint=floor_.base;
 		height=floor_.relief;
 	}else{

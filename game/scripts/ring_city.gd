@@ -139,10 +139,12 @@ func _light(p: Vector3, col: Color, e: float, r: float, att := 0.5) -> OmniLight
 func _mats() -> void:
 	M["floor"] = Finish.material("relay_plaza",3)
 	M["deckway"] = Finish.material("relay_floor",2)
+	if ResourceLoader.exists("res://assets/town/ground.webp"):
+		M["deckway"].set_shader_parameter("lit_map",load("res://assets/town/ground.webp"))
 	M["paving"] = Finish.material("relay_paving",3)
 	M["home"] = Mats.sm("relay_home",{"storey":3.8,"bay":5.1,"lit":.24})
-	M["truss"] = Mats.std(Color(0.10, 0.12, 0.15), 0.4, 0.5)
-	M["dark"] = Mats.std(Color(0.12, 0.12, 0.13), 0.45, 0.6)
+	M["truss"] = Mats.solid(Color(0.10, 0.12, 0.15), 0.4, 0.5)
+	M["dark"] = Mats.solid(Color(0.12, 0.12, 0.13), 0.45, 0.6)
 	M["lamp"] = Mats.sm("relay_lamp", {"tint": Color(1.0, 0.86, 0.66), "power": 2.2, "baked": true})
 	var shop_cols := [Color(1.,.55,.22),Color(.18,.68,1.),Color(1.,.24,.42),Color(.16,.92,.66),Color(.62,.50,1.)]
 	for i in 5:
@@ -433,7 +435,7 @@ func _car_mesh() -> ArrayMesh:
 	var bm := StandardMaterial3D.new(); bm.vertex_color_use_as_albedo = true; bm.albedo_color = Color.WHITE; bm.metallic = 0.45; bm.roughness = 0.26
 	bm.clearcoat_enabled = true
 	m.surface_set_material(0, bm)
-	m.surface_set_material(1, Mats.std(Color(0.01, 0.015, 0.025), 0.08, 0.3))
+	m.surface_set_material(1, Mats.solid(Color(0.01, 0.015, 0.025), 0.08, 0.3))
 	m.surface_set_material(2, Mats.std(Color(0.9, 0.95, 1.0), 0.3, 0.0, Color(0.85, 0.95, 1.0), 5.0))
 	m.surface_set_material(3, Mats.std(Color(0.6, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.12, 0.08), 5.0))
 	m.surface_set_material(4, Mats.sm("relay_beam", {"form": 1, "tint": Color(1.0, 0.16, 0.08), "power": 1.5}))

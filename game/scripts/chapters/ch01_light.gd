@@ -26,7 +26,7 @@ func _init(ch):
 	if RenderingServer.get_current_rendering_method() != "forward_plus" or not RenderingServer.get_rendering_device(): return
 	effect = Hybrid.new()
 	effect.steps = 24
-	effect.strength = .24
+	effect.strength = .17
 	effect.distance_m = 46.
 	effect.history_weight = .67
 	effect.reference = ch.station.global_transform.affine_inverse()
@@ -57,7 +57,7 @@ func _make_mirror(ch):
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color.BLACK
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(.46,.56,.71)
+	env.ambient_light_color = Color(.60,.65,.71)
 	env.ambient_light_energy = .3
 	reflected.environment = env
 	mirror.add_child(reflected)
@@ -92,12 +92,16 @@ func _quality(ch):
 	for paint: ShaderMaterial in ch.vessel.coatings.values():
 		paint.set_shader_parameter("bay_coat",high)
 	for plate: ShaderMaterial in deck_defaults:
-		var values: Array = [.265,.38,1.36] if high else deck_defaults[plate]
+		var values: Array = [.52,.46,1.36] if high else deck_defaults[plate]
 		plate.set_shader_parameter("rough",values[0])
 		plate.set_shader_parameter("grime",values[1])
 		plate.set_shader_parameter("groove",values[2])
 	ch.env.ssr_enabled = quality >= 1
 	ch.env.ssil_enabled = high
+	if ch.lamp_shadows: ch.lamp_shadows.effect.enabled = high
+	# Below High the shadow filter takes few samples: a wide edge would come out as dots.
+	for lamp in ch.vessel.interior_lights:
+		if lamp is AreaLight3D: lamp.shadow_blur = 1.6 if high else .45
 
 func tick(ch):
 	if quality != ch.game.quality: _quality(ch)
@@ -110,6 +114,13 @@ func tick(ch):
 		inside = cabin
 		ch.env.ssil_radius = 1.56 if inside else original_radius
 		ch.env.ssil_intensity = 1.25 if inside else original_ssil
+		# Only the ship's own lamps reach the cabin, and none of them reach the deck.
+		if ch.lamp_shadows: ch.lamp_shadows.layers = 4 | ch.DASH_MASK if inside else 1
+	# Aft of the bridge every room has a lamp the size of its ceiling with a shadow map of its own. Traced ones on top
+	# of that only leave smudges along the ceilings, where the rays graze the fittings.
+	# The soffit over the windows of dock control takes them just as badly.
+	var gallery := absf(p.x)<101. and p.y>-156. and p.y<-141. and p.z>190. and p.z<214.5
+	if ch.lamp_shadows: ch.lamp_shadows.effect.enabled = quality >= 2 and not gallery and not (cabin and eye.z > -24.5)
 	if not effect: return
 	var in_bay := absf(p.x)<Station.HALL_X and p.y>Station.HALL_Y0 and p.y<Station.HALL_Y1 and p.z>Station.HALL_Z0 and p.z<Station.HALL_Z1
 	var use_fx: bool = quality >= 2 and in_bay and not cabin and not effect._failed and active != ch.cam
@@ -153,12 +164,13 @@ func _cabin(ship: Vessel):
 		base_materials[i] = source
 		baked_materials[i] = finish
 	# Give moving characters and bridge fixtures a diffuse return as well.
-	for lamp: OmniLight3D in ship.interior_lights:
+	for lamp: Light3D in ship.interior_lights:
+		if not lamp is OmniLight3D: continue
 		var pos := lamp.position
 		var bridge := pos.z < -24
 		var hold := pos.y < 3.5
 		if not bridge and not hold and (absf(pos.x)>.5 or pos.y<6.65): continue
-		var colour := lamp.light_color.lerp(Color(.46,.78,1.),.31 if bridge or hold else .17)
+		var colour := lamp.light_color.lerp(Color(.80,.90,1.),.31 if bridge or hold else .17)
 		var lift := Vector3(pos.x*.75, .38 if hold else 4.36, pos.z)
 		var bounce := Kit.omni(ship.model,lift,colour,lamp.light_energy*(.62 if hold else .34),4.4 if hold else 3.85)
 		bounce.light_cull_mask = (4 | Actor.CHAR_LAYER) if bridge or hold else Actor.CHAR_LAYER
@@ -171,11 +183,11 @@ func _cabin(ship: Vessel):
 	# Approximate their spill onto the alcoves, the reactor well and door jambs.
 	for side in [-1.,1.]:
 		for z in [4.,8.5,13.]:
-			_spill(ship,Vector3(3.69*side,1.56,z),Color(.35,.77,1.),2.35,3.36)
+			_spill(ship,Vector3(3.69*side,1.56,z),Color(.78,.89,1.),.62,2.6)
 		_spill(ship,Vector3(4.91*side,4.96,-28.45),Color(.52,.80,1.),1.74,3.15)
 		_spill(ship,Vector3(1.18*side,1.65,8),Color(.22,.61,1.),1.8,3.9)
 	for z in [-20.,-14.,-8.,-2.,4.,10.]:
-		_spill(ship,Vector3(0.,4.29,z),Color(.38,.72,.94),.82,3.1)
+		_spill(ship,Vector3(0.,4.29,z),Color(.80,.90,.97),.72,3.1)
 
 func _spill(ship: Vessel,pos: Vector3,tint: Color,energy: float,radius: float):
 	var fill := Kit.omni(ship.model,pos,tint,energy,radius)

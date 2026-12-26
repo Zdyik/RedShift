@@ -66,7 +66,7 @@ func setup() -> void:
 	hud.compact_mission = true
 	hud.show_weapon = false
 	var sky := Mats.sm("sky_space", {"neb_a": Color(0.08, 0.14, 0.32), "neb_b": Color(0.3, 0.12, 0.25), "neb_amt": 0.72, "star_amt": 1.55, "band_dir": Vector3(-0.3, 0.9, 0.3), "sun_size": 0.006, "sun_glow": 2.0})
-	make_env(sky, {"amb": 0.25, "sky_amb": 0.4, "exposure": 1.0, "glow": 0.32, "glow_thr": 1.45, "bloom": 0.015, "ssr": true, "ssil": true, "contrast": 1.08, "fog": 0.0, "fog_len": 280.0, "fog_amb": 0.05})
+	make_env(sky, {"amb": 0.25, "sky_amb": 0.4, "exposure": 1.0, "glow": 0.20, "glow_thr": 1.7, "bloom": 0.006, "ssr": true, "ssil": true, "contrast": 1.08, "fog": 0.0, "fog_len": 280.0, "fog_amb": 0.05})
 	var sunl := make_sun(Vector3(13.0, 118, 0), Color(1.0, 0.86, 0.7), 3.2, true, 30.0)
 	sunl.light_specular = 0.34
 	# put the sun over the pilot's left shoulder on the way in, so the ring's front face is lit, not backlit
@@ -186,7 +186,7 @@ func _make_windshield_fx() -> void:
 	# without leaking out through the pressure liner or changing the HUD.
 	for surface: GeometryInstance3D in pit.find_children("*", "GeometryInstance3D", true, false):
 		surface.layers |= DASH_MASK
-	for lamp: OmniLight3D in vessel.interior_lights:
+	for lamp: Light3D in vessel.interior_lights:
 		lamp.light_cull_mask |= DASH_MASK
 	var task := Kit.omni(pit,Vector3(.36,.42,-.38),Color(.85,.91,1.),.43,2.85)
 	task.light_cull_mask = DASH_MASK
@@ -280,7 +280,24 @@ func update(delta: float) -> void:
 	if not bay and game.quality >= 2 and not game.targs.has("bay_stock"):
 		bay = BayLight.new(self)
 	if bay: bay.tick(self)
+	_floors()
 	_adapt(delta)
+
+## Boots, hands and dust mark a wall by its height above the floor (shaders/relief.gdshaderinc), so tell the
+## shaders where the floors are: the hangar's, the nearest deck's, and the ship's two while she stands level.
+var floors := Vector4()
+func _floors() -> void:
+	const Levels = preload("res://scripts/relay_levels.gd")
+	const NONE := -100000.0
+	var view := get_viewport().get_camera_3d()
+	if not view: return
+	var base := station.global_position.y
+	var level := dock_state == "docked"
+	var now := Vector4(base + Station.HALL_Y0, base + Levels.LANDINGS[Levels.nearest(view.global_position.y - base)],
+		vessel.global_position.y if level else NONE, vessel.global_position.y + 4.0 if level else NONE)
+	if now.is_equal_approx(floors): return
+	floors = now
+	RenderingServer.global_shader_parameter_set("relief_floors", now)
 
 func _update_motion(delta: float) -> void:
 	bump_cd -= delta
@@ -932,4 +949,4 @@ func skip_step() -> void:
 		_start_jump()
 
 func render_opts() -> Dictionary:
-	return {"grade": "space", "exposure_boost": 1.0, "grain": 0.008, "vignette": .155, "fringe": 0.00016, "contact": 0.45, "contact_dist": 0.6, "contact_thick": 0.25}
+	return {"grade": "camera", "exposure_boost": 1.0, "grain": 0.008, "vignette": .155, "fringe": 0.00016}

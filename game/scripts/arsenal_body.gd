@@ -1,0 +1,234 @@
+extends Node3D
+## The weapon as everybody else sees it: in the character's hands, with both arms solved to reach the
+## grips, and the ribbon of light that follows a blade.
+const C=preload("res://scripts/cargo_list.gd")
+const D=preload("res://scripts/arsenal_data.gd")
+const Rig=preload("res://scripts/arsenal_rig.gd")
+const X:=Vector3.RIGHT
+const Y:=Vector3.UP
+const Z:=Vector3.BACK
+const GRIP:=Vector3(0.,.113,0.)
+# The right hand round a haft that runs along +X with the edge down, and the left hand behind it.
+const FIST:=[Vector3(0.,.113,.0150),Vector3(.60,-.80,-.04),Vector3(.02,.02,1.)]
+const FIST_L:=[Vector3(0.,.113,-.0150),Vector3(.60,-.80,.04),Vector3(.02,.02,-1.)]
+var c
+var p:PlayerTP
+var rig:Rig
+var alert:=0.
+var raised:=0.
+var ribbon:=MeshInstance3D.new()
+var paint:=ShaderMaterial.new()
+var samples:=[]
+var clock:=0.
+var life:=.20
+
+func setup(system):
+	c=system
+	name="Shoulder"
+	top_level=true
+	paint.shader=load("res://shaders/arsenal_trail.gdshader")
+	ribbon.material_override=paint
+	ribbon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ribbon.custom_aabb=AABB(Vector3.ONE*-2e5,Vector3.ONE*4e5)
+	add_child(ribbon)
+
+func attach(player:PlayerTP):
+	p=player
+	wield(-1)
+
+func wield(id:int):
+	if is_instance_valid(rig):
+		rig.hide()
+		rig.queue_free()
+	rig=null
+	samples.clear()
+	ribbon.mesh=null
+	if id<0 or not is_instance_valid(p):return
+	rig=Rig.new()
+	p.actor.add_child(rig)
+	rig.top_level=true
+	rig.setup(id,int(p.get_meta("lyr",17)))
+	paint.set_shader_parameter("energy",D.hue(id))
+	paint.set_shader_parameter("core",D.hue(id,"core"))
+	paint.set_shader_parameter("deep",D.hue(id,"deep"))
+	paint.set_shader_parameter("grain",rig.mark("tip").x)
+
+## Bend one arm so that the wrist lands on a frame whose +X runs along the fingers and +Y out of the back of the hand.
+static func reach(a:Actor,n:String,wrist:Transform3D,pole:Vector3):
+	var k:float=a.spec.get("height",1.75)/1.75
+	var u:=.29*k
+	var f:=.25*k
+	var sh:Node3D=a.J["sh_"+n]
+	var el:Node3D=a.J["el_"+n]
+	var wr:Node3D=a.J["wr_"+n]
+	var to:=wrist.origin-sh.global_position
+	var L:=clampf(to.length(),.10,(u+f)*.997)
+	var dir:=to.normalized() if to.length()>.01 else -a.global_basis.y
+	var side:=pole-dir*pole.dot(dir)
+	side=side.normalized() if side.length()>.01 else a.global_basis.z
+	var ca:=clampf((u*u+L*L-f*f)/(2.*u*L),-1.,1.)
+	var elbow:=dir*ca*u+side*sqrt(1.-ca*ca)*u
+	var d1:=elbow.normalized()
+	var d2:=(dir*L-elbow).normalized()
+	# Limbs hang along -Y and fold towards -Z.
+	var z:=d1*d2.dot(d1)-d2
+	z=z.normalized() if z.length()>.002 else side
+	var x:=(-d1).cross(z).normalized()
+	sh.global_basis=Basis(x,-d1,x.cross(-d1))
+	el.global_basis=Basis(x,-d2,x.cross(-d2))
+	var g:=wrist.basis.orthonormalized()
+	wr.global_basis=Basis(g.y,-g.x,g.z) if n=="r" else Basis(-g.y,-g.x,-g.z)
+
+func hands(right:Transform3D,left:Transform3D,lowered:=0.):
+	var b:=p.actor.global_basis
+	reach(p.actor,"r",right,(-b.y*1.-b.z*-.35+b.x*(.75-.4*lowered)).normalized())
+	reach(p.actor,"l",left,(-b.y*1.-b.z*-.20-b.x*.55).normalized())
+
+func show_gun(dt:float,s:Rig.State,aiming:bool):
+	clock+=dt
+	alert=maxf(0.,alert-dt)
+	if aiming or s.shot<.5:alert=2.6
+	var up:=p.up_direction
+	var speed:=p.velocity.slide(up).length()
+	var ready:=alert>0. and s.reload<0. or p.first_person>.2
+	if speed>p.jog*1.15 and not aiming and s.shot>.5:ready=false
+	raised=move_toward(raised,float(ready),dt*(6.5 if ready else 3.2))
+	var r:=Rig.ease_(raised)
+	var a:=p.actor
+	var fwd:Vector3=c.focus.dir
+	var flat:=fwd.slide(up).normalized()
+	var side:=flat.cross(up)
+	var chest:Vector3=a.J.chest.global_position
+	var heavy:float=rig.spec.weight
+	var short:bool=c.weapon in [C.PISTOL,C.REVOLVER]
+	var up_grip:=chest+up*(.120 if not short else .165)+side*(.125 if not short else .030)+flat*(.150 if not short else .40)
+	var low_grip:=chest+up*(-.075-.03*heavy)+side*.130+flat*(.155 if not short else .24)
+	var aim_basis:=Basis.looking_at(fwd,up)
+	var rest_dir:=(flat*.74-side*.52-up*(.30 if not short else .62)).normalized()
+	var rest_basis:=Basis.looking_at(rest_dir,up)
+	var view:=Basis(Quaternion(rest_basis).slerp(Quaternion(aim_basis),r))
+	var grip:=low_grip.lerp(up_grip,r)
+	var bob:=sin(a.phase*2.)*.010*clampf(speed/4.,0.,1.)
+	grip+=up*(bob+sin(clock*1.7)*.0025)
+	var k:Array=rig.spec.kick
+	var hit:=exp(-s.shot*15.)*minf(1.,s.shot*60.+.4) if s.shot<.6 else 0.
+	grip-=view.z*-1.*k[0]*.75*hit
+	view=view*Basis(X,deg_to_rad(k[1]*.55*hit))
+	if s.reload>=0.:
+		var q:Array=rig.reload_pose(s)
+		grip+=view*(Vector3(q[0])*.8)
+		view=view*Basis.from_euler(Vector3(q[1])*deg_to_rad(1.)*.62)
+	if s.drawn<.4:
+		var e:=1.-Rig.ease_(s.drawn/.4)
+		grip+=-up*.22*e+side*.10*e
+		view=view*Basis(X,-.8*e)
+	var turn:=view*Basis(Y,PI*.5)
+	rig.global_transform=Transform3D(turn,grip-turn*GRIP)
+	# Never hold a rifle through a wall the shoulder camera can see past.
+	var tip:Vector3=rig.global_transform*rig.mark("muzzle")
+	var wall:Dictionary=c.ray(chest,tip,[p.get_rid()])
+	if wall and c.who(wall)==null:
+		var back:float=(tip-wall.position).dot(-view.z)
+		if back>.02:
+			var fold:=clampf(back/.5,0.,1.)
+			view=view*Basis(X,.95*fold)*Basis(Y,.35*fold)
+			grip-=view.z*-1.*minf(back,.14)
+			turn=view*Basis(Y,PI*.5)
+			rig.global_transform=Transform3D(turn,grip-turn*GRIP)
+	rig.animate(s,dt)
+	hands(rig.global_transform*D.grasp(D.RIGHT),rig.global_transform*rig.left_hand(s)[0],1.-r)
+
+func muzzle()->Transform3D:return rig.global_transform*Transform3D(Basis.IDENTITY,rig.mark("muzzle"))
+func port()->Transform3D:return rig.global_transform*Transform3D(Basis.IDENTITY,rig.mark("eject"))
+
+# ------------------------------------------------------------------ blades
+## pose: the weapon in the character's own space. two: the left hand joins it on the haft.
+func show_blade(dt:float,s:Rig.State,pose:Transform3D,two:bool,arm:Transform3D,body:Dictionary):
+	clock+=dt
+	var a:=p.actor
+	_posture(body)
+	var frame:=a.body.global_transform
+	rig.global_transform=frame*pose
+	var right:=rig.global_transform*D.grasp(FIST)
+	var left:=frame*arm
+	if two:
+		var g:=FIST_L.duplicate()
+		g[0]=rig.mark("hand_l")+Vector3(float(body.get("slide",0.)),0.,-.015)
+		left=rig.global_transform*D.grasp(g)
+	var b:=a.global_basis
+	reach(a,"r",right,(-b.y+b.z*.25+b.x*.9).normalized())
+	reach(a,"l",left,(-b.y+b.z*.15-b.x*.9).normalized())
+	if c.weapon==C.ECLIPSE:
+		# The shield rides on the outside of the left forearm until it is called for.
+		var el:Vector3=a.J.el_l.global_position
+		var wr:Vector3=a.J.wr_l.global_position
+		var along:=(wr-el).normalized()
+		var out:=(-b.x-b.z*.55)
+		out=(out-along*out.dot(along)).normalized()
+		rig.arm=rig.global_transform.affine_inverse()*Transform3D(Basis(along,out.cross(along),out),el.lerp(wr,.66)+out*.062)
+	rig.animate(s,dt)
+
+func _posture(b:Dictionary):
+	var J:Dictionary=p.actor.J
+	p.actor.body.rotation.y=float(b.get("spin",0.))
+	var twist:float=b.get("twist",0.)
+	var lean:float=b.get("lean",0.)
+	J.spine.rotation_degrees+=Vector3(-lean*.45,twist*.38,0.)
+	J.chest.rotation_degrees+=Vector3(-lean*.55,twist*.62,float(b.get("roll",0.)))
+	J.head.rotation_degrees+=Vector3(lean*.7,-twist*.72,0.)
+	var low:float=b.get("crouch",0.)
+	var k:float=p.actor.spec.get("height",1.75)/1.75
+	var q:=rad_to_deg(acos(clampf(1.-low/.87,-1.,1.)))
+	J.hips.position.y-=low*k
+	var still:=clampf(1.-p.velocity.slide(p.up_direction).length()/2.2,0.,1.)
+	var stance:=float(b.get("stance",0.))*still
+	for n in ["l","r"]:
+		var sgn:=1. if n=="l" else -1.
+		J["hip_"+n].rotation_degrees.x+=q+stance*sgn
+		J["kn_"+n].rotation_degrees.x-=2.*q+absf(stance)*.35
+		J["an_"+n].rotation_degrees.x+=q-stance*sgn*.4
+		J["hip_"+n].rotation_degrees.z-=sgn*7.*still*float(low>.01)
+
+func relax():
+	if is_instance_valid(p):p.actor.body.rotation.y=0.
+
+## Add the edge of the blade to the ribbon. Several poses a frame keep a fast arc round.
+func sweep(pose:Transform3D,from:Vector3,to:Vector3,when:float,power:=1.):
+	var f:=p.actor.body.global_transform*pose
+	samples.append([f*from,f*to,when,power])
+
+func draw_ribbon():
+	while samples and clock-samples[0][2]>life:samples.pop_front()
+	if samples.size()<3:
+		ribbon.mesh=null
+		return
+	var n:=samples.size()
+	var pos:=PackedVector3Array()
+	var uv:=PackedVector2Array()
+	var tint:=PackedColorArray()
+	var idx:=PackedInt32Array()
+	var run:=0.
+	for i in n:
+		var q:Array=samples[i]
+		if i>0:run+=q[1].distance_to(samples[i-1][1])
+		var age:=clampf((clock-q[2])/life,0.,1.)
+		for j in 5:
+			pos.append(q[0].lerp(q[1],j*.25))
+			uv.append(Vector2(run,j*.25))
+			tint.append(Color(age,q[3],float(i)/maxf(1.,n-1.),1.))
+		if i>0 and q[3]>0.:
+			for j in 4:
+				var o:=i*5+j
+				idx.append_array(PackedInt32Array([o-5,o,o-4,o-4,o,o+1]))
+	if idx.is_empty():
+		ribbon.mesh=null
+		return
+	var arr:=[]
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX]=pos
+	arr[Mesh.ARRAY_TEX_UV]=uv
+	arr[Mesh.ARRAY_COLOR]=tint
+	arr[Mesh.ARRAY_INDEX]=idx
+	var m:=ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	ribbon.mesh=m

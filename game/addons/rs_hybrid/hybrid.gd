@@ -39,9 +39,10 @@ vec3 fallback(vec3 p,vec3 ray,float rough){
 	vec3 cool=vec3(.29,.72,1.)*(exp(-abs(y+159.)/band)+exp(-abs(y+113.)/band));
 	return vec3(.012,.016,.024)+(.5-.35*rough)*mask*(warm+cool);
 }
-vec4 mirrorAt(vec2 uv,float rough,float distanceToEye,float jitter){
-	vec2 p=vec2(uv.x,1.-uv.y);
-	vec2 radius=vec2(.23,1.)*(1.4+rough*rough*min(38.,distanceToEye*1.5))/vec2(textureSize(environmentMap,0));
+// Painted plate, not a pond: every tilt of the surface moves the picture and its roughness draws it out downwards.
+vec4 mirrorAt(vec2 uv,vec2 tilt,float rough,float distanceToEye,float jitter){
+	vec2 p=vec2(uv.x,1.-uv.y)+tilt;
+	vec2 radius=vec2(.42,1.)*(1.4+rough*rough*min(190.,distanceToEye*10.))/vec2(textureSize(environmentMap,0));
 	vec4 sum=textureLod(environmentMap,p,0.)*2.;
 	for(int i=0;i<10;i++){
 		float a=float(i)*2.39996+jitter;
@@ -110,12 +111,13 @@ void main(){
 	// The mirror camera sees only ship and clamps, so it can supply occluded
 	// hull geometry while screen rays keep nearby light strips and props.
 	if(deck && flags.y>.5){
-		vec4 ship=mirrorAt(uv,rough,-v.z,jitter);
+		vec3 bent=n-transpose(mat3(world))*vec3(0.,1.,0.);
+		vec4 ship=mirrorAt(uv,vec2(bent.x,bent.y)*.55,rough,-v.z,jitter);
 		radiance=mix(radiance,ship.rgb,clamp(ship.a,0.,1.));
 	}
 	float fresnel=.15+.85*pow(1.-clamp(dot(-viewDir,n),0.,1.),5.);
-	float gain=deck ? (.26+.74*fresnel)*1.82 : fresnel*.68;
-	vec3 curr=cfg.x*gain*(1.-smoothstep(.1,deck?.79:.53,rough))*min(radiance,vec3(4.));
+	float gain=deck ? (.16+.84*fresnel)*.62 : fresnel*.68;
+	vec3 curr=cfg.x*gain*(1.-smoothstep(.1,deck?.74:.53,rough))*min(radiance,vec3(4.));
 	vec2 h=uv+mv;
 	float w=cfg.w*validHistory(h,mv,v,on)*exp(-4.*length(mv));
 	vec3 old=textureLod(history,h,0.).rgb;

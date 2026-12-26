@@ -1,5 +1,7 @@
 extends Node3D
 ## Local response team. Spawn only on a clear, walkable part of this deck.
+const Arsenal=preload("res://scripts/arsenal_data.gd")
+const Body=preload("res://scripts/arsenal_body.gd")
 var c
 var alarm:=0.
 var call_in:=0.
@@ -53,10 +55,28 @@ func _dispatch():
 			a.add_collider(.298)
 			a.guard_unit=true
 			a.weapon_pose=1
-			var gun:=Kit.mi(a,c.bag.models.get_mesh(c.C.RIFLE),c.bag.material)
+			var gun:=Kit.mi(a,Arsenal.mesh(c.C.RIFLE),Arsenal.material(c.C.RIFLE))
+			gun.layers=int(p.get_meta("lyr",17))
 			squad.append({"a":a,"gun":gun,"wind":1.4+issued*.67,"dir":-1. if issued else 1.,"clear":false})
 			issued+=1
 			return
+
+## Level the rifle from the guard's own shoulder and close both hands on it.
+func _shoulder(unit:Dictionary,goal:Vector3):
+	var a:Actor=unit.a
+	var up:=a.global_basis.y
+	var b:=a.global_basis
+	var chest:Vector3=a.J.chest.global_position
+	var ready:=1. if unit["clear"] and a.stagger<=0. else 0.
+	unit["up"]=move_toward(unit.get("up",0.),ready,get_process_delta_time()*3.)
+	var k:=smoothstep(0.,1.,float(unit.up))
+	var grip:=chest+up*lerpf(-.06,.12,k)+b.x*.125-b.z*(.16-.05*a.kick)
+	var low:=(-b.z*.74-b.x*.52-up*.34).normalized()
+	var dir:=low.slerp(grip.direction_to(goal),k).normalized()
+	var turn:=Basis.looking_at(dir,up)*Basis(Vector3.RIGHT,.06*a.kick)*Basis(Vector3.UP,PI*.5)
+	unit.gun.global_transform=Transform3D(turn,grip-turn*Vector3(0.,.113,0.))
+	Body.reach(a,"r",unit.gun.global_transform*Arsenal.grasp(Arsenal.RIGHT),(-up+b.z*.35+b.x*.7).normalized())
+	Body.reach(a,"l",unit.gun.global_transform*Arsenal.grasp(Arsenal.SPEC[c.C.RIFLE].left),(-up+b.z*.2-b.x*.55).normalized())
 
 func tick(dt:float):
 	if alarm<=0.:return
@@ -104,8 +124,8 @@ func tick(dt:float):
 			else:
 				a.state="idle"
 				unit.dir*=-1.
-		unit.gun.global_transform=Transform3D(a.global_basis*Basis(Vector3.UP,PI*.5),a.prop_r.global_position-up*.113)
 		a.kick=maxf(0.,a.kick-dt*6.)
+		_shoulder(unit,goal)
 		if not unit["clear"] or a.stagger>0. or dist>31.:
 			unit.wind=maxf(unit.wind,.68)
 			continue
@@ -115,8 +135,8 @@ func tick(dt:float):
 			a.kick=1.
 			var from:Vector3=unit.gun.global_transform*Vector3(.562,.205,0)
 			hit=c.ray(from,goal,[a.hit_body.get_rid()])
-			c.visuals.tracer(from,hit.get("position",goal),true)
-			c.bag.game.sfx.play_at("rifle",from,self,-9.,.86)
+			c.fx.hostile(from,hit.get("position",goal))
+			c.voice.at_any("rifle",3,from,-3.,.84)
 			if hit.get("collider")==p:
 				c.harm(16.,start)
 				if c.recovery>0.:return

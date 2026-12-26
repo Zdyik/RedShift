@@ -4,6 +4,7 @@ extends RefCounted
 const F=preload("res://scripts/relay_forge.gd")
 const S=preload("res://scripts/relay_block_kit.gd")
 const Q=preload("res://scripts/relay_quarters.gd")
+const Town=preload("res://scripts/town.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -60,11 +61,13 @@ func build(b):
 		else:_bay(key.y,key.z==1)
 		shapes[key]=current
 		if not f.empty():
+			# What is seen is art/town/blocks.py; what is built here are the solids it was modelled round.
 			var host:Node3D=b.city.districts.hosts[idx]
-			var range_end:=485. if key.z==2 else (164. if key.z==1 else 239.)
-			meshes[key]=f.mesh()
-			F.many(host,"House%d_%d"%[key.y,key.z],meshes[key],b.cladding[idx],stock[key],[],range_end,true,0.,93.)
-			if not details.empty():F.many(host,"Fittings",details.mesh(),b.cladding[idx],stock[key],[],74.,false,0.,45.)
+			meshes[key]=Town.mesh("bay%d_%s"%[key.y,["m","g","t"][key.z]])
+			match key.z:
+				0:Town.stack(host,"House%d"%key.y,"bay%d_m"%key.y,stock[key],330.,46.,true,"bay%d_f"%key.y,58.)
+				1:Town.stack(host,"Front%d"%key.y,"bay%d_g"%key.y,stock[key],210.,62.,true)
+				2:Town.stack(host,"Roof%d"%key.y,"bay%d_t"%key.y,stock[key],520.,93.,true)
 	details=null
 	f=null
 

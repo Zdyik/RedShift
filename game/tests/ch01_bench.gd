@@ -1,5 +1,5 @@
 extends SceneTree
-## Frame-time benchmark for Chapter 1. Nine stretches of play, each flown or walked at the pace a player would,
+## Frame-time benchmark for Chapter 1. Thirteen stretches of play, each flown or walked at the pace a player would,
 ## with traffic, crowds, trains and weather running. Run it on the machine you care about:
 ##   godot --path . --resolution 1920x1080 --script res://tests/ch01_bench.gd -- ch=1 q=2
 ## Options after the double dash: q=0..2 preset, secs=8 length of each stretch, only=lift,noodles to pick some,
@@ -13,6 +13,10 @@ const RUNS := [
 	["approach","Final approach to Bay 3",Vector3(18,-130,2150),Vector3(18,-138,1250),Vector3(0,-60,861),Vector3(0,-130,861),52],
 	["lock","Through the pressure lock",Vector3(18,-140,840),Vector3(18,-140,690),Vector3(10,-144,640),Vector3(40,-170,420),70],
 	["hangar","Round the parked Kestrel",Vector3(6,-180,353),Vector3(30,-196,452),Vector3(88,-193,406),Vector3(88,-194,400),58],
+	["berth","From the ramp past the freight",Vector3(90,-203.4,453),Vector3(104,-203.4,445),Vector3(99,-204,441),Vector3(118,-203,425),58],
+	["wall","Along the hangar wall",Vector3(138,-203.4,384),Vector3(138,-203.4,404),Vector3(149,-203.5,396),Vector3(149,-203.5,418),58],
+	["engine","Round the Kestrel's reactor",Vector3(86.1,-196.64,422),Vector3(85.1,-196.64,415),Vector3(89.5,-197,415),Vector3(90,-197,417),66],
+	["mess","Into the mess",Vector3(86.1,-192.68,407.4),Vector3(85.9,-192.68,404),Vector3(83.6,-193.3,402),Vector3(83.6,-193.3,399),66],
 	["lift","Out of the market lift",Vector3(1.6,-48.1,338),Vector3(-22,-48,392),Vector3(-48,-44.5,405),Vector3(-60,-44,400),62],
 	["noodles","Down the row to Cloudworks",Vector3(-30,-48,384.6),Vector3(-92,-47,386.5),Vector3(-60,-45,392),Vector3(-130,-30,440),66],
 	["platform","Line 3 from the platform",Vector3(8,-35.4,422.4),Vector3(60,-35,422.4),Vector3(70,-35.8,426),Vector3(120,-34,426),66],

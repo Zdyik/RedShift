@@ -96,7 +96,7 @@ func public_areas():
 	deck(Vector3(3.4,1.39,161.4),false,"round projector upper corner")
 	deck(Vector3(3.79,1.29,158.),true,"projector rim")
 	deck(Vector3(30,2.,118.25),true,"job board")
-	for j in 9:deck(Vector3(-64+j*16,51.51,204.5),true,"control console screen")
+	for j in 9:deck(Vector3(-64+j*16,51.51,205.5),true,"control console screen")
 	deck(Vector3(42.,50.7,213.),true,"gallery parapet")
 	for s in [-1.,1.]:
 		expect(ch.vessel,Vector3(s*4.6,-5.75,12.),true,"aft landing foot")

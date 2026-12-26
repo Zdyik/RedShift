@@ -32,4 +32,4 @@ func setup() -> void:
 	player = cam
 
 func render_opts() -> Dictionary:
-	return {"grade": "space", "contact": 0.4, "contact_dist": 0.8, "contact_thick": 0.3}
+	return {"grade": "space"}

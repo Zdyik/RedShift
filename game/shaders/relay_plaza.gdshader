@@ -15,7 +15,7 @@ void fragment(){
 	float line=abs(mod(p.y+6.36,12.72)-6.36);
 	float metal=(1.-smoothstep(.012,.022+width,abs(line-.15)))*.048/(.048+width);
 	vec3 shade=mix(vec3(.092,.108,.121),vec3(.143,.147,.149),smoothstep(.14,.16+width,line));
-	Mineral m=stone_face(p,slab,shade,.51);
+	Mineral m=stone_face(p,slab,shade,.24);
 	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
 	float fres=arch_fresnel(dot(NORMAL,VIEW));
 	NORMAL=bump_dd(VERTEX,NORMAL,m.relief,1.);
@@ -27,8 +27,8 @@ void fragment(){
 	vec2 scan_uv=p*.31;
 	float response=clamp(1.-metal,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(concrete_floor_d,scan_uv).g-0.244;
-	ALBEDO*=1.+response*clamp(variation*3.7,-.57,.56);
+	ALBEDO*=1.+response*clamp(variation*.8,-.12,.12);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(concrete_floor_n,scan_uv).rg,response*.43);
 	float micro_r=texture(concrete_floor_r,scan_uv).r-0.834;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.6*micro_r,NORMAL);
+	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.5*micro_r,NORMAL);
 }

@@ -116,7 +116,7 @@ func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
 		var instances:=MultiMeshInstance3D.new()
 		instances.name="Loose_"+C.code(id)
 		instances.multimesh=batch
-		instances.material_override=material
+		instances.material_override=Models.finish(id,material)
 		instances.visibility_range_end=32.
 		instances.layers=4 if ship else 1
 		instances.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -129,15 +129,17 @@ func unmount(key:String):
 	sample=0.
 
 func weight()->int:
+	# Weapons ride on their own sling rig. Only what is in the pack counts.
 	var total:=0
-	for id in stock:total+=C.weight(id)*int(stock[id])
+	for id in stock:
+		if not C.ARMS.has(id):total+=C.weight(id)*int(stock[id])
 	return total
 
 func limit()->int:return C.LIMIT+(10000 if enabled.has(C.HARNESS) else 0)
 func can_release(id:int)->bool:
 	return id!=C.HARNESS or stock.get(id,0)>1 or weight()-C.weight(id)<=C.LIMIT
 
-func can_fit(id:int)->bool:return weight()+C.weight(id)<=limit()
+func can_fit(id:int)->bool:return C.ARMS.has(id) or weight()+C.weight(id)<=limit()
 
 func awake()->bool:
 	return is_instance_valid(p) and p==ch.pl and p.control and not p.passenger and p.mantle_t<0. and not ch.busy and not ch.finished and not game.hud.dialogue_active() and game.hud.mode=="tp" and not sh.lift_busy and sh.carry==null and not game.transitioning and not game.paused and not game.chart and not game.directory
@@ -496,7 +498,9 @@ func _placement(id:int)->Variant:
 	var forward:=(-p.cam.global_basis.z).slide(up).normalized()
 	if forward.length_squared()<.9:return null
 	var basis:=Basis(forward.cross(up),up,-forward).orthonormalized()
-	var aabb:=models.get_mesh(id).get_aabb()
+	# Anything with a grip is laid down on its side.
+	var lie:=Basis(Vector3.RIGHT,-PI*.5) if C.ARMS.has(id) else Basis.IDENTITY
+	var aabb:=Transform3D(lie,Vector3.ZERO)*models.get_mesh(id).get_aabb()
 	var space:=p.get_world_3d().direct_space_state
 	var ray:=PhysicsRayQueryParameters3D.create(Vector3.ZERO,Vector3.ZERO,1,[p.get_rid()])
 	# Look down to place at your feet, forward to reach over a table.
@@ -536,7 +540,7 @@ func _placement(id:int)->Variant:
 			var delta:Vector3=basis.inverse()*(centre-g.node.to_global(other.pt))
 			var span:Vector3=half+models.get_mesh(other.id).get_aabb().size*.5
 			if absf(delta.y)<span.y and Vector2(delta.x,delta.z).length()<maxf(span.x,span.z):return null
-	return Transform3D(basis,centre-basis*aabb.get_center())
+	return Transform3D(basis*lie,centre-basis*aabb.get_center())
 
 func _place(id:int):
 	if not stock.has(id):return
