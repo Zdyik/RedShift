@@ -24,16 +24,19 @@ var lane_mats: Array[ShaderMaterial] = []
 var turn := 0.0
 var locked := 0.0
 
-func build(station: Station) -> Node3D:
+func build(station: Station, loading = null) -> Node3D:
 	st = station
 	root = Node3D.new()
 	root.name = "RelayExterior"
 	st.add_child(root)
 	_skin()
+	if loading: await loading.step()
 	_ribs()
 	_locks()
+	if loading: await loading.step()
 	_radiators()
 	_relay()
+	if loading: await loading.step()
 	_adverts()
 	_port()
 	return root

@@ -77,20 +77,21 @@ var _sfx_t := 0.0
 
 static func make(g: Node, with_pit := true) -> Vessel:
 	var v := Vessel.new()
-	v.game = g
-	v._build(with_pit)
+	v.build(g, with_pit)
 	return v
 
 static func gv(a) -> Vector3:
 	# Blender (x, y, z) -> Godot (x, z, -y)
 	return Vector3(float(a[0]), float(a[2]), -float(a[1]))
 
-func _build(with_pit: bool) -> void:
+func build(g: Node, with_pit: bool, loading = null) -> void:
+	game = g
 	name = "Kestrel"
 	var ps: PackedScene = load("res://assets/models/vessel.glb")
 	model = ps.instantiate()
 	add_child(model)
 	var kit := Refit.parts()
+	if loading: await loading.step()
 	(model.find_child("Hull", true, false) as MeshInstance3D).mesh = kit.Keel
 	var ext_m: Texture2D = load("res://assets/models/vessel_masks.png")
 	var int_m: Texture2D = load("res://assets/models/vessel_int_masks.png")
@@ -115,6 +116,7 @@ func _build(with_pit: bool) -> void:
 	cabin["FLOOR"] = Mats.sm("floor", {"kind": 1, "col_a": Color(0.25, 0.255, 0.26), "col_b": Color(0.21, 0.215, 0.22), "tile": 0.9, "grime": 0.35, "wet": 0.0, "line_col": Color(0.06, 0.06, 0.06)})
 	cabin["EMIT_AMBER"] = Mats.lamp(Color(1.0, 0.54, 0.19), 1.3)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if loading: await loading.step()
 		var nm: String = mi.name
 		if nm.begins_with("COLLIDER") or nm.begins_with("HULL_COL"):
 			_make_static(mi)
@@ -217,21 +219,26 @@ func _build(with_pit: bool) -> void:
 		elif nm == "SPAWN_RAMP": spawn_ramp = n.position
 	# exterior hydraulic rams removed: two fixed-length segments drew as loose floating rods once stretched
 	_make_strobes()
+	if loading: await loading.step(0.87)
 	# everything that lights the outside of the ship stays out of the interior
 	for l in find_children("*", "Light3D", true, false):
 		if not interior_lights.has(l): (l as Light3D).light_cull_mask = OUTSIDE_MASK
 	_make_dust()
+	if loading: await loading.step()
 	if with_pit:
 		pit = Cockpit.new(); pit.with_frame = false
 		pit.position = pilot_local
 		add_child(pit)
 		pit.build(Ui.body if Ui.ready else load("res://assets/fonts/ui.ttf"))
+	if loading: await loading.step()
 	wings = Refit.fit(model, kit, coatings)
 	model.add_child(coupling)
 	if with_pit:
+		if loading: await loading.step()
 		preload("res://scripts/kestrel_interior.gd").new().fit(self)
+		if loading: await loading.step(0.88)
 		living = Living.new()
-		living.build(self)
+		await living.build(self, loading)
 	_apply()
 
 func _make_strobes() -> void:

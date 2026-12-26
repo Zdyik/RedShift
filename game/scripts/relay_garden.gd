@@ -29,18 +29,23 @@ static func spot(x: float, z: float, yaw := 0., up := 0.) -> Transform3D:
 static func stream_z(x: float) -> float: return 462.+14.*sin(x*.017)+5.*sin(x*.043)
 static func stream_half(x: float) -> float: return 2.4+.9*sin(x*.031+1.)+.5*sin(x*.083)
 
-func build(architecture, terrace: Node3D, detail_ := 1.):
+func build(architecture, terrace: Node3D, detail_ := 1., loading = null):
 	arch = architecture
 	detail = detail_
 	root = Node3D.new()
 	root.name = "Garden"
 	terrace.add_child(root)
 	_stream()
+	if loading: await loading.step()
 	_trees()
+	if loading: await loading.step()
 	_beds()
+	if loading: await loading.step()
 	_grass()
 	_understory()
+	if loading: await loading.step()
 	_seats()
+	if loading: await loading.step()
 	_cafe()
 	_lookout()
 

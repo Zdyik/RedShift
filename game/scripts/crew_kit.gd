@@ -89,6 +89,25 @@ var repaint := {}                       # finish in the model -> finish to use, 
 var _tools := {}
 var _shade: SurfaceTool
 var _first := {}
+var _batch := false
+var _parts: Array[Callable] = []
+
+func _init(batch := false) -> void:
+	_batch = batch
+
+# Imported surfaces can require a readback. Preserve the finish, transform
+# and order of each part but let large rooms yield between readbacks.
+func _append(tool: SurfaceTool, mesh: Mesh, surface: int, xf: Transform3D) -> void:
+	if _batch:
+		_parts.append(tool.append_from.bind(mesh, surface, xf))
+	else:
+		tool.append_from(mesh, surface, xf)
+
+func flush_parts(loading) -> void:
+	for part in _parts:
+		part.call()
+		await loading.step()
+	_parts.clear()
 
 func add(name: String, pos := Vector3.ZERO, yaw := 0., tilt := Vector3.ZERO, size := 1.) -> void:
 	add_xf(name, Transform3D((Basis(Vector3.UP, deg_to_rad(yaw)) * Basis.from_euler(tilt * PI / 180.)).scaled(Vector3.ONE * size), pos))
@@ -96,8 +115,8 @@ func add(name: String, pos := Vector3.ZERO, yaw := 0., tilt := Vector3.ZERO, siz
 func add_xf(name: String, xf: Transform3D) -> void:
 	for part in prop(name):
 		var t := _tool(part[2])
-		t.append_from(part[0], part[1], at * xf)
-	if _library.has(name + "_shade"): _dark().append_from(_library[name + "_shade"][0][0], 0, at * xf)
+		_append(t, part[0], part[1], at * xf)
+	if _library.has(name + "_shade"): _append(_dark(), _library[name + "_shade"][0][0], 0, at * xf)
 
 ## What the lamps see. Shadow maps are drawn once for every face of every lamp, so they get one coarse mesh for
 ## the whole room and never the twenty finishes with their bolts and bevels.
@@ -115,8 +134,8 @@ func _tool(finish: String) -> SurfaceTool:
 ## A plain box in one of the finishes, for the parts of a room that are cut to length.
 func box(finish: String, pos: Vector3, size: Vector3, turn := Vector3.ZERO, bevel := .004) -> void:
 	var xf := at * Transform3D(Basis.from_euler(turn * PI / 180.), pos)
-	_tool(finish).append_from(Geo.rbox(size, bevel), 0, xf)
-	if minf(size.x, minf(size.y, size.z)) > .015: _dark().append_from(_cube(), 0, xf * Transform3D(Basis.from_scale(size), Vector3.ZERO))
+	_append(_tool(finish), Geo.rbox(size, bevel), 0, xf)
+	if minf(size.x, minf(size.y, size.z)) > .015: _append(_dark(), _cube(), 0, xf * Transform3D(Basis.from_scale(size), Vector3.ZERO))
 
 static var _unit: ArrayMesh
 static func _cube() -> ArrayMesh:
@@ -142,7 +161,7 @@ func paper(name: String, pos: Vector3, high: float, turn := Vector3.ZERO, label 
 		tone.append(Color(1. if label else 0., 0., 0.))
 	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_TEX_UV] = uv; a[Mesh.ARRAY_COLOR] = tone
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	_tool("papers").append_from(m, 0, at * Transform3D(Basis.from_euler(turn * PI / 180.), pos + Basis.from_euler(turn * PI / 180.) * Vector3(0, 0, .0022)))
+	_append(_tool("papers"), m, 0, at * Transform3D(Basis.from_euler(turn * PI / 180.), pos + Basis.from_euler(turn * PI / 180.) * Vector3(0, 0, .0022)))
 
 ## Weld what has been collected into one mesh.
 func weld() -> ArrayMesh:

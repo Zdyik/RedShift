@@ -81,12 +81,13 @@ static func frame(deck:int,x:float,z:float,yaw:=0.)->Transform3D:
 	v.origin+=L.shift(deck)
 	return v
 
-func build(b):
+func build(b, loading = null):
 	city=b.city
 	box.size=Vector3.ONE
 	mat=Mats.sm("relay_prop")
 	facades=Mats.sm("relay_residence")
 	for deck in 2:
+		if loading: await loading.step()
 		var host:=Node3D.new()
 		host.name=NAMES[deck].to_pascal_case()
 		city.add_child(host)
@@ -102,6 +103,7 @@ func build(b):
 				b._plot(false,roundi(x/96.),x,z,PI if row==1 else 0.,floors,0.,b.FULL,t,deck)
 				if i==0 and row==2:hubs[deck]=b.plots.back()
 	for deck in range(2,7):
+		if loading: await loading.step(0.425 + 0.007 * (deck - 2))
 		var home:=deck>2
 		var w:=G.FACET if home else D.FACET
 		var span:=23 if home else 26
@@ -122,7 +124,7 @@ func build(b):
 					if k==0 and row==2:theme=(6+posmod(deck-3+j-2,4)) if home else (9+posmod(j-2,4))
 					b._plot(home,k,x,z,PI if (j<2 if tower else row%2==1) else 0.,hi,.04 if deck>3 else 0.,b.FULL,theme,deck)
 					if k==0 and row==2 and j==2:hubs[deck]=b.plots.back()
-		_boulevard(city.districts.hosts[deck],deck,span,w)
+		await _boulevard(city.districts.hosts[deck],deck,span,w,loading)
 
 	# Append after every existing district so persistent addresses and stock
 	# IDs keep referring to the same premises across the expansion.
@@ -135,6 +137,7 @@ func build(b):
 				var n:int=[34,25,32,29,35][deck-2] if signature else 11+posmod(k*7+row*11+deck,21)
 				b._plot(deck>2,k,k*w,1208. if row==0 else 1416.,PI if row==0 else 0.,n,.04 if deck>3 else 0.,b.FULL,deck+1,deck)
 				if signature:
+					if loading: await loading.step()
 					landmarks[deck]=b.plots.back()
 					preload("res://scripts/relay_landmarks.gd").new().build(b,landmarks[deck],LANDMARKS[deck-2])
 
@@ -222,7 +225,8 @@ func view(eye:Vector3,zone:String,tier:int):
 		pair[0].visible=near
 		pair[1].visible=not near
 
-func _boulevard(host:Node3D,deck:int,span:int,w:float):
+func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
+	if loading: await loading.step()
 	_life(host,deck,span)
 	var colour:Color=LIGHT[deck]
 	var hood:Color=TONES[deck]
@@ -246,6 +250,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 		for j in 16:
 			lines.box(Vector3(((j+.5)/16.-.5)*w,.039,s*12.52),Vector3(2.46,.014,.098))
 	for k in range(-span,span+1):
+		if loading: await loading.step()
 		var tr:=frame(deck,k*w,640.)
 		runs.append(tr)
 		street.at=tr
@@ -351,9 +356,12 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 				details.at=frame(deck,0.,float(z))
 				details.paint(colour,.37,.18,.46)
 				details.box(Vector3(9.4,.039,0.),Vector3(.14,.028,2.24))
-	street.place(host,"CourtStone",Finish.material("relay_clad",deck))
+	if loading: await loading.step()
+	street.place(host,"CourtStone",Finish.material("relay_clad",deck),0.,false,loading)
+	if loading: await loading.step()
 	F.many(host,"StreetLanes",lines.mesh(),mat,runs,[],290.,false,0.,195.)
-	details.place(host,"StreetLighting",mat)
+	details.place(host,"StreetLighting",mat,0.,false,loading)
+	if loading: await loading.step()
 	var bed:=F.new()
 	bed.paint(STEEL)
 	bed.rod(Vector3.ZERO,Y*.84,2.94,3.38,18)
@@ -399,6 +407,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 	F.many(host,"OuterLanes",lines.mesh(),mat,avenues,[],360.,false,0.,144.)
 	F.many(host,"AvenueLights",lamps.mesh(),mat,poles,[],288.,true)
 	F.many(host,"CourtyardSeats",bed.mesh(),mat,beds,[],310.,true)
+	if loading: await loading.step()
 	if deck==3:G.spring_walk(host,body,runs,w,beds)
 	if deck>=4:
 		var mesh:Mesh=city.districts._piece(deck,1).mesh()
@@ -450,8 +459,9 @@ func silhouette(key:Vector3i,row:Array,near_node:Node3D):
 
 # The rain screen is independent of interior streaming. It remains in place
 # while glass, hall doors and the actual stairwell replace the distant skin.
-func dress(plots:Array):
+func dress(plots:Array, loading = null):
 	for deck in 7:
+		if loading: await loading.step()
 		var host:Node3D=city.districts.hosts[deck]
 		var frame_mat:=Finish.material("relay_clad",deck)
 		var belts:=[]

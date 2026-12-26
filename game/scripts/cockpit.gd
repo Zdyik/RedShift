@@ -37,11 +37,13 @@ func _process(_delta:float):
 	# The screen bank lies just forward of the seat. A crew member facing
 	# the exit can keep the seat and its shadows without drawing five LCDs.
 	var offset:=to_global(Vector3(0,-.18,-.95))-camera.global_position
-	var live:=show and camera.global_basis.z.dot(offset)<1.55
+	# The bridge ends well before the mess. Keep the console geometry at
+	# its original range, but stop updating its textures through two doors.
+	var live:=show and d2 < 18.*18. and camera.global_basis.z.dot(offset)<1.55
 	if screens_on==live or panels.is_empty():return
 	screens_on=live
 	for vp in panels:
-		vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
+		vp.render_target_update_mode=SubViewport.UPDATE_ONCE if live else SubViewport.UPDATE_DISABLED
 		(vp.get_child(0) as Mfd).refresh=live
 
 func build(f: Font) -> void:
@@ -76,6 +78,32 @@ func build(f: Font) -> void:
 	_seats()
 	_props()
 	_lights()
+	_batch_fittings()
+
+# The whole console moves with the ship. Submit repeated fasteners, key
+# bodies and louvers as instances. Keep each local basis for material UVs.
+func _batch_fittings() -> void:
+	var groups := {}
+	for part: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
+		if not part.visible or part.get_child_count() or part in blinkers: continue
+		if not part.mesh or not part.material_override or part.material_overlay: continue
+		if part.visibility_range_end > 0. or part.get_script() or part.mesh.get_surface_count() != 1: continue
+		var pose := part.transform
+		var ancestor := part.get_parent()
+		while ancestor != self and ancestor is Node3D and ancestor not in [stick,throttle_lever,dial_pointer]:
+			pose = (ancestor as Node3D).transform * pose
+			ancestor = ancestor.get_parent()
+		if ancestor != self: continue
+		var key := [part.mesh,part.material_override,part.layers,part.cast_shadow]
+		if not groups.has(key): groups[key] = []
+		groups[key].append([part,pose])
+	for key in groups:
+		var parts: Array = groups[key]
+		if parts.size() < 3: continue
+		var batch := Kit.multi(self,key[0],key[1],parts.map(func(item): return item[1]))
+		batch.layers = key[2]
+		batch.cast_shadow = key[3]
+		for item in parts: item[0].free()
 
 # ------------------------------------------------------------------ helpers
 func _bp(parent: Node3D, w: float, h: float, d: float, mat: Material, pos: Vector3, rot := Vector3.ZERO, r := 0.012, bevel := 0.006) -> MeshInstance3D:
@@ -201,13 +229,13 @@ func _dash() -> void:
 
 func _keys(parent: Node3D, c: Vector3, rows: int, cols: int, lit: Array) -> void:
 	var kb := Geo.bprism(Geo.rrect(0.032, 0.026, 0.004), 0.014, 0.003)
-	var cap := Geo.rrect(0.018, 0.006, 0.002)
+	var cap := Geo.bprism(Geo.rrect(0.018, 0.006, 0.002), 0.003, 0.0005)
 	for r in rows:
 		for k in cols:
 			var p := c + Vector3((k - (cols - 1) * 0.5) * 0.04, ((rows - 1) * 0.5 - r) * 0.034, 0)
 			Kit.mi(parent, kb, M.key, p)
 			var mat: Material = lit[(r * cols + k) % lit.size()]
-			var l := Kit.mi(parent, Geo.bprism(cap, 0.003, 0.0005), mat, p + Vector3(0, 0.005, 0.008))
+			var l := Kit.mi(parent, cap, mat, p + Vector3(0, 0.005, 0.008))
 			if mat != M.key: blinkers.append(l)
 
 # ------------------------------------------------------------------ side display pods

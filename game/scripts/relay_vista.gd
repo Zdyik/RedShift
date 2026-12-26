@@ -19,7 +19,7 @@ var movers:=[]
 var wheels:=[]
 var clock:=0.
 
-func build(ring,craft:Mesh):
+func build(ring,craft:Mesh,loading = null):
 	city=ring
 	mat=Mats.sm("relay_prop",{"air":0.})
 	name="OrbitalGalleries"
@@ -36,6 +36,7 @@ func build(ring,craft:Mesh):
 	glass.place(self,"LaminatedGlass",Mats.sm("relay_glazing"))
 	_ring()
 	for deck in L.IDS.size():
+		if loading: await loading.step()
 		var view:=Node3D.new()
 		view.name=L.DECK[deck]
 		view.position.y=L.LANDINGS[deck]-4.8

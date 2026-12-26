@@ -34,7 +34,7 @@ var fixtures:Dictionary={}
 var surface:Shader
 var sky:Shader
 
-func build(ring:RingCity):
+func build(ring:RingCity, loading = null):
 	city=ring
 	hosts[2]=city.canyon
 	hosts[3]=city.terrace
@@ -46,8 +46,12 @@ func build(ring:RingCity):
 		add_child(host)
 		hosts[deck]=host
 		host.hide()
-		_street(deck,host)
-		_venues(deck,host)
+		var base := 0.28 + 0.03 * (deck - 4)
+		if loading: await loading.step(base)
+		await _street(deck,host,loading)
+		if loading: await loading.step(base + 0.01)
+		await _venues(deck,host,loading)
+		if loading: await loading.step(base + 0.02)
 		preload("res://scripts/relay_landscapes.gd").build(deck,host,host.get_node("Street"))
 
 func sun(deck:int)->Color:
@@ -68,7 +72,7 @@ static func at(deck:int,x:float,z:float,up:=0.)->Transform3D:
 	tr.origin+=L.shift(deck)
 	return tr
 
-func _street(deck:int,host:Node3D):
+func _street(deck:int,host:Node3D,loading = null):
 	var idx:=deck-4
 	var tint:Color=L.HUE[deck]
 	var ground:=F.new()
@@ -88,6 +92,7 @@ func _street(deck:int,host:Node3D):
 	rng.seed=1289+deck
 	var w:=G.FACET+.65
 	for k in range(-23,24):
+		if loading: await loading.step()
 		var tr:=at(deck,k*G.FACET,430.)
 		ground.at=tr
 		under.at=tr
@@ -192,13 +197,13 @@ func _street(deck:int,host:Node3D):
 					Kit.cylinder_part(body,tr*(pos+Y*1.78),.146,3.48,tr.basis)
 	var mat:=Mats.sm("relay_prop")
 	var paving:=preload("res://scripts/relay_finish.gd").material("relay_habitat",deck,{"region":idx})
-	Kit.mi(host,ground.mesh(),paving).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for piece in [under,finish]:Kit.mi(host,piece.mesh(),mat).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ground.place(host,"Paving",paving,0.,false,loading)
+	for piece in [under,finish]:piece.place(host,"StreetDetails",mat,0.,false,loading)
 	for group in [[water,surface],[ceiling,sky]]:
 		var material:=ShaderMaterial.new()
 		material.shader=group[1]
 		material.set_shader_parameter("region",idx)
-		Kit.mi(host,group[0].mesh(),material).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		group[0].place(host,"StreetFinish",material,0.,false,loading)
 	for i in 4:
 		var item=[canopy,tree,garden,stand][i]
 		F.many(host,"District"+str(i),item.mesh(),mat,spots[i],[],410. if i==1 else 640.,true)
@@ -259,12 +264,13 @@ func _piece(deck:int,style:int)->F:
 			f.box(Vector3(0,.33,-.58),Vector3(3.11,.045,.036))
 	return f
 
-func _venues(deck:int,host:Node3D):
+func _venues(deck:int,host:Node3D,loading = null):
 	var i:=deck-4
 	var tint:Color=L.HUE[deck]
 	var mat:=Mats.sm("relay_prop")
 	var frames:=[]
 	for j in 3:
+		if loading: await loading.step()
 		var root:=StaticBody3D.new()
 		host.add_child(root)
 		root.transform=at(deck,[0.,-93.46,93.46][j],409.)
@@ -294,7 +300,7 @@ func _venues(deck:int,host:Node3D):
 		f.paint(tint,.23,.43,.72)
 		f.box(Vector3(0,1.21,-4.64),Vector3(1.97,.061,.79))
 		Kit.label(root,GAMES[i] if not j else "ROTATE   /   0"+str(j),Vector3(0,.93,-5.1),57,DARK,1.,Y*180.,Ui.head)
-		Kit.mi(root,f.mesh(),W.lit([[Vector3(0,4.96,0),11.,tint,1.4]]))
+		f.place(root,"Venue",W.lit([[Vector3(0,4.96,0),11.,tint,1.4]]),0.,true,loading)
 		var m:=F.new()
 		if deck==4:
 			for q in 5:

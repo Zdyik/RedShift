@@ -56,10 +56,11 @@ var devices:Dictionary={}
 var crossings:=0
 var board:Control
 
-func build(ring:RingCity) -> void:
+func build(ring:RingCity, loading = null) -> void:
 	city=ring
 	if DisplayServer.get_name()!="headless":get_viewport().use_occlusion_culling=true
 	for deck in 7:
+		if loading: await loading.step(0.40 + 0.002 * deck)
 		glass[deck]=Finish.material("relay_laminate",deck)
 		cladding[deck]=Finish.material("relay_clad",deck)
 		curtain[deck]=Finish.material("relay_curtain",deck)
@@ -99,8 +100,12 @@ func build(ring:RingCity) -> void:
 				for j in range(-1,2):
 					var levels:=11+posmod((deck-1)*k+7*j+side*8+deck*3,16)
 					_plot(true,k,_tower_x(k,j,side),523. if side else 337.,yaw,levels,0.,FULL,-1,deck)
-	neighbourhoods.build(self)
+	if loading: await loading.step(0.42)
+	await neighbourhoods.build(self, loading)
+	var finished := 0
 	for key in streets:
+		if loading: await loading.step(0.46 + 0.03 * finished / streets.size())
+		finished += 1
 		# Keep the query index unchanged. The visual batches are shallower,
 		# so a window facing the park no longer submits the entire avenue.
 		var bands:={}
@@ -109,19 +114,25 @@ func build(ring:RingCity) -> void:
 			if not bands.has(band):bands[band]=[]
 			bands[band].append(plot)
 		for band in bands:_batch(Vector3i(key.x,key.y,band),bands[band])
-	_courts()
-	_skywalks()
-	neighbourhoods.dress(plots)
-	architecture.build(self)
-	streetscape.build(self)
-	_storefronts()
+	await _courts(loading)
+	if loading: await loading.step(0.50)
+	await _skywalks(loading)
+	if loading: await loading.step(0.51)
+	await neighbourhoods.dress(plots, loading)
+	if loading: await loading.step(0.52)
+	await architecture.build(self, loading)
+	if loading: await loading.step(0.53)
+	await streetscape.build(self, loading)
+	if loading: await loading.step(0.54)
+	await _storefronts(loading)
 
 ## The shops in the street are walk-in rooms with a building round and over each (art/town/shops.py). The room
 ## itself is only there within a few metres; from across the street a lit model of it stands in its place.
-func _storefronts() -> void:
+func _storefronts(loading = null) -> void:
 	var kinds:=D.PLAN.keys()
 	for d in plots:
 		if d.style>=0:continue
+		if loading: await loading.step()
 		var kind:String=kinds[d.theme]
 		var host:Node3D=city.districts.hosts[d.deck]
 		Town.stand(host,kind,d.frame)
@@ -142,10 +153,11 @@ func _solid(body:StaticBody3D,p:Vector3,size:Vector3) -> void:
 	shape.position=p
 	body.add_child(shape)
 
-func _skywalks() -> void:
+func _skywalks(loading = null) -> void:
 	# Bridges stay inside one gravity facet. Portals use local left/right
 	# so the same hall fits the two streets that face each other.
 	for deck in range(2,7):
+		if loading: await loading.step()
 		var home:=deck>=3
 		var f:=Forge.new()
 		var host:Node3D=city.districts.hosts[deck]
@@ -171,7 +183,7 @@ func _skywalks() -> void:
 					_walkway(f,body,width,home)
 					crossings+=1
 				last=d
-		Kit.mi(body,f.mesh(),Mats.sm("relay_prop"))
+		f.place(body,"Walkways",Mats.sm("relay_prop"),0.,true,loading)
 
 func _walkway(f,body:StaticBody3D,w:float,home:bool) -> void:
 	var tr:Transform3D=f.at
@@ -291,10 +303,11 @@ func _far(d:Dictionary,i:int) -> Transform3D:
 	if d.style<0:return d.frame.scaled_local(Vector3.ONE*.0001)
 	return d.frame.translated_local(Vector3.UP*i*H).scaled_local(Vector3(d.size.x/FULL.x,1.,d.size.y/FULL.y))
 
-func _courts() -> void:
+func _courts(loading = null) -> void:
 	# Lit routes through the gaps between rows. Flush deck inlays keep
 	# approaches to the front doors and exterior rails clear.
 	for deck in range(2,7):
+		if loading: await loading.step()
 		var home:=deck>=3
 		var f:=Forge.new()
 		var span:=23 if home else 26
@@ -316,7 +329,7 @@ func _courts() -> void:
 					f.box(Vector3(j*width*.32,.026,0),Vector3(1.41,.012,2.43))
 					f.paint(Storey.IVORY)
 					for l in 6: f.box(Vector3(j*width*.32,.039,-.84+l*.34),Vector3(1.16,.012,.14))
-		Kit.mi(city.districts.hosts[deck],f.mesh(),Mats.sm("relay_prop")).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		f.place(city.districts.hosts[deck],"Courts",Mats.sm("relay_prop"),0.,false,loading)
 
 func bind(host) -> void:
 	shore=host

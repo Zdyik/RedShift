@@ -61,9 +61,14 @@ func _rectangle():
 const FACES := [[Vector3(0,0,1),Vector3(1,0,0),Vector3(0,1,0)],[Vector3(0,0,-1),Vector3(-1,0,0),Vector3(0,1,0)],[Vector3(1,0,0),Vector3(0,0,-1),Vector3(0,1,0)],
 	[Vector3(-1,0,0),Vector3(0,0,1),Vector3(0,1,0)],[Vector3(0,1,0),Vector3(1,0,0),Vector3(0,0,-1)],[Vector3(0,-1,0),Vector3(1,0,0),Vector3(0,0,1)]]
 
+const CORNERS := [Vector2(-1.,-1.),Vector2(1.,-1.),Vector2(-1.,1.),Vector2(1.,1.)]
+
 func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 	var h := size*.5
 	_rectangle()
+	var tint := Color(_c.r,_c.g,_c.b,_tag)
+	# All four vertices on a flat share the transformed normal and pivot.
+	# Keep the corner order and UVs used by the relief shader and mesh LODs.
 	for f in FACES:
 		var n: Vector3 = f[0]
 		var u: Vector3 = f[1]
@@ -72,8 +77,19 @@ func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 		var hw := absf(w.dot(h))
 		var hn := absf(n.dot(h))
 		var k := _pos.size()
-		for c in [[-1.,-1.],[1.,-1.],[-1.,1.],[1.,1.]]:
-			_v(centre+turn*(n*hn+u*hu*c[0]+w*hw*c[1]),turn*n,Vector2(hu*c[0],hw*c[1]),Vector2(hu,hw))
+		var normal := (at.basis*(turn*n)).normalized()
+		var extent := Vector2(hu,hw)
+		var chart := extent if pivot == Vector2.INF else pivot
+		var mid := n*hn
+		var across := u*hu
+		var up := w*hw
+		for corner:Vector2 in CORNERS:
+			_pos.append(at*(centre+turn*(mid+across*corner.x+up*corner.y)))
+			_nor.append(normal)
+			_uv.append(extent*corner)
+			_uv2.append(chart)
+			_col.append(tint)
+			_pay.append_array(_p)
 		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
 	_tag = 0.
 
@@ -93,7 +109,7 @@ func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
 		var v:Vector3=f[2]
 		var limits:=Vector2(absf(span.dot(u)),absf(span.dot(v)))
 		var k:=_pos.size()
-		for sign2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
+		for sign2:Vector2 in CORNERS:
 			var uv:Vector2=limits*sign2
 			_v(centre+turn*(n*h+u*uv.x+v*uv.y),turn*n,uv,limits)
 		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
@@ -237,9 +253,9 @@ func truss(a: Vector3, b: Vector3, wide: float, deep: float, r: float, bays := 0
 
 func empty() -> bool: return _pos.is_empty()
 
-## The finished mesh. Anything of more than a couple of thousand triangles also carries simpler versions of
-## itself (level of detail), which the renderer swaps in once the difference is under half a pixel.
-func mesh() -> ArrayMesh:
+const FORM := Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+
+func _arrays() -> Array:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _pos
@@ -249,21 +265,32 @@ func mesh() -> ArrayMesh:
 	arrays[Mesh.ARRAY_COLOR] = _col
 	arrays[Mesh.ARRAY_CUSTOM0] = _pay
 	arrays[Mesh.ARRAY_INDEX] = _idx
-	var form := Mesh.ARRAY_CUSTOM_RGBA8_UNORM<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	return arrays
+
+func _source() -> ImporterMesh:
+	var im := ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES,_arrays(),[],{},null,"",FORM)
+	return im
+
+## A mesh above 2,000 triangles also carries its lower levels of detail.
+func mesh() -> ArrayMesh:
 	if _idx.size()>6000:
-		var im := ImporterMesh.new()
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},null,"",form)
+		var im := _source()
 		im.generate_lods(55.,-1.,[])
 		return im.get_mesh()
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},form)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_arrays(),[],{},FORM)
 	return m
 
 ## Put the finished mesh in the scene. 'range_end' hides it beyond that distance.
-func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadows := false) -> MeshInstance3D:
+## Pass a loader only for static props whose mesh won't be read until reveal.
+func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadows := false, loading = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = title
-	mi.mesh = mesh()
+	if loading and _idx.size() > 6000:
+		loading.schedule_lods(_source(), mi)
+	else:
+		mi.mesh = mesh()
 	mi.material_override = mat
 	_common(mi,range_end,shadows)
 	parent.add_child(mi)
@@ -297,7 +324,13 @@ static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: A
 		last.extra_cull_margin = margin
 		# Repeated architectural details and foliage can switch before the
 		# subpixel threshold used on isolated close models.
-		if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
+		if mat is ShaderMaterial and mat.shader:
+			var shader: String = mat.shader.resource_path.get_file()
+			if range_end >= 90. and shader in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:
+				last.lod_bias = .56
+			elif range_end == 0. and shader in ["relay_clad.gdshader","relay_prop.gdshader","relay_rainscreen.gdshader"]:
+				# Full-length facade rows remain visible across the entire ring.
+				last.lod_bias = .7
 		_common(last,range_end,shadows)
 		parent.add_child(last)
 	return last

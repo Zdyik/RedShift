@@ -49,11 +49,12 @@ static func fittings(parent: Node3D, a: Vector3, b: Vector3, size: Vector3, gap:
 	Kit.multi(parent, Geo.rbox(size, .02), mat, at, false)
 
 ## Kerb, drain, rub rails, services and column bases round the hall.
-static func walls(dk: Node3D, x: float, floor_y: float, z0: float, bays: int, pitch: float) -> void:
+static func walls(dk: Node3D, x: float, floor_y: float, z0: float, bays: int, pitch: float, loading = null) -> void:
 	# a bay is 34 m of wall between two 6 m columns
 	var kinds := []
 	for kind in 3:
-		var kit := CrewKit.new()
+		if loading: await loading.step()
+		var kit := CrewKit.new(loading != null)
 		for k in 11:
 			var z := (k - 5) * 3.06
 			if kind == 0 and k == 6 or kind == 2 and absi(k - 5) < 2: continue          # a door, a shutter (art/hall.py)
@@ -69,12 +70,14 @@ static func walls(dk: Node3D, x: float, floor_y: float, z0: float, bays: int, pi
 			kit.add("service_point", Vector3(-14.4, .22, .16)); kit.add("service_point", Vector3(-12.7, .22, .16)); kit.add("hose_reel", Vector3(13.4, 1.62, .15))
 			kit.paper("48 v", Vector3(-14.7, 2.36, .42), .13, Vector3.ZERO, true); kit.paper("earth", Vector3(-13.0, 2.36, .42), .13, Vector3.ZERO, true)
 		kinds.append(kit)
-	var foot := CrewKit.new()
+	var foot := CrewKit.new(loading != null)
 	for s in [-1., 1.]:
 		foot.add("column_foot", Vector3(s * 1.5, 0, 0))
 		foot.at = Transform3D(Basis(Vector3.UP, s * PI * .5), Vector3(s * 3., 0, -2.2)); foot.add("column_foot"); foot.at = Transform3D.IDENTITY
 	kinds.append(foot)
-	kinds = kinds.map(func(k): return k.place(dk, "Wall", 1, NEAR))
+	for i in kinds.size():
+		if loading: await kinds[i].flush_parts(loading)
+		kinds[i] = kinds[i].place(dk, "Wall", 1, NEAR)
 	var body := Kit.collision_body(dk)
 	for s in [-1., 1.]:
 		var face := Basis(Vector3.UP, -s * PI * .5)

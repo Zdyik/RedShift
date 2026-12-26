@@ -35,7 +35,10 @@ func _ramp(ramp:Node3D):
 	# The cargo cut-out in the hull is open at both edges. Attach guards
 	# to the hinged leaf so their contacts follow deployment and retraction.
 	var rails:=Kit.collision_body(ramp)
-	for s in [-1.,1.]: Kit.box_part(rails,Vector3(s*2.81,.566,5.),Vector3(.15,1.17,9.86))
+	for s in [-1.,1.]:
+		# The stair lands beside the first starboard post bay (art/hold.py).
+		var entry := 1.365 if s > 0. else 0.
+		Kit.box_part(rails,Vector3(s*2.81,.566,5.+entry*.5),Vector3(.15,1.17,9.86-entry))
 	Hold.ramp(ramp)
 
 func _plate(n,t:String,p:Vector3,height:float,c:Color,yaw:=180.):

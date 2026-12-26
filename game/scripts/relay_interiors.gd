@@ -30,7 +30,7 @@ const CY1 := -181.0
 const GZ0 := 192.0
 const GY1 := -142.0
 
-func build(s: Station, H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator) -> void:
+func build(s: Station, H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator, loading = null) -> void:
 	st = s
 	glass_mat = StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.55, 0.7, 0.85, 0.12); glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -41,10 +41,12 @@ func build(s: Station, H: Material, D: Material, LINER: Material, rng: RandomNum
 	var calm := {"metal": .12, "rough": .56, "grime": .14, "wear": .06, "macro_var": .03, "groove": 1.1, "lights": 0., "fittings": 0., "traffic": .35}
 	for k in calm: LINER.set_shader_parameter(k, calm[k])
 	_concourse(H, D, LINER, rng)
+	if loading: await loading.step()
 	_gallery(H, D, LINER)
+	if loading: await loading.step()
 	wing=Wing.new()
 	add_child(wing)
-	wing.build(self)
+	await wing.build(self, loading)
 	# (the old rooftop observation deck is gone: the trade canyon floor sits there now)
 	for l in find_children("*", "Light3D", true, false): (l as Light3D).light_cull_mask = MASK
 

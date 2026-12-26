@@ -35,7 +35,7 @@ var belt_shader:Shader
 var belt_bodies:=[]
 var last_up:=Basis(Vector3.ZERO,Vector3.ZERO,Vector3.ZERO)
 
-func build(ring:RingCity):
+func build(ring:RingCity, loading = null):
 	city=ring
 	name="TransferAtrium"
 	belt_shader=load("res://shaders/relay_steps.gdshader")
@@ -43,6 +43,7 @@ func build(ring:RingCity):
 	_hull()
 	var craft:=_shuttle()
 	for deck in L.IDS.size():
+		if loading: await loading.step()
 		_landing(deck,craft)
 		if deck==6:continue
 		var low:float=L.LANDINGS[deck]
@@ -57,7 +58,7 @@ func build(ring:RingCity):
 		for z in [166.1,186.9]:_guard(Vector3(turn,mid,z),Vector3(turn+10.,mid,z))
 		_guard(Vector3(turn,mid,175.1),Vector3(turn,mid,177.9))
 		_sign("TURN    /    "+L.DECK[deck]+"   -   "+L.DECK[deck+1],Vector3(turn+9.81,2.16+mid,176.5),-90.,GOLD,104)
-	Kit.mi(self,f.mesh(),Mats.sm("relay_prop")).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	f.place(self,"Atrium",Mats.sm("relay_prop"),0.,false,loading)
 	f=null
 	camera.fov=70.
 	camera.far=2500.
@@ -302,9 +303,9 @@ func _shuttle()->Mesh:
 		b.box(Vector3(x*.74,.98,2.53),Vector3(.73,.12,.12))
 	return b.mesh()
 
-func add_galleries():
+func add_galleries(loading = null):
 	add_child(vista)
-	vista.build(city,pads[0].node.mesh)
+	await vista.build(city,pads[0].node.mesh,loading)
 
 func bind(s):
 	shore=s

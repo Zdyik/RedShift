@@ -272,10 +272,16 @@ def ramp():
         p.box('yellow', (q * 2.60, .004, 5.0), (.34, .008, 9.6), .002, 1); quads(p, 'dark', [((q * 2.60, .0084, .45 + k * .40), (.168, 0, .10 * q), (0, 0, .075)) for k in range(24)])
         for k in range(4): z = 1.6 + k * 2.2; p.lathe('steel', [(.075, .001), (.072, .008), (.058, .009), (.055, .003), (0, .002)], 24, put(q * 2.42, .008, z)); p.pipe('steel', [(q * 2.42 - .032, .014, z), (q * 2.42 - .032, .014, z + .035), (q * 2.42 + .032, .014, z + .035), (q * 2.42 + .032, .014, z), (q * 2.42 - .03, .014, z)], .0055, 8, .02, 4)
         # guard: posts in sockets on the kerb channel, two rails, a chain at the foot
-        X = q * 2.81; p.run('graphite', channel(.20, .075, .008), (X - q * .04, .10, .10 if q > 0 else 9.9), (X - q * .04, .10, 9.9 if q > 0 else .10), (0, 1, 0)); zs = [.22 + k * 1.365 for k in range(8)]
+        # Leave one post bay open on starboard for the foot of the stair.
+        # The moving guard collider in kestrel_interior.gd uses the same pitch.
+        first = 1 if q > 0 else 0
+        start = first * 1.365
+        X = q * 2.81
+        p.run('graphite', channel(.20, .075, .008), (X - q * .04, .10, .10 + start if q > 0 else 9.9), (X - q * .04, .10, 9.9 if q > 0 else .10), (0, 1, 0))
+        zs = [.22 + k * 1.365 for k in range(first, 8)]
         for z in zs:
             p.lathe('graphite', [(.034, 0), (.034, .15), (.030, .156), (.024, .156)], 16, put(X, .02, z)); p.cyl('graphite', (X, .05, z), (X, 1.10, z), .0225, n=14, edge=.001); p.ball('graphite', (X, .60, z), .030, 12); p.box('graphite', (X, .024, z), (.13, .014, .15), .003, 1); p.cyl('steel', (X - .045, .115, z), (X + .045, .115, z), .006, n=8)
-        p.pipe('orange', [(X, .60, zs[0]), (X, .60, .08), (X, 1.10, .08), (X, 1.10, 9.92), (X, .60, 9.92), (X, .60, zs[-1])], .0225, 14, .11, 7); p.pipe('graphite', [(X, .60, zs[0]), (X, .60, zs[-1])], .0175, 12)
+        p.pipe('orange', [(X, .60, zs[0]), (X, .60, .08 + start), (X, 1.10, .08 + start), (X, 1.10, 9.92), (X, .60, 9.92), (X, .60, zs[-1])], .0225, 14, .11, 7); p.pipe('graphite', [(X, .60, zs[0]), (X, .60, zs[-1])], .0175, 12)
         for z in zs[:-1]: p.lens('lamp_step', (0, 0, 0), .24, .030, put(X - q * .0486, .135, z + .68, 0, -90 * q)); p.box('graphite', (X - q * .044, .135, z + .68), (.008, .050, .28), .004, 2)
     # the end the foot slides out of: a deep channel with a painted face, buffers, marker lamps and a hydraulic line
     p.box('girder', (0, -.30, 9.985), (6.30, .56, .030), .006, 2); [p.box('girder', (0, y, 10.04), (6.30, .030, .13), .006, 2) for y in (-.03, -.575)]

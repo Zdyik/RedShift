@@ -71,29 +71,42 @@ static func clear(mesh: Mesh, list := HOLES) -> ArrayMesh:
 		out.surface_set_material(s, mesh.surface_get_material(s))
 	return out
 
-func build(ship: Node3D) -> void:
+func build(ship: Node3D, loading = null) -> void:
 	name = "LivingDeck"
 	ship.add_child(self)
 	for id in ROOMS:
+		if loading: await loading.step(0.88 + 0.045 * rooms.size() / ROOMS.size())
 		var room := Node3D.new(); room.name = String(id).to_pascal_case(); add_child(room)
 		rooms[id] = room
-		var k := Set.new()
+		var k := Set.new(loading != null)
 		_lining(k, id)
+		if loading: await loading.step()
 		call("_" + id, k, room)
+		if loading: await k.flush_parts(loading)
 		k.at = Transform3D.IDENTITY
 		k.place(room, "Fittings", BAY)
+		if loading: await loading.step()
 		_ceiling(ship, room, id)
 		var r: Array = ROOMS[id]
 		_probe(room, Vector3(r[1] * 3.3, DECK + 1.6, (r[2] + r[3]) * .5), Vector3(3.76, 3.2, r[3] - r[2]))
 		room.visible = false
 	var below := Node3D.new(); below.name = "LowerDeck"; add_child(below)
-	var k := Set.new()
+	if loading: await loading.step(0.925)
+	var k := Set.new(loading != null)
 	_engine_room(k, below)
+	if loading: await loading.step()
 	_hold(k)
+	if loading: await k.flush_parts(loading)
 	k.at = Transform3D.IDENTITY
 	k.place(below, "Fittings", BAY, 46.)
+	if loading: await loading.step(0.93)
 	rooms.below = below
 	preload("res://scripts/kestrel_hold.gd").light(ship, self)
+	for lamp: Light3D in ship.interior_lights:
+		if lamp is OmniLight3D and lamp.shadow_enabled and lamp.position.y > 6.6 and absf(lamp.position.x) < .5 and lamp.position.z < 16.:
+			hall_lamps.append(lamp)
+		if lamp is AreaLight3D and lamp.get_parent() == self and lamp.position.z < 16.:
+			engine_lamps.append(lamp)
 	for box in [[Vector3(0, 3.55, 24.), Vector3(9.1, 7.3, 15.9)], [Vector3(0, 1.85, 8.4), Vector3(10.6, 3.7, 15.2)], [Vector3(0, 5.6, -4.6), Vector3(2.76, 3.2, 40.4)], [Vector3(0, 5.7, -31.), Vector3(9.4, 3.6, 11.6)]]:
 		_probe(self, box[0], box[1])
 
@@ -115,16 +128,25 @@ func _process(_dt: float) -> void:
 	_was = global_transform
 	for p in probes: p.visible = _calm > 12
 
+var hall_lamps: Array[Light3D] = []
+var engine_lamps: Array[Light3D] = []
+
 ## Called every frame a crew member is up and about. 'eye' is the camera in the ship's frame.
 func view(eye: Vector3, doors: Array) -> void:
+	# These shadowed sources cannot shine through the solid deck. Keep
+	# both sets in the open stairwell and hold, including the landing.
+	var below := eye.y < 3.9 or eye.z > 15.
+	var above := eye.y > 3.6 or eye.z > 15.
+	for lamp in hall_lamps: lamp.visible = above
+	for lamp in engine_lamps: lamp.visible = below
 	for id in ROOMS:
 		var r: Array = ROOMS[id]
-		var in_: bool = eye.y > 3.6 and eye.x * r[1] > 1.2 and eye.z > r[2] - .6 and eye.z < r[3] + .6
+		var in_: bool = eye.y > 3.6 and eye.y < 8. and absf(eye.x) < HULL + .6 and eye.x * r[1] > 1.2 and eye.z > r[2] - .6 and eye.z < r[3] + .6
 		if not in_:
 			for d in doors:
 				if d.k > 0. and absf(d.at.z - r[0]) < .1 and d.at.x * r[1] > 0.: in_ = true
 		rooms[id].visible = in_
-	rooms.below.visible = eye.y < 3.9 or eye.z > 15.
+	rooms.below.visible = below
 
 # ------------------------------------------------------------------ frames on the walls
 static func port(z: float, y := DECK, out := 0.) -> Transform3D: return Transform3D(Basis(Vector3.UP, PI * .5), Vector3(-HULL + out, y, z))

@@ -25,6 +25,9 @@ var theme: Theme
 var menu_layer: CanvasLayer
 var menu_root: Control
 var title_scene: Node3D
+const ChapterLoading = preload("res://scripts/chapter_loading.gd")
+const FirstChapter = preload("res://scripts/chapters/ch01_cockpit.gd")
+var loading: ChapterLoading
 var transitioning := false
 var hold_t := 0.0
 var cur_interact = null
@@ -239,27 +242,50 @@ func set_ui_mouse(on: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 # ------------------------------------------------------------------ chapters
+func _prepare_chapter() -> void:
+	if loading or targs.has("view") or DisplayServer.get_name() == "headless": return
+	loading = ChapterLoading.new()
+	menu_layer.add_child(loading)
+
 func start_chapter(i: int) -> void:
+	if transitioning: return
+	transitioning = true
+	if chapter and (test_mode == "" or targs.has("fromtitle")):
+		chapter.process_mode = Node.PROCESS_MODE_DISABLED
+		_prepare_chapter()
 	sfx.silence()
 	sfx.drive()
 	_clear_menu()
-	if title_scene: title_scene.queue_free(); title_scene = null
-	transitioning = true
 	hud.fade_target = 1.0
+	if loading:
+		await loading.begin()
+	if title_scene:
+		title_scene.queue_free()
+		title_scene = null
+		if loading: await get_tree().process_frame
 	if chapter:
-		await get_tree().create_timer(0.9, true, false, true).timeout
+		if not loading: await get_tree().create_timer(0.9, true, false, true).timeout
 		chapter.queue_free(); chapter = null
 		await get_tree().process_frame
 	chapter_idx = i
 	hud.reset()
-	var scr: GDScript = load("res://scripts/chapters/%s.gd" % CHAPTERS[i]) if not targs.has("view") else load("res://scripts/viewer.gd")
+	var scr: GDScript = FirstChapter if i == 0 else load("res://scripts/chapters/%s.gd" % CHAPTERS[i])
+	if targs.has("view"): scr = load("res://scripts/viewer.gd")
 	chapter = scr.new()
 	chapter.game = self; chapter.hud = hud
-	chapter.process_mode = Node.PROCESS_MODE_PAUSABLE
+	chapter.process_mode = Node.PROCESS_MODE_DISABLED if loading else Node.PROCESS_MODE_PAUSABLE
 	add_child(chapter)
 	_add_bounce_gi(chapter)
-	chapter.setup()
+	await chapter.setup()
+	if loading: await loading.step(0.95, "COMPILING SHADERS")
 	RenderFx.apply(chapter, chapter.render_opts())
+	if loading:
+		await loading.step(0.96)
+		await loading.reveal(chapter)
+		loading.queue_free()
+		loading = null
+		mouse_delta = Vector2.ZERO
+		chapter.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hud.mode = chapter.mode
 	paused = false
 	get_tree().paused = false
@@ -301,6 +327,7 @@ func _credits() -> void:
 
 # ------------------------------------------------------------------ per-frame
 func _process(delta: float) -> void:
+	if loading and transitioning: return
 	if chart or directory or _pack_open(): return
 	if test_mode == "shot": _shot(delta)
 	if targs.has("lightdump") and shot_t > 5.0 and not has_meta("ld"):
@@ -463,7 +490,9 @@ func _flow(delta: float) -> void:
 
 # ------------------------------------------------------------------ menus
 func _clear_menu() -> void:
-	for c in menu_layer.get_children(): c.queue_free()
+	if menu_root: menu_root.hide()
+	for c in menu_layer.get_children():
+		if c != loading: c.queue_free()
 	menu_root = null
 
 func _vbox(parent: Control, sep := 6) -> VBoxContainer:
@@ -500,6 +529,7 @@ func show_title() -> void:
 	sfx.drive()
 	sfx.scene("title", "orbit", "")
 	var m := _new_menu("title")
+	_prepare_chapter()
 	m.set_items([
 		{"label": Loc.t("m_new"), "desc": "Start the voyage from Chapter 1: a courier run to the High Council relay.", "cb": func(): start_chapter(0)},
 		{"label": Loc.t("m_chapters"), "desc": "Replay any chapter of the vertical slice.", "cb": _chapter_menu},
@@ -580,9 +610,18 @@ func _add_bounce_gi(ch: Node) -> void:
 	if targs.has("nogi") or not ClassDB.class_exists("BounceLightRig"): return
 	var rig: Node3D = ClassDB.instantiate("BounceLightRig")
 	rig.name = "BounceGI"
-	rig.set("rays_per_source", 40 if quality == 0 else 64)
+	if chapter_idx == 0 and not targs.has("view"):
+		# Bay 3 and the two ship decks share a dense collision world. Budget
+		# the physics ray queries per step, including catch-up steps. Keep
+		# all four bounce clusters and the native temporal smoothing.
+		rig.set("cull_distance", 45.0)
+		var preset := clampi(quality, 0, 2)
+		rig.set("max_sources", [4, 6, 8][preset])
+		rig.set("rays_per_source", [12, 16, 20][preset])
+	else:
+		rig.set("max_sources", 10 if quality == 0 else 16)
+		rig.set("rays_per_source", 40 if quality == 0 else 64)
 	rig.set("vpls_per_source", 4)
-	rig.set("max_sources", 10 if quality == 0 else 16)
 	rig.set("bounce", 1.3)
 	rig.set("max_distance", 45.0)
 	ch.add_child(rig)

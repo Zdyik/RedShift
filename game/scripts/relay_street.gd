@@ -14,7 +14,7 @@ var globe: Node3D
 var whale: Node3D
 var rain: Node3D
 
-func build(city: RingCity, canyon: Node3D, spots: Dictionary):
+func build(city: RingCity, canyon: Node3D, spots: Dictionary, loading = null):
 	host = Node3D.new()
 	host.name = "Street"
 	canyon.add_child(host)
@@ -24,12 +24,16 @@ func build(city: RingCity, canyon: Node3D, spots: Dictionary):
 	_cliffs()
 	_vault()
 	_rail()
+	if loading: await loading.step()
 	_bridges(spots.bridges)
 	_canopies()
+	if loading: await loading.step()
 	_furniture(spots)
+	if loading: await loading.step()
 	_holograms()
 	_neon()
 	_strung()
+	if loading: await loading.step()
 	_vents()
 	_whale()
 	_rain()

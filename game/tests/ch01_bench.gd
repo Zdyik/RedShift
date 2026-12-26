@@ -1,7 +1,8 @@
 extends SceneTree
 ## Frame-time benchmark for Chapter 1. Thirteen stretches of play, each flown or walked at the pace a player would,
 ## with traffic, crowds, trains and weather running. Run it on the machine you care about:
-##   godot --path . --resolution 1920x1080 --script res://tests/ch01_bench.gd -- ch=1 q=2
+##   godot --path . --resolution 1920x1080 --script res://tests/ch01_bench.gd -- test=relay ch=1 q=2
+## report=run_name writes a separate CSV under qa/evidence/perf01.
 ## Options after the double dash: q=0..2 preset, secs=8 length of each stretch, only=lift,noodles to pick some,
 ## add=1 to add to the results file instead of starting it again. Flights are measured undocked and everything
 ## on foot with docked=1, as in the game: Run_Benchmark.bat does one after the other.
@@ -24,24 +25,36 @@ const RUNS := [
 var game
 var ch
 var rows := []
+const CSV_COLUMNS := "stretch,where,avg_fps,low_1pct_fps,avg_ms,worst_ms,gpu_ms,cpu_render_ms,process_ms,draws,triangles,p95_ms,p99_ms,avg_draws,avg_triangles,frames"
 
 func _initialize(): run.call_deferred()
 
 func run():
 	seed(77601)
+	var started := Time.get_ticks_usec()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
 	ch = game.chapter
+	print("LOAD chapter ms ", (Time.get_ticks_usec()-started)/1000.)
 	game.hud.visible = false
+	# The delayed disembark spawns the crew and takes the camera. Let it finish
+	# before the first route so we never time a player's spawn screen as the bay.
+	if game.targs.has("docked"):
+		while not ch.on_foot: await process_frame
+	else:
+		# The scripted camera flies independently of the ship. Keep the latter
+		# outside the capture lane so autopilot cannot cut to a landing shot.
+		ch.throttle = 0.
+		ch.spd = 0.
 	var cam: Camera3D = ch.ext_cam
 	var secs := float(game.targs.get("secs","8"))
 	var only := str(game.targs.get("only","")).split(",",false)
 	var id := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(id,true)
 	print("BENCH  ",RenderingServer.get_video_adapter_name(),"  ",root.size.x,"x",root.size.y,"  preset ",["Low","Medium","High"][clampi(game.quality,0,2)],"  ",Engine.get_version_info().string)
-	print("%-10s %8s %8s %8s %8s %8s %8s %8s %7s %9s" % ["stretch","avg fps","1% low","avg ms","worst","gpu ms","cpu ms","script","draws","triangles"])
+	print("%-10s %8s %8s %8s %8s %8s %8s %8s %7s %9s" % ["stretch","avg fps","1% low","avg ms","worst","gpu ms","cpu ms","process","draws","triangles"])
 	for r in RUNS:
 		if not only.is_empty() and not r[0] in only: continue
 		cam.current = true
@@ -49,13 +62,19 @@ func run():
 		cam.near = .25
 		cam.fov = r[6]
 		await _fly(cam,r,0.,1.2,false)                    # settle: shader builds, TAA history, district light
+		if not cam.current: return
 		await _fly(cam,r,1.2,secs,true)
-	var out := "stretch,where,avg_fps,low_1pct_fps,avg_ms,worst_ms,gpu_ms,cpu_render_ms,script_ms,draws,triangles\n"
+		if not cam.current: return
+	var out := CSV_COLUMNS+"\n"
 	var holds := true
 	for r in rows:
 		out += ",".join(r.map(func(v): return str(v)))+"\n"
 		if r[3]<60.: holds = false
 	var where := ProjectSettings.globalize_path("res://").path_join("../ch01_bench.csv")
+	if game.targs.has("report"):
+		var dir := ProjectSettings.globalize_path("res://../qa/evidence/perf01/")
+		DirAccess.make_dir_recursive_absolute(dir)
+		where = dir.path_join(str(game.targs.report).validate_filename()+".csv")
 	var more: bool = game.targs.has("add") and FileAccess.file_exists(where)
 	var f := FileAccess.open(where,FileAccess.READ_WRITE if more else FileAccess.WRITE)
 	if f:
@@ -79,6 +98,8 @@ func _fly(cam: Camera3D, r: Array, from: float, secs: float, keep: bool):
 	var script := 0.
 	var draws := 0
 	var tris := 0
+	var sum_draws := 0
+	var sum_tris := 0
 	var t := 0.
 	var last := Time.get_ticks_usec()
 	while t<secs:
@@ -86,6 +107,10 @@ func _fly(cam: Camera3D, r: Array, from: float, secs: float, keep: bool):
 		cam.global_position = ch.station.to_global(r[2].lerp(r[3],u))
 		cam.look_at(ch.station.to_global(r[4].lerp(r[5],u)),ch.station.global_basis.y)
 		await RenderingServer.frame_post_draw
+		if not cam.current:
+			push_error("Camera changed during benchmark: "+str(r[0]))
+			quit(1)
+			return
 		var now := Time.get_ticks_usec()
 		var dt := (now-last)/1000.
 		last = now
@@ -95,8 +120,12 @@ func _fly(cam: Camera3D, r: Array, from: float, secs: float, keep: bool):
 		gpu += RenderingServer.viewport_get_measured_render_time_gpu(id)
 		cpu += RenderingServer.viewport_get_measured_render_time_cpu(id)+RenderingServer.get_frame_setup_time_cpu()
 		script += Performance.get_monitor(Performance.TIME_PROCESS)*1000.
-		draws = maxi(draws,RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
-		tris = maxi(tris,RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+		var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		var pc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		sum_draws += dc
+		sum_tris += pc
+		draws = maxi(draws,dc)
+		tris = maxi(tris,pc)
 	if not keep or ms.is_empty(): return
 	var n := ms.size()
 	var total := 0.
@@ -108,5 +137,6 @@ func _fly(cam: Camera3D, r: Array, from: float, secs: float, keep: bool):
 	for m in tail: slow += m
 	slow /= tail.size()
 	var row := [r[0],r[1],snappedf(1000.*n/total,.1),snappedf(1000./slow,.1),snappedf(total/n,.01),snappedf(ms[-1],.01),snappedf(gpu/n,.01),snappedf(cpu/n,.01),snappedf(script/n,.01),draws,tris]
+	row.append_array([snappedf(ms[ceili(n*.95)-1],.01),snappedf(ms[ceili(n*.99)-1],.01),roundi(float(sum_draws)/n),roundi(float(sum_tris)/n),n])
 	rows.append(row)
 	print("%-10s %8.1f %8.1f %8.2f %8.2f %8.2f %8.2f %8.2f %7d %9d" % [row[0],row[2],row[3],row[4],row[5],row[6],row[7],row[8],draws,tris])

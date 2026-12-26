@@ -36,9 +36,10 @@ static func style(id:int,k:int,deck:int,z:float)->int:
 	if z>=720.:return ORDER[posmod(id+row+deck+k*2+floori(k/5.),6)]
 	return ORDER[posmod(id+row*2+deck+4*k,6)]
 
-func build(b):
+func build(b, loading = null):
 	var stock:={}
 	for d in b.plots:
+		if loading and d.id % 64 == 0: await loading.step()
 		if d.style<0:continue
 		for i in d.n:
 			var ground:=int(i==0)
@@ -49,6 +50,7 @@ func build(b):
 		if not stock.has(top):stock[top]=[]
 		stock[top].append(d.frame.translated_local(Y*(S.H*d.n)))
 	for key in stock:
+		if loading: await loading.step()
 		current=[]
 		f=F.new()
 		details=F.new()

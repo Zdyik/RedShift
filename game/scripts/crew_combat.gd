@@ -933,18 +933,29 @@ func _recoil(dt:float):
 	p.shake=Vector3(sin(t)*.8+sin(t*1.7+1.)*.5,sin(t*1.13+2.)*.8+sin(t*2.1)*.4,sin(t*.83+4.)*1.5)*deg_to_rad(q*.75)
 	p.fov_kick=trauma*(2.4 if gun() else 3.4)
 
+func leave_player():
+	visuals.suspend()
+	visuals.view.attach(null)
+	visuals.body.attach(null)
+	patrol.clear()
+	fx.clear()
+	p=null
+	blade.p=null
+	panel.hide()
+
 func _process(dt:float):
 	tick_time+=dt
 	scare_cooldown=maxf(0.,scare_cooldown-dt)
+	# There is no walk camera in flight. Rebind once the next player exists.
+	if not is_instance_valid(bag.p):
+		panel.hide()
+		return
 	if not is_instance_valid(p) or p!=bag.p:
 		p=bag.p
 		blade.p=p
 		patrol.clear()
 		fx.clear()
 		visuals.rebind()
-	if not is_instance_valid(p):
-		panel.hide()
-		return
 	if recovery>0.:
 		recovery=maxf(0.,recovery-dt)
 		if recovery<=0.:

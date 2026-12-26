@@ -95,10 +95,11 @@ func _node(n:Node3D,t:String,at:=Vector3.ZERO)->Node3D:
 	n.add_child(child)
 	return child
 
-func build(ri):
+func build(ri, loading = null):
 	name="StationAnnexes"
 	rng.seed=10837
 	for i in 6:
+		if loading: await loading.step()
 		var n:=_node(self,NAMES[i],AT[i])
 		rooms.append(n)
 		_portal(ri,i)

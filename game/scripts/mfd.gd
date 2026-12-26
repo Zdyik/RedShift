@@ -8,6 +8,8 @@ var data := {}
 var font: Font
 var tt := 0.0
 var refresh := true
+var _next_frame := 0.
+var _scan_lines := PackedVector2Array()
 const C := Color(0.42, 0.86, 1.0)
 const A := Color(1.0, 0.62, 0.22)
 const R := Color(1.0, 0.3, 0.22)
@@ -15,7 +17,7 @@ const G := Color(0.4, 1.0, 0.6)
 
 static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary) -> Mfd:
 	var vp := SubViewport.new(); vp.size = px; vp.transparent_bg = false; vp.disable_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	parent.add_child(vp)
 	var m := Mfd.new(); m.kind = kind; m.font = f; m.data = data
 	m.size = Vector2(px); vp.add_child(m)
@@ -25,14 +27,27 @@ static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: F
 
 func _process(delta: float) -> void:
 	tt += delta
-	if refresh:queue_redraw()
+	# Instruments use the simulation clock even when the viewport sleeps.
+	# Limit offscreen rendering, not the frequency of flight data updates.
+	if not refresh or tt < _next_frame: return
+	var interval := 1. / 60. if kind == "main" else 1. / 30.
+	_next_frame = maxf(_next_frame + interval, tt + interval * .5)
+	(get_viewport() as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+	queue_redraw()
+
+func _scan(alpha: float) -> void:
+	if _scan_lines.is_empty():
+		for y in range(0, int(size.y), 4):
+			_scan_lines.append(Vector2(0, y))
+			_scan_lines.append(Vector2(size.x, y))
+	draw_multiline(_scan_lines, Color(C, alpha), 1.)
 
 func _t(p: Vector2, s: String, sz: int, c: Color, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
 	draw_string(font, p, s, al, w, sz, c)
 
 func _frame(title: String) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.03))
-	for y in range(0, int(size.y), 4): draw_line(Vector2(0, y), Vector2(size.x, y), Color(C, 0.025), 1.0)
+	_scan(.025)
 	draw_rect(Rect2(6, 6, size.x - 12, size.y - 12), Color(C, 0.35), false, 1.0)
 	draw_rect(Rect2(6, 6, size.x - 12, 26), Color(C, 0.12))
 	_t(Vector2(14, 25), title, 15, C)
@@ -188,7 +203,7 @@ func _globe(c: Vector2, r: float, tint: Color, rot: float) -> void:
 
 func _main() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.008, 0.02, 0.03))
-	for y in range(0, int(size.y), 4): draw_line(Vector2(0, y), Vector2(size.x, y), Color(C, 0.02), 1.0)
+	_scan(.02)
 	var W := size.x; var H := size.y
 	# frame and header
 	draw_polyline(PackedVector2Array([Vector2(16, 40), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 40), Vector2(W * 0.7, 40), Vector2(W * 0.68, 24), Vector2(W * 0.32, 24), Vector2(W * 0.3, 40), Vector2(16, 40)]), Color(C, 0.55), 1.5, true)

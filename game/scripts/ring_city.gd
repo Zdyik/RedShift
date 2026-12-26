@@ -157,32 +157,42 @@ func _mats() -> void:
 	M["grass"] = Mats.sm("relay_meadow", {"floor_r": LF})
 
 # ================================================================== build
-func build(station: Station) -> void:
+func build(station: Station, loading = null) -> void:
 	st = station
 	rng.seed = 404
 	_mats()
 	canyon = Node3D.new(); canyon.name = "TradeCanyon"; add_child(canyon)
 	terrace = Node3D.new(); terrace.name = "Terrace"; add_child(terrace)
 	host = canyon
-	_canyon()
+	if loading: await loading.step(0.22)
+	await _canyon(loading)
 	_flush()
+	if loading: await loading.step(0.25)
 	host = terrace
 	_terrace()
 	_flush()
+	if loading: await loading.step(0.27)
 	host = self
 	_collision()
+	if loading: await loading.step(0.28)
 	districts=load("res://scripts/relay_biomes.gd").new()
 	add_child(districts)
-	districts.build(self)
+	await districts.build(self, loading)
+	if loading: await loading.step(0.37)
 	routes=load("res://scripts/relay_atrium.gd").new()
 	add_child(routes)
-	routes.build(self)
+	await routes.build(self, loading)
+	if loading: await loading.step(0.40)
 	blocks=load("res://scripts/relay_blocks.gd").new()
 	add_child(blocks)
-	blocks.build(self)
-	routes.add_galleries()
+	await blocks.build(self, loading)
+	if loading: await loading.step(0.55)
+	await routes.add_galleries(loading)
+	if loading: await loading.step(0.56)
 	_traffic()
+	if loading: await loading.step(0.57)
 	_crowds()
+	if loading: await loading.step(0.58)
 	_hollow_shuttles()
 	_portal_traffic()
 	# area fills: a soft 'sky' from the canyon ceiling, and daylight scatter under the terrace glass
@@ -219,11 +229,12 @@ const SHOP_NAMES := ["NOODLE MOON", "ORBITAL OPTICS", "KESSARI TEA", "SPIN CLINI
 const ADS := ["TIME-LAG INSURANCE · PROTECT THE ONES YOU LEAVE BEHIND", "HIGH COUNCIL · TOGETHER ACROSS TIME", "VISIT THE OUTER COLONIES*   *service suspended",
 	"RELAY TRANSIT · LINE 3 EVERY 2 MIN", "KESSARI LEAF · TASTE OF HOME", "LETTERS FORWARD · WRITE TO THE FUTURE"]
 
-func _canyon() -> void:
+func _canyon(loading = null) -> void:
 	var spots := {"bridges": [], "planters": [], "stands": [], "lamps": [], "seats": []}
 	var w := TF * deg_to_rad(STEP) + 1.2
 	var n := int(T_SPAN * 2.0 / STEP)
 	for k in n + 1:
+		if loading: await loading.step()
 		var phi := -T_SPAN + k * STEP
 		var near := absf(phi) < 14.0
 		var vnear := absf(phi) < 7.0
@@ -302,7 +313,7 @@ func _canyon() -> void:
 			if side2 > 0: board.rotate_object_local(Vector3.UP, PI)
 			host.add_child(board)
 	street = preload("res://scripts/relay_street.gd").new()
-	street.build(self, canyon, spots)
+	await street.build(self, canyon, spots, loading)
 	# anchors (station local)
 	pt["canyon_lift"] = A(0.0, TF, TZ0 + 6.0)
 	pt["canyon_arrive"] = A(0.0, TF - 0.1, TZ0 + 10.0)

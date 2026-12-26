@@ -67,11 +67,13 @@ func flush(parent: Node3D, district: String) -> Node3D:
 	frame = Transform3D.IDENTITY
 	return node
 
-func assemble(st: Station):
+func assemble(st: Station, loading = null):
 	_airlock(st)
+	if loading: await loading.step()
 	_hall(st)
+	if loading: await loading.step()
 	_concourse(st)
-	_city(st)
+	await _city(st, loading)
 
 func _airlock(st: Station):
 	# Inside the Bay 3 tunnel. The mouth itself, the shells and the relay are relay_exterior.gd.
@@ -254,7 +256,7 @@ func _concourse(st: Station):
 		var logo := Kit.label(inside,"LAST LIGHT",frame*Vector3(-3.28,4.95,z),120,Color(1,.63,.35),1.8,Vector3(0,90,0))
 		logo.pixel_size = .0065
 	flush(inside,"Promenade")
-func _city(st: Station):
+func _city(st: Station, loading = null):
 	# Attach the station furniture to the rotating gravity frame, not world up.
 	var city := st.city as RingCity
 	supports = StaticBody3D.new()
@@ -267,12 +269,17 @@ func _city(st: Station):
 			for k in 5: block(Vector3(-39.9+k*19.95-9.2,3.42,s*60.3),Vector3(.36,6.84,.36))
 	frame = Transform3D.IDENTITY
 	var market := Market.new()
+	if loading: await loading.step(0.60)
 	market.build(self,city.canyon)
+	if loading: await loading.step(0.61)
 	District.new().build(self,city.canyon,st.detail)
+	if loading: await loading.step(0.62)
 	city.transit = Transit.new()
 	city.transit.build(self,city.canyon)
+	if loading: await loading.step(0.63)
 	market.terrace_doors(self,city.terrace)
-	Garden.new().build(self,city.terrace,st.detail)
+	await Garden.new().build(self,city.terrace,st.detail,loading)
+	if loading: await loading.step(0.64)
 	# Four hanging gardens a side run along the high wall in one sweep each, with their light under the lip.
 	var ledge := Mats.solid(Color(.40,.35,.29),.85,.0)
 	const Shell := preload("res://scripts/relay_exterior.gd")

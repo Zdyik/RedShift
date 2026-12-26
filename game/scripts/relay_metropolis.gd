@@ -175,8 +175,9 @@ func _roof(kind:int):
 			for i in 11:_part(INK,Vector3(j*3.8,h+.22+i*.24,1.61),Vector3(5.55,.128,.17))
 	roofs[kind]=[f.mesh(),shapes]
 
-func build(b):
+func build(b, loading = null):
 	for deck in 7:
+		if loading: await loading.step()
 		var host:Node3D=b.city.districts.hosts[deck]
 		var walls:={}
 		var skyline:={}
@@ -186,6 +187,7 @@ func build(b):
 		var corners:=[]
 		var rings:={}
 		for d in b.plots:
+			if loading and d.id % 128 == 0: await loading.step()
 			if d.deck!=deck or d.style<0:continue
 			var t:Transform3D=d.frame
 			var h:float=d.n*3.8
@@ -234,12 +236,15 @@ func build(b):
 		if not ladders.is_empty():Town.stack(host,"Galleries","gallery",ladders,170.,92.)
 		if not corners.is_empty():Town.stack(host,"Corners","corner",corners,900.,300.,true)
 		for plan in rings:
+			if loading: await loading.step()
 			if not rings[plan][0].is_empty():Town.stack(host,"Collar","collar_"+plan,rings[plan][0],700.,300.,true)
 			if not rings[plan][1].is_empty():Town.stack(host,"Cap","cap_"+plan,rings[plan][1],900.,300.,true)
 		var wall_mat:=Mats.sm("relay_rainscreen")
 		for dims in walls:
+			if loading: await loading.step()
 			F.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
 		for k in skyline:
+			if loading: await loading.step()
 			Town.stack(host,"Crown%d"%k,"crown%d"%k,skyline[k],640.,242.,true)
 			if not retail[k].is_empty():Town.stack(host,"Shops%d"%k,"shop%d"%k,retail[k],170.,113.,true)
 	f=null

@@ -68,7 +68,8 @@ const CH_Z0 := 262.0         # first gate (nearest the bay)
 var corr_entry := Vector3(18.0, -140.0, 1700.0)  # start of the inbound approach lane
 var lanes: Array = []        # moving traffic: [node, axis_origin, length, speed, phase]
 
-func build() -> void:
+func build(loading = null) -> void:
+	if loading: await loading.step(0.13, "ASSEMBLING DOCKING BAY")
 	var rng := RandomNumberGenerator.new(); rng.seed = 11
 	# metallic station plating: large plates with tone variation, no window grid
 	var MET := Mats.sm("hull", {"base_col": Color(0.56, 0.56, 0.57), "alt_col": Color(0.51, 0.51, 0.52), "accent_col": Color(0.85, 0.45, 0.12), "accent": 0.0, "scale": 0.09, "grime": 0.45, "wear": 0.35, "metal": 0.78, "rough": 0.40, "macro_var": 0.12, "lights": 0.012, "light_col": Color(1.0, 0.85, 0.6), "emit_e": 6.0, "world_space": true, "groove": 2.0})
@@ -77,20 +78,31 @@ func build() -> void:
 	var LIT := Mats.std(Color(0.2, 0.18, 0.15), 0.3, 0.0, Color(1.0, 0.86, 0.62), 5.0)
 	var H := MET; var D := DK
 	_mega()
-	_dock(H, D, rng)
+	if loading: await loading.step(0.15)
+	await _dock(H, D, rng, loading)
+	if loading: await loading.step(0.20)
 	_dock_plug(H, D)
-	city = RingCity.new(); city.name = "City"; add_child(city); city.build(self)
-	Architecture.new().assemble(self)
+	if loading: await loading.step(0.21, "ASSEMBLING CITY DECKS")
+	city = RingCity.new(); city.name = "City"; add_child(city)
+	await city.build(self, loading)
+	if loading: await loading.step(0.59, "ASSEMBLING RELAY")
+	await Architecture.new().assemble(self, loading)
+	if loading: await loading.step(0.65)
 	outside = Exterior.new()
-	exterior.append(outside.build(self))
+	exterior.append(await outside.build(self, loading))
+	if loading: await loading.step(0.68)
 	exterior.append(Works.new().build(self, outside, detail))
+	if loading: await loading.step(0.72)
 	exterior.append(Fleet.new().build(self, detail))
+	if loading: await loading.step(0.75)
 	for l in find_children("*", "Light3D", true, false):
 		if (l as Light3D).shadow_enabled or l is SpotLight3D: l.add_to_group("gi_source")
 		(l as Light3D).light_cull_mask = 0xFFFFF & ~4          # never into the ship interior (layer 3)
 	_dressing(H, D, LIT, rng)
-	_weld(hangar, guide_floor)
-	_weld(get_node("Approach"), guide_floor)
+	if loading: await loading.step(0.78)
+	await _weld(hangar, guide_floor, 90.0, loading)
+	await _weld(get_node("Approach"), guide_floor, 90.0, loading)
+	if loading: await loading.step(0.80)
 	preload("res://scripts/relay_outfit.gd").new().build(self)
 
 func _mega() -> void:
@@ -148,7 +160,7 @@ func _trim_ring(mg: Node3D, skip: Material) -> void:
 ## Weld the loose static boxes under a node into one mesh per material and per stretch of the bay. They were
 ## one draw each, several times over once shadows and reflections are counted. Anything somebody holds on to
 ## (named, grouped, tagged, with children, or listed in 'keep') is left alone.
-func _weld(parent: Node3D, keep: Array, stretch := 90.0) -> int:
+func _weld(parent: Node3D, keep: Array, stretch := 90.0, loading = null) -> int:
 	var sets := {}
 	for c in parent.get_children():
 		if c.get_class() != "MeshInstance3D" or c.get_script() or c.get_child_count() > 0 or keep.has(c): continue
@@ -162,6 +174,7 @@ func _weld(parent: Node3D, keep: Array, stretch := 90.0) -> int:
 		sets[key].append(mi)
 	var gone := 0
 	for key in sets:
+		if loading: await loading.step()
 		var list: Array = sets[key]
 		if list.size() < 2: continue
 		var one := MeshInstance3D.new()
@@ -303,6 +316,7 @@ func _physics_process(delta:float) -> void:
 	if service:service.move_carts(delta)
 
 var _placed := Transform3D(Basis(), Vector3.INF)
+var on_street := false
 func tick(delta: float) -> void:
 	tt += delta
 	if global_transform != _placed: _placed = global_transform; Structure.settle(self)
@@ -329,10 +343,14 @@ func tick(delta: float) -> void:
 		var eye := to_local(cam.global_position)
 		# Both street decks are enclosed behind the front and back bulkheads.
 		city.visible = eye.z > RING_CZ - 970.0 and eye.z < maxf(RingCity.TZ1, RingCity.LZ1) + 40.
-		interiors.visible = eye.z < PORTAL_Z + 160.0
-		hangar.visible = eye.z < PORTAL_Z + 470.0
+		var zone := (city as RingCity).zone_of(eye)
+		# The street decks have solid floors. Leave both sides loaded at
+		# the lift, transfer galleries and observation windows.
+		on_street = zone == "canyon" or zone == "terrace"
+		interiors.visible = not on_street and eye.z < PORTAL_Z + 160.0
+		hangar.visible = not on_street and eye.z < PORTAL_Z + 470.0
 		# The rim cannot be seen from any sealed deck: the hall, the concourse and gallery, or the trade canyon.
-		var sealed := (city as RingCity).zone_of(eye) in ["canyon","transfer","west"] or (city as RingCity).residential_deck(eye)>=3 or (absf(eye.x) < HALL_X and eye.y > HALL_Y0 - 2.0 and eye.y < HALL_Y1 and eye.z > 100.0 and eye.z < HALL_Z1)
+		var sealed := zone != "" or (absf(eye.x) < HALL_X and eye.y > HALL_Y0 - 2.0 and eye.y < HALL_Y1 and eye.z > 100.0 and eye.z < HALL_Z1)
 		for part in exterior: part.visible = not sealed
 		(city as RingCity).tick(delta, eye, sealed)
 	if cam and sun_lights.size() > 0:
@@ -497,7 +515,7 @@ var sun_lights: Array = []
 var sun_scanned := false
 var sun_e: Array = []
 
-func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
+func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null) -> void:
 	var dk := Node3D.new(); dk.name = "Dock3"; add_child(dk)
 	hangar = dk
 	var FLOOR := Mats.sm("relay_deck", {"origin": Vector3(0, HALL_Y0 - WALL_T * 0.5, (HALL_Z0 + HALL_Z1) * 0.5), "rough": 0.42, "grime": 0.55, "groove": 1.6})
@@ -547,8 +565,11 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 			Dressing.fittings(dk, Vector3(s * (HALL_X - 5.36), HALL_Y0 + 17.5, z), Vector3(s * (HALL_X - 5.36), HALL_Y1 - 8.0, z), Vector3(0.12, 2.4, 0.22), 9.6, TUBE)
 		Kit.box(dk, Vector3(W, 7.0, 3.5), D, Vector3(0, HALL_Y1 - 3.5, z), Vector3.ZERO, 0.2)
 		col_x.append(z)
-	Dressing.walls(dk, HALL_X, HALL_Y0, HALL_Z0, nb, L / nb)
+	if loading: await loading.step()
+	await Dressing.walls(dk, HALL_X, HALL_Y0, HALL_Z0, nb, L / nb, loading)
+	if loading: await loading.step(0.155)
 	Structure.new().build(dk, HALL_X, HALL_Y0, HALL_Y1, HALL_Z0, HALL_Z1, nb)
+	if loading: await loading.step(0.16)
 	var panels: Array = []
 	for i in nb:
 		var zc := HALL_Z0 + (i + 0.5) * L / nb
@@ -611,6 +632,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	var pad_list := [[Vector3(-88.0, -204.8, 530.0), "1"], [Vector3(-88.0, -204.8, 410.0), "2"], [PAD3, "3"],
 			[Vector3(88.0, -204.8, 530.0), "4"], [Vector3(-88.0, -204.8, 290.0), "5"], [Vector3(88.0, -204.8, 290.0), "6"]]
 	for pd in pad_list:
+		if loading: await loading.step()
 		_pad(dk, pd[0], str(pd[1]), pd[1] == "3", YEL, rng)
 	# guide chevrons on the floor from the tunnel mouth to pad 3 (blink in sequence while a ship is called in)
 	for k in 9:
@@ -620,6 +642,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	# parked ships, crews, ground equipment
 	var keel:=ConvexPolygonShape3D.new()
 	for pi in [0, 1, 4]:
+		if loading: await loading.step()
 		var pc: Vector3 = pad_list[pi][0]
 		var cs := Kit.courier(7 + pi * 5)
 		cs.scale = Vector3.ONE * 2.2
@@ -647,7 +670,9 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 			Dressing.container(crate,k*5+j)
 			if j<2:
 				preload("res://scripts/cargo_list.gd").locker(crate,Vector3(0,.91,1.21),Basis.IDENTITY,k+j)
+	if loading: await loading.step()
 	Dressing.berth(dk, PAD3, HALL_Y0)
+	if loading: await loading.step(0.17)
 	# Keep the sightline from the gallery to pad 3 clear. Haze builds at the tunnel mouth.
 	var fv := FogVolume.new(); fv.size = Vector3(W, Hh, L); fv.position = Vector3(0, hy, hz)
 	var fm := FogMaterial.new(); fm.density = 0.0013; fm.albedo = Color(0.80, 0.84, 0.88); fm.edge_fade = 0.2
@@ -661,10 +686,12 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	# The approach stays visible at ranges where the enclosed hall is culled.
 	dk = Node3D.new(); dk.name = "Approach"; add_child(dk)
 	_tunnel(dk, H, D, LINER, CYAN, AMB)
+	if loading: await loading.step(0.18)
 	service = Service.new()
-	service.build(self, hangar, dk, detail)
+	await service.build(self, hangar, dk, detail, loading)
+	if loading: await loading.step(0.19)
 	interiors = RelayInteriors.new(); interiors.name = "Interiors"; add_child(interiors)
-	interiors.build(self, H, D, LINER, rng)
+	await interiors.build(self, H, D, LINER, rng, loading)
 	_portal(dk, H, D, AMB)
 	pass  # the hall now sits inside the ring: no exterior shell needed
 	# guide rings on the approach: holographic hoops that pulse in sequence toward the portal
