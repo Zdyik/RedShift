@@ -3,8 +3,11 @@ extends Node3D
 ## prototypes are batched by kind and level of detail in 64 m squares.
 const Atlas = preload("atlas.gd")
 const Ground = preload("terrain.gd")
+const Geology = preload("geology.gd")
+const TaskLighting = preload("res://scripts/task_lighting.gd")
 const Bridge = preload("bridge.gd")
 const SIZE := 64
+const LAMP_LEVELS := [0.,.78,1.,.09]
 const FOREST := 830.0
 const SIGHT := 1510.0
 const FLORA := ["pine", "maple", "blossom", "willow", "bamboo", "rock", "grass", "reeds", "shrub"]
@@ -21,6 +24,7 @@ var ferry := preload("sampan.gd").new()
 var garden := preload("flora.gd").new()
 var wilds := preload("wilds.gd").new()
 var rice := preload("rice.gd").new()
+var geology: Geology
 var settlements := preload("settlements.gd").new()
 var atlas: Atlas
 var ground: Ground
@@ -38,8 +42,13 @@ var script_face := SystemFont.new()
 var lamps_on := false
 var lamplight := 0.
 var board := BoxMesh.new()
+const TRADES := [
+	["听松茶社","拂云斋","绣春坊","金桂酒家","翰墨居","云锦庄","杏林堂","长乐糕坊"],
+	["云帆客栈","沧浪亭","澄泥窑","白鹭茶坊","青瓷行","清溪酒肆","漱玉斋","汀兰轩"],
+	["松风驿","踏雪鞍坊","塞上春","雁来客栈","朔风酒肆","铸锋堂","北辰铺","松雪堂"]]
 
 func _ready() -> void:
+	if atlas.photo: geology = Geology.new()
 	script_face.font_names = PackedStringArray(["KaiTi","STKaiti","Noto Serif CJK SC","SimSun"])
 	board.size = Vector3(3.57,1.17,.068)
 	var paint := StandardMaterial3D.new()
@@ -154,7 +163,7 @@ func _lod(d: float) -> int:
 
 func set_period(index: int) -> void:
 	if atlas.photo:
-		lamplight = [0.,.78,1.,.09][index]
+		lamplight = LAMP_LEVELS[index]
 		ferry.material.set_shader_parameter("lamplight",lamplight)
 		for bridge in bridges.values(): bridge.mat.set_shader_parameter("lamplight",lamplight)
 	lamps_on = index in [1,2]
@@ -163,12 +172,41 @@ func set_period(index: int) -> void:
 	for node in active.values():
 		if node.has_meta("lamps"): node.get_meta("lamps").visible = lamps_on
 
-func add_lamp(node: Node3D, t: Transform3D) -> void:
+func _lamps(node: Node3D) -> Node3D:
 	if not node.has_meta("lamps"):
 		var lamps := Node3D.new()
 		lamps.visible = lamps_on
 		node.add_child(lamps)
 		node.set_meta("lamps",lamps)
+	return node.get_meta("lamps")
+
+func shop_light(node: Node3D, kind: String, t: Transform3D) -> void:
+	if not atlas.photo: return
+	var lamps := _lamps(node)
+	if kind=="s_stall":
+		TaskLighting.mount(lamps,null,t*Vector3(1.27,1.83,.92),t*Vector3(-.23,1.,.18),
+				Color("ffb368"),2.95,4.1,62.,.082,Color.BLACK,1.68)
+	else:
+		var sign := Label3D.new()
+		var index := hash(Vector2i(roundi(t.origin.x*11.),roundi(t.origin.z*11.)))
+		var style: int = atlas.sites[atlas.cell(Vector2(node.position.x+t.origin.x,node.position.z+t.origin.z)+offset)].style
+		sign.text = TRADES[style][posmod(index,8)]
+		sign.font = script_face
+		sign.font_size = 86
+		sign.pixel_size = .0047
+		sign.modulate = Color("e3c287")
+		sign.shaded = true
+		sign.outline_size = 2
+		sign.outline_modulate = Color("372314")
+		sign.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+		sign.visibility_range_end = 58.
+		sign.transform = t.translated_local(Vector3(0,3.39,4.49))
+		node.add_child(sign)
+		TaskLighting.mount(lamps,null,t*Vector3(-1.4,3.28,4.83),t*Vector3(.62,.5,5.34),
+				Color("ffbd74"),5.15,6.3,68.,.125,Color.BLACK,2.4)
+
+func add_lamp(node: Node3D, t: Transform3D) -> void:
+	var lamps := _lamps(node)
 	var light := OmniLight3D.new()
 	light.light_color = Color("ff9044")
 	light.light_energy = 3.9
@@ -178,7 +216,16 @@ func add_lamp(node: Node3D, t: Transform3D) -> void:
 	light.distance_fade_begin = 49.
 	light.distance_fade_length = 18.
 	light.position = t*Vector3(0,2.81,.94)
-	node.get_meta("lamps").add_child(light)
+	if atlas.photo:
+		var seed_value := sin(t.origin.x*11.63+t.origin.z*3.04)
+		light.light_energy = 2.77+seed_value*.52
+		light.omni_range = 9.8+seed_value
+		light.light_color = Color("ff9851").lerp(Color("ffcb82"),.41+.28*seed_value)
+		light.light_specular = .6
+		light.light_volumetric_fog_energy = .28
+		TaskLighting.mount(lamps,null,t*Vector3(0,2.55,1.12),t*Vector3(.12,.12,2.27),
+				light.light_color,3.15,5.81,66.,.145,Color.BLACK,2.44)
+	lamps.add_child(light)
 
 func advance() -> void:
 	var key: Vector2i = pending.pop_back()
@@ -194,6 +241,7 @@ func advance() -> void:
 		for part in pages[key]:
 			var kind: String = part[0]
 			if lod == 0 and kind == "s_lamp": add_lamp(node,part[2])
+			if lod == 0 and kind in ["shop","s_stall"]: shop_light(node,kind,part[2])
 			if kind == "gate" and lod < 2:
 				var gate_pos: Vector3 = part[2].origin + Vector3(start.x,0,start.y)
 				var local := Vector2(gate_pos.x, gate_pos.z) - Vector2(Atlas.CITIES[part[1]]) * Atlas.GRID
@@ -202,6 +250,7 @@ func advance() -> void:
 			if lod >= 3 and kind in FLORA: continue
 			_append(batches, body, kind, part[1], part[2])
 	if lod < 3: _scatter(key, start, lod, batches, body)
+	if geology and lod == 0: geology.dress(key,start,node,atlas,ground,batches)
 	if lod <= 1: wilds.populate(key,start,lod,node,atlas,ground)
 	if lod == 0: rice.populate(key,start,lod,node,atlas,ground)
 	if body:
@@ -213,7 +262,10 @@ func advance() -> void:
 		var style: int = data[1]
 		var transforms: Array = data[2]
 		var mesh: Mesh
-		if kind in FLORA:
+		var scan := kind=="rock" and lod<2 and atlas.photo
+		if scan:
+			mesh = geology.meshes[geology.ROCK]
+		elif kind in FLORA:
 			mesh = garden.mesh(kind, style, mini(2, lod))
 		elif kind == "sampan":
 			mesh = ferry.mesh()
@@ -226,9 +278,14 @@ func advance() -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh
 		mm.instance_count = transforms.size()
-		for i in transforms.size(): mm.set_instance_transform(i, transforms[i])
+		for i in transforms.size():
+			var pose: Transform3D = transforms[i]
+			if scan:
+				pose = pose.scaled_local(Vector3(1.42,2.24,1.03)).translated_local(Vector3(.11,-.027,0.))
+			mm.set_instance_transform(i, pose)
 		var draw := MultiMeshInstance3D.new()
 		draw.multimesh = mm
+		if scan: draw.lod_bias = .34
 		if lod >= 2 or kind in ["grass","reeds"]: draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(draw)
 	if active.has(key): active[key].queue_free()
@@ -272,6 +329,7 @@ func _append(batches: Dictionary, body: StaticBody3D, kind: String, style: int, 
 				for side in [-1,1]:
 					for i in 8: _box(body,t,Vector3(.52,6,.52),Vector3((i-3.5)*22./7.,0,side*8.66))
 		"gate":
+			architecture.fit_gate(body,t,style)
 			for i in [-1,1]: _box(body,t,Vector3(7,10,10),Vector3(8.5 * i,0,0))
 			_box(body,t,Vector3(10,4,10),Vector3(0,6,0))
 			_box(body,t,Vector3(23,9,10),Vector3(0,10,0))

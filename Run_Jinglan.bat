@@ -22,9 +22,9 @@ if not exist "%~dp0game\.godot\imported\anchor.svg-*.ctex" goto import
 if not exist "%~dp0game\.godot\imported\wind.svg-*.ctex" goto import
 if not exist "%~dp0game\.godot\imported\compass.svg-*.ctex" goto import
 if not exist "%~dp0game\.godot\imported\feather.svg-*.ctex" goto import
-if /i "%~2"=="photo" (
-  for %%F in ("%~dp0game\worlds\jing\materials\*_2k.hdr" "%~dp0game\worlds\jing\materials\*_2k.jpg") do if not exist "%~dp0game\.godot\imported\%%~nxF-*.ctex" goto import
-)
+rem Both cameras use the same assets. Refresh older installations as well.
+for /r "%~dp0game\worlds\jing\materials" %%F in (*.hdr *.jpg) do if not exist "%~dp0game\.godot\imported\%%~nxF-*.ctex" goto import
+for %%F in ("%~dp0game\worlds\jing\materials\scans\*.gltf") do if not exist "%~dp0game\.godot\imported\%%~nxF-*.scn" goto import
 if exist "%~dp0game\.godot\imported\concrete_diff_1k.jpg-*.ctex" goto play
 :import
 "%GODOT%" --headless --path "%~dp0game" --import

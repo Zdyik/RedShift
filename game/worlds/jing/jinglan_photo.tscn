@@ -3,4 +3,4 @@
 [ext_resource type="PackedScene" path="res://worlds/jing/jinglan.tscn" id="1"]
 
 [node name="JinglanPhoto" instance=ExtResource("1")]
-photo = true
+first_person_start = true

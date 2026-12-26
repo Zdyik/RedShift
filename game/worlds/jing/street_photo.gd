@@ -12,3 +12,6 @@ static func configure(material: ShaderMaterial, harbour: bool) -> void:
 			material.set_shader_parameter(entry[0]+"_"+channel,load(entry[1] % channel))
 	material.set_shader_parameter("earth",load("res://assets/surfaces/sparse_grass_diff_1k.jpg"))
 	material.set_shader_parameter("grit",load("res://worlds/jing/materials/mossy_rock_diff_1k.jpg"))
+	if not harbour:
+		for channel in ["diff","nor_gl","arm"]:
+			material.set_shader_parameter("path_"+channel,load("res://worlds/jing/materials/scans/stone_pathway_%s_2k.jpg" % channel))

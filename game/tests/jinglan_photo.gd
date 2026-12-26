@@ -17,7 +17,27 @@ const SHOTS := [
 	["hills",3,Vector3(-310,154,334),Vector3(0,0,-60),63.,0],
 	["rice",4,Vector3(259,93,265),Vector3(46,0,58),58.,0],
 ]
-const SITES = [Atlas.CITIES[0],Atlas.CITIES[1],Atlas.CITIES[2],Vector2i(-11,-5),Atlas.PADDY]
+const SITES = [Atlas.CITIES[0],Atlas.CITIES[1],Atlas.CITIES[2],Vector2i(-11,-5),Atlas.PADDY,Atlas.TREE_SITE]
+const DETAILS := [
+	["porcelain",1,Vector3(109.6,1.53,612.2),Vector3(110.2,1.17,610.36),45.,0],
+	["teahouse",1,Vector3(76.8,1.57,612.94),Vector3(77.26,1.15,611.3),42.,0],
+	["fish",1,Vector3(95.49,1.63,613.84),Vector3(94.3,1.17,612.25),44.,0],
+	["tea_late",1,Vector3(76.8,1.57,612.94),Vector3(77.26,1.15,611.3),42.,2],
+	["mooring",1,Vector3(101.1,-1.77,646.84),Vector3(106.4,-3.,643.51),54.,0],
+	["tiled_eave",0,Vector3(12.8,10.78,477.4),Vector3(7,10.1,473.76),46.,0],
+	["shop",0,Vector3(-12.96,1.48,389.13),Vector3(-16.72,2.13,390),58.,0],
+	["storefront",0,Vector3(-10.34,1.39,407.05),Vector3(-12.32,1.28,404.38),52.,2],
+	["wish",5,Vector3(-141,2.3,151),Vector3(-134,5.9,138),66.,0],
+	["bordergate",2,Vector3(0,2,508),Vector3(0,10,468),55.,0],
+	["canopy",0,Vector3(8.74,1.24,526),Vector3(15,2.8,540),52.,0],
+	["watergate",1,Vector3(0,2,508),Vector3(0,10,468),55.,1],
+	["boulder",0,Vector3(9.64,1.08,837.14),Vector3(11.38,.61,834.36),53.,0],
+	["stump",0,Vector3(4.23,1.04,883.72),Vector3(3.54,.18,882.12),46.,0],
+	["track",0,Vector3(0,1.22,820),Vector3(4.95,.9,850),62.,0],
+	["roots",0,Vector3(43.75,1.62,918.03),Vector3(44.12,.69,916.26),50.,0],
+	["boat",1,Vector3(102.76,-1.78,642.),Vector3(106.94,-3.49,640.2),49.,0],
+	["steps",0,Vector3(122,1.12,174),Vector3(118,1.4,164),57.,0],
+]
 var world
 var camera := Camera3D.new()
 var faults := 0
@@ -41,6 +61,7 @@ func run() -> void:
 		else:
 			world = preload("res://worlds/jing/jinglan.tscn").instantiate()
 		world.headless = true
+		world.photo = mode=="photo"
 		world.light_test = mode=="light"
 		root.add_child(world)
 		world.set_physics_process(false)
@@ -49,7 +70,7 @@ func run() -> void:
 		world.overlay.hide()
 		world.set_process(false)
 		camera.current = true
-		for request in SHOTS:
+		for request in (DETAILS if "details" in args else SHOTS):
 			if "quick" in args and not request[0] in ["quay","street","gate","tower","hills"]: continue
 			await shoot(mode,request)
 		world.queue_free()

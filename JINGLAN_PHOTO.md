@@ -1,21 +1,76 @@
-# 镜岚 · 实拍感诊断
+# 镜岚 · 环境与实机记录
 
-[拖动比较 12 个机位](镜岚写实对照.html)　[运行写实试验版](Run_Jinglan_Photo.bat)　[运行原版](Run_Jinglan.bat)
+[同机位比较与近景原图](镜岚写实对照.html)　[第三人称入口](Run_Jinglan.bat)　[第一人称入口](Run_Jinglan_Photo.bat)　[操作与通行](JINGLAN.md)
 
-最影响实拍感的因素随距离变化。走到屋檐下先看到窗纸发亮、梁柱漆色均匀，沿河走能看到原先水面和木桩缺少倒影联系，飞高后最明显的是整排同形屋顶、规则的山峰和重复的悬岛轮廓。建议把第一段需要达到实拍质量的路线定在青窑埠，包含临水木栈道、桥洞、商铺和树木，方便在同一段步行路线检验多种材料。
+两个入口和星际抵达共用当前写实环境。步行时按 V 切换视角，按 N 轮换日间、黄昏、夜间与晨雾。按 7 只在大地图上标记青窑埠。可以沿路前往，也可按 R 御剑，沿途保持同一个场景。
 
-## 看三组实机图
+| 上轮绛京 | 本轮绛京 |
+| --- | --- |
+| ![上轮绛京长街](qa/evidence/jing_photo/street_first.png) | ![本轮绛京长街](qa/evidence/jing_photo/street_photo.png) |
+
+| 青窑埠日间 | 同机位夜间 |
+| --- | --- |
+| ![日间茶具](qa/evidence/jing_photo/teahouse_photo.png) | ![灯下茶具](qa/evidence/jing_photo/tea_late_photo.png) |
+
+## 近看和远看分别改了什么
+
+- 绛京用重檐拱门，澄江府用带马头墙的水关，雁回关用军镇方关。城门碰撞跟随门洞。近景增加椽头、瓦口、脊饰、斗拱、梁端榫头、铜环、门钉、门槛、分块踏步和磨损的石基。构件合入建筑原型，复用多档网格。
+- 水市摊位增加高肩、梨形和圆腹三种瓶型，釉面带开片和青花缠枝纹。茶具补了弧形壶嘴、壶盖与壶把，摊上能看到叠盏、茶烟、糕点、鱼案和竹编器具。木船与泊位补充篷骨、绳圈和系缆细节。行驶中的船灯和码头一起切换时辰。
+- 复用了空间站的局部灯光调度。白天和晨雾最多启用两盏近处投影灯，黄昏和夜间最多四盏，远景保持灯纸和窗纸的明暗变化。白天主光仰角降至 35°，实拍天空中的太阳方向一起调整。街道、近水和高空之间平滑过渡曝光、环境遮蔽、雾浓度和色彩，保留 AgX 高光映射。
+- 地貌使用有方向的山脊、冲沟与坡脚沉积形态，近处按坡度和道路距离分布岩石与碎片。石路、墙基、林下泥土与裸地采用表面贴图。盘根、树桩与岩块使用扫描网格。详见[素材清单](game/worlds/jing/materials/SOURCES.md)。
+- 林冠增加细枝、松针和阔叶，林下增加蕨类、落叶、苔色。道路有湿泥、车辙和浅积水，商铺和摊位有位置、挑檐与招牌变化。
+
+仍能看出重复的屋顶、门面和规整的梯田。石阶、古树主体与古建由程序建模，保留了规则轮廓。远山使用高度场，冲沟和沉积由形状与材质近似，未运行水文侵蚀模拟。贴近枝梢仍可能看见叶片的面片边缘。水面反射受屏幕内可见信息限制。人物和飞禽沿用简化模型。
+
+## 验证与开销
+
+Godot 4.8 Forward+，Vulkan，NVIDIA GeForce RTX 5070 Ti Laptop GPU，1600 × 900。每个固定机位预热 17 帧，取后续 31 帧的主视口 GPU 时间中位数，单位为毫秒。上轮 12 个机位的中位数约 4.53，本轮两次分别为 4.58 和 4.11。第二次采集在青窑埠瓷器和鱼案微调之后。首测中问剑崖比上轮增加 1.48 毫秒，复测时增加 0.36 毫秒。山谷远眺两次都超过 6 毫秒。采样时系统负载不同，无法把两次测量的差值归因于小物件的改动。数据未覆盖 CPU、移动中的区块生成、首次着色器编译和显示等待，不能换算成探索时帧率。
+
+| 机位 | 最初版本 | 上轮写实版 | 本轮首测 | 最终复测 |
+| --- | ---: | ---: | ---: | ---: |
+| 青窑埠 | 3.44 | 4.55 | 4.65 | 4.50 |
+| 水市栈道 | 3.49 | 4.50 | 4.63 | 4.53 |
+| 五孔桥 | 2.52 | 3.70 | 3.94 | 3.89 |
+| 绛京南门 | 3.09 | 4.47 | 4.52 | 3.71 |
+| 绛京长街 | 3.22 | 4.76 | 4.85 | 4.05 |
+| 太虚宫 | 2.86 | 4.28 | 4.47 | 3.60 |
+| 绛京晚照 | 3.39 | 4.72 | 4.22 | 4.16 |
+| 夜间灯市 | 3.29 | 4.81 | 4.29 | 4.24 |
+| 晨雾悬山 | 3.04 | 4.70 | 3.97 | 3.90 |
+| 问剑崖 | 4.45 | 3.59 | 5.07 | 3.95 |
+| 山谷远眺 | 4.54 | 5.32 | 6.27 | 6.25 |
+| 金穗梯田 | 2.94 | 4.16 | 4.74 | 4.66 |
+
+普通入口、第一人称入口和旧画面回归测试均通过。测试覆盖城门、台阶、桥梁、地图标记、骑马、登船、船灯、御剑和原点移动。961 个地点均可从绛京沿路网抵达。实际输入抽测了绛京至浮鹤院的 1,589 米步行路线以及到落梅庄的 1,781 米、到澄江府的 22,897 米御剑路线。跨城途中移动原点 39 次，保持角色和场景连续。另测通三颗星球间的六个方向。未逐条穿行全部道路。
+
+### 复现
+
+以下命令从工程根目录运行。对照页使用本机 `qa/evidence/jing_photo` 下的 48 张比较图和 18 张近景图。该目录由 Git 忽略。先前的 `*_first.png` 为本次改动前单独保留的历史实机图，当前脚本不会生成或覆盖这些图。缺少上轮存档时页面默认尝试最初版本。历史 `*_base.png` 和 `*_light.png` 也保留在本机，当前代码中的 `base` 和 `light` 开关仅用于回归，共享代码变化会影响复拍。
+
+```sh
+godot --headless --path game --import
+godot --path game --audio-driver Dummy --windowed --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo
+godot --path game --audio-driver Dummy --windowed --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo details
+godot --path game --audio-driver Dummy --windowed --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo timing
+godot --headless --path game --fixed-fps 60 -s res://tests/jinglan.gd
+godot --headless --path game --fixed-fps 60 -s res://tests/jinglan.gd -- photo
+godot --headless --path game --fixed-fps 60 -s res://tests/jinglan.gd -- base
+```
+
+## 上轮存档 · 早期材质与光照诊断
+
+下方记录保留上轮参数、观察和当时的待办，用于追溯初版画面的成因。上轮的“写实试验”对应对照页的“上轮写实版”。
 
 三组均为 Godot 4.8 Forward+ 在 1600 × 900 下的直接渲染。每个机位固定位置、镜头视角、时辰和地形加载中心。人物和飞禽保留，动态物体与水纹存在时序差异。独立机位有些位于空中，游戏里不必走到相同位置。
 
 | 原版 | 只改光照 | 完整写实试验 |
 | --- | --- | --- |
-| ![原版](qa/evidence/jing_photo/quay_base.png) | ![光照](qa/evidence/jing_photo/quay_light.png) | ![写实](qa/evidence/jing_photo/quay_photo.png) |
-| ![原版](qa/evidence/jing_photo/street_base.png) | ![光照](qa/evidence/jing_photo/street_light.png) | ![写实](qa/evidence/jing_photo/street_photo.png) |
+| ![原版](qa/evidence/jing_photo/quay_base.png) | ![光照](qa/evidence/jing_photo/quay_light.png) | ![写实](qa/evidence/jing_photo/quay_first.png) |
+| ![原版](qa/evidence/jing_photo/street_base.png) | ![光照](qa/evidence/jing_photo/street_light.png) | ![写实](qa/evidence/jing_photo/street_first.png) |
 
 中间组同时改变天空、太阳、雾、间接光、色调映射和后期，保留原版的材质、地形与几何。右侧在此基础上调整建筑、植物、地表与水面。三组能区分光照系统和场景资产的影响，无法单独推断每个渲染参数的贡献。
 
-## 根因与改法
+### 当时的根因与改法
 
 | 观察位置 | 原版为何显得像模型 | 本轮改动 | 仍需处理 |
 | --- | --- | --- | --- |
@@ -27,7 +82,7 @@
 
 光照使用两张实拍高动态范围天空。按贴图高亮区估算，日间主光仰角约 58.7°，暮色约 10.5°。直射阴影与天空方向对齐，镜头保留淡化的行星和悬山。夜间和晨雾复用暮色云层调色。试验版用 AgX 处理高光，并增加屏幕空间间接光。曝光为艺术调校值，尚未按现场照度和真实相机测光校准。关于色调映射和屏幕空间效果的限制，可查阅 [Godot 环境与后期文档](https://docs.godotengine.org/en/stable/tutorials/3d/environment_and_post_processing.html)及[屏幕纹理读取说明](https://docs.godotengine.org/en/stable/tutorials/shaders/screen-reading_shaders.html)。外部资源见[贴图记录](game/worlds/jing/materials/SOURCES.md)。
 
-## 同机位像素检查
+### 当时的同机位像素检查
 
 统计保存的 PNG 中 HSV 饱和度超过 60% 且明度超过 35% 的像素比例，避免把很暗的色噪点当成鲜艳物体。这个阈值仅用于定位大片亮色，无法评定写实程度。
 
@@ -39,32 +94,3 @@
 | 绛京长街 | 10.98% | 10.23% | 6.43% |
 
 青窑埠在中间组已经压下大部分鲜亮颜色，水面仍然平。绛京长街只改光照时，亮色比例仅下降 0.75 个百分点。下一轮优先处理近景资产、构件比例和场景重复，继续全局降饱和会牺牲自然色差。
-
-## 性能与复现
-
-本机 NVIDIA GeForce RTX 5070 Ti Laptop GPU，Vulkan Forward+。每个固定机位等待 17 帧，再取主视口 31 帧 GPU 渲染时间的中位数。下表单位为毫秒。12 个机位的中位数从约 3.26 毫秒增至 4.53 毫秒。测量不包含完整 CPU 开销、输入、实际探索时的新区块加载和显示等待，不能直接换算整机帧率。
-
-| 机位 | 原版 | 写实试验 |
-| --- | ---: | ---: |
-| 青窑埠 | 3.44 | 4.55 |
-| 水市栈道 | 3.49 | 4.50 |
-| 五孔桥 | 2.52 | 3.70 |
-| 绛京南门 | 3.09 | 4.47 |
-| 绛京长街 | 3.22 | 4.76 |
-| 太虚宫 | 2.86 | 4.28 |
-| 绛京晚照 | 3.39 | 4.72 |
-| 夜间灯市 | 3.29 | 4.81 |
-| 晨雾悬山 | 3.04 | 4.70 |
-| 问剑崖 | 4.45 | 3.59 |
-| 山谷远眺 | 4.54 | 5.32 |
-| 金穗梯田 | 2.94 | 4.16 |
-
-两个版本的通路测试均通过。测试覆盖原地标记、城门、台阶、桥梁、骑马、登船、御剑与移动原点，另有[连续跨区测试](JINGLAN.md#场景接入与验证)验证从绛京跑到浮鹤院和御剑到澄江府。未逐栋验收所有建筑。对比页依赖本机 `qa/evidence/jing_photo` 下的 36 张截图。该目录由工程忽略规则排除，复制工程或重新检出后可用下列命令重建。
-
-```sh
-godot --headless --path game --import
-godot --path game --audio-driver Dummy --windowed --resolution 1600x900 --disable-vsync --fixed-fps 60 -s res://tests/jinglan_photo.gd -- base light photo
-godot --path game --audio-driver Dummy --windowed --resolution 1600x900 --disable-vsync --fixed-fps 60 -s res://tests/jinglan_photo.gd -- base photo timing
-godot --headless --path game --fixed-fps 60 -s res://tests/jinglan.gd
-godot --headless --path game --fixed-fps 60 -s res://tests/jinglan.gd -- photo
-```

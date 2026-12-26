@@ -12,6 +12,9 @@ uniform sampler2D plaster_r : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_r : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rubble : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rubble_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rubble_arm : repeat_enable, filter_linear_mipmap_anisotropic;
 
 // Colour contains the paint recipe in sRGB. The spare byte indexes the
 // finish and LOD, so lanterns, tile, masonry and lattice share one surface.
@@ -138,7 +141,56 @@ void fragment() {
 				rough = mix(.41,.88,texture(timber_r,map_uv).r);
 			}
 		}
-		if (finish == 0) {
+		if (finish == 17) {
+			// Coarse fieldstone beneath coursed masonry and on the back of
+			// steps. Use one scale for colour, occlusion, roughness and relief.
+			map_uv = chart*.363+vec2(seed,.41*seed);
+			vec3 blocks = texture(rubble,map_uv).rgb;
+			vec3 arm = texture(rubble_arm,map_uv).rgb;
+			base *= .18+mix(vec3(dot(blocks,vec3(.21,.72,.07))),blocks,.43)*2.74;
+			slope = (texture(rubble_n,map_uv).xy*2.-1.)*.81;
+			occlusion *= .36+.64*arm.r;
+			rough = clamp(arm.g,.51,.97);
+		} else if (finish == 18) {
+			map_uv = chart*.65+seed;
+			base *= .51+1.68*texture(stone,map_uv).g;
+			base *= .86+.22*hash12(floor((local.xz+local.y)*.35));
+			slope = (texture(plaster_n,map_uv).xy*2.-1.)*.74;
+			rough = .78+.12*texture(plaster_r,map_uv).r;
+		} else if (finish == 16) {
+			map_uv = chart*1.23+seed;
+			float patina = texture(plaster,map_uv).g;
+			base *= .56+1.32*patina;
+			metal = .69;
+			rough = .33+patina*.56;
+			slope = (texture(plaster_n,map_uv).xy*2.-1.)*.51;
+		} else if (finish == 15 || finish == 19) {
+			// Incised rosettes on the round ceramic ends and stone reliefs.
+			vec2 p = finish==15 ? UV : UV/max(span,vec2(.021));
+			float r = length(p);
+			float petal = .465+.176*cos(8.*atan(p.y,p.x+.00001));
+			float groove = min(abs(r-petal),min(abs(r-.83),abs(r-.153)));
+			float aa = min(.26,fwidth(r));
+			float print_mask = 1.-smoothstep(.018,.044+aa,groove);
+			float radius = finish==15 ? .12 : .61;
+			if (finish==19) {
+				float trim_edge = min(abs(max(abs(p.x),abs(p.y))-.92),abs(max(abs(p.x),abs(p.y))-.827));
+				print_mask = max(print_mask,1.-smoothstep(.014,.023+aa,trim_edge));
+				if (span.y>1.08) {
+					// The large pier slabs are stone reliefs, with weathering in
+					// the incised field and highlights on the raised carving.
+					map_uv = chart*.46+seed;
+					base = vec3(.147,.149,.133)*(.47+2.1*texture(stone,map_uv).g)*(.69+.29*print_mask);
+					slope = (texture(plaster_n,map_uv).xy*2.-1.)*.72;
+				} else {
+					base = mix(base*vec3(.52,.67,.73),base*.91,print_mask);
+				}
+			} else {
+				base *= .66+.49*print_mask;
+			}
+			rough = .61;
+			relief = print_mask*radius*.026;
+		} else if (finish == 0) {
 			// Convex cover tiles, concave pans, and staggered courses.
 			vec2 tile = UV * vec2(4.7,3.5);
 			float cap = pow(0.5+0.5*cos(6.28318*tile.x),3.0);
@@ -151,7 +203,9 @@ void fragment() {
 			if (photo) {
 				vec2 chart_uv = UV*.36+seed;
 				float patina = texture(plaster,chart_uv).g;
-				base *= (.62+1.29*patina)*(1.-.31*seam_y*fine);
+				float cover = smoothstep(.05,.72,cap);
+				base *= (.5+1.44*patina)*(1.-.34*seam_y*fine);
+				base *= .86+.27*cover*fine+.23*hash12(floor(tile*vec2(1.,.21)));
 				rough = .49+.24*firing+.13*patina;
 				occlusion *= 1.-(.27*seam_y+.21*(1.-cap))*fine;
 				relief = (.041*cap-.014*row-.012*seam_y)*fine;
@@ -193,12 +247,16 @@ void fragment() {
 			float rib = 1.0-0.21*pow(0.5+0.5*cos(local.y*117.0),3.0)*fine;
 			glow = (paint + vec3(.17,.033,.004))*(1.8+3.65*lamplight)*rib;
 			base *= rib;
-			if (photo) glow = (paint+vec3(.061,.004,.001))*5.1*lamplight*rib;
+			if (photo) glow = (paint+vec3(.061,.004,.001))*(1.84+1.78*max(.0,dot(NORMAL,VIEW)))*lamplight*rib;
 		} else if (finish == 14) {
 			float stamp = min(1.0,seal(UV,edge));
 			base = mix(base,vec3(0.91,0.61,0.20),stamp);
 			glow = vec3(0.13,0.071,0.022)*stamp;
-			if (photo) { base *= .67; glow *= lamplight*.26; }
+			if (photo) {
+				float tarnish = texture(plaster,UV*.61+seed).g;
+				base *= .27+.89*tarnish;
+				glow *= lamplight*.26;
+			}
 			metal = 0.48*stamp;
 			relief = 0.012*fine*stamp;
 			rough = 0.43;

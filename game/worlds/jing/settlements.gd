@@ -17,6 +17,7 @@ var _rng := RandomNumberGenerator.new()
 # Household changes must not move the following avenues or shift the roads.
 var _lot := RandomNumberGenerator.new()
 var _outer := false
+var _photo := false
 
 func mesh(kind: String, style: int, lod: int) -> Mesh:
 	return _street.mesh(kind, style, lod)
@@ -28,6 +29,7 @@ func set_period(index: int) -> void:
 	_street.set_period(index)
 
 func set_photo(enabled: bool) -> void:
+	_photo = enabled
 	_street.set_photo(enabled)
 
 func _place(kind: String, x: float, z: float, angle := 0.0, size := U) -> void:
@@ -71,6 +73,13 @@ func city(style: int, put: Callable) -> void:
 				_outer = i+j > 0
 				_lot.seed = hash(Vector3i(i+5*side, j, style))
 				if i + j == 0: facing = 0
+				# Offset the compound inside its plot. Cross streets, the
+				# ceremonial axes and the precinct stairs keep their clearances.
+				if _photo and _outer:
+					var bend := sin(i*4.72+j*2.15+side*1.94+style)
+					var shift := cos(j*1.39+side+i*1.93)
+					p += Vector3(1.52*bend,0.,1.44*shift)
+					facing += bend*.024
 				_orient(p.x, p.z, facing)
 				match zone:
 					0: _courtyards()
@@ -223,8 +232,11 @@ func _avenue(side: int) -> void:
 		_place("s_road", 0, 62.5 + 53 * i, 0, Vector3(29, 1, 53))
 	for s: int in [-1, 1]:
 		for i in 26:
-			var z := 45 + i * 15
+			var z := float(45 + i * 15)
 			var front := -s * EAST
+			var stagger := sin(i*2.48+s*3.8+side*4.+_style) if _photo else 0.
+			z += .92*stagger
+			front += .043*stagger
 			var activity := (i + side + s + 2) % 7
 			if i in [6, 15, 22]:
 				_place("pavilion", s * 21, z, front)
@@ -232,8 +244,8 @@ func _avenue(side: int) -> void:
 				_place("s_cart", s * 10.7, z + 4, _rng.randf_range(-0.27, 0.27))
 			else:
 				var shop := activity != 2
-				_place("shop" if shop else "house", s * _rng.randf_range(20.7, 22.3), z,
-						front, Vector3(1.05, _rng.randf_range(0.94, 1.18), 1.05))
+				_place("shop" if shop else "house", s * (_rng.randf_range(20.7, 22.3)+.81*stagger), z,
+						front, Vector3(1.05-.084*stagger, _rng.randf_range(0.94, 1.18)+.105*stagger, 1.05))
 				if i == 25:
 					_place("s_urn", s * 13, z + 4)
 				elif activity in [0, 1, 4, 5]:
@@ -243,9 +255,11 @@ func _avenue(side: int) -> void:
 					_place("s_cart", s * 12, z, 0.16 * s)
 				else:
 					_place("s_flag" if _style == 2 else "s_urn", s * 12, z)
-			_tree(TREE[_style], s * 14, z - 6.3, 0.84)
+			var type: String = TREE[_style]
+			if _photo and stagger<-.18: type = "pine" if _style==0 else "maple"
+			_tree(type, s * (14+.48*stagger), z - 6.3, .87+.17*stagger)
 			if i not in [2, 3, 11, 15, 24]:
-				_place("s_lamp", s * 8, z - 4, front)
+				_place("s_lamp", s * (8+.37*stagger), z - 4, front, U*(1.+.093*stagger))
 			_place("s_leaves", s * (9.1 + 1.5 * sin(z)), z - 6.3, i * .85)
 			if i % 2 == 0: _tree("shrub", s * 14, z - 4)
 		_place("s_flag", s * 8, 453, PI if s < 0 else 0.0)

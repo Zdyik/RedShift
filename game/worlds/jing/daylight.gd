@@ -1,10 +1,16 @@
 extends WorldEnvironment
 
 signal period_changed(index: int)
+const TaskLighting = preload("res://scripts/task_lighting.gd")
 var photo := false
 const NAMES := ["午后晴岚","落霞灯市","星河月夜","晨雾初开"]
 var period := 0
 var sun := DirectionalLight3D.new()
+var fixtures := TaskLighting.new()
+var last_eye := Vector3.INF
+var street := 0.
+var coast := 0.
+var altitude_mix := 0.
 
 func set_period(index: int) -> void:
 	period = index
@@ -88,43 +94,82 @@ func _ready() -> void:
 func _natural_light(index: int) -> void:
 	var e := environment
 	var sky_mat: ShaderMaterial = e.sky.sky_material
-	# Brightest pixels of the two Radiance maps are at UV (.6001,.1738)
-	# and (.6084,.4414). Their equivalent elevations are 58.7 and 10.5 degrees.
-	var altitude := deg_to_rad([58.7,10.55,33.,10.55][index])
-	var azimuth := deg_to_rad([132.,-53.,19.,49.][index])
+	# Pull the day disc down the meridian in photo_sky, preserving the
+	# horizon. The lower sidelight catches the tile rolls and eaves.
+	var altitude := deg_to_rad([35.,10.55,33.,10.55][index])
+	var azimuth := deg_to_rad([108.,-53.,19.,49.][index])
 	var from_sun := Vector3(sin(azimuth)*cos(altitude),sin(altitude),-cos(azimuth)*cos(altitude))
 	sun.look_at(-from_sun)
-	sun.light_color = Color(["fff4df","ffbc83","b6cbeb","ffdfbc"][index])
-	sun.light_energy = [2.72,2.25,.31,1.05][index]
-	sun.light_angular_distance = [.66,.9,.61,1.7][index]
-	sun.shadow_normal_bias = .49
-	sun.shadow_bias = .025
-	sun.directional_shadow_max_distance = 298.
-	sun.directional_shadow_split_1 = .061
-	sun.directional_shadow_split_2 = .18
-	sun.directional_shadow_split_3 = .43
+	sun.light_color = Color(["ffedd3","ffb475","b7cef0","ffe2bb"][index])
+	sun.light_energy = [3.24,2.59,.34,1.32][index]
+	sun.light_angular_distance = [.54,.74,.59,1.42][index]
+	sun.shadow_normal_bias = .39
+	sun.shadow_bias = .021
+	sun.directional_shadow_max_distance = 344.
+	sun.directional_shadow_split_1 = .043
+	sun.directional_shadow_split_2 = .148
+	sun.directional_shadow_split_3 = .40
 	sky_mat.set_shader_parameter("hour",index)
 	sky_mat.set_shader_parameter("sunward",from_sun)
 	sky_mat.set_shader_parameter("azimuth",azimuth)
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
-	e.tonemap_exposure = [1.12,1.10,1.68,1.04][index]
 	e.tonemap_white = 7.5
-	e.ambient_light_sky_contribution = .97
-	e.ambient_light_color = Color("aca8a2")
-	e.ambient_light_energy = [.73,.62,.52,.82][index]
-	e.fog_light_color = Color(["b9c7d2","ddab8c","405878","ccd3d3"][index])
-	e.fog_density = [.00049,.00077,.0007,.00147][index]
-	e.fog_light_energy = [.99,.7,.45,1.06][index]
-	e.fog_sun_scatter = .08
+	e.ambient_light_sky_contribution = [.81,.72,.72,.85][index]
+	e.ambient_light_color = Color(["98b3cc","919bbd","50637d","98a8af"][index])
+	e.ambient_light_energy = [.63,.66,.65,.79][index]
+	e.fog_light_color = Color(["93aebe","cf9a7b","3c526d","b8cbc9"][index])
+	e.fog_light_energy = [.87,.66,.48,.93][index]
+	e.fog_sun_scatter = [.10,.18,.04,.21][index]
 	e.fog_sky_affect = .016
-	e.ssao_radius = 1.45
-	e.ssao_intensity = 2.1
-	e.ssao_light_affect = .13
+	e.volumetric_fog_enabled = index in [1,3] and RenderingServer.get_rendering_device()!=null
+	e.volumetric_fog_density = .00125 if index==3 else .00057
+	e.volumetric_fog_albedo = Color("ece6db")
+	e.volumetric_fog_length = 87.
+	e.volumetric_fog_anisotropy = .54
+	e.volumetric_fog_ambient_inject = .24
+	e.ssao_intensity = 2.64
+	e.ssao_light_affect = .37
+	e.ssao_sharpness = .91
 	e.ssil_enabled = true
-	e.ssil_radius = 3.5
-	e.ssil_intensity = .68
+	e.ssil_radius = 2.4
+	e.ssil_intensity = .79
 	e.ssr_max_steps = 86
-	e.glow_intensity = [.05,.11,.22,.085][index]
-	e.glow_hdr_threshold = 1.65
-	e.adjustment_saturation = .97
-	e.adjustment_contrast = 1.07
+	e.glow_intensity = [.074,.14,.168,.105][index]
+	e.glow_hdr_threshold = [2.18,1.87,1.52,2.03][index]
+	last_eye = Vector3.INF
+	_grade()
+
+func _grade() -> void:
+	var e := environment
+	e.tonemap_exposure = [1.065,1.09,1.48,1.08][period]*(1.+.058*street-.052*coast-.032*altitude_mix)
+	e.ssao_radius = 1.17-.51*street-.21*coast+.22*altitude_mix
+	e.adjustment_saturation = [.97,.945,.96,.925][period]-.036*street+.022*coast
+	e.adjustment_contrast = [1.102,1.081,1.045,1.086][period]-.013*street+.012*altitude_mix
+	e.fog_density = [.000363,.00059,.00061,.00113][period]*(1.+.14*coast-.13*altitude_mix)
+
+func _process(dt: float) -> void:
+	if not photo or not RenderingServer.get_rendering_device(): return
+	var world = get_parent()
+	var cam := get_viewport().get_camera_3d()
+	if not cam or world.arriving: return
+	# The station's pool budgets near shadowed lights independently from
+	# the inexpensive warm light on distant paper and windows.
+	fixtures.tick_scene(world,cam,dt,2 if period in [1,2] else 1)
+	var eye := cam.global_position + Vector3(world.offset.x,0,world.offset.y)
+	var p := Vector2(eye.x,eye.z)
+	var site: Dictionary = world.atlas.sites[world.atlas.cell(p)]
+	var local: Vector2 = (p-site.pos).abs()
+	var pull := 1. if eye.distance_squared_to(last_eye)>400. else 1.-exp(-dt*2.2)
+	var zone := maxf(local.x,local.y)
+	var town := 1.-smoothstep(412.,526.,zone) if site.city>=0 else 1.-smoothstep(53.,86.,zone)
+	var high := smoothstep(12.,97.,eye.y-world.atlas.site_y(site))
+	var water := 1.-smoothstep(3.,18.,eye.y)
+	var profile := Vector3(town*(1.-high),water*(1.-town),high)
+	var old := Vector3(street,coast,altitude_mix)
+	last_eye = eye
+	if old.distance_squared_to(profile)<.000001: return
+	var value := old.lerp(profile,pull)
+	street = value.x
+	coast = value.y
+	altitude_mix = value.z
+	_grade()

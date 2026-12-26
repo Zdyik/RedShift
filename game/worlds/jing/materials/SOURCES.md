@@ -9,7 +9,7 @@
 
 地形和花丛的噪声由引擎内置的 [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) 提供。复用工程中的 `assets/surfaces`、环境音、几何构造工具和角色控制器。没有额外的运行时插件依赖。
 
-## 写实试验版
+## 天空与表面材质
 
 新增的八个源文件约 23.5 MiB，许可均为 [Poly Haven CC0](https://polyhaven.com/license)。HDR 贴图用于天空与环境反射，表面贴图按漫反射、OpenGL 法线与粗糙度导入。
 
@@ -19,6 +19,23 @@
 | `qwantani_dusk_2_puresky_2k.hdr` | 暮色云层，晨雾和夜景也基于这张贴图调色，[Qwantani Dusk 2 Pure Sky](https://polyhaven.com/a/qwantani_dusk_2_puresky) |
 | `weathered_planks_*_2k.jpg` | 栈桥、船板、店铺与建筑木构，[Weathered Planks](https://polyhaven.com/a/weathered_planks) |
 | `rock_face_*_2k.jpg` | 峭壁与悬山下侧，[Rock Face](https://polyhaven.com/a/rock_face) |
+
+## 岩石、树根、路面和植被
+
+以下资源来自 [Poly Haven](https://polyhaven.com/)，以 [CC0](https://polyhaven.com/license) 提供。原始文件在 `scans/` 与 `forest/`，共 42 个，约 47.2 MiB，不含 Godot 导入缓存。模型保留 glTF、独立二进制网格和配套的 1K 贴图。材质组的 `diff`、`nor_gl`、`arm` 分别为颜色、OpenGL 法线和按 RGB 打包的环境遮蔽、粗糙度、金属度。
+
+| 资源 | 用途 |
+| --- | --- |
+| [Boulder 01](https://polyhaven.com/a/boulder_01) | 山径、坡地和悬山下缘的岩块网格 |
+| [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) | 近景林地残桩网格 |
+| [Pine Roots](https://polyhaven.com/a/pine_roots) | 拆分使用两组盘根网格，按树木位置和坡度散布 |
+| [Stone Pathway](https://polyhaven.com/a/stone_pathway) | 2K 地面铺石，包括色差、法线与缝隙遮蔽 |
+| [Stone Wall](https://polyhaven.com/a/stone_wall) | 1K 砌石表面，用于建筑基座等处 |
+| [Mud Forest](https://polyhaven.com/a/mud_forest) | 2K 林下湿泥与枯枝 |
+| [Dirt Aerial 02](https://polyhaven.com/a/dirt_aerial_02) | 1K 山道泥土、坡面和裸地 |
+| [四组枝叶与蕨类图集](forest/SOURCES.md) | 1K 颜色、透明遮罩和法线，配合程序生成的树冠、林下层与落叶 |
+
+石阶、墙面和千愿古树的主体由项目建模，岩块、树桩与两组树根使用导入的扫描网格。
 
 ## 造型参考
 

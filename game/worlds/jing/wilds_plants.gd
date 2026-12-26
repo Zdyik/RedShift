@@ -1,8 +1,8 @@
 extends RefCounted
 ## Each prototype is a self-contained clump. The leading stems and flowers
 ## keep their positions as the small shoots drop out at medium distance.
-enum { FLOWERS, SILVER, FERN, SHINGLE, PADS, LOTUS, REEDS, MOONCAP, AZALEA }
-enum { LEAF, BLOOM, PLUME, STONE, LILY, PETAL, LIGHT, CAP, FIREFLY }
+enum { FLOWERS, SILVER, FERN, SHINGLE, PADS, LOTUS, REEDS, MOONCAP, AZALEA, ROSETTE }
+enum { LEAF, BLOOM, PLUME, STONE, LILY, PETAL, LIGHT, CAP, FIREFLY, FROND, BROAD, LITTER }
 const Y := Vector3.UP
 const X := Vector3.RIGHT
 const GOLDEN := 2.39996323
@@ -14,6 +14,7 @@ const ICE := Color("58efff")
 var _cache := {}
 var _material := ShaderMaterial.new()
 var _near: bool
+var _photo := false
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
 var _color := PackedColorArray()
@@ -24,6 +25,19 @@ func _init() -> void:
 	_material.shader = preload("wilds_surface.gdshader")
 	_material.set_shader_parameter("moss",preload("materials/mossy_rock_diff_1k.jpg"))
 
+func set_photo(enabled: bool) -> void:
+	if enabled == _photo: return
+	_photo = enabled
+	_cache.clear()
+	_material.set_shader_parameter("photo",enabled)
+	if enabled:
+		_material.set_shader_parameter("fern",preload("materials/forest/fern_02_diff_1k.jpg"))
+		_material.set_shader_parameter("fern_a",preload("materials/forest/fern_02_alpha_1k.jpg"))
+		_material.set_shader_parameter("fern_n",preload("materials/forest/fern_02_nor_gl_1k.jpg"))
+		_material.set_shader_parameter("broad",preload("materials/forest/island_tree_02_leaves_diff_1k.jpg"))
+		_material.set_shader_parameter("broad_a",preload("materials/forest/island_tree_02_leaves_alpha_1k.jpg"))
+		_material.set_shader_parameter("broad_n",preload("materials/forest/island_tree_02_leaves_nor_gl_1k.jpg"))
+
 func mesh(kind: int,lod: int) -> Mesh:
 	var id := kind+lod*16
 	if _cache.has(id): return _cache[id]
@@ -33,7 +47,10 @@ func mesh(kind: int,lod: int) -> Mesh:
 		AZALEA: _flowers(true)
 		SILVER: _silver(false)
 		REEDS: _silver(true)
-		FERN: _fern()
+		FERN:
+			if _photo: _rosette(true)
+			else: _fern()
+		ROSETTE: _rosette(false)
 		SHINGLE: _shingle()
 		LOTUS: _lotus(true)
 		PADS: _lotus(false)
@@ -129,7 +146,10 @@ func _flowers(bush: bool) -> void:
 			var direction := _rad(i*GOLDEN+2.76*j)
 			var p := base.lerp(top,.39+.58*j/leaves)
 			var length := radius*(.54-.17*j/leaves)
-			_leaf(p,(direction+Y*.32)*length,Y.cross(direction)*length*.29,c)
+			if _photo and bush and _near:
+				_blade(p,(direction+Y*.32)*length,length*.26,length*.31,c,BROAD,(i+j)%4,2)
+			else:
+				_leaf(p,(direction+Y*.32)*length,Y.cross(direction)*length*.29,c)
 		if not bush or i%3!=0:
 			_bloom(top,(.134 if bush else .084)*(.89+.22*f),d)
 			if bush and _near:
@@ -172,6 +192,46 @@ func _silver(reeds: bool) -> void:
 			var head := apex+Y*(.31+.061*sin(j*2.))+d*.16
 			_strip(apex,head,d.cross(Y)*.08,IVORY,PLUME)
 			_strip(apex,head,d*.079,Color("fff5d3"),PLUME)
+
+# UV bounds around individual laminae, including the naturally split tips.
+const FRONDS := [Rect2(.079,.108,.174,.843),Rect2(.304,.02,.159,.76),
+		Rect2(.713,.106,.131,.79),Rect2(.501,.504,.139,.469)]
+const LEAVES := [Rect2(.009,.017,.14,.39),Rect2(.16,.017,.187,.389),
+		Rect2(.351,.017,.143,.349),Rect2(.508,.015,.153,.357)]
+
+func _blade(root: Vector3,reach: Vector3,lift: float,radius: float,tint: Color,kind: int,index: int,steps: int) -> void:
+	var rect: Rect2 = FRONDS[index] if kind==FROND else LEAVES[index]
+	var side := Y.cross(reach).normalized()
+	var twist := sin(3.91*root.x+7.*reach.x+index)*.56
+	for j in steps+1:
+		var f := float(j)/steps
+		var axis := (reach+Y*lift*(PI*cos(f*PI))).normalized()
+		var span := side.rotated(axis,twist*f)
+		var center := root+reach*f+Y*(lift*sin(f*PI))
+		var n := axis.cross(span).normalized()
+		if j < steps: _connect(_v.size(),3)
+		for s in 3:
+			var x := s-1.
+			var uv := rect.position+rect.size*Vector2(s*.5,1.-f)
+			var p := center+span*radius*x+n*(.25*radius*(1.-absf(x))*sin(f*PI))
+			_point(p,n+span*x*.29,tint.darkened(.32*(1.-f)),kind,uv)
+		if j < steps: _connect(_v.size()-2,3)
+
+func _rosette(fern: bool) -> void:
+	var count := (12 if fern else 9) if _near else 5
+	for i in count:
+		var d := _rad(i*GOLDEN)
+		var size := (.64 if fern else .32)*(1.+.31*sin(4.71*i+1.))
+		var height := .38+.24*cos(3.2*i)+.16*sin(1.87*i)
+		var c := Color("adb89b").lerp(Color("f3e8ba"),.5+.44*cos(1.52*i))
+		_blade(d*.04-Y*.062,(d+Y*height)*size,size*(.59 if fern else .32),
+				size*(.14 if fern else .24),c,FROND if fern else BROAD,i%4,(5 if fern else 3) if _near else 2)
+	if not _near: return
+	# A few curled brown leaves among the shoots, with light wrapping around a lifted rim.
+	for i in 4:
+		var d := _rad(i*GOLDEN+.21)
+		var base := d*(.072+.067*i)+Y*.023
+		_blade(base,Y*.013+d.rotated(Y,1.17)*.156,.019,.043,Color("ad7c4e"),LITTER,i,2)
 
 func _fern() -> void:
 	for i in 9:

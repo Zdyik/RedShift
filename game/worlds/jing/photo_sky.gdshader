@@ -13,12 +13,17 @@ void sky() {
 	float sun = clamp(dot(d,sunward),0.,1.);
 	vec3 radiance;
 	if (hour==0) {
-		radiance = texture(day,vec2(u+.6001,view_v)).rgb;
+		// Remap the HDR solar latitude to the afternoon sun. Keep both
+		// horizon and zenith fixed and sample the uncompressed cloud pole.
+		float lat = acos(sunward.y)/PI;
+		float solar_v = view_v<lat ? view_v*.1738/lat : .1738+(view_v-lat)*.3262/(.5-lat);
+		float shift = smoothstep(.24,.98,cos(u*TAU));
+		radiance = texture(day,vec2(u+.6001,mix(view_v,solar_v,shift))).rgb;
 		// The directional light supplies the solar disc for the scene.
 		// Cap it in the diffuse/reflection convolution to avoid counting it twice.
 		float peak = max(.0001,max(radiance.g,max(radiance.r,radiance.b)));
 		radiance *= min(1.,(AT_CUBEMAP_PASS ? 3.2 : 72.)/peak);
-		radiance *= 1.28;
+		radiance *= vec3(1.07,1.12,1.165);
 	} else if (hour==2) {
 		vec3 cloud = texture(evening,vec2(u+.08,view_v)).rgb;
 		radiance = vec3(.008,.019,.04)*(.5+cloud.b*.28)+vec3(.021,.049,.098)*pow(sun,48.);

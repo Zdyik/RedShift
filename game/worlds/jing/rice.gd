@@ -37,12 +37,16 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 			if dx*dx+dz*dz>.275: continue
 			var season := .5+.48*sin(floorf(level)*2.7+.4)
 			var vigour := _rng.randf_range(.88,1.17)*smoothstep(.6,.9,strength)
+			if atlas.photo:
+				var drifts := sin(p.x*.28+p.y*.22)+.54*sin(p.y*.68-p.x*.29)
+				season = clampf(season*.73+.16+.14*drifts,.04,.98)
+				vigour *= (.95+.062*drifts)*(.83+.17*smoothstep(.04,.19,minf(lip,.79-lip)))
 			var basis := Basis(Vector3.UP,_rng.randf()*TAU)
 			basis = Basis(Quaternion(Y,Vector3(-dx,1.,-dz).normalized()))*basis
 			stalks.append(Transform3D(basis*Basis.from_scale(Vector3(1.,vigour,1.)),Vector3(local.x,h,local.y)))
 			variation.append(Color(season,_rng.randf(),0,1))
 	if stalks.is_empty(): return
-	if not _mesh: _mesh = _build()
+	if not _mesh: _mesh = _build(atlas.photo)
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_custom_data = true
@@ -58,7 +62,7 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 	layer.visibility_range_end = 107.
 	parent.add_child(layer)
 
-func _build() -> ArrayMesh:
+func _build(photo := false) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -69,16 +73,22 @@ func _build() -> ArrayMesh:
 		var root := d*(.107+.059*k)
 		var side := Y.cross(d).rotated(Y,.58*sin(k*3.6))
 		var height := 1.04+.16*sin(4.3*k)
-		for row in 3:
-			var t := row*.5
+		var steps := 3 if photo else 2
+		for row in steps+1:
+			var t := float(row)/steps
 			var a := root+Y*(height*t-.16)+d*(.157*t*t)
 			var n := Y+d*(.19+.29*t)
+			var span := side
+			if photo:
+				span = side.rotated(Y,.68*sin(k*1.21)*t)
+				a += d*.11*t*t+Y*(.098*sin(PI*t)-.06*t*t)
+				n += d*.28*sin(t*PI)
 			var base := v.size()
-			if row<2:
+			if row<steps:
 				index.append_array(PackedInt32Array([base,base+2,base+1,base+1,base+2,base+3]))
 			for s: float in [-1.,1.]:
-				v.append(a+side*s*.44)
-				normals.append((n+s*side*.23).normalized())
+				v.append(a+span*s*.44)
+				normals.append((n+s*span*.23).normalized())
 				uv.append(Vector2((k%2)*.5+.25+s*.247,1.-t))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -90,6 +100,7 @@ func _build() -> ArrayMesh:
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("rice.gdshader")
+	mat.set_shader_parameter("photo",photo)
 	mat.set_shader_parameter("panicles",_paint())
 	result.surface_set_material(0,mat)
 	return result

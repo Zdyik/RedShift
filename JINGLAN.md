@@ -4,11 +4,11 @@
 
 [实机图集](qa/evidence/jing/镜岚实机图集.md) · [外部素材与授权记录](game/worlds/jing/materials/SOURCES.md)
 
-## 写实试验版
+## 当前画面与近景检查
 
-双击 [Run_Jinglan_Photo.bat](Run_Jinglan_Photo.bat) 或在 Godot 中打开 [jinglan_photo.tscn](game/worlds/jing/jinglan_photo.tscn) 按 F6。试验版默认第一人称，垂直视角 54°。按 V 切回第三人称，按 7 标记青窑埠，按 N 比较时辰。两个版本共用布局和通行系统，试验版调整了野外山形，保留原版的独立启动方式。
+普通入口和星际抵达默认使用新版环境，第三人称起步。双击 [Run_Jinglan_Photo.bat](Run_Jinglan_Photo.bat) 或在 Godot 中打开 [jinglan_photo.tscn](game/worlds/jing/jinglan_photo.tscn) 按 F6，可以直接用第一人称查看相同场景。步行时按 V 切换视角，按 7 标记青窑埠，按 N 比较时辰。
 
-打开 [同机位对照页](镜岚写实对照.html) 查看 12 个机位。左、右两侧可独立选择原版、只改光照或写实试验。具体差异、限制和复现方式见[实拍感诊断](JINGLAN_PHOTO.md)。
+打开[同机位对照页](镜岚写实对照.html)查看 12 个固定机位与 18 张近景原图。默认比较上轮与本轮写实版，也可以选择早期画面。具体差异、限制和复现方式见[实机记录](JINGLAN_PHOTO.md)。
 
 ## 五处新景观
 
@@ -73,7 +73,7 @@ godot --path game --audio-driver Dummy -s res://tests/jinglan_views.gd
 ```
 
 - `jinglan.gd` 检查地点唯一性、中央东西道路坡度、三城南门、地标、石桥、村道、地图标记、坐标原点和边界，并验证骑马、纸鸢、御剑、登船和穿过桥洞等操作。
-- `jinglan_continuity.gd` 从绛京沿道路端点遍历所有 961 个城镇中心，再用正常移动输入跑一段路线。默认御剑去落梅庄，`foot` 沿南路跑到浮鹤院，`intercity` 御剑到澄江府。可加 `photo` 测写实版。沿途逐帧检查场景、角色、水平位移和加载状态，终点检查地面碰撞。路网连通检查未逐路验证障碍物。
+- `jinglan_continuity.gd` 从绛京沿道路端点遍历所有 961 个城镇中心，再用正常移动输入跑一段路线。默认御剑去落梅庄，`foot` 沿南路跑到浮鹤院，`intercity` 御剑到澄江府。可加 `photo` 测第一人称入口。沿途逐帧检查场景、角色、水平位移和加载状态，终点检查地面碰撞。路网连通检查未逐路验证障碍物。
 - `surface_travel.gd` 无头运行时验证三颗星球间的六个方向，并检查当前星球无法重复加载。
 - `jinglan_views.gd` 需要图形设备，会把 45 张游戏场景截图保存到 `qa/evidence/jing`。角色视角和固定摄影机取景均来自实际场景。
 

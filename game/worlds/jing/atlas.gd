@@ -24,6 +24,8 @@ var ripple := _noise(123, 0.009, 3)
 var basin := _noise(808, 0.00125, 2)
 var woods := _noise(701, 0.0065, 2)
 var flank := _noise(1605, .0039, 3)
+var strata := _noise(2746, .00112, 4)
+var drainage := _noise(5497, .0042, 3)
 
 static func _noise(key: int, freq: float, octaves: int) -> FastNoiseLite:
 	var field := FastNoiseLite.new()
@@ -153,20 +155,40 @@ func sample(p: Vector2) -> Vector3:
 	var shoulder := smoothstep(.015,.59,massif + grain*.053 - teeth*.038)
 	var spur := 0.
 	if photo:
-		# Wide foothills, offsets along the rock bedding and occasional short
-		# scarps. Keep this in the atlas so render mesh and collision agree.
-		spur = flank.get_noise_2d(x*.69+massif*63.,z*1.21+grain*9.)
-		var main := smoothstep(-.20,.66,massif-.09*teeth)
-		var ledge := smoothstep(-.26,.38,massif+spur*.24)
-		var escarpment := smoothstep(.08,.47,massif+spur*.105-.05*teeth)
-		h += (78.+248.*strength) * (.64*main+.23*ledge+.13*escarpment)
-		h += main*(46.*spur+14.*grain-11.*teeth)
+		# Folded ridges run along a regional strike. Warp the smaller faults
+		# into this same frame so the gullies cut through successive ledges.
+		var u := .86*x + .51*z + 117.*massif
+		var v := .86*z - .51*x + 68.*massif
+		spur = flank.get_noise_2d(.63*u,1.46*v+11.*grain)
+		var bedding := strata.get_noise_2d(.61*u,1.72*v+87.*spur)
+		var ridge := maxf(0.,1.-absf(bedding+.21*spur)*1.68)
+		var range_mask := smoothstep(-.28,.57,massif*.78+.26*strength+.12*spur)
+		var crest := ridge*ridge*range_mask
+		var flank_cut := absf(drainage.get_noise_2d(1.33*u+31.*spur,.73*v+9.*grain))
+		var incision := 1.-smoothstep(.012,.195,flank_cut)
+		var rock := maxf(0.,massif+.16+spur*.27)
+		var face := smoothstep(.21,.56,rock+crest*.28)
+		h += (69.+231.*strength)*(.43*rock+.29*face+.39*crest+.12*range_mask)
+		h += (26.*spur+16.*grain-12.*teeth)*range_mask
+		# Narrow channels cut more deeply on the high slopes. The two
+		# shoulders of each wash carry a low apron of deposited material.
+		h += range_mask*((1.-face)*6.*smoothstep(.04,.14,flank_cut)
+				*(1.-smoothstep(.14,.29,flank_cut))-(6.+24.*face+15.*crest)*incision)
+		var layer := (base+h+13.*spur+6.*grain)/18.
+		h += (smoothstep(.16,.66,fposmod(layer,1.))-fposmod(layer,1.))*7.2*face
 	else:
 		h += (88.0 + 367.0 * strength) * (shoulder*shoulder*.81+shoulder*.19)
 	h *= smoothstep(9.0, 166.0, road)
 	var waterway := absf(wrapf(x + 490.0 * sin(z * 0.0015) + 165.0 * sin(z * 0.0041) + 1660.0, -2490, 2490))
 	var bank := minf(waterway - 49.0, (basin.get_noise_2d(x, z) + 0.48) * 515.0)
 	var shore := smoothstep(-28.0, 148.0, bank + grain * 16.0)
+	if photo:
+		# Broad silt flats at the water line, flanked by steep cut banks.
+		var edge_m := bank + 17.*grain + 19.*spur
+		var sand := smoothstep(-43.,3.,edge_m)
+		var rise := smoothstep(-6.,171.+91.*spur,edge_m)
+		var shelf := clampf((11.4+grain*1.2)/maxf(13.,base+h+11.),.025,.65)
+		shore = lerpf(sand*shelf,1.,rise)
 	var y := lerpf(-11.0 + grain * 6.0, base + h, shore)
 	if ridges.has(key):
 		# The crags above the old capital, with gaps cut for the four passes.
@@ -174,8 +196,8 @@ func sample(p: Vector2) -> Vector3:
 		var rim := 1.0 - smoothstep(140.0, 620.0, absf(q.length() - 1270.0))
 		var mask := smoothstep(-490, 550, -q.y) * smoothstep(34, 246, road * 1.5)
 		if photo:
-			var spine := smoothstep(-.19,.51,massif+.09*spur-.072*teeth)
-			y += rim*mask*(53.+spine*216.+spur*34.+grain*13.)*fade
+			var spine := maxf(.0,massif+.38+.19*spur-.09*teeth)
+			y += rim*mask*(24.+spine*172.+spur*39.+grain*19.)*fade
 		else:
 			y += rim * mask * (45.0 + 344.0 * smoothstep(-.05,.51,massif + .069 * grain - .052 * teeth)) * fade
 	y = lerpf(base, y, fade * smoothstep(6.0, 26.0 + base * 1.65, road))

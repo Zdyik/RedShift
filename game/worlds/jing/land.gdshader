@@ -10,6 +10,13 @@ uniform sampler2D turf_n : hint_normal, repeat_enable, filter_linear_mipmap_anis
 uniform sampler2D meadow : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D detail : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D paving_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D soil : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D soil_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D soil_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D mulch : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D mulch_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D mulch_arm : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D cliff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D cliff_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D cliff_rough : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -79,6 +86,8 @@ void fragment() {
 	base = mix(base,rock,bare);
 	vec3 relief_pbr = vec3(0.);
 	float rough_pbr = .88;
+	float wet = 0.;
+	float occlusion = 1.;
 	if (photo) {
 		// Root mats and darker vegetation cling to shallow inclines. Blend two
 		// rock projections by facing to keep both valley walls in metre scale.
@@ -97,20 +106,72 @@ void fragment() {
 		float turf_light = noise2d(p*.047)*.31 + noise2d(p*.61)*.17 + .56;
 		turf *= (.31+grass*3.42)*turf_light;
 		float distance_forest = smoothstep(58.,395.,-VERTEX.z)*smoothstep(3.,27.,UV.x);
-		float tree_mask = distance_forest*smoothstep(.09,.52,grove*.6+swaths*.54);
-		turf = mix(turf,vec3(.023,.046,.029)*(.17+noise2d(p*.26)+noise2d(p*.12)*.56),tree_mask*.86);
+		float tree_mask = distance_forest*smoothstep(.25,.65,grove*.64+swaths*.54);
+		turf = mix(turf,vec3(.036,.067,.037)*(.19+noise2d(p*.26)+noise2d(p*.12)*.56),tree_mask*.79);
 		float runoff = smoothstep(.19,.97,.4*grove+.34*fissure+.25*shelves+.18*breakup);
 		bare = 1.-smoothstep(.34,.85,slope+.13*(runoff-.5));
 		float seams_2 = noise2d(vec2((p.x-p.y)*.063,place.y*.019)+seams*1.72);
-		limestone *= (.23+1.45*seams_2);
-		limestone = mix(limestone,turf*1.18,.71*runoff);
-		base = mix(mix(turf,limestone,bare),dirt*.53,road);
-		base = mix(base,paving*.78,urban);
+		float hollow = smoothstep(.51,.85,COLOR.b);
+		limestone *= (.29+1.35*seams_2)*(.79+.39*COLOR.b-.44*hollow);
+		limestone = mix(limestone,turf*1.09,runoff*(.27+.48*slope));
+		// Keep the larger beds and water streaks visible when individual
+		// rock grains have disappeared into the texture mip chain.
+		vec2 bedding = vec2(dot(p,vec2(.81,.59)),place.y+.081*p.x-.057*p.y);
+		float warp = noise2d(bedding*.029);
+		float fracture = noise2d(bedding*vec2(.124,.023)+.74*warp);
+		float bed = noise2d(bedding*vec2(.043,.27)+vec2(warp,fracture*.64));
+		vec2 rift = vec2(place.x+.47*place.z,-place.y)+vec2(warp*4.,fracture*2.);
+		vec3 plate = texture(wall,rift*.011).rgb;
+		float split = smoothstep(.16,.49,fracture)*(.44+.74*bed);
+		limestone *= (.55+.55*split+.46*plate.g)*vec3(.97,1.,1.04);
+		float forest_edge = smoothstep(.39,.63,slope+.17*(bed-.5))*smoothstep(.44,.77,runoff+.19*grove);
+		limestone = mix(limestone,vec3(.021,.053,.029)*(.33+bed+.55*fracture),forest_edge*.78);
+		// Weathered mineral fragments accumulate between grass and cliff.
+		float scree = smoothstep(.33,.64,slope)*(1.-smoothstep(.74,.98,slope))*(.43+.48*hollow);
+		base = mix(turf,limestone,bare);
+		base = mix(base,texture(cliff,p*.21).rgb*vec3(.74,.79,.73),scree*(1.-far*.81));
 		vec2 ax = texture(wall_n,across).xy*2.-1.;
 		vec2 az = texture(wall_n,upright).xy*2.-1.;
-		vec2 soil = texture(turf_n,p*.235).xy*2.-1.;
-		relief_pbr = mix(vec3(soil.x,0.,soil.y)*.48,mix(vec3(az.x,az.y,0.),vec3(0.,ax.y,ax.x),face),bare);
+		vec2 sod = texture(turf_n,p*.235).xy*2.-1.;
+		relief_pbr = mix(vec3(sod.x,0.,sod.y)*.48,mix(vec3(az.x,az.y,0.),vec3(0.,ax.y,ax.x),face),bare);
+		vec2 cleft = texture(wall_n,rift*.011).xy*2.-1.;
+		relief_pbr += vec3(cleft.x,cleft.y,cleft.x*.47)*bare*mix(.39,1.78,far);
 		rough_pbr = mix(.86,mix(texture(wall_rough,upright).r,texture(wall_rough,across).r,face),bare);
+		// The unsigned distance to a route produces both wheel ruts. Break
+		// them up in world space; stones, wet mud and reflections share UVs.
+		float rut_d = abs(UV.x-.86+.15*(swaths-.5)+.055*(breakup-.8));
+		float rut = (1.-smoothstep(.068,.195,rut_d))*smoothstep(.25,.63,swaths);
+		float bank = 1.-smoothstep(.14,2.9,place.y);
+		float path = max(road,bank*.82);
+		vec2 duv = mat2(vec2(.87,.493),vec2(-.493,.87))*p*.145;
+		vec2 fuv = p*.327+vec2(.43,.23);
+		vec2 suv = p*.244;
+		vec3 dusty = texture(soil,duv).rgb*vec3(1.04,.92,.76);
+		vec3 loam = texture(mulch,fuv).rgb;
+		vec2 dirt_arm = texture(soil_arm,duv).rg;
+		vec2 forest_arm = texture(mulch_arm,fuv).rg;
+		vec2 mud_normal = texture(soil_n,duv).xy*2.-1.;
+		vec2 root_normal = texture(mulch_n,fuv).xy*2.-1.;
+		float litter = smoothstep(.54,.95,.39*grove+.38*breakup+.47*swaths+.15*hollow);
+		litter = max(litter,.62*bank)*(1.-bare)*(1.-path*.91)*(1.-far);
+		base = mix(base,loam*1.07,litter);
+		base = mix(base,dusty*(1.-rut*.31)*(.68+.43*swaths),path);
+		vec2 ground_arm = mix(mix(vec2(1.,rough_pbr),forest_arm,litter),dirt_arm,path);
+		vec3 slate = texture(stone,suv).rgb;
+		slate = mix(slate,vec3(dot(slate,vec3(.23,.68,.09))),.6)*vec3(.80,.84,.83);
+		base = mix(base,slate*(.61+.44*swaths),urban);
+		ground_arm = mix(ground_arm,texture(paving_arm,suv).rg,urban);
+		occlusion = mix(.39+.61*ground_arm.r,1.,far)*(1.-.4*bare*hollow);
+		relief_pbr = mix(relief_pbr,vec3(root_normal.x,0.,root_normal.y),litter);
+		relief_pbr = mix(relief_pbr,vec3(mud_normal.x,0.,mud_normal.y),path);
+		vec2 chips = texture(detail,suv).xy*2.-1.;
+		relief_pbr = mix(relief_pbr,vec3(chips.x,0.,chips.y),urban);
+		float depression = noise2d(p*.36)*.53+noise2d(p*1.83)*.09+.38*swaths+.09*breakup;
+		float rain = depression+.12*rut*(1.-urban)+.13*hollow+.15*bank;
+		wet = smoothstep(.738,.788,rain)*smoothstep(.982,.999,slope)*max(urban,path)*(1.-far);
+		base *= 1.-.28*wet;
+		rough_pbr = mix(clamp(ground_arm.g,.48,.98),.145,wet);
+		relief_pbr *= 1.-.95*wet;
 	}
 	if (UV2.x > .38) {
 		float level = UV2.y+.017*(breakup-.92);
@@ -122,7 +183,7 @@ void fragment() {
 		vec3 crop = mix(grain*rows*mottling,vec3(.059,.073,.022)*mottling,rim);
 		base = mix(base,crop,smoothstep(.67,.975,UV2.x)*smoothstep(.52,.96,slope));
 	}
-	base = mix(base, mix(dirt,rock,.41),1.-smoothstep(.0,2.65,place.y+swaths));
+	if (!photo) base = mix(base, mix(dirt,rock,.41),1.-smoothstep(.0,2.65,place.y+swaths));
 	float snowline = photo ? 615. : 425.;
 	base = mix(base,vec3(.67,.73,.72),smoothstep(snowline,snowline+145.,place.y+swaths*66.)*smoothstep(.33,.82,slope));
 	float sheen = 1.-smoothstep(.0,.86,place.y+.25*breakup);
@@ -135,8 +196,10 @@ void fragment() {
 	vec2 pore = texture(cliff_n,rock_uv).xy*2.-1.;
 	vec3 relief = mix(vec3(micro.x,0.,micro.y),vec3(.72*pore.x,pore.y,.46*pore.x),bare);
 	if (photo) {
-		relief = mix(relief_pbr,relief,max(road,urban));
-		ROUGHNESS = max(.18,rough_pbr-.28*sheen);
+		relief = relief_pbr;
+		AO = occlusion;
+		ROUGHNESS = max(.105,rough_pbr-.28*sheen);
+		SPECULAR = mix(.37,.27,wet);
 	}
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(relief,0.)).xyz * (.32-.2*far));
 }

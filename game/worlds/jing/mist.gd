@@ -19,7 +19,7 @@ func _ready() -> void:
 func set_period(period: int) -> void:
 	if photo:
 		mat.set_shader_parameter("cloud_tone",Color(["c2c8cd","d6b7a8","4e596c","d9dbd8"][period]))
-		mat.set_shader_parameter("strength",[.28,.38,.31,.67][period])
+		mat.set_shader_parameter("strength",[.15,.28,.21,.54][period])
 		return
 	mat.set_shader_parameter("cloud_tone",Color(["b9d2d6","ffb48e","475885","e6eee6"][period]))
 	mat.set_shader_parameter("strength",[.84,.86,.72,1.27][period])

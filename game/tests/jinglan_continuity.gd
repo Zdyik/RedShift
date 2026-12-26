@@ -76,6 +76,8 @@ func run() -> void:
 	var photo := "photo" in OS.get_cmdline_user_args()
 	var scene := preload("res://worlds/jing/jinglan_photo.tscn") if photo else preload("res://worlds/jing/jinglan.tscn")
 	world = scene.instantiate()
+	if "base" in OS.get_cmdline_user_args(): world.photo = false
+	photo = world.photo
 	root.add_child(world)
 	current_scene = world
 	var reachable := reachable_sites(world.atlas)

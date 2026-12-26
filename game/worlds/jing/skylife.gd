@@ -160,7 +160,9 @@ func _process(delta: float) -> void:
 		var t := _time+i*2.73
 		var flight := Vector3((-3.4 if i%2==0 else 5.35)+sin(t*.72)*1.32,
 				15.7+(i%2)*3.27+sin(t*.85)*1.16,-13.7+sin(t*1.22)*1.12)
-		_sail(trio[0],trio[1],base+Y*1.22,base+flight,-.14+.24*sin(t*.57),t,1.22 if city else 1.)
+		var kite_size := 1.22 if city else 1.
+		if _world.photo: kite_size *= .65
+		_sail(trio[0],trio[1],base+Y*1.22,base+flight,-.14+.24*sin(t*.57),t,kite_size)
 	var range_limit := 918. if city else 496.
 	for i in _birds.size():
 		var bird: MeshInstance3D = _birds[i]
@@ -216,6 +218,11 @@ func _orbit(bird: MeshInstance3D,i: int,at: Vector2,h: float,city: bool,fade: fl
 			offset.x += 103.
 		elif i==3:
 			offset.x -= 85.
+	if _world.photo and city:
+		# Give flocks breathing room above the parapets and leave the
+		# silhouette of the main gate visible from the south approach.
+		alt += 14. if i==0 else (8. if i>=4 else 0.)
+		size *= .61 if i==0 else .81
 	var point := offset+Vector2(sin(a),cos(a))*radius
 	var world := at+point
 	var dir := Vector3(cos(a)*radius.x,.0,-sin(a)*radius.y).normalized()

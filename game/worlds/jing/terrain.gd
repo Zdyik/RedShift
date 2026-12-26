@@ -32,6 +32,15 @@ func setup(data: Atlas) -> void:
 		surface.set_shader_parameter("wall_n",load("res://worlds/jing/materials/rock_face_nor_gl_2k.jpg"))
 		surface.set_shader_parameter("wall_rough",load("res://worlds/jing/materials/rock_face_rough_2k.jpg"))
 		surface.set_shader_parameter("turf_n",load("res://assets/surfaces/sparse_grass_nor_gl_1k.jpg"))
+		surface.set_shader_parameter("stone",preload("materials/scans/stone_pathway_diff_2k.jpg"))
+		surface.set_shader_parameter("detail",preload("materials/scans/stone_pathway_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("paving_arm",preload("materials/scans/stone_pathway_arm_2k.jpg"))
+		surface.set_shader_parameter("soil",preload("materials/scans/dirt_aerial_02_diff_1k.jpg"))
+		surface.set_shader_parameter("soil_n",preload("materials/scans/dirt_aerial_02_nor_gl_1k.jpg"))
+		surface.set_shader_parameter("soil_arm",preload("materials/scans/dirt_aerial_02_arm_1k.jpg"))
+		surface.set_shader_parameter("mulch",preload("materials/scans/mud_forest_diff_2k.jpg"))
+		surface.set_shader_parameter("mulch_n",preload("materials/scans/mud_forest_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("mulch_arm",preload("materials/scans/mud_forest_arm_2k.jpg"))
 	for y in N:
 		for x in N:
 			var k := x + y * STEP
@@ -94,7 +103,7 @@ func planned_resolution(p: Vector2) -> int:
 func _visit(x: int, z: int, size: int, at: Vector2) -> void:
 	var dx := maxf(0, absf(at.x - x - size * 0.5) - size * 0.5)
 	var dz := maxf(0, absf(at.y - z - size * 0.5) - size * 0.5)
-	var refine := 2.18 if atlas.photo and size in [512,1024] else 1.18
+	var refine := 3.04 if atlas.photo and size in [512,1024] else 1.18
 	if size > LOW and dx * dx + dz * dz < size * size * refine:
 		var half := size >> 1
 		_visit(x, z, half, at)
@@ -148,6 +157,11 @@ func _build(k: Vector3i) -> void:
 			var idx := (j + 1) * (STEP + 2) + i + 1
 			normals[j * STEP + i] = Vector3(heights[idx-1] - heights[idx+1], stride * 2.0,
 				heights[idx-STEP-2] - heights[idx+STEP+2]).normalized()
+			if atlas.photo:
+				# Sign of the discrete Laplacian separates collecting hollows from
+				# exposed crests. Use the padded border at terrain seams too.
+				var lap := heights[idx-1] + heights[idx+1] + heights[idx-STEP-2] + heights[idx+STEP+2] - 4.*heights[idx]
+				colors[j * STEP + i].b = clampf(.5 + .74*lap/stride,0.,1.)
 	# Overlapping skirts only in the render mesh. No vertical collision ridges.
 	for j in border.size():
 		var i := STEP * STEP + j

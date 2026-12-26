@@ -2,9 +2,13 @@ extends Node3D
 ## 澄江府 · 青窑埠. A landing for kiln wares. Local zero is the level of
 ## the city (4 m above water). Keep the gate highway and navigation span clear.
 const Kit = preload("quay_craft.gd")
+const TaskLighting = preload("res://scripts/task_lighting.gd")
+var _counter_lights := []
+var _steam := QuadMesh.new()
 const EAST := PI * .5
 const DECK := .18
 const LANDING := -3.12
+const NEAR_GOODS := ["leaves","fish_goods","tea_goods","cakes","tackle","pigments","porcelain"]
 const TREES := ["willow","blossom","pine","bamboo","rock","shrub","grass","reeds"]
 const HOUSES := ["house","shop","pavilion","hall","pagoda","arch","tower"]
 const SOLIDS := {
@@ -12,6 +16,7 @@ const SOLIDS := {
 	"pagoda":Vector3(10,32,10), "tower":Vector3(10,15,10),
 	"rock":Vector3(1.6,1.9,1.6),"willow":Vector3(.51,3,.51),"pine":Vector3(.48,3,.48),
 	"crate":Vector3(2.22,1.25,1.2),"wares":Vector3(2.54,.78,1.04),
+	"counter":Vector3(2.54,.78,1.04),
 	"kiln":Vector3(5,3.6,5), "winch":Vector3(.55,4.9,.55),
 	"basket":Vector3(1.04,.81,1.04),"barrel":Vector3(.74,1.08,.74)
 }
@@ -21,35 +26,81 @@ var _draw := {}
 var _shapes := {}
 var _craft := Kit.new()
 var _rng := RandomNumberGenerator.new()
+var _photo := false
 
 func build(world: Node3D) -> void:
 	_source = world.district
+	_photo = world.photo
 	if world.photo:
 		_craft.set_photo(true)
 		_craft.set_period(world.daylight.period)
 		world.daylight.period_changed.connect(_craft.set_period)
+		_steam.size = Vector2(.29,.45)
+		var vapour := ShaderMaterial.new()
+		vapour.shader = preload("vapour.gdshader")
+		_steam.material = vapour
 	_rng.seed = 6504
 	add_child(_body)
 	_upper_town()
 	_wharf()
+	if world.photo:
+		_light_counters(world.daylight.period)
+		world.daylight.period_changed.connect(_light_counters)
 	for x: int in [66,102,150,186]: _berth(x)
 	_boats()
 	for kind: String in _draw:
 		var parts: Array = _draw[kind]
-		var group := MultiMesh.new()
-		group.transform_format = MultiMesh.TRANSFORM_3D
-		group.mesh = _mesh(kind)
-		group.instance_count = parts.size()
-		for i in parts.size(): group.set_instance_transform(i,parts[i])
-		var visual := MultiMeshInstance3D.new()
-		visual.name = kind
-		visual.multimesh = group
-		visual.visibility_range_end = 1350. if kind in HOUSES or kind in ["deck","pier","kiln","ferry"] else 445.
-		visual.visibility_range_end_margin = 30.
-		if kind in ["grass","lilies","reeds","path"]: visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(visual)
+		var mesh := _mesh(kind)
+		if kind in NEAR_GOODS:
+			# Cull fine fittings by shop row, independently of each large facade.
+			var cells := {}
+			for t: Transform3D in parts:
+				var cell := Vector2i(floori(t.origin.x/24.),floori(t.origin.z/24.))
+				if not cells.has(cell): cells[cell] = []
+				cells[cell].append(t)
+			for row in cells.values(): _batch(kind,mesh,row,44.)
+		else:
+			var distance := 1350. if kind in HOUSES or kind in ["deck","pier","kiln","ferry"] else 445.
+			_batch(kind,mesh,parts,distance)
 	_draw.clear()
 	_source = null
+
+func _light_counters(hour: int) -> void:
+	for lamp in _counter_lights:
+		lamp.tint = Color(["fff2dd","ffbe84","ffb36a","eaeaea"][hour])
+		lamp.watts = [1.78,3.27,4.92,1.29][hour]
+
+func _display_lamp(t: Transform3D) -> void:
+	# Through the day the opening under the awning admits a broad sky
+	# reflection. After dark the pendant over the counter takes its place.
+	var source := t*Vector3(-3.33,2.13,1.56)
+	var target := t*Vector3(-1.44,.92,0.)
+	_counter_lights.append(TaskLighting.mount(self,null,source,target,Color.WHITE,1.,5.8,66.,.16,Color.BLACK,2.34))
+	var soft := OmniLight3D.new()
+	soft.position = t*Vector3(-3.54,2.04,1.61)
+	soft.light_color = Color("ffa161")
+	soft.light_energy = 1.37
+	soft.light_specular = .63
+	soft.omni_range = 5.55
+	soft.distance_fade_enabled = true
+	soft.distance_fade_begin = 26.
+	soft.distance_fade_length = 12.
+	_source._lamps(get_parent()).add_child(soft)
+
+func _batch(kind: String,mesh: Mesh,parts: Array,distance: float) -> void:
+	var group := MultiMesh.new()
+	group.transform_format = MultiMesh.TRANSFORM_3D
+	group.mesh = mesh
+	group.instance_count = parts.size()
+	for i in parts.size(): group.set_instance_transform(i,parts[i])
+	var visual := MultiMeshInstance3D.new()
+	visual.name = kind
+	visual.multimesh = group
+	visual.visibility_range_end = distance
+	visual.visibility_range_end_margin = 4. if kind in NEAR_GOODS else 30.
+	if kind in ["grass","lilies","reeds","path","leaves"]:
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(visual)
 
 func _mesh(kind: String) -> Mesh:
 	if kind in TREES: return _source.garden.mesh(kind,1,0)
@@ -62,7 +113,16 @@ func _add(kind: String, x: float, y: float, z: float, angle := 0., size := Vecto
 	if not _draw.has(kind): _draw[kind] = []
 	var b := Basis(Vector3.UP,angle)
 	var p := Vector3(x,y,z)
+	if _photo and kind in ["madder","ocher","awning"]: _display_lamp(Transform3D(b,p))
+	if _photo and kind in ["cakes","tea_goods"]:
+		var vapour := MeshInstance3D.new()
+		vapour.mesh = _steam
+		vapour.position = p+b*(Vector3(-.77,1.32,.02) if kind=="cakes" else Vector3(-.4,1.27,.21))
+		vapour.visibility_range_end = 18.
+		vapour.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(vapour)
 	if kind == "s_lamp": _source.add_lamp(get_parent(),Transform3D(b,p))
+	if kind in ["shop","s_stall"]: _source.shop_light(get_parent(),kind,Transform3D(b*Basis.from_scale(size),p))
 	_draw[kind].append(Transform3D(b*Basis.from_scale(size),p))
 	var box: Vector3 = SOLIDS.get(kind,Vector3.ZERO)
 	if kind.begins_with("s_"): box = _source.settlements.box(kind)
@@ -116,6 +176,9 @@ func _upper_town() -> void:
 	_add("kiln",100,0,581,.17,Vector3.ONE*.82)
 	_add("wares",85,0,577,.16)
 	_add("wares",93,0,589,-.31)
+	if _photo:
+		_add("porcelain",85,0,577,.16)
+		_add("porcelain",93,0,589,-.31)
 	_add("crate",100,0,588,.06)
 	_add("s_cart",105,0,585,-.83)
 	_add("s_screen",91,0,573,-.12)
@@ -168,7 +231,14 @@ func _wharf() -> void:
 		_add("house" if i in [0,2,6] else "shop",x,DECK,z,yaw,
 				Vector3(1.04,.94+.12*(i%3),1.03))
 		_add(silks[i],x,DECK,z+6.3,yaw)
-		_add("wares" if i in [0,3,5] else "crate",x-1.73,DECK,z+6.3,yaw)
+		if _photo:
+			var goods: String = ["porcelain","tea_goods","fish_goods","porcelain","cakes","porcelain","pigments","tackle"][i]
+			_add("wares" if goods=="porcelain" else "counter",x-1.73,DECK,z+6.3,yaw)
+			_add(goods,x-1.73,DECK,z+6.3,yaw)
+			_add("leaves",x+3.11,DECK+.009,z+5.74,.67*i)
+			_add("leaves",x-3.11,DECK+.009,z+7.24,.92*i)
+		else:
+			_add("wares" if i in [0,3,5] else "crate",x-1.73,DECK,z+6.3,yaw)
 		_add("basket" if i%2 else "barrel",x+2,DECK,z+6.6,yaw)
 		_add("board",x+4.77,DECK,z+6.87)
 		var nameplate := Label3D.new()
@@ -194,6 +264,7 @@ func _wharf() -> void:
 	for x in [56,76,89,113,138,162,174,196]:
 		_add("barrel",x,DECK,620.11)
 		_add("coil",x-1.21,DECK,620.46)
+		if _photo: _add("leaves",x+.53,DECK+.008,620.37,sin(x))
 	for x in [48,204]:
 		_grove("willow",x,596,1.71)
 		for j in 15:
@@ -220,6 +291,9 @@ func _berth(x: int) -> void:
 	_add("s_lamp",x+1.97*s,LANDING,637.5)
 	_add("coil",x+1.67*s,LANDING,644.4)
 	_add("basket",x+1.72*s,LANDING,641)
+	if _photo:
+		_add("leaves",x+1.76*s,LANDING+.009,639.31,EAST)
+		_add("tackle",x+5*s+.113,LANDING+.923,647.24,.12,Vector3(.47,.8,.77))
 	for side: int in [-1,1]:
 		_add("bollard",x+side*6.86,LANDING,648.8)
 		_add("bollard",x+side*2.25,LANDING,634.7)

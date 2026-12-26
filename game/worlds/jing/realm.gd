@@ -72,7 +72,7 @@ func _vow_tree(group: Node3D) -> void:
 	var grove := Node3D.new()
 	group.add_child(grove)
 	grove.position = Vector3(Atlas.TREE.x,0,Atlas.TREE.y)
-	tree_kit.place(grove)
+	tree_kit.place(grove,world.photo)
 	_add(grove,"tablet",Vector3(-4,0,22),"千愿树")
 	_add(grove,"censer",Vector3(4,0,22))
 	_add(grove,"circle",Vector3(0,0,15))
@@ -155,6 +155,7 @@ func _island(parent: Node3D, at: Vector3, scale_factor: float) -> Node3D:
 	group.position = at
 	var isle := _add(group,"island",Vector3.ZERO)
 	isle.scale = Vector3.ONE*scale_factor
+	if world.photo: world.district.geology.crags(group,scale_factor,at)
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	cs.shape = CylinderShape3D.new()

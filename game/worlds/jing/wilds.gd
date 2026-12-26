@@ -22,6 +22,7 @@ func _init() -> void:
 
 func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground) -> void:
 	if lod>1: return
+	_plants.set_photo(atlas.photo)
 	var centre := start+Vector2.ONE*32.
 	var site: Dictionary = atlas.sites[atlas.cell(centre)]
 	var delta: Vector2 = (centre-site.pos).abs()
@@ -42,6 +43,9 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 		var patch := _patches.get_noise_2d(p.x,p.y)
 		var kind := _species(h,steep,wood,patch,road)
 		if kind<0: continue
+		# Wetter, sheltered sites carry a second stratum of ferns and broad leaves.
+		if atlas.photo and h>2.15 and h<252. and steep<.51 and wood>.09 and j%3==0:
+			kind = Plants.ROSETTE if patch<.16 else Plants.FERN
 		var shore := h<2.15
 		var tone: Color = BED[posmod(floori(wood*6.+patch*4.)+site.style,BED.size())]
 		if kind==Plants.AZALEA: tone = RHODO[_rng.randi()%RHODO.size()]
@@ -58,7 +62,7 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 			count = 31
 			extent *= 1.39
 			width += 1.1
-		elif kind in [Plants.AZALEA,Plants.FERN,Plants.SHINGLE]:
+		elif kind in [Plants.AZALEA,Plants.FERN,Plants.SHINGLE,Plants.ROSETTE]:
 			count = _rng.randi_range(5,10)
 		elif kind==Plants.FLOWERS:
 			count += 10
@@ -84,7 +88,11 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 				item = Plants.MOONCAP
 			elif q<.12 and steep<.42:
 				item = Plants.FERN if wood>.02 else Plants.FLOWERS
-			if item<0 or (lod==1 and item in [Plants.FERN,Plants.MOONCAP,Plants.PADS]): continue
+			if atlas.photo and wood>.06 and y>2.15 and steep<.63:
+				if item in [Plants.FERN,Plants.AZALEA] and noise<.35: item = Plants.ROSETTE
+				elif item==Plants.ROSETTE and noise>.73: item = Plants.FERN
+			if item<0 or (lod==1 and item in [Plants.MOONCAP,Plants.PADS]): continue
+			if lod==1 and item==Plants.FERN and not atlas.photo: continue
 			if lod==1: scale *= 1.18
 			var basis := Basis(Vector3.UP,angle)
 			if item in [Plants.LOTUS,Plants.PADS]:
@@ -102,6 +110,8 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 					scale *= 1.24
 				elif item==Plants.FLOWERS and d<8.:
 					scale *= .82
+				elif item==Plants.ROSETTE:
+					scale *= 1.44
 				y -= .018*scale
 			var transform := Transform3D(basis.scaled(Vector3.ONE*scale),Vector3(pos.x-start.x,y,pos.y-start.y))
 			var tint := tone
@@ -123,7 +133,9 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 		var layer := MultiMeshInstance3D.new()
 		layer.name = "Wild_%d" % item
 		layer.multimesh = mm
-		if lod==1 or item not in [Plants.AZALEA,Plants.SHINGLE]:
+		if lod==1 or item not in [Plants.AZALEA,Plants.SHINGLE,Plants.ROSETTE,Plants.FERN]:
+			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif item==Plants.FERN and not atlas.photo:
 			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(layer)
 

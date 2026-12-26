@@ -9,6 +9,8 @@ const TONES := ["302826","79503b","b08353","86281e","5d4630",
 var _mesh: ArrayMesh
 var material := ShaderMaterial.new()
 var photo := false
+var _moving := false
+const Outfit = preload("sampan_outfit.gd")
 var _paint := PackedColorArray()
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -32,13 +34,14 @@ func mesh() -> Mesh:
 	data[Mesh.ARRAY_COLOR] = _c
 	data[Mesh.ARRAY_TEX_UV] = _t
 	data[Mesh.ARRAY_INDEX] = _ix
-	_mesh = ArrayMesh.new()
+	_mesh = Outfit.deck(_moving) if photo else ArrayMesh.new()
 	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
 	material.shader = preload("res://worlds/jing/sampan.gdshader")
 	if photo:
 		material.set_shader_parameter("photo",true)
 		material.set_shader_parameter("planks",load("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
-	_mesh.surface_set_material(0,material)
+		material.set_shader_parameter("grain_rough",load("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
+	_mesh.surface_set_material(_mesh.get_surface_count()-1,material)
 	_v.clear()
 	_n.clear()
 	_t.clear()
@@ -98,8 +101,22 @@ func _hull() -> void:
 		_beam(end-X*.33+Y*.86,end+X*.33+Y*.86,.136,.12,RIM)
 		for t in [1.58,2.46]:
 			_beam(Z*s*t-X*.89+Y*.46,Z*s*t+X*.89+Y*.46,.32,.11,WOOD)
+			if photo:
+				for side in [-1.,1.]:
+					var foot := Vector3(.773*side,.248,s*t)
+					_beam(foot,foot+Y*.16,.225,.086,WOOD)
 		var cap: Vector3 = Z*s*3.
-		_quad(cap-X*.752+Y*.552,cap+X*.752+Y*.552,end+X*.23+Y*.84,end-X*.23+Y*.84,WOOD)
+		if photo:
+			for i in 4:
+				var a: Vector3 = Z*s*(2.71+i*.159)
+				var w := .751-i*.041
+				_beam(a+Z*s*.0795-X*w+Y*.632,a+Z*s*.0795+X*w+Y*.632,.153,.079,WOOD)
+			var lip: Vector3 = Z*s*3.346+Y*.665
+			_quad(lip-X*.603,lip+X*.603,end+X*.23+Y*.84,end-X*.23+Y*.84,WOOD)
+			for x in [-1.,1.]:
+				_beam(cap+X*x*.49+Y*.25,cap+X*x*.49+Y*.61,.084,.36,WOOD)
+		else:
+			_quad(cap-X*.752+Y*.552,cap+X*.752+Y*.552,end+X*.23+Y*.84,end-X*.23+Y*.84,WOOD)
 
 func _hoop(angle: float) -> Vector3:
 	return Vector3(1.07*cos(angle),.49+1.43*sin(angle),0)
@@ -113,8 +130,9 @@ func _canopy() -> void:
 		for j in range(-1,2):
 			var z := j*1.08-.27
 			var offset := Y*(.065 if j==0 else .0)
-			var l := Z*(z-.532)+offset
-			var r := Z*(z+.532)+offset
+			var half := .629 if photo && j==0 else .532
+			var l := Z*(z-half)+offset
+			var r := Z*(z+half)+offset
 			_quad(a+l,a+r,b+r,b+l,WEAVE)
 			for pos in [l,r]:
 				_beam(a+pos,b+pos,.049,.058,BAMBOO)
@@ -158,6 +176,7 @@ func _gear() -> void:
 			var q: Vector3 = post+Y*(.161-1.15*t*t)+Z*(s*t*1.6)+inward*t*1.02
 			_beam(prev,q,.027,.025,ROPE)
 			prev = q
+	if photo: return # The rounded oar shares the fittings' material and LOD.
 	var hand := Vector3(-.46,1.04,-2.16)
 	var tip := Vector3(2.13,-.25,-4.42)
 	var blade := hand.lerp(tip,.73)

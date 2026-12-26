@@ -37,14 +37,22 @@ nav button[aria-pressed=true]{border-color:var(--brass);box-shadow:0 0 0 1px var
 nav label{cursor:pointer;position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#101819dc);padding:.8em .2em .2em;color:white;font-size:13px;line-height:1.3}
 footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;color:var(--mist);font-size:13px;margin-top:12px}
 @media(max-width:850px),(max-height:590px){.stage{max-width:100%}.caption{flex-wrap:wrap;gap:9px}.caption p{order:3;flex-basis:100%}header{gap:12px}.controls,.controls select{font-size:13px}.controls select{padding:6px}h1{font-size:23px}figure span{top:6px;padding:1px 5px;font-size:11px}#ll{left:6px}#lr{right:6px}footer{gap:6px}}
+#details{margin:52px auto 0;border-top:1px solid #405355;padding:24px 0}
+#details header{min-height:0;padding:0 0 20px}#details p{color:var(--mist);margin:4px 0}
+#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:22px 16px}
+#gallery a{display:block;text-decoration:none;color:var(--paper)}
+#gallery img{width:100%;aspect-ratio:16/9;display:block;background:var(--frame);margin-bottom:6px}
+#gallery a:hover,#jump{color:var(--brass)}#jump{font-size:14px;padding:0 8px}
+@media(max-width:520px){.controls{flex-wrap:wrap}#details{margin-top:24px}#jump{padding:0}}
 </style>
 <main>
 <header>
 <h1>镜岚 · 同机位对照</h1>
 <div class="controls">
-<select id="a" aria-label="左侧版本"><option value="base">原版</option><option value="light">只改光照</option><option value="photo">写实试验</option></select>
+<button id="jump">近景图集 ↓</button>
+<select id="a" aria-label="左侧版本"><option value="first">上轮写实版</option><option value="base">最初版本</option><option value="light">初版光照</option><option value="photo">本轮写实版</option></select>
 <button id="swap" title="左右交换" aria-label="左右交换">⇄</button>
-<select id="b" aria-label="右侧版本"><option value="photo">写实试验</option><option value="light">只改光照</option><option value="base">原版</option></select>
+<select id="b" aria-label="右侧版本"><option value="photo">本轮写实版</option><option value="first">上轮写实版</option><option value="light">初版光照</option><option value="base">最初版本</option></select>
 </div>
 </header>
 <div class="stage">
@@ -60,21 +68,33 @@ footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;color:
 <nav aria-label="选择机位"></nav>
 <footer><span>拖动分界线，或用方向键微调。人物仍为占位，飞鸟与水波的瞬间位置可能不同。</span>
 <span><a id="xl" target="_blank">左侧原图</a>　<a id="xr" target="_blank">右侧原图</a></span></footer>
+<section id="details" aria-label="本轮近景图集">
+<header><div><h2>近景 · 本轮实机</h2><p>Godot 4.8　/　1600 × 900　/　点击画面查看原图</p></div><button id="back">返回对照 ↑</button></header>
+<div id="gallery"></div>
+</section>
 </main>
 <script>
 const shots=[
-["quay","青窑埠","看木桩与水面相接的地方。单改光照能压住亮色，木板年轮和破碎的倒影还需要单独处理。"],
-["wharf","水市栈道","沿木纹看向远处。板缝和磨损强化了进深，连续铺面仍能看出同一种建筑反复出现。"],
-["river","五孔桥","桥洞下的水色、石材接缝和靠近水线的湿痕，是判断材质与空间关系的线索。"],
-["gate","绛京南门","看白天的窗纸、檐口与树冠空隙。衣服做了明度调整，人物和飞禽仍为程序模型。"],
-["street","绛京长街","只改光照时红柱与发光灯笼仍很抢眼。写实版进一步调整了旧漆、石板与遮阴。"],
-["tower","太虚宫","仙山、光轮和瀑布都保留了。近看浮岛仍有规则的圆形边缘，排布和轮廓还需雕刻。"],
-["dusk","绛京晚照","比较逆光下的高光过渡和背阴屋顶。可以在屋脊附近看清不同层次的远山。"],
-["night","夜间灯市","昼夜发光强度会变，灯笼照亮脚下。重复的灯距和过于完整的轮廓仍有人工感。"],
-["mist","晨雾悬山","看中景与后山之间的明暗分离。这里仍有朝向相机的雾片。"],
-["cliff","问剑崖","先比较左右山壁，再看中心巨剑。光照改变了气氛，法器与悬崖几何仍有风格化痕迹。"],
-["hills","山谷远眺","山峰底部更宽，远处岩面加入植被和岩层变化。远山仍有高度场的圆滑轮廓。"],
-["rice","金穗梯田","对照坡度和地表颜色。曲线田埂依然较规则，还缺少灌渠、湿泥与不同生长期的稻穗。"]
+["quay","青窑埠","看近处缆绳、船篷和水线间的反光。远处白墙与深瓦沿着岸线展开。"],
+["wharf","水市栈道","顺着木板看进檐下。铺面换了新的门窗和货摊，日光在栈道上投下了更长的影子。"],
+["river","五孔桥","对照桥洞内的暗部和水面。水线附近有湿痕，远岸的山体与树冠也换了轮廓。"],
+["gate","绛京南门","从重檐下的斗拱看到拱门两侧的石基。近景图集里还能看到水关与边关的门楼。"],
+["street","绛京长街","看左侧门槛、檐下的阴影和石板之间的色差。远处的灯笼和商铺仍有重复。"],
+["tower","太虚宫","从空中看悬山的岩块、下方的街坊与谷地。光轮和云瀑保留了仙门的辨识度。"],
+["dusk","绛京晚照","比较逆光下的高光过渡和背阴屋顶，沿屋脊观察山谷里的暮色。"],
+["night","夜间灯市","沿长街看灯下亮斑和两侧的窗纸。近处摊位有独立的灯光，图集里可以对照同一套茶具的昼夜变化。"],
+["mist","晨雾悬山","留意雾中塔檐的层次和后山的轮廓。晨雾的浓度随位置与高度变化。"],
+["cliff","问剑崖","看峭壁的岩层和背阴坡面的植被，再沿索桥望向祭台。巨剑仍采用风格化造型。"],
+["hills","山谷远眺","山脊与谷地沿不同走向延伸。山脚和缓坡有碎石与泥土交错的过渡。"],
+["rice","金穗梯田","看沿山势蜿蜒的田埂、稻田颜色与林缘。规则的田块边缘仍然比较明显。"]
+];
+const details=[
+ ["teahouse","青窑埠 · 日间茶摊"],["tea_late","青窑埠 · 灯下茶烟"],["porcelain","窑铺 · 青瓷与叠盏"],
+ ["fish","鱼市 · 砧板和鲜鱼"],["mooring","栈桥 · 泊船处"],["boat","乌篷船 · 灯笼与系缆"],
+ ["tiled_eave","绛京 · 檐口与斗拱"],["shop","云锦庄 · 铜环与门槛"],["steps","山门 · 石阶和柱础"],
+ ["bordergate","雁回关 · 军镇方关"],["watergate","澄江府 · 暮色水关"],["storefront","长街 · 灯下铺面"],
+ ["track","南郊 · 车辙与浅水"],["stump","林下 · 残桩和枯叶"],["boulder","山径 · 风化岩块"],
+ ["canopy","城外 · 枝梢与树影"],["roots","林下 · 盘根"],["wish","千愿古树 · 愿牌与苔色"]
 ];
 const $=s=>document.querySelector(s),a=$('#a'),b=$('#b'),nav=$('nav');
 let current=0;
@@ -83,9 +103,17 @@ function select(n){
  const [id,name,tip]=shots[current];
  $('h2').textContent=name; $('.caption p').textContent=tip; $('#count').textContent=(current+1)+' / '+shots.length;
  for(const [sel,img,title,link] of [[a,'#left','#ll','#xl'],[b,'#right','#lr','#xr']]){
-  const file=id+'_'+sel.value+'.png';
-  $(img).src=file; $(link).href=file; $(title).textContent=sel.selectedOptions[0].text;
-  $(img).alt=name+' · '+$(title).textContent;
+  const frame=$(img);
+  function show(mode,label){
+   const file=id+'_'+mode+'.png';
+   frame.onerror=()=>{
+    if(mode==='first' && (sel===a?b:a).value!=='base'){show('base','最初版本（缺上轮存档）');return}
+    frame.onerror=null; $(title).textContent='缺少截图'; frame.alt='请按 JINGLAN_PHOTO.md 生成本机截图'; $(link).removeAttribute('href');
+   };
+   frame.src=file; $(link).href=file; $(title).textContent=label;
+   frame.alt=name+' · '+label;
+  }
+  show(sel.value,sel.selectedOptions[0].text);
  }
  [...nav.children].forEach((el,i)=>el.setAttribute('aria-pressed',i===current?'true':'false'));
  const tile=nav.children[current];
@@ -99,6 +127,13 @@ $('#next').onclick=()=>select(current+1);$('#prev').onclick=()=>select(current-1
 $('input').oninput=e=>{const v=e.target.value;$('figure').style.setProperty('--at',v+'%');$('#ll').hidden=v<15;$('#lr').hidden=v>85};
 $('#swap').onclick=()=>{[a.value,b.value]=[b.value,a.value];select(current)};
 for (const sel of [a,b]) sel.onchange=()=>{if(a.value===b.value)(sel===a?b:a).value=sel.value==='photo'?'base':'photo';select(current)};
+details.forEach(([id,name])=>{
+ const link=document.createElement('a'),im=new Image();
+ link.href=id+'_photo.png';link.target='_blank';link.rel='noopener';
+ im.alt=name;im.loading='lazy';im.src=link.href;link.append(im,name);$('#gallery').append(link);
+});
+$('#jump').onclick=()=>$('#details').scrollIntoView();
+$('#back').onclick=()=>window.scrollTo(0,0);
 select(0);
 </script>
 </html>

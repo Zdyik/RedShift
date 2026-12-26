@@ -3,7 +3,10 @@ extends RefCounted
 ## street share one draw call. Coordinates are metres, doors face local +Z.
 
 const Finish = preload("res://worlds/jing/architecture.gdshader")
-enum { TILE, RIDGE, TIMBER, POST, PLASTER, GILT, STONE, COPING, PAPER, DOOR, SILK, PAINT, SOFFIT, FASCIA, SEAL }
+enum { TILE, RIDGE, TIMBER, POST, PLASTER, GILT, STONE, COPING, PAPER, DOOR, SILK, PAINT, SOFFIT, FASCIA, SEAL,
+	EAVES, IRON, RUBBLE, ASHLAR, CARVED }
+const TRIM := ["454542","3c3934","75756d","969387","8a5b39"]
+const Detail = preload("architecture_detail.gd")
 const PALETTES := [
 	["264449","486760","542a1f","922d1e","d9b98e","d9a650","666764","958f81","eebf81","71241b","f12d11","1b514d","442623","62372f","192e35"],
 	["343d45","49555e","3c3029","57372e","e3dccd","b79151","606465","989e92","e7c79a","4e3023","f04d19","354753","493626","49372d","263341"],
@@ -18,6 +21,7 @@ const ROT := [Basis.IDENTITY, Basis(Vector3.FORWARD,Vector3.UP,Vector3.RIGHT),
 	Basis(Vector3.LEFT,Vector3.UP,Vector3.FORWARD), Basis(Vector3.BACK,Vector3.UP,Vector3.LEFT)]
 
 var _cache := {}
+var _arches := {}
 var _material := ShaderMaterial.new()
 var _pos := PackedVector3Array()
 var _normal := PackedVector3Array()
@@ -29,6 +33,7 @@ var _rot := Basis.IDENTITY
 var _offset := Vector3.ZERO
 var _lod := 0
 var _style := 0
+var _kind := ""
 var _photo := false
 
 func _init() -> void:
@@ -52,15 +57,61 @@ func set_photo(enable: bool) -> void:
 	_material.set_shader_parameter("stone",load("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
 	_material.set_shader_parameter("stone_n",load("res://assets/surfaces/sandstone_blocks_05_nor_gl_1k.jpg"))
 	_material.set_shader_parameter("stone_r",load("res://assets/surfaces/sandstone_blocks_05_rough_1k.jpg"))
+	_material.set_shader_parameter("rubble",load("res://worlds/jing/materials/scans/stone_wall_diff_1k.jpg"))
+	_material.set_shader_parameter("rubble_n",load("res://worlds/jing/materials/scans/stone_wall_nor_gl_1k.jpg"))
+	_material.set_shader_parameter("rubble_arm",load("res://worlds/jing/materials/scans/stone_wall_arm_1k.jpg"))
 
 func set_period(index: int) -> void:
 	_material.set_shader_parameter("lamplight",[.0,.73,1.,.18][index])
+
+# The shared wall boxes leave the middle ten metres open up to the lintel.
+# Close only the curved corners of this opening, preserving the ground path.
+func fit_gate(body: StaticBody3D,t: Transform3D,style: int) -> void:
+	if not _photo: return
+	var square := style==2
+	if not _arches.has(square):
+		var faces := PackedVector3Array()
+		var count := 3 if square else 19
+		var corners := [Vector3(-5.,4.04,0),Vector3(-3.05,5.969,0),
+			Vector3(3.05,5.969,0),Vector3(5.,4.04,0)]
+		for i in count:
+			if square and i == 1: continue
+			var a: Vector3 = corners[i] if square else Detail._arc(float(i)/count,false)
+			var b: Vector3 = corners[i+1] if square else Detail._arc(float(i+1)/count,false)
+			for s: float in [-1.,1.]:
+				var front := Vector3.BACK*s*(5.53 if square else 5.29)
+				var back := Vector3.BACK*s*5.13 if square else Vector3.ZERO
+				var h := Vector3(a.x,6.,front.z)
+				var j := Vector3(b.x,6.,front.z)
+				var p := a+front
+				var q := b+front
+				faces.append_array(PackedVector3Array([a+back,b+back,q,a+back,q,p,p,q,j,p,j,h]))
+				if square:
+					faces.append_array(PackedVector3Array([a+back,j-front+back,b+back,a+back,h-front+back,j-front+back]))
+		var ceiling := ConcavePolygonShape3D.new()
+		ceiling.backface_collision = true
+		ceiling.set_faces(faces)
+		_arches[square] = ceiling
+	var cs := CollisionShape3D.new()
+	cs.shape = _arches[square]
+	cs.transform = t
+	body.add_child(cs)
+	if not square:
+		# The two opened door leaves lie against the inside of the passage.
+		for s: float in [-1.,1.]:
+			var leaf := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(.204,3.49,4.78)
+			leaf.shape = box
+			leaf.transform = t.translated_local(Vector3(4.898*s,1.76,1.438))
+			body.add_child(leaf)
 
 func mesh(kind: String, style: int, lod: int) -> Mesh:
 	var key := "%s:%d:%d" % [kind,style,lod]
 	if _cache.has(key):
 		return _cache[key]
 	_lod = clampi(lod,0,2)
+	_kind = kind
 	_style = posmod(style,PALETTES.size())
 	_palette.clear()
 	var residential := kind in ["house","shop"]
@@ -71,6 +122,11 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 		var domestic := 128 if residential and finish in [TILE,RIDGE] else 0
 		paint.a = float(finish + 32*_lod + domestic)/255.0
 		_palette.push_back(paint)
+	if _photo:
+		for hex in TRIM:
+			var paint := Color(hex)
+			paint.a = float(_palette.size()+32*_lod)/255.
+			_palette.push_back(paint)
 	_rot = Basis.IDENTITY
 	match kind:
 		"house": _house(false)
@@ -193,10 +249,39 @@ func _slope(eave: float,rise: float,lift: float,span: float,ridge: float,inset: 
 
 # Visible tile ends follow the exact drip edge rather than an analytical curve.
 # Their lateral spacing must match the cover tiles in the roof shader.
-func _drip(a: Vector3,b: Vector3) -> void:
+func _drip(a: Vector3,b: Vector3,close: bool) -> void:
 	for i in range(ceili(a.x*4.7),ceili(b.x*4.7)):
 		var t := (i/4.7-a.x)/(b.x-a.x)
 		var p := a.lerp(b,t)
+		if close:
+			# Last cover tile projects beyond the pan. Normals follow a cylinder
+			# across the half-round ceramic crown, not the flat underlying roof.
+			var ctr := p + Vector3(0,-.025,.105+sin(i*6.7)*.006)
+			var back := Vector3(0,.053,-.41)
+			var r := .069+.002*cos(i*.83)
+			var n := Vector3.RIGHT
+			for j in 4:
+				var angle := PI*(j+1)*.25
+				var m := Vector3(cos(angle),sin(angle),0)
+				var left := ctr+m*r
+				var right := ctr+n*r
+				_quad(left,right,right+back,left+back,RIDGE)
+				_normal[-4] = _rot*m
+				_normal[-3] = _rot*n
+				_normal[-2] = _rot*n
+				_normal[-1] = _rot*m
+				n = m
+			# Octagonal end discs use a radial lotus seal on only the front.
+			for row in 3:
+				var hi := (1.-row*.666667)
+				var lo := hi-.666667
+				var top := .45 if row == 0 else 1.
+				var foot := .45 if row == 2 else 1.
+				var q := [Vector2(-foot,lo),Vector2(foot,lo),Vector2(top,hi),Vector2(-top,hi)]
+				_quad(ctr+Vector3(-foot,lo,0)*r,ctr+Vector3(foot,lo,0)*r,
+					ctr+Vector3(top,hi,0)*r,ctr+Vector3(-top,hi,0)*r,EAVES)
+				for v in 4: _uv[v-4] = q[v]
+			continue
 		var lip := p + Vector3(0,-.064,.052)
 		var low := Vector3(.073,0,0)
 		var high := Vector3(.085,0,0)
@@ -240,7 +325,7 @@ func _roof(eave: float,w: float,d: float,rise: float,lift: float,grand := false,
 				_quad(b,c,f,a,TILE)
 				if j == ny-1:
 					if _lod == 0:
-						if _photo: _drip(b,c)
+						if _photo: _drip(b,c,side==0 and (eave<8.1 or _kind in ["gate","arch"]))
 						_quad(b+lip,c+lip,c,b,RIDGE)
 						_quad(b+drop,c+drop,c+lip,b+lip,FASCIA)
 					elif _lod == 1:
@@ -270,6 +355,8 @@ func _roof(eave: float,w: float,d: float,rise: float,lift: float,grand := false,
 				_ring(GILT,tip+Vector3.DOWN*(thick+0.42),0.26,0.14,0.06)
 				_ring(TIMBER,tip+Vector3.DOWN*(thick+0.16),0.21,0.032,0.032,4)
 				_ring(POST,tip+Vector3.DOWN*(thick+0.78),0.38,0.036,0.02,4)
+		if _photo and _lod == 0 and side == 0 and (eave<9. or _kind=="gate"):
+			Detail.rafters(self,half,eave-thick,lift,inset+reach)
 	_rot = old
 	if _lod == 2:
 		return
@@ -284,6 +371,8 @@ func _roof(eave: float,w: float,d: float,rise: float,lift: float,grand := false,
 				var fin := toe + Vector3(sign_x*0.63,thick*1.5,0)
 				_rib(RIDGE,toe,fin,thick*1.6,thick*1.3)
 				_rib(GILT,fin,fin+Vector3(sign_x*0.17,thick*1.9,0),thick,thick,true)
+		if _photo and grand and ridge > 2.:
+			Detail.ridge_terminals(self,ridge,eave+rise,thick)
 	else:
 		_ring(GILT,Vector3(0,eave+rise-0.25,0),0.68,0.33,0.06,8 if _lod == 0 else 4)
 
@@ -298,9 +387,16 @@ func _lantern(x: float,y: float,z: float,s: float) -> void:
 		return
 	_ring(TIMBER,top+drop*0.31,s*0.46,s*0.021,s*0.021,4)
 	_ring(GILT,top+drop*0.32,s*0.11,s*0.17,s*0.14)
-	_ring(SILK,top+drop*0.45,s*0.14,s*0.34,s*0.16,10)
-	_ring(SILK,top+drop*0.76,s*0.31,s*0.34,s*0.34,10)
-	_ring(SILK,top+drop*0.90,s*0.14,s*0.16,s*0.34,10)
+	if _photo:
+		var profile := [.16,.265,.322,.34,.322,.265,.16]
+		for i in 6:
+			_ring(SILK,top+drop*(.90-i*.0983),s*.0983,s*profile[i],s*profile[i+1],16)
+		_ring(GILT,top+drop*.425,s*.024,s*.305,s*.288,16)
+		_ring(GILT,top+drop*.809,s*.024,s*.268,s*.291,16)
+	else:
+		_ring(SILK,top+drop*0.45,s*0.14,s*0.34,s*0.16,10)
+		_ring(SILK,top+drop*0.76,s*0.31,s*0.34,s*0.34,10)
+		_ring(SILK,top+drop*0.90,s*0.14,s*0.16,s*0.34,10)
 	_ring(GILT,top+drop*0.99,s*0.10,s*0.14,s*0.17)
 	_ring(POST,top+drop*1.29,s*0.31,s*0.082,s*0.021,7)
 	_ring(GILT,top+drop*1.07,s*0.11,s*0.046,s*0.14)
@@ -308,9 +404,12 @@ func _lantern(x: float,y: float,z: float,s: float) -> void:
 func _seal(y: float,z: float,s: float) -> void:
 	_box(GILT,0,y,z,4.46*s,1.73*s,0.26)
 	_box(TIMBER,0,y,z+0.04,4.36*s,1.63*s,0.24)
-	_panel(SEAL,0,y,z+0.17,4.28*s,1.55*s)
+	_panel(TIMBER if _photo and _kind=="shop" else SEAL,0,y,z+0.17,4.28*s,1.55*s)
 
 func _bracket(x: float,y: float,z: float,s: float) -> void:
+	if _photo and _lod == 0 and (_kind != "pagoda" or y<7.):
+		Detail.bracket(self,Vector3(x,y,z),s)
+		return
 	# The crossed arms widen in steps as they carry the flying eave.
 	_box(PAINT,x,y-0.53*s,z,0.52*s,0.23*s,0.50*s)
 	_box(POST,x,y-0.35*s,z+0.17*s,0.25*s,0.2*s,0.92*s)
@@ -323,6 +422,10 @@ func _column(x: float,z: float,y: float,h: float,r: float) -> void:
 		_box(POST,x,y+h*0.5,z,r*2,h,r*2,false)
 		return
 	_ring(POST,Vector3(x,y,z),h,r,r*0.88,16 if _photo else 12)
+	if _photo:
+		_ring(ASHLAR,Vector3(x,y+.28,z),.13,r*1.51,r*1.28,12)
+		_ring(ASHLAR,Vector3(x,y+.41,z),.11,r*1.28,r*.99,12)
+		_ring(CARVED,Vector3(x,y+.52,z),.054,r*1.07,r*1.01,12)
 	_box(COPING,x,y+0.15,z,2.9*r,0.32,2.9*r)
 	_ring(GILT,Vector3(x,y+0.31,z),0.15,r*1.3,r)
 	_ring(GILT,Vector3(x,y+h-0.76,z),0.11,r,r)
@@ -352,6 +455,10 @@ func _floor(y: float,w: float,d: float,h: float,bays: int,entry: bool,grand := f
 			var center := bottom+height*0.5
 			_panel(DOOR if door else PAPER,x,center,z+(.012 if _photo else .054),width,height)
 			if _photo and side == 0:
+				if _lod == 0 and door:
+					Detail.threshold(self,x,bottom,z,width,height)
+				elif _lod == 0 and entry and _kind in ["house","shop"]:
+					Detail.shutters(self,x,bottom,z,width,height)
 				if _lod == 0 and not door:
 					# Deep window reveals, a rain ledge and a separate transom.
 					_box(TIMBER,x,bottom-.052,z+.136,width+.38,.088,.34)
@@ -369,8 +476,9 @@ func _floor(y: float,w: float,d: float,h: float,bays: int,entry: bool,grand := f
 					_box(TIMBER,x,py,z+0.09,width+0.3,0.12,0.2)
 				if door:
 					_box(TIMBER,x,center,z+0.066,0.04,height,0.048,false)
-					for dx in [-0.15,0.15]:
-						_box(GILT,x+dx,bottom+1.22,z+0.1,0.15,0.24,0.055)
+					if not _photo:
+						for dx in [-0.15,0.15]:
+							_box(GILT,x+dx,bottom+1.22,z+0.1,0.15,0.24,0.055)
 				else:
 					_box(TIMBER,x,center,z+0.09,0.074,height,0.092,false)
 				if grand or side == 0:
@@ -387,12 +495,15 @@ func _floor(y: float,w: float,d: float,h: float,bays: int,entry: bool,grand := f
 	_rot = Basis.IDENTITY
 
 func _plinth(w: float,d: float,h: float) -> void:
-	_box(STONE,0,(h-0.32)*0.5,0,w+0.32,h+0.32,d+0.32)
+	_box(RUBBLE if _photo else STONE,0,(h-0.32)*0.5,0,w+0.32,h+0.32,d+0.32)
 	if _lod == 0:
 		_box(COPING,0,h-0.07,0,w+0.56,0.16,d+0.56)
 		var steps := maxi(2,ceili(h/0.2))
 		for i in range(1,steps):
-			_box(COPING,0,h*(steps-i)*0.5/steps,d*0.5+0.12+i*0.35,minf(w*0.46,6.8),h*(steps-i)/steps,0.36)
+			if _photo:
+				Detail.tread(self,minf(w*.46,6.8),h*(steps-i)/steps,d*.5+.12+i*.35)
+			else:
+				_box(COPING,0,h*(steps-i)*0.5/steps,d*0.5+0.12+i*0.35,minf(w*0.46,6.8),h*(steps-i)/steps,0.36)
 
 func _house(shop: bool) -> void:
 	var w := 11.0 if shop else 9.0
@@ -490,6 +601,12 @@ func _pagoda() -> void:
 
 func _wall() -> void:
 	_box(STONE,0,3.46,0,12,8.68,5)
+	if _photo and _lod<2:
+		_box(RUBBLE,0,.75,0,12.,1.85,5.26)
+		_box(ASHLAR,0,1.68,0,12.,.19,5.37)
+		for x in [-5.35,5.35]:
+			_box(STONE,x,3.85,0,1.05,7.75,5.48)
+			_box(ASHLAR,x,7.62,0,1.21,.52,5.78)
 	if _lod == 2:
 		_box(COPING,0,8.13,0,12,0.66,5.3,false)
 		return
@@ -509,11 +626,13 @@ func _tower(gate: bool) -> void:
 	if gate:
 		for x in [-8.5,8.5]:
 			_box(STONE,x,3.46,0,7,8.68,10)
+			if _photo and _lod < 2: _box(RUBBLE,x,.77,0,6.95,1.92,10.12)
 			if _lod == 0:
 				_box(COPING,x,0.38,0,7.25,0.78,10.46)
 		_box(STONE,0,6.9,0,10,1.8,10)
 		for side in [0,2]:
 			_rot = ROT[side]
+			if _photo: Detail.portal(self,side==0)
 			if _lod < 2:
 				_box(TIMBER,0,6.17,5.18,12,0.45,0.45)
 				_box(PAINT,0,6.53,5.19,12.4,0.28,0.48)
@@ -528,9 +647,17 @@ func _tower(gate: bool) -> void:
 	var upper := w-2.0
 	_floor(7.8,upper,8,4.46,7 if gate else 3,false,true)
 	if gate:
+		if _photo: Detail.gatehouse(self)
 		_roof(12.26,26.5,12.5,2.0,1.12,true)
 		_floor(12.26,18,6,3.88,5,false)
-		_roof(16.14,23.5,11.5,3.62,1.2,true)
+		if _photo and _style == 1:
+			_roof(16.14,19.,11.5,3.52,.66,true,true)
+			Detail.fire_gable(self)
+		elif _photo and _style == 2:
+			_roof(16.14,22.8,10.7,2.9,.7,true)
+			Detail.signal_turret(self)
+		else:
+			_roof(16.14,23.5,11.5,3.62,1.2,true)
 	else:
 		_roof(12.26,12.84,12.84,4.2,1.22,true)
 

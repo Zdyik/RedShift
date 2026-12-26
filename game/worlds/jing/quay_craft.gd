@@ -2,6 +2,11 @@ extends RefCounted
 ## All details are authored in metres. Repeated fittings share their geometry
 ## and one material. Deck origin is the WALKING surface, not the pile foot.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Goods = preload("street_wares.gd")
+const BAMBOO := Goods.BAMBOO
+const SHADE := Goods.SHADE
+const IRON := Goods.IRON
+const LACQUER := Color("853e2b")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -57,8 +62,10 @@ func mesh(kind: String) -> Mesh:
 			_rod(METAL,Y*.62,Y*.72,.153)
 			for i in 4: _rope(Y*(.26+i*.05),.155,.028)
 		"coil":
-			for i in 6: _rope(Y*.044,.2+i*.077,.041)
-			_rod(ROPE,Vector3(.25,.057,.49),Vector3(.84,.053,.031),.037)
+			if _photo: Goods.hawser(_f,O)
+			else:
+				for i in 6: _rope(Y*.044,.2+i*.077,.041)
+				_rod(ROPE,Vector3(.25,.057,.49),Vector3(.84,.053,.031),.037)
 		"board":
 			_beam(DARK,Y*1.56,Vector3(.123,3.12,.122))
 			_beam(WOOD,Vector3(.451,2.81,0),Vector3(1.19,.095,.106))
@@ -78,6 +85,25 @@ func mesh(kind: String) -> Mesh:
 		"barrel": _barrel()
 		"crate": _crates()
 		"wares": _wares()
+		"counter": _counter()
+		"tea_goods":
+			Goods.tea(_f,Vector3(-.62,.768,.04))
+			Goods.cakes(_f,Vector3(.156,.768,.10))
+			Goods.teapot(_f,Vector3(.86,.768,-.18),2.94,LACQUER)
+			for i in 3: Goods._cup(_f,Vector3(.6+.186*i,.768,.172),Goods.TEAL,i%2==1)
+		"fish_goods":
+			Goods.fish_board(_f,Vector3(-.714,.768,.055))
+			Goods.fish_board(_f,Vector3(.148,.768,-.025))
+			Goods._plate(_f,Vector3(.91,.768,.09),.24,Goods.PORCELAIN)
+			Goods.fish(_f,Vector3(.91,.824,.085),.33,.316,Color("6a6052"))
+		"cakes":
+			Goods.steamer(_f,Vector3(-.77,.768,.02),2)
+			Goods.steamer(_f,Vector3(.0,.768,-.055),1)
+			Goods.cakes(_f,Vector3(.716,.768,.073))
+		"leaves": Goods.sweep(_f,O,6371)
+		"porcelain": _fine_ceramics()
+		"pigments": _bins()
+		"tackle": _tackle()
 		"kiln": _kiln()
 		"awning": _awning(CLOTH)
 		"madder": _awning(Color("923826"))
@@ -105,7 +131,7 @@ func _rod(c: Color,a: Vector3,b: Vector3,r: float) -> void:
 	_f.rod(a,b,r,r,8)
 
 func _rope(p: Vector3,r: float,t: float) -> void:
-	_f.paint(ROPE,.84)
+	_f.paint(ROPE,.84,0.,0.,19 if _photo else 0)
 	_f.ring(p,Y,r,t,14,5)
 
 func _platform(w: float,d: float,legs: int) -> void:
@@ -170,6 +196,9 @@ func _crates() -> void:
 			_f.box(centre+X*.275*s,Vector3(.045,.78,1.116))
 
 func _jar(p: Vector3,h: float,c: Color) -> void:
+	if _photo:
+		Goods.vase(_f,p,h,c,posmod(roundi(2.*p.x)+3,3))
+		return
 	_f.paint(c,.22,.066,0.,5)
 	_f.turned(p,[Vector2(.183,0)*h, Vector2(.18,.094)*h,Vector2(.317,.46)*h,
 			Vector2(.3,.624)*h,Vector2(.135,.749)*h,Vector2(.108,.92)*h,
@@ -178,18 +207,77 @@ func _jar(p: Vector3,h: float,c: Color) -> void:
 	_f.paint(BRASS,.31,.63)
 	_f.ring(p+Y*.993*h,Y,.146*h,.012,16,4)
 
-func _wares() -> void:
+func _counter() -> void:
 	for s: int in [-1,1]:
 		_beam(DARK,Vector3(s*.962,.354,0),Vector3(.144,.698,.851))
 	for j in 3:
 		_beam(PINE,Vector3(0,.715,(j-1)*.34),Vector3(2.55,.106,.334))
+	if _photo:
+		for s in [-1.,1.]:
+			_beam(WOOD,Vector3(0,.558,.402*s),Vector3(2.234,.173,.052))
+			_beam(DARK,Vector3(0,.136,.34*s),Vector3(2.284,.075,.081))
+			_f.paint(METAL,.5,.59)
+			for i in [-1.,1.]:
+				_f.rod(Vector3(i*.954,.551,s*.41),Vector3(i*.954,.551,s*.439),.018,.02,8)
+
+func _wares() -> void:
+	_counter()
 	for j in 5:
 		var c: Color = [Color("cdf1e6"),Color("358577"),Color("e3e4cf"),Color("748ca5"),Color("bad9bf")][j]
-		_jar(Vector3((j-2)*.516,.768,.09*sin(j)),.69+.21*sin(j*2.5),c)
+		if _photo:
+			_jar(Vector3((j-2)*.5,.768,-.196+.038*sin(j)),.503+.146*sin(j*2.5),c)
+		else:
+			_jar(Vector3((j-2)*.516,.768,.09*sin(j)),.69+.21*sin(j*2.5),c)
 	_jar(Vector3(.26,.0,.78),.75,Color("268979"))
 	_jar(Vector3(.93,.0,.81),.55,Color("a1603e"))
 
+func _fine_ceramics() -> void:
+	for i in 4:
+		var p := Vector3(-1.061+.256*i,.768,.224+.042*cos(i))
+		for j in (i%3)+1: Goods._plate(_f,p+Y*.017*j,.114,Goods.PORCELAIN)
+		Goods._cup(_f,p+Y*(.014+.017*(i%3)),Goods.PORCELAIN,false)
+	Goods.teapot(_f,Vector3(.177,.768,.179),.42,Goods.PORCELAIN)
+	Goods.teapot(_f,Vector3(.766,.768,.21),2.88,Goods.TEAL)
+
+func _bins() -> void:
+	for i in 4:
+		var p := Vector3(-.9+.6*i,.768,0)
+		_f.paint(BAMBOO,.81,0.,0.,14)
+		_f.turned(p,[Vector2(.194,0.),Vector2(.242,.248),Vector2(.22,.259),Vector2(.196,.21)],17)
+		_rope(p+Y*.24,.233,.012)
+		var c: Color = [Color("d8c580"),Color("e7dfca"),Color("9e3b24"),Color("b18a57")][i]
+		_f.paint(c,.85,0.,0.,17)
+		_f.ball(p+Y*.218,Vector3(.226,.121,.226),13,6)
+		for j in 27:
+			var a := j*2.4
+			var r := .036*sqrt(j)
+			var q := p+Vector3(sin(a)*r,.218+.119*sqrt(1.-r*r/.051),cos(a)*r)
+			_f.paint(c.darkened(.21*absf(sin(j))),.85)
+			_f.ball(q,Vector3(.018,.011,.013),4,2,Basis(Y,a))
+		_f.paint(WOOD,.61,0.,0.,1)
+		_f.rod(p+Y*.276,p+Vector3(.13,.446,-.181),.012,.018,6)
+
+func _tackle() -> void:
+	for j in 3:
+		var p := Vector3(-.87+.358*j,.773,.187-.111*j)
+		_f.paint(ROPE,.79,0.,0.,19)
+		for i in 6:
+			_f.ring(p+Y*(i*.021+.012),Y,.136,.013,16,5)
+		_f.paint(IRON,.55,.59)
+		_f.ring(p+Y*.076+X*.148,Z,.039,.006,10,4,-.2,PI*1.57)
+	for i in 4:
+		var a := Vector3(.192,.793,(i-1.5)*.165)
+		var b := a+Vector3(.919,.0,.064*sin(i))
+		_rod(SHADE,a,b,.015)
+		_f.paint(BAMBOO,.66,0.,0.,14)
+		_f.ball(a.lerp(b,.36),Vector3(.121,.042,.042),9,4)
+		_f.paint(RED,.57)
+		_f.ring(a.lerp(b,.36),X,.042,.009,10,4)
+
 func _basket(p: Vector3) -> void:
+	if _photo:
+		Goods.basket(_f,p)
+		return
 	_f.paint(Color("996233"),.75)
 	_f.turned(p,[Vector2(.37,0),Vector2(.517,.73),Vector2(.506,.776)],16)
 	for j in 9: _rope(p+Y*(j*.085+.04),.391+.017*j,.024)

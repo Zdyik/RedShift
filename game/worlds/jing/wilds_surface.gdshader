@@ -1,7 +1,15 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D moss : source_color, repeat_enable, filter_linear_mipmap;
+uniform bool photo = false;
+uniform sampler2D fern : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D fern_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D fern_n : hint_normal, filter_linear_mipmap, repeat_disable;
+uniform sampler2D broad : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D broad_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D broad_n : hint_normal, filter_linear_mipmap, repeat_disable;
 varying flat int finish;
 varying vec3 dye;
 varying vec3 local;
@@ -38,7 +46,25 @@ void fragment() {
 	float transmission = .35;
 	float rough = .69;
 	float close = 1.-smoothstep(9.,42.,length(VERTEX));
-	if (finish==1) {
+	if (finish >= 9) {
+		bool frond = finish == 9;
+		float mask = frond ? texture(fern_a,UV,-.32).r : texture(broad_a,UV,-.34).r;
+		if (mask < mix(.32,.49,close)) discard;
+		vec3 scan = frond ? texture(fern,UV).rgb : texture(broad,UV).rgb;
+		vec2 slope = frond ? texture(fern_n,UV).rg : texture(broad_n,UV).rg;
+		float luma = dot(scan,vec3(.28,.63,.09));
+		if (finish == 11) {
+			c *= .067+luma*2.6;
+			rough = .82;
+			transmission = .06;
+		} else {
+			c = c*mix(scan,vec3(luma),.19)*1.41+scan*.13;
+			transmission = frond?.55:.39;
+			rough = frond?.54:.46;
+		}
+		n = relief_normal(VERTEX,n,UV,slope,.71*close);
+		rough = filtered_roughness(rough,n);
+	} else if (finish==1) {
 		// Thin silk-like lobes, radial brushwork and a pollen centre.
 		float r = length(UV);
 		float a = atan(UV.y,UV.x+.00001);
@@ -92,6 +118,11 @@ void fragment() {
 		float rib = 1.-smoothstep(.015,.079,abs(UV.x));
 		c *= 1.+close*(rib*.21+.083*cos((UV.y-abs(UV.x)*.18)*61.));
 	}
+	if (photo && finish<9 && finish!=3) {
+		c = mix(c,vec3(dot(c,vec3(.27,.66,.07))),.21)*.79;
+		emission *= finish<6 ? 0. : .26;
+	}
+	AO = photo ? mix(.52,1.,smoothstep(-.04,.32,local.y)) : 1.;
 	NORMAL = n;
 	ALBEDO = c;
 	SPECULAR = .19;

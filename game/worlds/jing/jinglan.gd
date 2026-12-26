@@ -33,7 +33,8 @@ var active_site := Vector2i.ZERO
 var remain := 0
 var free_pointer := false
 var headless := DisplayServer.get_name() == "headless"
-@export var photo := false
+@export var photo := true
+@export var first_person_start := false
 # The middle pass of the comparison changes only the environment lighting.
 var light_test := false
 
@@ -175,7 +176,7 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	walker.cam.far = 5100
 	walker.cam_dist = 3.45
 	walker.fov0 = 65.0
-	if photo:
+	if first_person_start:
 		walker.first_person = 1.
 		walker.fov0 = 54.
 	add_child(walker)

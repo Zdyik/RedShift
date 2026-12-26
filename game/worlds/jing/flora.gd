@@ -40,6 +40,12 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 			_material.set_shader_parameter("bark_r",preload("res://assets/surfaces/bark_willow_rough_1k.jpg"))
 			_material.set_shader_parameter("stone",preload("materials/mossy_rock_diff_1k.jpg"))
 			_material.set_shader_parameter("stone_n",preload("materials/mossy_rock_nor_gl_1k.jpg"))
+			_material.set_shader_parameter("needles",preload("materials/forest/pine_tree_01_twig_diff_1k.jpg"))
+			_material.set_shader_parameter("needles_a",preload("materials/forest/pine_tree_01_twig_alpha_1k.jpg"))
+			_material.set_shader_parameter("needles_n",preload("materials/forest/pine_tree_01_twig_nor_gl_1k.jpg"))
+			_material.set_shader_parameter("leaflet",preload("materials/forest/tree_small_02_leaves_diff_1k.jpg"))
+			_material.set_shader_parameter("leaflet_a",preload("materials/forest/tree_small_02_leaves_alpha_1k.jpg"))
+			_material.set_shader_parameter("leaflet_n",preload("materials/forest/tree_small_02_leaves_nor_gl_1k.jpg"))
 		else:
 			_material.shader = preload("res://worlds/jing/flora.gdshader")
 		_material.set_shader_parameter("sprays",Sprays.new().build(_photo))
@@ -131,6 +137,19 @@ func _card(tile: int, root: Vector3, branch: Vector3, half_span: Vector3,
 	if _photo:
 		n = (Y*.65+branch.normalized()*.75).normalized()
 	var dark := tint.darkened(.37 if tile == Sprays.TURF else .19)
+	if _photo and down and _lod<2:
+		var twist := 1.17*sin(root.x*7.41+root.z*2.89)
+		var along := branch.normalized()
+		var count := 4 if _lod==0 else 2
+		for j in count+1:
+			var f := float(j)/count
+			var p := root+branch*f+(side*twist+Y.cross(side)*.86)*(.17*sin(PI*f)+.06*sin(2.*PI*f))
+			var span := half_span.rotated(along,twist*f)
+			if j<count: _join(_v.size(),2)
+			for x: float in [-1.,1.]:
+				_point(p+span*x,n+side*x*.37,dark.lerp(tint,f),uv+Vector2(.5+x*.496,.003+.994*f),
+						3.,lerpf(base_sway,sway,f))
+		return
 	_join(_v.size(),2)
 	if _photo and tile in [Sprays.PINE,Sprays.MAPLE,Sprays.BLOSSOM,Sprays.LEAF]:
 		# Roll the tips independently of the join at the twig. A little
@@ -223,6 +242,28 @@ func _tree(tile: int) -> void:
 				var fall := minf(q.y-.46,3.55+sin(i*3.+k+seed))
 				_card(Sprays.WILLOW,q,bearing*.23-Y*fall,Y.cross(bearing)*(.31 if _lod==0 else .97),tint.darkened(.13*sin(k)),2.8,.33)
 
+# Curved terminal shoot. Each strip follows a single sprig on the source atlas.
+# Keep the root of each UV band on the petiole, including the tilted pine tip.
+func _shoot(pine: bool, root: Vector3, shoot: Vector3, wing: Vector3, tint: Color, twist: float) -> void:
+	var axis := shoot.normalized()
+	var across := wing.slide(axis).normalized()
+	var normal := across.cross(axis)
+	if normal.y < 0.: normal = -normal
+	var segments := 2 if _lod == 0 else 1
+	for i in segments+1:
+		var f := i/float(segments)
+		var p := root+shoot*f+normal*shoot.length()*.108*sin(PI*f)
+		var side := across.rotated(axis,twist*(f-.42))
+		var n := (Y*.71+normal.rotated(axis,twist*(f-.42))*.59+axis*(f-.23)*.42).normalized()
+		var u := lerpf(.135,.129,f) if pine else .694
+		var w := (minf(.104,.049+.118*f)-.022*f*f) if pine else .139
+		var v := lerpf(.443,.042,f) if pine else lerpf(.629,.042,f)
+		if i < segments: _join(_v.size(),2)
+		for sign_x: float in [-1.,1.]:
+			var reach := w*shoot.length()/(.401 if pine else .587)
+			_point(p+side*sign_x*reach,n+side*sign_x*.29,tint.darkened(.23*(1.-f)),
+					Vector2(u+w*sign_x,v),4. if pine else 5.,.11+.82*f)
+
 # A leader, secondary crooks and outward-growing terminals. Branches at all
 # distances use the same anchor points. Only the finer forks are culled.
 func _woodland(tile: int) -> void:
@@ -231,14 +272,14 @@ func _woodland(tile: int) -> void:
 	var bloom := tile == Sprays.BLOSSOM
 	var spray := Sprays.LEAF if willow else tile
 	var seed := _style*2.13+.36+tile*1.58
-	var h := 9.7 if pine else (7.65 if willow else (5.4 if bloom else 6.28))
+	var h := (10.4 if pine else (7.65 if willow else (5.4 if bloom else 6.28)))*(1.+.11*sin(seed))
 	var w := .307 if pine or willow else .238
 	var green: Color
 	match tile:
 		Sprays.PINE: green = [Color("405133"),Color("343f28"),Color("58613b")][_style]
-		Sprays.MAPLE: green = [Color("904225"),Color("965f22"),Color("802d1f")][_style]
-		Sprays.WILLOW: green = [Color("74833c"),Color("69783a"),Color("888441")][_style]
-		_: green = [Color("d4a596"),Color("ddc0ab"),Color("b48486")][_style]
+		Sprays.MAPLE: green = [Color("7d522e"),Color("79612c"),Color("723e28")][_style]
+		Sprays.WILLOW: green = [Color("556332"),Color("515f30"),Color("626536")][_style]
+		_: green = [Color("a08478"),Color("b09e89"),Color("987875")][_style]
 	var axis := _radial(seed)
 	var side := Y.cross(axis)
 	var trunk := PackedVector3Array()
@@ -252,11 +293,23 @@ func _woodland(tile: int) -> void:
 	elif _lod==1:
 		_stem([trunk[0],trunk[2],trunk[4],trunk[6],trunk[8],trunk[9]],w,.055,4)
 	else:
-		_stem(trunk,w,.054,10)
+		_stem(trunk,w,.054,14)
 	if _lod==0:
-		for j in 6:
+		for j in 8:
 			var d := _radial(seed+j*GOLDEN)
-			_stem([trunk[1]+Y*.17,d*.31+Y*.15,d*.60-Y*.03,d*(1.+.22*sin(j))-Y*.18],.113,.018,4)
+			var lateral := Y.cross(d)*sin(seed*4.+j)
+			var knee := d*(.39+.14*cos(j))+Y*.32+lateral*.076
+			var toe := d*.81+Y*.21-lateral*.19
+			_stem([trunk[1]+Y*(.31+.24*sin(j)),knee,toe,d*(1.09+.25*sin(j))-Y*.17],.147,.019,5)
+			if j%2==0: _stem([knee,toe+lateral*.41,d*1.26+lateral*.26-Y*.09],.064,.013,3)
+		# Broken branches and old collars where the trunk has shed lower limbs.
+		for j in 5:
+			var u := 1.23+j*.45
+			var pos := trunk[int(u)].lerp(trunk[int(u)+1],fposmod(u,1.))
+			var out := _radial(seed+GOLDEN*j)
+			var knot := pos+out*w*.93+Y*.10
+			var remnant := knot+out*(.12+.16*cos(j*2.1)) + Y*(.08+.074*sin(j+seed))
+			_stem([pos,knot,remnant],.102,.033,5)
 	for j in 9:
 		var t := j/8.
 		var phase := seed+j*GOLDEN+.33*sin(7.*j+seed)
@@ -284,9 +337,9 @@ func _woodland(tile: int) -> void:
 			var anchor := end.lerp(base,.33)-Y*.58
 			var distant := 3 if (j%3==1 and not willow) else 2
 			for k in distant:
-				var ray := _radial(phase+k*TAU/distant)
-				var rise := .98 if pine else 1.64
-				_card(spray,anchor,(ray*1.43+Y*rise)*scale,Y.cross(ray)*scale*1.47,tone)
+				var ray := _radial(phase+k*TAU/distant+sin(phase+k)*.43)
+				var rise := (.91 if pine else 1.34)+.39*sin(2.48*j+k+seed)
+				_card(spray,anchor,(ray*1.42+Y*rise)*scale,(Y.cross(ray)+Y*.37*cos(phase+k))*scale*1.28,tone)
 		else:
 			var count := 5 if _lod==0 else 3
 			for k in count:
@@ -312,7 +365,18 @@ func _woodland(tile: int) -> void:
 					var point := (dir*(.89+.14*cos(a*2.))+v*.28+Y*height)*size
 					var wing := (Y.cross(dir)+Y*.67*sin(a+.74*k))*size*(.61 if _lod==0 else .94)
 					var hue := colour.darkened(.083-.142*height+.054*sin(a*5.))
-					_card(spray,centre,point,wing,hue,.92,.11)
+					if _lod==0 and (l==1 or l==4 or (pine and l%3!=0)):
+						var shoot := point.normalized()*clampf(point.length(),.37,.69)
+						var collar := centre+point*.40
+						_stem([centre,collar],.018,.006,3)
+						_shoot(pine,collar,shoot,wing,hue,cos(a*3.21))
+						_shoot(pine,collar+shoot*.26,shoot.rotated(Y,.92)*.74,wing.rotated(Y,.92),hue,-.79)
+						if pine:
+							_shoot(true,collar+shoot*.19,shoot.rotated(Y,-.84)*.83,wing.rotated(Y,-.84),hue,.63)
+					elif _lod==0 and not bloom and not pine and l%3!=0:
+						_shoot(false,centre,point*.84,wing,hue,.91*sin(a))
+					else:
+						_card(spray,centre,point,wing*(.76 if _lod==0 else .94),hue,.92,.11)
 		if willow and j<8:
 			var count := 11 if _lod==0 else (4 if _lod==1 else 1)
 			for k in count:
@@ -349,6 +413,16 @@ func _cloud(tile: int, center: Vector3, extent: float, seed: float, tint: Color,
 
 func _shrub() -> void:
 	var tint: Color = [Color("748a46"),Color("739558"),Color("7d974c")][_style]
+	if _photo:
+		tint = tint.lerp(Color("4b542d"),.59)
+		for i in (12 if _lod==0 else 6):
+			var direction := _radial(_style+i*GOLDEN)
+			var fork := direction*(.21+.15*sin(i*3.24)) + Y*(.13+.075*cos(i))
+			if _lod==0: _stem([-Y*.11,fork],.016,.007,3)
+			for j in (3 if _lod==0 else 2):
+				var ray := direction.rotated(Y,.91*j-.8)
+				_shoot(false,fork,ray*(.34+.09*cos(j+i))+Y*(.31+.23*sin(i+2.*j)),Y.cross(ray),tint,1.42*sin(j+i))
+		return
 	_cloud(Sprays.LEAF,Y*.14,.83,_style,tint)
 	if _lod == 0 and _style != 1:
 		for i in 7:
@@ -357,8 +431,26 @@ func _shrub() -> void:
 
 func _meadow(reeds: bool) -> void:
 	var hue: Color = [Color("9cad5f"),Color("819d57"),Color("c0b360")][_style]
+	if _photo: hue = [Color("73784a"),Color("596a3d"),Color("897644")][_style]
 	var count := 8 if _lod == 0 else (4 if _lod == 1 else 2)
 	var h := 1.24 if reeds else .51
+	if _photo and _lod==0:
+		# Rolled living and dry blades fill gaps between the seed heads.
+		for i in 11:
+			var radial := _radial(_style+GOLDEN*i)
+			var foot := radial*(.21+.103*sin(2.5*i))-Y*.074
+			var side := Y.cross(radial)*(.008+.004*cos(i))
+			var c := hue.lerp(Color("99753c"),.77 if i%5==0 else .08)
+			var top := foot+Y*h*(.67+.35*sin(i+_style))+radial*(.33+.18*cos(2.2*i))
+			var elbow := foot.lerp(top,.57)+Y*h*.28-radial*.12
+			var k := _v.size()
+			_join(k,2)
+			_point(foot-side,Y,c.darkened(.43),Vector2.ZERO,1.)
+			_point(foot+side,Y,c.darkened(.43),Vector2.ZERO,1.)
+			_point(elbow-side,Y+radial,c,Vector2(.4,.25),1.,.22)
+			_point(elbow+side,Y-radial,c,Vector2(.6,.25),1.,.22)
+			_point(top,Y,c,Vector2(.5,.5),1.,.69)
+			_indices.append_array(PackedInt32Array([k+2,k+4,k+3]))
 	for i in count:
 		var d := _radial(i*GOLDEN + _style)
 		var height := h*(1.+.21*cos(i*4.21+_style))

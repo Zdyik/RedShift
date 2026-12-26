@@ -17,6 +17,7 @@ var camera := Camera3D.new()
 var horse := Horse.new()
 var effects := Effects.new()
 var boat := MeshInstance3D.new()
+var _boat_finish: ShaderMaterial
 var _oar := MeshInstance3D.new()
 var world: Node3D
 var _heading := 0.0
@@ -53,12 +54,18 @@ func setup(host: Node3D) -> void:
 	add_child(effects)
 	var ferry := preload("mounts_sampan.gd").new()
 	boat.mesh = ferry.mesh()
+	_boat_finish = ferry.material
+	world.daylight.period_changed.connect(_boat_light)
+	_boat_light(world.daylight.period)
 	_oar.mesh = ferry.paddle()
 	_oar.position = ferry.PIVOT
 	boat.add_child(_oar)
 	add_child(boat)
 	effects.setup(world.sfx)
 	reset()
+
+func _boat_light(hour: int) -> void:
+	_boat_finish.set_shader_parameter("lamplight",world.district.LAMP_LEVELS[hour])
 
 func reset() -> void:
 	mode = "foot"

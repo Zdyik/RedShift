@@ -20,9 +20,16 @@ func run() -> void:
 		check(world.photo,"Photographic scene selection")
 	else:
 		world = preload("res://worlds/jing/jinglan.tscn").instantiate()
+		if "base" in OS.get_cmdline_user_args(): world.photo = false
 	world.headless = true
 	root.add_child(world)
 	await settle()
+	var args := OS.get_cmdline_user_args()
+	check(world.photo == (not "base" in args),"Default environment selection")
+	check(world.walker.first_person == (1.0 if "photo" in args else 0.0),"Entry camera")
+	if world.photo:
+		for kind in ["boulder_01","tree_stump_01","pine_roots_a","pine_roots_b","shale"]:
+			check(world.district.geology.meshes.has(kind),"Missing landscape mesh " + kind)
 	var map_relief: Texture2D = world.overlay.relief
 	check(map_relief != null and world.overlay.relief_pending() == 0,"Map unavailable on arrival")
 	var atlas: Atlas = world.atlas
@@ -238,8 +245,10 @@ func check_scenery() -> void:
 			key_event(KEY_N)
 			key_event(KEY_N)
 			check(world.realm.sites[Atlas.CITIES[1]].get_meta("lamps").visible,"Dock lamps")
+			check(world.mounts._boat_finish.get_shader_parameter("lamplight") == 1.0,"Boat lamp at night")
 			key_event(KEY_N)
 			key_event(KEY_N)
+			check(world.mounts._boat_finish.get_shader_parameter("lamplight") == 0.0,"Boat lamp at noon")
 		if i == 3:
 			var site: Dictionary = world.atlas.sites[Atlas.PADDY]
 			check(world.atlas.field(site,world.at())>.9,"Terrace viewpoint in field")

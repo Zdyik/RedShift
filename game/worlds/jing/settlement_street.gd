@@ -2,6 +2,7 @@ extends RefCounted
 ## Reuse the project's geometry writer only. No station scenes, materials,
 ## lighting or gameplay are loaded. Each finished prop is a single surface.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Goods = preload("street_wares.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -210,6 +211,10 @@ func _target() -> void:
 
 func _leaves(style: int) -> void:
 	# One small windrow. Its tips sit just above the 52 mm road surface.
+	if _photo and _near:
+		Goods.sweep(_f,Y*.055,104+style)
+		Goods.sweep(_f,Vector3(1.45,.055,.43),341+style)
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 412 + style
 	var pigment: Color = [Color("b63e17"), Color("9f952d"), Color("94532e")][style]
@@ -264,7 +269,17 @@ func _lantern(c: Vector3, r: float, ribs: bool) -> void:
 		_f.rod(c + Y * (s * r), c + Y * (s * 1.28 * r), .56 * r, .48 * r, 8)
 		if ribs: _f.ring(c + Y * (.74 * s * r), Y, .79 * r, r * .036, 12, 4)
 	_f.paint(RED.darkened(.21), .81)
-	_f.rod(c - Y * 1.21 * r, c - Y * 2.06 * r, .038 * r, .175 * r, 6)
+	if not _photo:
+		_f.rod(c - Y * 1.21 * r, c - Y * 2.06 * r, .038 * r, .175 * r, 6)
+		return
+	_f.rod(c-Y*r*1.22,c-Y*r*1.57,.042*r,.036*r,6)
+	_f.paint(BRASS.darkened(.31),.42,.54)
+	_f.ring(c-Y*r*1.32,Y,r*.36,r*.038,14,4)
+	_f.ball(c-Y*r*1.54,Vector3.ONE*.123*r,8,4)
+	for j in 12:
+		var out := Basis(Y,TAU*j/12.).x
+		_f.paint(RED.darkened(.19+.21*absf(cos(j*3.1))),.81)
+		_f.rod(c+r*(out*.058-Y*1.59),c+r*(out*.16-Y*(2.18+.09*sin(7.*j))+X*.07),r*.026,r*.04,4)
 
 func _post(h: float) -> void:
 	_foot(h)
@@ -388,15 +403,41 @@ func _stall(style: int) -> void:
 		_lantern(Vector3(s * 1.56, 1.95, 1.11), .154, false)
 	for j in 9:
 		_block(PINE.darkened(.23 + .045 * (j % 3)), Vector3(-1.44 + j * .36, .45, .841), Vector3(.34, .69, .042))
+	if _photo:
+		# Different trades, within the original footprint of each stall.
+		var top := Vector3(0,.935,.18)
+		if style == 0:
+			Goods.steamer(_f,top-X*.95,2)
+			Goods.cakes(_f,top)
+			Goods.steamer(_f,top+X*.95,1)
+		elif style == 1:
+			Goods.fish_board(_f,top-X*.95)
+			Goods.tea(_f,top)
+			Goods.cakes(_f,top+X*.95)
+		else:
+			Goods.tea(_f,top-X*.95)
+			for j in [1,2]:
+				var box := Vector3(j-1,1,.23)
+				_block(PINE.darkened(.21),box,Vector3(.96,.16,.91))
+				for s in [-1.,1.]:
+					_block(PINE,box+Z*.44*s+Y*.068,Vector3(.96,.097,.06))
+				_produce(box,Color("cb6b32") if j==1 else Color("bca048"),j)
+		# Iron studs and straps, cloth ties and a strip of bound bamboo.
+		for s in [-1.,1.]:
+			_f.paint(Color("452f25"),.46,.63)
+			var corner := Vector3(s*1.506,.448,.877)
+			_f.bevel(corner,Vector3(.057,.76,.017),Basis.IDENTITY,.005)
+			for j in 4:
+				_f.ball(corner+Vector3(0,j*.208-.312,.01),Vector3(.014,.014,.009),7,4)
+			_f.paint(Color("b79761"),.87,0.,0.,19)
+			for i in 4: _f.ring(Vector3(s*1.56,2.155+i*.016,.72),Y,.082,.01,9,4)
+		return
 	for j in 3:
 		var c := Vector3(j - 1, 1, .23)
 		_block(PINE.darkened(.21), c, Vector3(.96, .16, .91))
 		for s: int in [-1, 1]:
 			_block(PINE, c + Vector3(0, .068, s * .44), Vector3(.96, .097, .06))
 		var tint: Color = [Color("d45927"), Color("ca9230"), Color("a8ba5d")][(j + style) % 3]
-		if _photo:
-			_produce(c,tint,j)
-			continue
 		for k in 6:
 			_f.paint(tint.darkened(.08 * (k % 2)), .48)
 			_f.ball(c + Vector3(.263 * (k % 3 - 1), .17, .15 if k < 3 else -.15),
