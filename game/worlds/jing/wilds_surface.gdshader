@@ -1,0 +1,132 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert_wrap;
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/surface_response.gdshaderinc"
+uniform sampler2D moss : source_color, repeat_enable, filter_linear_mipmap;
+uniform bool photo = false;
+uniform sampler2D fern : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D fern_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D fern_n : hint_normal, filter_linear_mipmap, repeat_disable;
+uniform sampler2D broad : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D broad_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D broad_n : hint_normal, filter_linear_mipmap, repeat_disable;
+varying flat int finish;
+varying vec3 dye;
+varying vec3 local;
+varying vec3 hemisphere;
+varying flat float seed;
+
+void vertex() {
+	finish = int(COLOR.a*255.+.5);
+	local = VERTEX;
+	seed = INSTANCE_CUSTOM.a;
+	float age = fract(seed*11.3);
+	vec3 tint = mix(vec3(.72,.86,1.03), vec3(1.16,1.04,.71),age);
+	if (finish == 1 || finish == 5) tint = pow(INSTANCE_CUSTOM.rgb,vec3(2.2));
+	dye = pow(COLOR.rgb,vec3(2.2))*tint;
+	// Blow in atlas-aligned bands. Their periods divide a 512 m rebase.
+	vec2 p = MODEL_MATRIX[3].xz*vec2(.09817477,.06135923);
+	float pulse = .56 + .35*sin(TIME*.83+p.x+p.y);
+	float wave = sin(1.73*TIME+p.x*2.-p.y+seed*5.)+.21*sin(4.31*TIME+seed+p.y);
+	if (finish==8) {
+		VERTEX += vec3(sin(TIME*.9+12.*local.y),.74*wave,cos(TIME+local.x*7.))*.144;
+	} else if (finish != 3) {
+		float reach = max(VERTEX.y,0.);
+		vec2 movement = vec2(1.,.58)*wave*pulse*reach*reach*.12;
+		VERTEX.xz += vec2(dot(movement,MODEL_MATRIX[0].xz),dot(movement,MODEL_MATRIX[2].xz));
+		if (finish==4 || finish==5) VERTEX.y += .009*wave;
+	}
+	hemisphere = MODELVIEW_NORMAL_MATRIX*NORMAL;
+}
+
+void fragment() {
+	vec3 n = normalize(hemisphere);
+	vec3 c = dye;
+	vec3 emission = vec3(0.);
+	float transmission = .35;
+	float rough = .69;
+	float close = 1.-smoothstep(9.,42.,length(VERTEX));
+	if (finish >= 9) {
+		bool frond = finish == 9;
+		float mask = frond ? texture(fern_a,UV,-.32).r : texture(broad_a,UV,-.34).r;
+		if (mask < mix(.32,.49,close)) discard;
+		vec3 scan = frond ? texture(fern,UV).rgb : texture(broad,UV).rgb;
+		vec2 slope = frond ? texture(fern_n,UV).rg : texture(broad_n,UV).rg;
+		float luma = dot(scan,vec3(.28,.63,.09));
+		if (finish == 11) {
+			c *= .067+luma*2.6;
+			rough = .82;
+			transmission = .06;
+		} else {
+			c = c*mix(scan,vec3(luma),.19)*1.41+scan*.13;
+			transmission = frond?.55:.39;
+			rough = frond?.54:.46;
+		}
+		n = relief_normal(VERTEX,n,UV,slope,.71*close);
+		rough = filtered_roughness(rough,n);
+	} else if (finish==1) {
+		// Thin silk-like lobes, radial brushwork and a pollen centre.
+		float r = length(UV);
+		float a = atan(UV.y,UV.x+.00001);
+		float lobe = cos(a*(seed>.68?7.:5.));
+		if (r>.747+.134*lobe-.039*cos(a*19.)*close) discard;
+		c *= .68+.34*r+.18*lobe+.12*cos(61.*a)*close;
+		c = mix(vec3(.99,.48,.037),c,smoothstep(.124,.249,r));
+		emission = c*.14;
+	} else if (finish==2) {
+		// A silver seed head with lots of fine, angled hairs on a warm stem.
+		float u = abs(UV.x);
+		float v = UV.y;
+		float strand = fract((v-u*.28)*24.);
+		float width = .24+.67*sin(v*3.12);
+		float barb = hash12(vec2(floor((v-u*.28)*24.),sign(UV.x)+seed));
+		if (u>width*(.59+.41*barb) || (u>.095 && strand<.57*close*u)) discard;
+		c *= .69+.32*barb+.23*v+.12*strand;
+		emission = c*.15;
+		transmission = .71;
+	} else if (finish==3) {
+		vec2 uv = local.xz+vec2(.39,.72)*local.y;
+		vec3 mineral = texture(moss,uv*.49+seed*8.7).rgb;
+		c *= .57 + 2.42*mineral;
+		n = bump_dd(VERTEX,n,mineral.g,.024*close);
+		transmission = 0.;
+		rough = .67+.21*seed;
+	} else if (finish==4) {
+		float radius = length(UV);
+		float vein = pow(.5+.5*cos(14.*atan(UV.x,UV.y+.00001)),11.);
+		c *= .80+radius*.28+.3*vein*close;
+		c *= 1.+.19*smoothstep(.89,.97,radius);
+		rough = .35;
+	} else if (finish==5) {
+		c = mix(vec3(.98,.76,.56),c,smoothstep(.13,.88,UV.y));
+		c *= 1.+.089*close*sin((UV.x-.14*UV.y)*37.);
+		emission = c*.16;
+	} else if (finish==6 || finish==7 || finish==8) {
+		float light = .89+.19*sin(2.09*TIME+seed*TAU);
+		if (finish==7) {
+			vec2 pearl = UV*5.;
+			float spots = smoothstep(.81,.91,1.-length(fract(pearl)-.5));
+			c *= .51+.42*length(UV);
+			c += spots*vec3(.43,.86,.99)*close;
+			light *= .61+spots*1.45;
+		} else if (finish==8) {
+			light *= 3.3;
+		}
+		emission = c*light;
+		rough = .38;
+	} else {
+		float rib = 1.-smoothstep(.015,.079,abs(UV.x));
+		c *= 1.+close*(rib*.21+.083*cos((UV.y-abs(UV.x)*.18)*61.));
+	}
+	if (photo && finish<9 && finish!=3) {
+		c = mix(c,vec3(dot(c,vec3(.27,.66,.07))),.21)*.79;
+		emission *= finish<6 ? 0. : .26;
+	}
+	AO = photo ? mix(.52,1.,smoothstep(-.04,.32,local.y)) : 1.;
+	NORMAL = n;
+	ALBEDO = c;
+	SPECULAR = .19;
+	ROUGHNESS = rough;
+	EMISSION = emission;
+	BACKLIGHT = c*vec3(1.,.82,.55)*transmission;
+}

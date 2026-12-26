@@ -95,6 +95,16 @@ func run():
 			if not cam.current: return
 			await _fly(cam,r,0.,float(args.get("secs",3.)),true)
 			if not cam.current: return
+		# Optional repeat after streaming the other routes. Keep the first
+		# pass in the CSV and give this warm measurement a separate key.
+		if dock and args.has("repeat_hangar"):
+			for path in RUNS:
+				if path[0]!="hangar":continue
+				var revisit:Array=path.duplicate()
+				revisit[0]="hangar_return"
+				cam.fov=revisit[6]
+				await _fly(cam,revisit,0.,1.65,false)
+				await _fly(cam,revisit,0.,float(args.get("secs",3.)),true)
 		var f:=FileAccess.open(dir+tag+("_foot" if dock else "_flight")+".csv",FileAccess.WRITE)
 		f.store_line(CSV_COLUMNS)
 		for row in rows:f.store_csv_line(PackedStringArray(row))

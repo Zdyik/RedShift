@@ -2,10 +2,11 @@ extends RefCounted
 ## All geometry uses metres in a deck facet. The surface and its contact shapes
 ## are authored here together, including the landings between flights.
 const F=preload("res://scripts/relay_forge.gd")
+const Fittings=preload("res://scripts/relay_platform_kit.gd")
+const Cargo=preload("res://scripts/cargo_list.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Crowd=preload("res://scripts/relay_crowd.gd")
 const D=preload("res://scripts/relay_district.gd")
-const Town=preload("res://scripts/town.gd")
 const G=preload("res://scripts/relay_garden.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
@@ -88,27 +89,26 @@ func _column(at:Vector3,h:float,r:float,c:Color):
 func _deck(at:Vector3,w:float,d:float,outdoor:=false):
 	_solid(at-Y*.215,Vector3(w,.43,d),WOOD if outdoor else STEEL)
 	var n:=ceili(w/(.34 if outdoor else 1.86))
-	f.paint(Color("b3774b") if outdoor else Color("70808b"),.53,.25)
+	if outdoor:f.paint(Color("aa7854"),.55,.0,0.,F.TIMBER)
+	else:f.paint(Color("70808b"),.53,.25)
 	for i in n:
 		f.box(at+X*w*((i+.5)/n-.5),Vector3(w/n-.021,.022,d-.024))
 	for s:float in [-1.,1.]:
 		f.paint(INK,.28,.5)
 		f.box(at+Z*(d*.5-.09)*s-Y*.24,Vector3(w,.49,.23))
-		f.paint(Color("4a5761"),.45,.35)
-		for h in [-.475,.012]: f.box(at+Z*(d*.5+.055)*s+Y*h,Vector3(w,.026,.13))
-		f.paint(tint,.24,.33,1.0)
-		f.box(at+Z*(d*.5+.030)*s-Y*.448,Vector3(w,.020,.028))
+		f.paint(tint,.24,.33,1.36)
+		f.box(at+Z*(d*.5+.029)*s-Y*.14,Vector3(w,.074,.031))
 
 func _guard(a:Vector3,b:Vector3):
 	var along:=(b-a).normalized()
 	var across:=along.cross(Y).normalized()
 	f.paint(SILVER,.36,.59)
 	W.railing(f,a,b,1.18,1.86)
-	# brass to hold on to, with the light tucked in under it
-	f.paint(BRASS,.34,.55)
-	f.rod(a+Y*1.185,b+Y*1.185,.030,-1.,10)
-	f.paint(tint,.24,.28,.8)
-	f.rod(a+Y*1.150,b+Y*1.150,.008,-1.,5)
+	Fittings.shoes(f,a,b,1.18,1.86)
+	f.paint(tint,.24,.28,1.0)
+	f.rod(a+Y*1.16,b+Y*1.16,.052)
+	f.paint(INK,.35,.47)
+	f.rod(a+Y*.16,b+Y*.16,.077)
 	Kit.box_part(body,(a+b)*.5+Y*.6,Vector3(a.distance_to(b),1.24,.13),Basis(along,across.cross(along),across))
 
 func _stairs(low:Vector3,high:Vector3):
@@ -121,26 +121,34 @@ func _stairs(low:Vector3,high:Vector3):
 	var mid:=(low+high)*.5
 	var tilt:=Basis(slope,up,cross_)
 	var rise:=(high-low)/30.
-	W.flight(f,low,high,3.44,30,Color("56636d"),Color("6b7780"),Color("c9a05a"))
+	f.paint(INK,.33,.57)
+	f.box(mid-up*.19,Vector3(length,.37,3.46),tilt)
 	# Single smooth top surface. Do not leave a capsule-sized wedge under the first steps.
 	Kit.box_part(body,mid-up*.21,Vector3(length+.09,.42,3.46),tilt)
 	# Stepped infill follows the underside, always below the ramp. A full
 	# height block at the toe would present a vertical face on the way up.
 	for j in range(2,11):
 		var h:=j*.5*rise.y/rise.dot(dir)-.38
-		var box_:=low+dir*(j*.5+.25)+Y*h*.5
-		Kit.box_part(body,box_,Vector3(.50,h,3.27),frame)
-		# Closed in below with sheet on a frame: a joint every half metre, a kick strip, a cap under the flight.
-		f.paint(Color("3b4750"),.5,.3)
-		f.box(box_-Y*.03,Vector3(.488,h-.14,3.20),frame)
-		f.paint(INK,.6,.1)
-		f.box(low+dir*(j*.5+.25)+Y*.05,Vector3(.50,.10,3.16),frame)
-	for i in range(1,30,3):
-		f.paint(tint,.3,.22,.55)
-		f.box(low+rise*(i+.5)-dir*.142-Y*.012,Vector3(.004,.010,2.9),frame)
+		_solid(low+dir*(j*.5+.25)+Y*h*.5,Vector3(.50,h,3.27),INK,frame)
+	for i in 30:
+		var q:=low+rise*(i+.5)
+		f.paint(STEEL,.4,.35)
+		f.box(q-Y*.07,Vector3(rise.dot(dir),.19,3.38),frame)
+		f.paint(tint,.3,.22,1.13 if i%3==0 else .42)
+		f.box(q-dir*.138+Y*.032,Vector3(.046,.017,3.16),frame)
+		f.paint(INK,.73,.05)
+		for j in 3:
+			f.panel(q+dir*(j-.73)*.074+Y*.029,Vector2(.023,3.023),frame*Basis(X,-PI*.5))
+		f.paint(SILVER,.4,.71)
+		for sign_z:float in [-1.,1.]:
+			f.box(q+cross_*1.612*sign_z+Y*.027,Vector3(.281,.013,.05),frame)
 	for s:float in [-1.,1.]:
 		var off:=cross_*s*1.68
 		_guard(low+off,high+off)
+		f.paint(BRASS,.31,.55)
+		f.rod(low+off,high+off,.084)
+		f.paint(tint,.32,.19,1.22)
+		f.rod(low+off-Y*.14,high+off-Y*.14,.027)
 
 func _balcony():
 	_start(world,"SignalWalk",Transform3D(Basis.IDENTITY,Vector3(0,-155,0)),SKY)
@@ -236,18 +244,34 @@ func _bay_details(s:float):
 		for j in 6:
 			var slot:=q+Vector3(-s*.929,1.94,j*.91-2.28)
 			f.paint(STEEL,.34,.54)
-			f.box(slot,Vector3(.09,3.46,.84))
+			f.bevel(slot,Vector3(.09,3.46,.84),Basis.IDENTITY,.016)
+			f.paint(INK,.47,.19)
+			f.bevel(slot+Vector3(-s*.047,.994,.21),Vector3(.025,.864,.337),Basis.IDENTITY,.005)
 			for k in 10:
 				f.paint(tint,.28,.14,.84,F.BLINK if k==3 else F.PLAIN)
 				f.box(slot+Vector3(-s*.061,1.33-k*.079,.21),Vector3(.039,.041,.28))
-			f.paint(BRASS,.31,.5)
-			f.box(slot+Vector3(-s*.065,0,-.22),Vector3(.068,.47,.061))
+			var pull:=slot+Vector3(-s*.134,-.354,-.221)
+			f.paint(INK,.38,.24)
+			f.bevel(pull+X*s*.08,Vector3(.023,.503,.142),Basis.IDENTITY,.004)
+			f.paint(BRASS,.31,.68)
+			f.rod(pull-Y*.213,pull+Y*.213,.025,-1.,10)
+			for u:float in [-1.,1.]:
+				var joint:=pull+Y*u*.188
+				f.rod(joint,joint+X*s*.103,.024,.038,9)
+				var hinge:=slot+Vector3(-s*.048,u*1.247,.38)
+				f.paint(SILVER,.34,.72)
+				f.rod(hinge-Y*.091,hinge+Y*.091,.029,-1.,8)
+				f.paint(BRASS,.31,.68)
+			for k in 6:
+				var vent:=slot+Vector3(-s*.049,-1.49+.059*k,.0)
+				f.paint(INK,.51,.11)
+				f.box(vent,Vector3(.011,.035,.653))
+				f.paint(SILVER,.4,.52)
+				f.box(vent+Y*.016-X*s*.008,Vector3(.025,.007,.656),Basis(Z,-.43*s))
 	for z in [197.,205.]:
 		var a:=Vector3(s*89,0,z)
-		_solid(a+Y*.24,Vector3(6.7,.48,.93),INK)
-		for j in 5:
-			f.paint(BRASS,.41,.28)
-			f.box(a+Vector3(0,.51,j*.18-.36),Vector3(6.62,.074,.143))
+		Kit.box_part(body,a+Y*.24,Vector3(6.7,.48,.93))
+		Fittings.bench(f,a,6.7,.93,.547)
 		f.paint(IVORY,.29,.16,1.21)
 		f.box(a+Y*3.97,Vector3(6.11,.088,.29))
 		Crowd.still(f,a+X*.88,0. if z<200 else PI,2,STEEL,1)
@@ -272,8 +296,29 @@ func _instrument(s:float):
 		var q:=o+Z*k*5.7
 		_solid(q+Y*.47,Vector3(8.,.94,.87),INK)
 		for j in 6:
+			var station:=q+Vector3(j*1.3-3.25,.99,0)
+			var frame:=Basis(Y,PI if k>0 else 0.)*Basis(X,-PI*.5)
+			f.paint(STEEL,.37,.52)
+			f.bevel(station,Vector3(1.235,.102,.791),Basis.IDENTITY,.016)
+			f.paint(INK,.33,.19)
+			f.bevel(station+Y*.054,Vector3(1.164,.027,.732),Basis.IDENTITY,.006)
 			f.paint(tint,.3,.16,1.03,F.SCREEN)
-			f.box(q+Vector3(j*1.3-3.25,.99,0),Vector3(1.2,.08,.77))
+			f.panel(station+frame*Vector3(-.128,.061,.069),Vector2(.838,.517),frame)
+			for key in 8:
+				var at:=station+frame*Vector3(-.482+key*.098,-.286,.076)
+				f.paint(BRASS if key==7 else STEEL,.4,.57)
+				f.box(at,Vector3(.084,.077,.024),frame)
+				f.paint(tint,.39,.17,1.07 if key==j else .36)
+				f.panel(at+Y*.013,Vector2(.035,.013),frame)
+			for k2 in 2:
+				var dial:=station+frame*Vector3(.434,.136-k2*.312,.067)
+				f.paint(BRASS,.31,.72)
+				f.rod(dial,dial+Y*.061,.091,.082,14)
+				f.paint(INK,.47,.19)
+				f.rod(dial+Y*.061,dial+Y*.069,.068,-1.,14)
+				f.paint(IVORY,.36,.11,.69)
+				var axis:=frame*Basis(Z,(j-3+k2)*.46)
+				f.panel(dial+Y*.07+axis.y*.039,Vector2(.011,.05),axis)
 	var rotor:=F.new()
 	if s<0.:
 		for i in 4:
@@ -312,6 +357,7 @@ func _glider(g:F,c:Color):
 
 func _market():
 	_start(world.shore.cy.canyon,"Vela",D.street(30,369),ROSE)
+	var samples:={Cargo.MEAL:[],Cargo.BOTTLE:[],Cargo.TEA:[]}
 	# A long open night hall. The concave, striped roof leaves a skylight
 	# along the length of the racing table. Textile fins shade the booths.
 	for s:float in [-1.,1.]:
@@ -330,12 +376,30 @@ func _market():
 			_lantern(q,ROSE if i%3==0 else PEACH,.49)
 		for k:float in [-1.,1.]:
 			var q:=Vector3(s*8.,0,k*5.4)
-			# The booth is art/town/street.py: counter, galley and picture. The solids keep to its counter and its back.
-			Kit.box_part(body,q+Y*.55,Vector3(1.36,1.1,5.))
-			Kit.box_part(body,q+X*s*1.82+Y*.5,Vector3(.44,1.,4.7))
-			Town.stand(host,"booth_a" if k*s>0 else "booth_b",Transform3D(Basis(Y,-s*PI*.5),q),225.)
+			_solid(q+Y*.55,Vector3(1.36,1.1,5.),INK)
+			for j in 7:
+				var a:=q+Z*(j*.65-2.)+Y*1.1
+				var product:int=[Cargo.MEAL,Cargo.BOTTLE,Cargo.TEA][(j+int(s*k)+1)%3]
+				var top:=a+Y*(.068 if product==Cargo.MEAL else .143)
+				f.paint(STEEL,.32,.47)
+				f.rod(a,top,.241,.197,18)
+				f.paint(BRASS,.26,.69)
+				f.rod(top,top+Y*.022,.249,-1.,22)
+				f.paint([JADE,ROSE,PEACH][j%3],.29,.15,1.12)
+				f.ring(top+Y*.012,Y,.251,.006,22,4)
+				f.paint(INK,.63,.09)
+				f.rod(top+Y*.022,top+Y*.03,.227,-1.,22)
+				samples[product].append(Transform3D(Basis(Y,-s*PI*.5+j*.087),top+Y*.03))
 			Crowd.still(f,q+X*s*1.03,-s*PI*.5,2,WOOD)
+			var board:=q+X*s*1.8+Y*2.66
+			D.sign_(f,D.BOWLS if k*s>0 else D.RACER,board,Vector2(4.7,2.3),Basis(Y,-s*PI*.5),1.22)
 			_light(q+Y*3.,PEACH,9.)
+	# Sealed samples on the racing hall's plinths use the same meshes as
+	# the ship galley. No extra pickup slots, stock or interaction prompts.
+	var catalogue:=preload("res://scripts/cargo_models.gd").new()
+	var finish:=Mats.sm("cargo_finish")
+	for product:int in samples:
+		F.many(host,"CounterSample"+str(product),catalogue.get_mesh(product),finish,samples[product],[],52.)
 	for side:float in [-1.,1.]:
 		var base:=Z*side*11.
 		f.paint(INK,.32,.55)
@@ -486,9 +550,8 @@ func _garden_paths():
 				f.paint([ROSE,IVORY,PEACH][k%3],.48,.15,.22)
 				f.ball(stem,Vector3(.098,.163,.11),7,5)
 			var seat:=Vector3(12.*s,0,t*9.26)
-			_solid(seat+Y*.24,Vector3(6.7,.48,.82),WOOD)
-			f.paint(BRASS,.37,.31)
-			for j in 5:f.box(seat+Vector3(0,.51,j*.16-.32),Vector3(6.62,.074,.12))
+			Kit.box_part(body,seat+Y*.24,Vector3(6.7,.48,.82))
+			Fittings.bench(f,seat,6.7,.82,.547)
 
 func _flower(leaves:F,light:F):
 	# Radial whorls, branching stems and veined leaves. Each inflorescence
@@ -592,15 +655,20 @@ func _park():
 func _orchard(s:float):
 	var id:="Lanterns" if s<0 else "Kites"
 	_start(world.shore.cy.terrace,id,G.spot(s*203,404),ROSE if s<0 else SKY)
+	var rest:=F.new()
+	Fittings.bench(rest,Vector3.ZERO,2.48,1.22,.56)
+	var rests:=[]
 	for j in 16:
 		if j%4==0:continue
 		var b:=Basis(Y,j*TAU/16.)
 		var o:=b*Z*9.
 		_column(o,6.3,.17,WOOD)
 		_lantern(o+Y*4.7-b*Z*.82,tint,.42)
-		_solid(o*.81+Y*.28,Vector3(2.48,.56,1.22),WOOD,b)
+		Kit.box_part(body,o*.81+Y*.28,Vector3(2.48,.56,1.22),b)
+		rests.append(Transform3D(b,o*.81))
 		if j%4==2:
 			_palm(o*1.14,3.7)
+	F.many(host,"OrchardBenches",rest.mesh(),W.lit([]),rests,[],97.)
 	for j in 6:
 		f.paint(IVORY if j%2==0 else WOOD,.4,.28)
 		f.ring(Y*(6.27+j*.42),Y,9.34-j*.96,.17,48)

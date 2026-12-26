@@ -6,6 +6,7 @@ const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Bay=preload("res://scripts/bay_dressing.gd")
 const Atlas=preload("res://scripts/atlas_space.gd")
+const Detail=preload("res://scripts/annex_fittings.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -139,7 +140,13 @@ func _portal(ri,i:int):
 		f.paint(INK,.35,.48)
 		f.box(Vector3(2.71*s,2.44,.22),Vector3(.62,4.88,.48))
 		f.paint(ALLOY,.35,.58)
-		for j in 6:f.box(Vector3(s*2.755,.462+j*.748,.52),Vector3(.428,.69,.277))
+		for j in 6:
+			var jamb:=Vector3(s*2.755,.462+j*.748,.52)
+			f.paint(ALLOY,.35,.58)
+			f.bevel(jamb,Vector3(.428,.69,.277),Basis.IDENTITY,.026)
+			if j in [1,2]:Detail.access(f,jamb+Z*.139,.39,.573,NAVY,Basis.IDENTITY,58 if j==1 else -1)
+			else:
+				for end in [-1.,1.]:Detail.bolt(f,jamb+Vector3(.118*end,0,.139),.023)
 		f.paint(c,.29,.15,1.85)
 		f.box(Vector3(s*2.48,2.33,.56),Vector3(.075,4.18,.151))
 		f.box(Vector3(s*2.206,.023,3.13),Vector3(.063,.021,6.03))
@@ -184,7 +191,10 @@ func _shell(n:Node3D,i:int):
 		f.box(Vector3(s*10.26,4.3,-8.11),Vector3(.52,8.6,16.22))
 		for k in 7:
 			f.paint(wall,.42,.29)
-			f.box(Vector3(s*9.974,4.14,-2.343-k*2.08),Vector3(.14,8.17,2.04))
+			f.paint(wall,.42,.29)
+			f.bevel(Vector3(s*9.974,4.14,-2.343-k*2.08),Vector3(.14,8.17,2.04),Basis.IDENTITY,.025)
+			if k%2==1:
+				Detail.access(f,Vector3(s*9.902,1.73,-2.343-k*2.08),1.16,1.41,wall.darkened(.28),Basis(Y,-s*PI*.5),63)
 		f.paint(INK,.41,.48)
 		f.box(Vector3(s*9.76,.44,-8.62),Vector3(.36,.868,14.67))
 		f.paint(c,.32,.09,1.7)
@@ -198,6 +208,7 @@ func _shell(n:Node3D,i:int):
 			f.box(Vector3(s*8.297,7.024,z),Vector3(.057,2.57,.089),Basis(Z,s*.772))
 		f.paint(ALLOY,.31,.47)
 		f.rod(Vector3(s*7.32,8.09,-1.),Vector3(s*7.32,8.09,-15.85),.192)
+		for j in 4:Detail.pipe_joint(f,Vector3(s*7.32,8.09,-2.15-4.375*j),.192,Z)
 		f.paint(c,.34,.13,1.18)
 		for z in [-3.4,-7.7,-12.]:
 			f.box(Vector3(s*7.25,7.9,z),Vector3(.104,.125,3.73))
@@ -216,17 +227,18 @@ func _shell(n:Node3D,i:int):
 func _pad(n:Node3D,at:Vector3,title:String,col:Color,action:Callable,custom:=Callable()):
 	var f:=F.new()
 	f.paint(INK,.4,.5)
-	f.box(Vector3(0,.16,0),Vector3(1.35,.32,.96))
-	f.box(Vector3(0,.832,-.079),Vector3(.82,1.23,.51))
-	f.box(Vector3(0,1.466,0),Vector3(1.827,.864,.19),Basis(X,-.18))
+	f.bevel(Vector3(0,.16,0),Vector3(1.35,.32,.96),Basis.IDENTITY,.036)
+	f.bevel(Vector3(0,.69,-.079),Vector3(.82,.86,.51),Basis.IDENTITY,.027)
+	f.bevel(Vector3(0,1.261,-.174),Vector3(.62,.48,.242))
+	f.bevel(Vector3(0,1.466,0),Vector3(1.827,.864,.19),Basis(X,-.18),.033)
 	f.paint(ALLOY,.33,.63)
 	f.box(Vector3(0,1.09,.25),Vector3(1.724,.072,.512))
-	f.paint(col,.27,.14,1.25,F.SCREEN)
-	f.panel(Vector3(0,1.478,.11),Vector2(1.63,.681),Basis(X,-.18))
+	preload("res://scripts/prop_print.gd").display(f,rooms.find(n),Vector3(0,1.478,.11),1.63,.681,Basis(X,-.18))
 	f.paint(col,.29,.19,1.66)
 	for s in [-1.,1.]:
 		f.box(Vector3(s*.384,.625,.223),Vector3(.039,.63,.037))
-		f.box(Vector3(s*.604,1.146,.32),Vector3(.384,.047,.147))
+	Detail.station(f,col)
+	f.paint(col,.29,.19,1.29)
 	f.ring(Y*.033,Y,1.042,.023,36,5)
 	f.place(n,"Control",W.lit([[Vector3(0,2.,2.),4.,col,1.]])).position=at
 	var stand:=Kit.collision_body(n,at)
@@ -262,7 +274,17 @@ func _garden(n:Node3D):
 		for j in 3:
 			var p:=Vector3(s*7.38,0,-4.15-4.25*j)
 			f.paint(BONE,.28,.27)
-			f.box(p+Y*.58,Vector3(2.64,1.16,3.95))
+			f.bevel(p+Y*.58,Vector3(2.64,1.16,3.95),Basis.IDENTITY,.056)
+			for dz in [-.942,.942]:
+				Detail.access(f,p+Vector3(-s*1.32,.596,dz),1.736,.875,ALLOY,Basis(Y,-s*PI*.5),37)
+			f.paint(COPPER,.36,.69)
+			for edge in [-1.,1.]:
+				var pipe:=p+Vector3(edge*1.102,1.245,0)
+				f.rod(pipe-Z*1.716,pipe+Z*1.716,.038,-1.,8)
+				for m in 6:
+					var feed:=pipe+Z*(m-2.5)*.613
+					f.rod(feed,feed-X*edge*.209,.018,-1.,6)
+					f.rod(feed-X*edge*.209,feed-X*edge*.209-Y*.066,.013,-1.,6)
 			f.paint(INK,.42,.2)
 			f.box(p+Y*1.17,Vector3(2.38,.09,3.64))
 			f.box(p+Y*5.34,Vector3(2.9,.29,3.88))
@@ -313,7 +335,22 @@ func _sprout(f,base:Vector3,h:float,kind:int):
 	for j in 6:
 		var turn:=Basis(Y,j*2.4+base.z)*Basis(Z,.35+j*.093)
 		f.paint(tint.lerp(MINT,.064*j),.44,.02,.22)
-		f.ball(base+Y*h*(.28+j*.128)+turn.x*.29,Vector3(.491,.061,.177),7,4,turn)
+		var root:=base+Y*h*(.26+j*.131)
+		var tip:=root+turn.x*.68
+		f.rod(root,tip,.012,.002,5,false)
+		for side in [-1.,1.]:
+			var start:int=f._pos.size()
+			for k in 8:
+				var t:=k/7.
+				var width:float=.145*pow(maxf(0.,sin(PI*t)),.82)
+				for edge in [0.,1.]:
+					var n:Vector3=(turn.y+turn.z*side*edge*.51+turn.x*(t-.45)*.79).normalized()
+					var pt:=root+turn*Vector3(t*.681,sin(PI*t)*.064-width*edge*.21,side*edge*width)
+					f.paint(tint.lerp(MINT,.034*j).darkened(.12*edge),.55,.02,0.,31)
+					f._v(pt,n,Vector2(side*edge,t),Vector2.ONE)
+				if k:
+					var a:=start+2*k
+					f._idx.append_array(PackedInt32Array([a-2,a,a-1,a,a+1,a-1,a-2,a-1,a,a,a-1,a+1]))
 
 func _workshop(n:Node3D):
 	var f:=F.new()
@@ -330,7 +367,8 @@ func _workshop(n:Node3D):
 		for j in 8:
 			var p:Vector3=a+X*s*2.21+Z*(j-3.5)*1.13
 			f.paint(COPPER if j%3 else ALLOY,.42,.34)
-			f.box(p+Y*2.973,Vector3(2.59,1.72,1.06))
+			f.bevel(p+Y*2.973,Vector3(2.59,1.72,1.06),Basis.IDENTITY,.039)
+			Detail.access(f,p+Vector3(-1.471*s,1.135,0),.975,1.62,NAVY,Basis(Y,-s*PI*.5),58 if j%3==0 else -1)
 			f.paint(INK,.36,.43)
 			for k in 5:f.box(p+Vector3(-1.31*s,2.39+k*.31,0),Vector3(.13,.068,.83))
 			f.paint(GOLD,.31,.16,1.54)
@@ -379,6 +417,8 @@ func _reef(n:Node3D):
 	for j in 7:
 		var x:float=3.14*(j-3)
 		f.rod(o+X*x,o+X*x+Y*8.21,.081)
+		for y in [1.18,3.14,5.63,7.28]:Detail.pipe_joint(f,o+X*x+Y*y,.081,Y)
+		if j in [1,3,5]:Detail.access(f,o+Vector3(x,.587,.316),1.626,.76,NAVY,Basis.IDENTITY,38)
 		f.paint(ICE,.34,.12,1.8)
 		f.box(o+X*x+Vector3(0,7.54,-1.95),Vector3(2.11,.055,2.17))
 		f.paint(COPPER,.29,.47)
@@ -405,8 +445,20 @@ func _reef(n:Node3D):
 			f.box(a+Y*.39,Vector3(3.78,.78,3.63))
 			f.paint(Color("932e2b"),.44)
 			for k in 6:
-				f.box(a+Vector3(s*1.47,1.086,k*.585-1.47),Vector3(.446,1.88,.561),Basis(Z,-s*.16))
-				f.box(a+Vector3(.69*s,.816,k*.585-1.47),Vector3(1.389,.26,.561))
+				var seat:=a+Vector3(.69*s,.816,k*.585-1.47)
+				f.paint(Color("74282a"),.58)
+				f.bevel(a+Vector3(s*1.47,1.086,k*.585-1.47),Vector3(.446,1.88,.561),Basis(Z,-s*.16),.088)
+				f.bevel(seat,Vector3(1.389,.26,.561),Basis.IDENTITY,.046)
+				f.paint(Color("b55c3b"),.51)
+				f.rod(seat-X*.694*s-Z*.23,seat-X*.694*s+Z*.23,.009,-1.,6)
+				for y in [1.245,1.73]:
+					f.ball(a+Vector3(s*(1.247+.16*(y-1.086)),y,k*.585-1.47),Vector3(.026,.046,.046),8,5)
+			var table:Vector3=a-X*s*.97+Y*1.441
+			f.paint(OAK,.46,0.,0.,F.TIMBER)
+			f.rod(table,table+Y*.018,1.007,-1.,32)
+			f.paint(COPPER,.31,.68)
+			f.ring(table-Y*.026,Y,1.022,.016,32,5)
+			Cargo.display(n,[[Cargo.TEA,table+Vector3(.33*s,.018,.4)],[Cargo.PLATE,table+Vector3(.31*s,.018,-.38)]])
 			f.paint(COPPER,.28,.54)
 			f.rod(a-X*s*.97,a-X*s*.97+Y*1.34,.132)
 			f.rod(a-X*s*.97+Y*1.34,a-X*s*.97+Y*1.44,1.02,1.02,28)
@@ -455,11 +507,20 @@ func _clinic(n:Node3D):
 	var f:=F.new()
 	var o:=Vector3(0,0,-10.68)
 	f.paint(BONE,.34,.1)
-	f.box(o+Y*.56,Vector3(3.25,1.12,6.57))
+	f.bevel(o+Y*.56,Vector3(3.25,1.12,6.57),Basis.IDENTITY,.073)
+	for side in [-1.,1.]:
+		for k in 4:
+			Detail.access(f,o+Vector3(side*1.625,.607,(k-1.5)*1.566),1.445,.797,ALLOY,Basis(Y,-side*PI*.5),55 if k==1 else -1)
+	Detail.access(f,o+Vector3(0,.562,3.285),2.91,.846,NAVY,Basis.IDENTITY,55)
 	f.paint(NAVY,.29,.54)
 	f.box(o+Y*1.15,Vector3(2.16,.25,5.71))
 	f.paint(Color("24aeab"),.54)
-	for j in 10:f.box(o+Vector3(0,1.39,j*.49-2.2),Vector3(1.54,.23,.47))
+	for j in 10:
+		var pad:=o+Vector3(0,1.39,j*.49-2.2)
+		f.paint(Color("23877f"),.56)
+		f.bevel(pad,Vector3(1.54,.23,.47),Basis.IDENTITY,.047)
+		f.paint(Color("94c2ba"),.64)
+		for s in [-1.,1.]:f.rod(pad+X*s*.765-Z*.19,pad+X*s*.765+Z*.19,.008,-1.,6)
 	f.paint(BONE,.47)
 	f.ball(o+Y*1.573-Z*1.82,Vector3(.59,.168,.46))
 	var couch:=Kit.collision_body(n,o)
@@ -482,14 +543,15 @@ func _clinic(n:Node3D):
 			for j in 3:f.ring(p+Y*(1.21+j*1.934),Y,1.049,.036)
 			f.paint(ICE,.22,.13,.84,F.SCREEN)
 			f.panel(p-X*s*1.021+Y*2.7,Vector2(1.08,1.98),Basis(Y,-s*PI*.5))
+			Detail.tank(f,p,s)
 			var tank:=Kit.collision_body(n,p)
 			Kit.tapered_part(tank,Vector3.ZERO,1.24,1.13,1.07)
 			Kit.cylinder_part(tank,Y*3.155,1.04,4.17)
 			Kit.cylinder_part(tank,Y*5.82,1.2,1.16)
 		f.paint(INK,.4,.19)
 		f.box(Vector3(s*4.36,3.91,-15.7),Vector3(3.78,4.63,.34))
-		f.paint(ICE,.29,.11,1.46,F.SCREEN)
-		f.panel(Vector3(s*4.36,3.88,-15.5),Vector2(3.45,4.31))
+		for row in 3:
+			preload("res://scripts/prop_print.gd").display(f,[12,3,10][row],Vector3(s*4.36,3.88+(row-1)*1.46,-15.5),3.45,1.376)
 	f.paint(RED,.34,.2,1.46)
 	for size_ in [Vector3(.57,2.05,.19),Vector3(2.05,.57,.19)]:f.box(Vector3(0,5.83,-15.71),size_)
 	f.place(n,"Isolation",W.lit([[o+Y*5.,10.,BONE,2.5]]))
@@ -527,7 +589,8 @@ func _plant(n:Node3D):
 			f.paint(COPPER if j%2 else ALLOY,.28,.59)
 			f.pipe([a,a+Y*(6.16-j*.477),a+Vector3(0,6.87-j*.477,.72),Vector3(a.x,7.57-j*.477,-1.17)],.321,12)
 			f.paint(INK,.41,.34)
-			for h in [1.6,3.57,5.24]:f.rod(a+Y*(h-.14),a+Y*(h+.14),.41,.41,14)
+			for h in [1.6,3.57,5.24]:
+				if h<6.16-j*.477:Detail.pipe_joint(f,a+Y*h,.321,Y)
 			f.paint(RED,.3,.16,1.99)
 			f.ring(a+Y*1.57,Y,.419,.039)
 		f.paint(INK,.34,.44)
@@ -585,6 +648,7 @@ func _sky(n:Node3D):
 		f.rod(p,p+Y*.52,.79,.46,24)
 		var spindle:=Kit.col_cylinder(n,.09,7.42,p+Y*3.71)
 		Kit.tapered_part(spindle,-Y*3.71,.79,.46,.52)
+	Detail.projector(f,o)
 	f.place(n,"Orrery",W.lit([[o+Y*2.,8.,ICE,1.51]]))
 	Kit.tapered_part(Kit.collision_body(n,o),Vector3.ZERO,4.18,3.67,.61)
 	for j in [1,2,3]:
@@ -643,10 +707,20 @@ func _gallery_details():
 			f.box(Vector3(x,11.05,9.84),Vector3(.122,.128,6.23))
 		for j in [6.5,11.,23.,27.5,32.,36.5,41.,54.,65.]:
 			var x:float=s*j
-			# racks, a screen and an air grille, modelled (art/control.py)
-			Bay.stand(n,"gal_wall_%d"%(8+bay%8),Transform3D(Basis.IDENTITY,Vector3(x,0,0)),{},95.)
-			Kit.col_box(n,Vector3(4.0,2.5,.42),Vector3(x,1.25,.21))
-			bay+=3
+			var o:=Vector3(x,4.25,.133)
+			f.paint(NAVY,.39,.47)
+			f.box(o,Vector3(4.38,8.39,.24))
+			f.paint(INK,.32,.57)
+			f.box(o+Z*.128,Vector3(3.83,2.43,.13))
+			preload("res://scripts/prop_print.gd").display(f,13+int(j)%3,o+Z*.207,3.63,2.17)
+			for h in [-1.,1.]:
+				f.paint(ALLOY,.3,.56)
+				for k in 8:
+					f.box(o+Y*h*(1.64+k*.16)+Z*.141,Vector3(3.63,.083,.103))
+				f.paint(COPPER,.28,.49)
+				f.rod(o+X*h*2.073-Y*4.,o+X*h*2.073+Y*4.,.111)
+				f.paint(ICE,.28,.14,1.42)
+				f.box(o+Y*h*3.23+Z*.181,Vector3(2.28,.047,.051))
 		for i in ([2,3] if s<0 else [4,5]):
 			var x:float=AT[i].x
 			var c:Color=ACC[i]
@@ -663,6 +737,12 @@ func _gallery_details():
 				if dist<5. or dist>62.:continue
 				f.box(Vector3(s*dist,.004,10.8),Vector3(1.7,.006,.061))
 			_light(n,Vector3(x,6.37,6.19),c.lerp(BONE,.45),2.96,12.4)
+		for i in 4:
+			var x:float=s*(i+1)*16.
+			f.paint(INK,.38,.58)
+			f.box(Vector3(x,1.41,12.44),Vector3(5.87,.971,.291),Basis(X,-.33))
+			Kit.col_box(n,Vector3(5.87,.971,.291),Vector3(x,1.41,12.44),Vector3(-18.91,0,0))
+			for k in 3:preload("res://scripts/prop_print.gd").display(f,(13+k+i)%16,Vector3(x+(k-1)*1.86,1.48,12.27),1.75,.72,Basis(Y,PI)*Basis(X,.33))
 		f.place(n,"ControlRack",W.lit([[Vector3(s*16.,5.36,7.),23.,ICE,2.],[Vector3(s*48.,5.36,7.),23.,ICE,2.]]),116.)
 	var chart:=F.new()
 	for j in 2:

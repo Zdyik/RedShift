@@ -2,6 +2,10 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/relay_quartz.gdshaderinc"
+#include "res://shaders/surface_response.gdshaderinc"
+uniform sampler2D concrete_floor_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D concrete_floor_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D concrete_floor_r : repeat_enable, filter_linear_mipmap;
 uniform int region=0;
 varying vec3 world;
 varying float lit;
@@ -18,7 +22,7 @@ void fragment(){
 	bool avenue=q.y<5.1 || q.y>61.9;
 	if(avenue){
 		vec3 shade=region==0?vec3(.194,.277,.29):(region==1?vec3(.346,.238,.166):vec3(.305,.355,.428));
-		Mineral floor_=stone_face(p,vec2(2.85,1.42),mix(shade,paint,.17)*.51,.28);
+		Mineral floor_=stone_face(p,vec2(2.85,1.42),mix(shade,paint,.17)*.51,.55);
 		paint=floor_.base;
 		height=floor_.relief;
 	}else{
@@ -32,11 +36,16 @@ void fragment(){
 		height+=coverage*.061+fleck*.018;
 	}
 	NORMAL=bump_dd(VERTEX,NORMAL,height,.8);
+	vec2 slab_uv=p*.36;
+	float aggregate=texture(concrete_floor_d,slab_uv).g-.244;
+	float sealed=texture(concrete_floor_r,slab_uv).r-.83;
+	NORMAL=relief_normal(VERTEX,NORMAL,slab_uv,texture(concrete_floor_n,slab_uv).rg,avenue?1.04:.46);
+	paint*=1.+clamp(aggregate*(avenue?1.48:.67),-.42,.39);
 	ALBEDO=paint;
-	ROUGHNESS=avenue?.267:.88;
-	METALLIC=avenue?.19:0.;
+	ROUGHNESS=filtered_roughness(avenue?.54+sealed*.78:.88,NORMAL);
+	METALLIC=0.;
 	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
 	float fres=arch_fresnel(dot(NORMAL,VIEW));
 	EMISSION=paint*lit*6.;
-	if(avenue)EMISSION+=skylight(reflected,2.87)*(.039+.208*fres);
+	if(avenue)EMISSION+=skylight(reflected,2.87)*(.012+.082*fres);
 }

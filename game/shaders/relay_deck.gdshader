@@ -1,34 +1,75 @@
-// The hangar floor: steel plate under one even coat of light grey, swept and washed like any floor that people
-// work on engines over. A loose bolt or a drop of oil has to show here. The only marks are rubber, faint, where
-// the tugs drive and turn.
+// The hangar floor. Steel plate that has had ships dragged over it for eighty years: scratches in every
+// direction, rubber where the tugs turn, oil under every pad, paint renewed only where somebody might die.
 // Positions are station-local. rough, grime and groove are the names ch01_light.gd turns for the reflections.
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-#include "res://shaders/relief.gdshaderinc"
+uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
 uniform vec3 origin = vec3(0.);          // where this plate's middle is, station-local
 uniform float rough = .42;
 uniform float grime = .55;
 uniform float groove = 1.6;
 uniform float pad = 0.;                  // 1 on the round landing plates
+uniform float landed = 0.;               // suspension settling on pad 3
+uniform vec4 tractors[6];                // fixed centres and local X axes
 varying vec3 q;
-varying vec3 side;
-varying vec3 ax;
-varying vec3 ay;
-varying vec3 az;
+varying vec3 incident;
 void vertex(){
 	q=VERTEX+origin;
-	side=NORMAL;
-	mat4 mv=VIEW_MATRIX*MODEL_MATRIX;
-	ax=normalize(mv[0].xyz);
-	ay=normalize(mv[1].xyz);
-	az=normalize(mv[2].xyz);
+	// The station turns in world space. Undo the rigid model-view basis
+	// once per vertex so even a grazing reflection stays on the same rail.
+	incident=VERTEX+transpose(mat3(MODELVIEW_MATRIX))*MODELVIEW_MATRIX[3].xyz;
+}
+
+// Off-screen contribution of the fixed service galleries. Intersect the
+// reflected ray with the nearest wall or ceiling. Convolve each emitter
+// with a lobe that widens with distance and floor roughness.
+float strip_light(float gap,float width,float blur){
+	float w=width+blur;
+	return width*w/(gap*gap+w*w);
+}
+vec3 hall_return(vec2 p,vec3 ray,float gloss){
+	vec3 dist=vec3(145.-sign(ray.x)*p.x,128.1,ray.z<0. ? p.y-218. : 652.-p.y)/max(abs(ray),vec3(.0001));
+	float t=max(0.,min(min(dist.x,dist.y),dist.z));
+	vec3 hit=vec3(p.x,0.,p.y)+t*ray;
+	float blur=.38+t*gloss*gloss*.32;
+	vec3 blue=vec3(.35,.684,1.);
+	vec3 amber=vec3(1.,.443,.119);
+	vec3 light=vec3(0.);
+	if(t==dist.x){
+		float bay=abs(mod(hit.z-215.,40.)-20.);
+		float gaps=1.-smoothstep(12.,18.+blur,bay);
+		float fins=strip_light(bay-19.,.43,blur);
+		light=amber*(.68*strip_light(hit.y-10.,.73,blur)+gaps*strip_light(hit.y-25.8,.65,blur));
+		light+=blue*(.85*strip_light(hit.y-46.,1.,blur)+strip_light(hit.y-92.,.91,blur)+fins*.61*smoothstep(9.,22.,hit.y));
+		light+=vec3(.86,.61,.39)*.28*strip_light(hit.y-35.,3.32,blur)*gaps;
+	} else if(t==dist.z){
+		float x=abs(hit.x);
+		if(ray.z<0.){
+			float span=1.-smoothstep(90.,110.+blur,x);
+			float entry=strip_light(x-11.,.86,blur)*(1.-smoothstep(11.,18.+blur,hit.y));
+			light=blue*(span*(strip_light(hit.y-48.5,.79,blur)+strip_light(hit.y-60.6,.83,blur)+strip_light(hit.y-86.1,.85,blur)));
+			light+=amber*(1.84*entry+span*.33*strip_light(hit.y-42.,3.1,blur));
+			light+=vec3(.51,.779,1.)*strip_light(hit.y-15.,.62,blur)*smoothstep(12.,22.,x);
+		} else {
+			float portal=max(x-62.,abs(hit.y-65.)-30.);
+			light=blue*strip_light(portal,.89,blur);
+		}
+	} else {
+		float bay=abs(mod(hit.z-215.,40.)-20.);
+		float batten=min(bay,abs(bay-7.));
+		float x=abs(mod(hit.x,70.)-35.);
+		light=vec3(.71,.84,1.)*strip_light(batten,1.39,blur)*(1.-smoothstep(20.,27.+blur,x));
+	}
+	return light;
 }
 float cover(float d, float w, float a){ return (1.-smoothstep(w,w+a,abs(d)))*min(1.,2.*w/a+.05); }
-float seg(vec2 p, vec2 a, vec2 b, float w, float aa){
+float path_distance(vec2 p, vec2 a, vec2 b){
 	vec2 d=b-a;
 	float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);
-	return 1.-smoothstep(w,w+aa,length(p-a-d*t));
+	return length(p-a-d*t);
 }
 void fragment(){
 	vec2 p=q.xz;
@@ -43,99 +84,254 @@ void fragment(){
 	float edge=min(e.x,e.y);
 	float seam=(1.-smoothstep(.012,.012+px,edge))*min(1.,.024/px+.10);
 	float tone=hash12(id);
-	vec2 sock=(fract(p/12.)-.5)*12.;                 // a tie-down every twelve metres
-	float ring=cover(length(sock)-.115,.018,px)*mid;
-	float hole=(1.-smoothstep(.085,.085+px,length(sock)))*mid;
-	vec3 c=mix(vec3(.121,.123,.126),vec3(.129,.131,.133),tone);
-	float r=rough+.03*(tone-.5);
-	float m=.34;                                     // steel under a grey coat
+	// Each plate has a feathered weld shoulder and a short line of
+	// anchor dogs along the two long edges. The cover strip is narrower
+	// than the pedestrian lane and sits below the safety paint.
+	float shoulder=cover(edge-.079,.021,px)*near;
+	float bevel=cover(edge-.044,.009,px)*near;
+	vec2 anchor=vec2(e.x-.178,abs(fract(p.y/1.5)-.5)*1.5);
+	float dog=cover(max(abs(anchor.x),dot(abs(anchor),vec2(.5,.866))),.051,px)*near;
+	float pin=cover(length(anchor),.022,px)*near;
+	float oxidised=(1.-smoothstep(.025,.216,edge))*near;
+	// Keep the socket rim and its recessed fastening distinct from a black hole.
+	vec2 sock=(fract(p/3.)-.5)*3.;
+	float socket_r=length(sock);
+	float ring=cover(socket_r-.115,.018,px)*mid;
+	float hole=(1.-smoothstep(.085,.085+px,socket_r))*mid*min(1.,.14/px);
+	float socket_key=cover(max(abs(sock.x),dot(abs(sock),vec2(.5,.866))),.049,px)*near;
+	vec3 c=mix(vec3(.074,.079,.087),vec3(.109,.112,.117),tone);
+	c*=.845+.31*fbm2(p*.07,2);
+	// Satin mill finish outside the pad. The actual landing plate is
+	// burnished by the gear, with a narrower lobe than the main aisle.
+	float r=rough+mix(.094,.049,pad)+.104*(tone-.5)+.17*(fbm2(p*.31+7.,2)-.5);
+	float m=mix(.63,.75,pad);
+	c*=1.+.321*shoulder-.29*bevel;
+	c=mix(c,vec3(.168,.146,.118),dog*.82);
+	c*=1.-.89*pin;
+	r+=.092*oxidised-.161*shoulder+.135*pin;
+	m=mix(m,.86,dog);
+	// Scratches: three layers of fine lines, each cell dragged its own way.
+	float cut=0.;
+	if(near>0.) for(int k=0;k<3;k++){
+		float s=k==0?2.3:(k==1?1.1:.47);
+		vec2 u=p/s+float(k)*5.7;
+		vec2 ci=floor(u);
+		float a=hash12(ci+float(k)*3.)*6.283;
+		vec2 d=vec2(cos(a),sin(a));
+		vec2 w=fract(u)-.5;
+		float along=dot(w,d);
+		float off=dot(w,vec2(-d.y,d.x))-(hash12(ci+9.)-.5)*.5+.05*sin(along*5.);
+		cut+=(1.-smoothstep(.0,.006/s+px/s,abs(off)))*(1.-smoothstep(.2,.46,abs(along)))*step(.35,hash12(ci+17.))*min(1.,.012/px+.1);
+	}
+	cut*=near;
 	// Rubber. Straight runs up the vehicle lanes, and arcs where tugs swing round the pads.
 	float rub=0.;
 	float gap=.35+.65*vnoise2(vec2(p.x*1.7,p.y*.09));
 	float fine=.55+.45*vnoise2(p*vec2(9.,.7));
-	float lanes=min(abs(abs(p.x+44.)-1.15),min(abs(abs(p.x+52.)-1.15),abs(abs(p.x-44.)-1.2)));
-	rub+=(1.-smoothstep(.10,.34,lanes))*gap*fine*.75;
-	for(int i=0;i<6;i++){
-		vec2 cc=vec2(i<3?-88.:88.,290.+120.*float(i%3));
-		float d=length(p-cc);
-		float a=atan(p.y-cc.y,p.x-cc.x);
-		float w=34.6+1.6*sin(a*2.+float(i)*2.1)+.8*sin(a*5.+float(i));
-		float on=smoothstep(.35,.7,vnoise2(vec2(a*1.9+float(i)*7.,1.3)));
-		rub+=(1.-smoothstep(.10,.32,abs(abs(d-w)-1.1)))*on*(.5+.5*vnoise2(vec2(a*60.,d*3.)))*.6;
-		float t2=length(p-cc-vec2(i<3?30.:-30.,24.));
-		rub+=(1.-smoothstep(.08,.28,abs(abs(t2-19.)-1.)))*smoothstep(.45,.75,vnoise2(vec2(atan(p.y-cc.y-24.,p.x-cc.x)*2.3,float(i))))*.6;
+	float axle=abs(p.x)+.31*(gap-.61);
+	float lanes=min(abs(abs(axle-44.)-1.25),abs(abs(p.x+52.)-1.25));
+	rub+=(1.-smoothstep(.108,.36,lanes))*gap*fine;
+	// The tyre arcs, hatched rings and oil fields all fit inside a single
+	// 176 x 120 m bay. Project onto its centre once instead of visiting all six.
+	float row=clamp(floor((p.y-230.)/120.),0.,2.);
+	float side=step(0.,p.x);
+	float bay_id=row+3.*side;
+	vec2 centre=vec2(mix(-88.,88.,side),290.+120.*row);
+	vec2 offset=p-centre;
+	float radius=length(offset);
+	float angle=atan(offset.y,offset.x+1e-5);
+	// The tractors peel off towards the shoulders of the ring. Align
+	// the twin wakes with the 2.5 m wheel track, not the safety paint.
+	vec2 approach=vec2(abs(p.x),abs(offset.y));
+	float slip=path_distance(approach,vec2(44.,59.),vec2(73.,32.));
+	float tyres=abs(slip-1.25);
+	float bend=smoothstep(44.,53.,approach.x)*(1.-smoothstep(65.,74.,approach.x));
+	float wake=(1.-smoothstep(.105,.32+px,tyres))*bend;
+	rub=max(rub,wake*(.21+.47*gap+.26*fine));
+	if(radius>30. && radius<39.){
+		float w=34.6+1.6*sin(angle*2.+bay_id*2.1)+.8*sin(angle*5.+bay_id);
+		float on=smoothstep(.35,.7,vnoise2(vec2(angle*1.9+bay_id*7.,1.3)));
+		rub+=(1.-smoothstep(.10,.32,abs(abs(radius-w)-1.1)))*on*(.5+.5*vnoise2(vec2(angle*60.,radius*3.)))*.8;
 	}
-	rub=clamp(rub,0.,1.)*mid*.20;
+	vec2 turn=offset-vec2(mix(30.,-30.,side),24.);
+	float tow=abs(length(turn)-19.);
+	if(tow<1.4){
+		rub+=(1.-smoothstep(.08,.28,abs(tow-1.)))*smoothstep(.45,.75,vnoise2(vec2(atan(turn.y,turn.x)*2.3,bay_id)))*.6;
+	}
+	rub=clamp(rub,0.,1.)*mid;
+	// Oil and coolant: heavy under the pads, a drip trail along the tow routes, odd spots anywhere.
+	float under=1.-smoothstep(5.,27.,length(offset*vec2(1.25,.8)));
+	float blot=fbm2(p*.23+3.,3);
+	// A replacement plate has cooler steel and cleaner edges. The hotter
+	// heat-affected zone runs along the weld, stopping at anchor sockets.
+	float repair=smoothstep(.837,.918,tone);
+	float weld=cover(edge-.133,.029,px)*near*(1.-dog)*(.53+.47*fine);
+	float temper=oxidised*(1.-.7*repair)*smoothstep(.28,.69,blot+.15*gap);
+	c*=mix(vec3(1.),vec3(.81,.93,1.032),repair);
+	c=mix(c,vec3(.141,.083,.042),.48*temper);
+	c=mix(c,vec3(.192,.207,.209),weld*(.39+.57*repair));
+	r+=.134*temper-.102*repair-.072*weld;
+	float oil=smoothstep(.62-.16*under,.80-.16*under,blot)*(.35+.65*under);
+	vec2 dc=floor(p/.9);
+	vec2 dw=fract(p/.9)-.5-(hash22(dc)-.5)*.6;
+	float drip=(1.-smoothstep(.03+.09*hash12(dc+2.),.05+.09*hash12(dc+2.)+px,length(dw)*.9))*step(.80-.25*under,hash12(dc+31.))*mid*(.35+.65*max(under,1.-smoothstep(1.,4.,lanes)));
+	oil=clamp(max(oil,drip),0.,1.);
 	// Paint. Hatching round each pad, a white edge to the vehicle lanes, and the walk to the concourse.
-	float paint=0.;
+	float worn=smoothstep(.22,.62,fbm2(p*.9+11.,2)+.25*(1.-rub));
+	float chip=mix(1.,smoothstep(.30,.42,vnoise2(p*7.3)),near*.7);
 	vec3 ink=vec3(.52,.36,.05);
-	for(int i=0;i<6;i++){
-		vec2 d=p-vec2(i<3?-88.:88.,290.+120.*float(i%3));
-		float l=length(d);
-		float band=(1.-smoothstep(.75,.75+px,abs(l-31.6)));
-		float hatch=smoothstep(.5-px*.5,.5+px*.5,abs(fract((atan(d.y,d.x)*31.6+l*1.)/2.4)-.5)*2.);
-		paint=max(paint,band*hatch);
-	}
-	float walk=min(1.,seg(p,vec2(60.,383.),vec2(22.,316.),1.7,px)+seg(p,vec2(22.,316.),vec2(3.,262.),1.7,px)+seg(p,vec2(3.,262.),vec2(0.,217.),1.7,px));
-	float walk_in=min(1.,seg(p,vec2(60.,383.),vec2(22.,316.),1.45,px)+seg(p,vec2(22.,316.),vec2(3.,262.),1.45,px)+seg(p,vec2(3.,262.),vec2(0.,217.),1.45,px));
-	float rim=walk-walk_in;
+	float band=cover(radius-31.6,.75,px);
+	float hatch=smoothstep(.5-px*.5,.5+px*.5,abs(fract(angle*(83./6.2831853)+radius/2.4)-.5)*2.);
+	float paint=band*hatch;
+	// Carry the pedestrian guide round the outside of the 32 m safety ring
+	// to the aft ramp. One distance drives both painted edges and marker lamps.
+	float lane=path_distance(p,vec2(0.,217.),vec2(3.,262.));
+	lane=min(lane,path_distance(p,vec2(3.,262.),vec2(22.,316.)));
+	lane=min(lane,path_distance(p,vec2(22.,316.),vec2(60.,383.)));
+	lane=min(lane,path_distance(p,vec2(53.,371.),vec2(53.,474.)));
+	lane=min(lane,path_distance(p,vec2(53.,474.),vec2(47.,480.)));
+	float walk_in=1.-smoothstep(1.45,1.45+px,lane);
+	// Feet polish a wider band than tyres but leave a matte margin
+	// near the paint. Track scuffs across the hot strip stay legible.
+	float buff=walk_in*smoothstep(.15,.76,blot+.31*gap);
+	c*=1.+.22*buff;
+	rub*=1.-.81*walk_in;
+	float rim=cover(lane-1.573,.123,px);
+	r-=.056*walk_in*(.49+.51*fine);
+	float route=1.-smoothstep(1.88,2.47+px,lane);
+	float studs=cover(lane-1.557,.073,px)*cover(mod(p.y,6.)-3.,.594,px);
+	float edge_mark=cover(lane-1.827,.044,px)*route;
 	float edge_lane=max(cover(p.x+40.6,.10,px),cover(p.x+55.6,.10,px))*step(228.,p.y)*step(p.y,640.);
-	c=mix(c,ink,paint*.92*(1.-pad));
-	float white=max(rim*1.,edge_lane)+walk_in*.16;
+	paint*=worn*chip;
+	c=mix(c,ink,paint*.85*(1.-pad));
+	float white=max(rim,edge_lane)*worn*chip+walk_in*.082*chip;
 	c=mix(c,vec3(.44,.47,.48),clamp(white,0.,1.)*.8*(1.-pad));
-	r=mix(r,.62,max(paint,white)*.7*(1.-pad));
-	m=mix(m,.05,max(paint,white)*.8*(1.-pad));
+	float painted=clamp(max(max(paint,white),edge_mark*chip),0.,1.)*(1.-pad);
+	r=mix(r,.564,painted);
+	m=mix(m,.018,painted);
+	// Dirt settles in the seams; feet and wheels keep the open plate clean.
+	float dirt=grime*(.45*smoothstep(.4,.75,fbm2(p*.13+31.,2))+.4*exp(-edge*7.)*near);
+	c*=1.-dirt*.7;
 	c*=1.-.62*seam*min(groove*.6,1.);
-	c=mix(c,vec3(.016),rub);
-	r=mix(r,.60,rub);
-	c=mix(c,vec3(.20,.205,.21),ring*.6);
-	c*=1.-hole*.8;
+	float bare=clamp(cut,0.,1.)*(1.-.69*painted);
+	c*=vec3(1.)-vec3(.077,.215,.28)*oxidised*blot*(1.-painted);
+	c=mix(c,vec3(.238,.241,.239),bare*.57);
+	r=mix(r,.285,bare);
+	m=mix(m*(1.-.79*dirt),.94,bare);
+	c=mix(c,vec3(.016),rub*.72);
+	r=mix(r,.748,rub*.86);
+	m*=1.-.97*rub;
+	c=mix(c,c*.30+vec3(.004,.003,.002),oil);
+	r=mix(r,.157+.078*blot,oil*.92);
+	m=mix(m,.036,oil);
+	c=mix(c,vec3(.20,.205,.21),ring*.65);
+	c*=1.-hole*.86;
+	c=mix(c,vec3(.098,.113,.126),socket_key*.92);
+	m=mix(m,.9,max(ring,socket_key));
+	r=mix(r,.31,max(ring,socket_key));
+	// Warm safety paint over a darker, brushed steel runway drain. A coarser
+	// outer lip survives after the individually recessed slots become subpixel.
+	float strip=abs(abs(p.x)-37.75);
+	float drain=cover(strip,.56,px)*mid;
+	float slots=cover(strip,.415,px)*cover(mod(p.y,.24)-.12,.064,px)*near;
+	float lip=cover(strip-.5,.038,px)*mid;
+	float track=cover(radius-29.84,.155,px)+cover(radius-27.5,.59,px);
+	float clamps=0.;
+	float shade=0.;
+	float running_lights=0.;
+	if(pad>.5){
+		// Mounting groove behind the actual lamp rings and four fixed clamp bases.
+		track+=cover(radius-24.,.24,px)+cover(radius-16.,.24,px)+cover(radius-8.,.24,px);
+		if(abs(origin.x-88.)<.1 && abs(origin.z-410.)<.1){
+			float z=min(abs(offset.y-12.),abs(offset.y+20.));
+			vec2 base=vec2(abs(abs(offset.x)-19.),z);
+			clamps=1.-smoothstep(0.,.86,length(max(base-vec2(1.46,1.26),vec2(0.))));
+			float x=offset.y<0. ? 2.6 : 4.6;
+			float foot=length(max(vec2(abs(abs(offset.x)-x),z)-vec2(.65,.76),vec2(0.)));
+			float belly=1.-smoothstep(2.,14.,length(offset*vec2(1.,.27)));
+			shade=landed*(.35*belly+.57*(1.-smoothstep(0.,.65,foot)));
+		}
+	}
+	// The chassis occludes a wide patch of skylight. Tyres make much tighter
+	// contact lobes, so the ground still reads correctly from a low camera.
+	for(int i=0;i<6;i++){
+		vec2 d=p-tractors[i].xy;
+		if(dot(d,d)<225.){
+			vec2 axis=tractors[i].zw;
+			vec2 chassis=vec2(dot(d,axis),dot(d,vec2(-axis.y,axis.x)));
+			vec2 local=abs(chassis);
+			float gap_to_tyre=abs(local.x-1.25);
+			float tail=smoothstep(-2.2,-.85,chassis.y)*(1.-smoothstep(3.,14.,chassis.y));
+			float tread=cover(gap_to_tyre,.17,px)*(1.-.57*cover(gap_to_tyre-.061,.018,px));
+			float imprint=tread*tail*mid*(.48+.49*fine);
+			c=mix(c,vec3(.014,.013,.012),imprint*.8);
+			r=mix(r,.731,imprint);
+			m*=1.-.84*imprint;
+			if(dot(d,d)>=27.) continue;
+			// Small spill from the two always-on running lamps. Switchable
+			// work lights are a separate spot and still belong to BayOps.
+			vec2 light_distance=vec2((local.x-.854)*1.28,chassis.y+2.592);
+			running_lights+=exp(-dot(light_distance,light_distance)*.98);
+			float body=length(max(local-vec2(.75,1.52),vec2(0.)));
+			float tyre=length((local-vec2(1.25,1.3))*vec2(1.,.76));
+			shade=max(shade,.73*(1.-smoothstep(.0,1.14,body))+.58*(1.-smoothstep(.175,.52,tyre)));
+		}
+	}
+	track=clamp(track,0.,1.)*mid;
+	shade=clamp(max(shade,.68*clamps),0.,.9);
+	c=mix(c,vec3(.039,.051,.067),max(drain,track)*.81);
+	c=mix(c,vec3(.27,.245,.187),lip*.9);
+	c*=1.-slots*.88;
+	r=mix(r,.46,max(drain,track)*.66);
+	r=mix(r,.72,slots);
+	c*=1.-shade*.62;
+	c=mix(c,vec3(.64,.319,.056),edge_mark*chip*(1.-shade));
+	r+=.17*shade;
 	ALBEDO=c;
 	METALLIC=m;
-	ROUGHNESS=clamp(r,.08,.95);
+	ROUGHNESS=clamp(r+dirt*.12,.08,.95);
 	SPECULAR=.5;
-	AO=1.-.5*seam-.6*hole;
-	AO_LIGHT_AFFECT=.3;
+	AO=clamp(1.-.5*seam-.6*hole-.6*slots-.88*shade,.045,1.);
+	AO_LIGHT_AFFECT=.3+.47*shade;
+	float h=-seam*1.2*groove*.6-hole*2.+ring*.8+socket_key*.86-clamp(cut,0.,1.)*.25;
+	h+=.19*shoulder-.16*bevel-.25*dog-.43*pin+.13*weld;
+	h+=lip*.84-slots*.66-.45*track;
+	NORMAL=bump_dd(VERTEX,NORMAL,h*near,.012);
 
-	// Each plate is two sheets by three, screwed down. Half of them are chequer.
-	vec2 chart;
-	vec2 cx;
-	vec2 cy;
-	vec3 along;
-	vec3 up;
-	relief_project(q,side,mat3(ax,ay,az),NORMAL,VERTEX,chart,cx,cy,along,up);
-	Relief rl=relief_flat();
-	Module plate;
-	plate.size=vec2(4.,6.);
-	plate.q=vec2(fract(g.x),fract(g.y))*plate.size;
-	plate.id=tone;
-	Module sheet=relief_sheets(plate,2.1);
-	vec2 lip=min(plate.q,plate.size-plate.q);
-	if(relief_detail>.5 && side.y>.5){
-		float show=1.-smoothstep(.07,.17,px);
-		if(show>0.) relief_add(rl,relief_show(sheet,PLATE,cx,cy,vec2(0.),px,0.),show*.9*(1.-pad*.4));
-		float grip=step(.52,hash11(tone*7.7))*(1.-pad)*(1.-.75*rub)*(1.-.8*max(paint,white));
-		vec2 rim=min(sheet.q,sheet.size-sheet.q);
-		grip*=smoothstep(.20,.215,min(rim.x,rim.y));
-		if(px<.026 && grip>.01) relief_add(rl,relief_grain(TREAD,chart,false,1.05,cx,cy),grip*(1.-smoothstep(.010,.026,px)));
-		if(px<.014 && grip<.99) relief_add(rl,relief_grain(BLASTED,chart,false,.9,cx,cy),(1.-grip)*.34*(1.-smoothstep(.006,.014,px)));
-		// The joint between plates is a real gap, and the tie-down sockets are holes with a collar.
-		float w=.014*min(groove,1.8);
-		float e2=min(lip.x,lip.y);
-		vec2 way=lip.x<lip.y?vec2(plate.q.x<2.?1.:-1.,0.):vec2(0.,plate.q.y<3.?-1.:1.);
-		rl.slope+=way*smoothstep(w*2.2,w*1.2,e2)*smoothstep(w*.3,w*.8,e2)*clamp(w*1.5/px,0.,1.)*1.1;
-		float out_=length(sock);
-		vec2 away=vec2(sock.x,-sock.y)/max(out_,.001);
-		rl.slope+=away*(smoothstep(.074,.080,out_)*smoothstep(.092,.086,out_)*1.4-smoothstep(.128,.133,out_)*smoothstep(.146,.140,out_)*.8)*clamp(.012/px,0.,1.);
-		rl.ao*=1.-.4*seam;
+	// Random plate offsets must not enlarge the mip footprint at seams.
+	vec2 chart=p/vec2(4.,6.);
+	vec2 scan_uv=chart+hash22(id);
+	vec2 dx=dFdx(chart),dy=dFdy(chart);
+	float response=(1.-.81*oil)*(1.-.66*rub)*(1.-.59*painted)*(1.-smoothstep(.026,.16,length(fwidth(chart))));
+	float variation=textureGrad(metal_plate_02_d,scan_uv,dx,dy).g-.067;
+	ALBEDO*=1.+response*clamp(variation*8.3,-.52,.55);
+	NORMAL=relief_normal(VERTEX,NORMAL,chart,textureGrad(metal_plate_02_n,scan_uv,dx,dy).rg,response*.67);
+	float micro_r=textureGrad(metal_plate_02_r,scan_uv,dx,dy).r-.659;
+	ROUGHNESS=filtered_roughness(max(mix(.219,.138,oil),ROUGHNESS+response*.55*micro_r),NORMAL);
+	if(q.y>-205.08){
+		vec3 ray=normalize(incident)*vec3(1.,-1.,1.);
+		// Small variations in the brushed topcoat split up long streaks.
+		ray.y=max(.001,ray.y+.038*(variation+.67*micro_r)*response);
+		float fresnel=.056+.72*pow(1.-clamp(ray.y,0.,1.),4.);
+		float visibility=(1.-.86*shade)*(1.-.72*seam)*(1.-.73*rub)*(1.-.59*slots);
+		vec3 lamps=hall_return(p,ray,ROUGHNESS);
+		float flight=1.-smoothstep(.19,.72,ROUGHNESS);
+		EMISSION=lamps*(.153+.345*flight)*fresnel*visibility*(1.-.45*pad)*(1.-.63*painted);
+		// Broad blue return from the gallery and skylight after the lamp
+		// reflections have blurred together on the rougher floor plates.
+		float open_sky=1.-smoothstep(86.,147.,abs(p.x));
+		EMISSION+=ALBEDO*vec3(.049,.088,.141)*open_sky*visibility*(1.-.64*pad);
+		EMISSION+=vec3(.072,.051,.027)*running_lights*visibility;
+		// The inset white reflectors repeat on a six-metre cadence. They
+		// remain legible at eye height without a separate pass or decal.
+		if(lane<3. && pad<.5){
+			float spill=exp(-abs(lane-1.557)*3.84)*cover(mod(p.y,6.)-3.,1.13,px+.5);
+			EMISSION+=(vec3(.21,.32,.402)*rim*chip+vec3(.72,1.39,1.86)*(studs+.077*spill)+vec3(.451,.174,.029)*edge_mark)*visibility;
+		}
+		// Diffuse bloom on steel beside the actual recessed pad lamps.
+		if(pad>.5){
+			float gap_ring=min(abs(radius-27.5),abs(radius-8.*clamp(round(radius/8.),1.,3.)));
+			EMISSION+=vec3(.148,.069,.016)*exp(-gap_ring*1.8)*visibility;
+		}
 	}
-	// Laid by hand on a frame that has settled: no two plates lie in one plane, and each is a little dished.
-	rl.slope+=((vec2(tone,fract(tone*7.7))-.5)*.022+(.5-plate.q/plate.size)*vec2(1.,-1.)*.012)*(1.-pad*.5);
-	NORMAL=relief_tilt(NORMAL,along,up,rl.slope);
-	ALBEDO*=mix(1.,rl.ao,.55);
-	ALBEDO=mix(ALBEDO,vec3(.30,.305,.31),rl.edge*.16*(1.-rub));
-	AO*=rl.ao;
-	AO_LIGHT_AFFECT=.5;
-	ROUGHNESS=clamp(ROUGHNESS+rl.rough-rl.edge*.10,.07,1.);
-	ROUGHNESS=relief_rough(filtered_roughness(ROUGHNESS,NORMAL),rl);
 }

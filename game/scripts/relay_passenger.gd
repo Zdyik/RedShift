@@ -4,7 +4,10 @@ extends Node3D
 const T=preload("res://scripts/relay_transit.gd")
 const D=preload("res://scripts/relay_district.gd")
 const F=preload("res://scripts/relay_forge.gd")
+const Fittings=preload("res://scripts/relay_platform_kit.gd")
+const X:=Vector3.RIGHT
 const Y:=Vector3.UP
+const Z:=Vector3.BACK
 var shore
 var service:T
 var points:={}
@@ -39,7 +42,15 @@ func _platform(index:int,way:int):
 	var pt:=Vector3(T.DOOR,0,-7.03)
 	var g:=F.new()
 	g.paint(Color("102134"),.38,.52)
-	g.box(pt+Vector3(0,3.08,-1.80),Vector3(7.6,.56,.14))
+	g.bevel(pt+Vector3(0,3.63,-1.86),Vector3(7.6,1.17,.18),Basis.IDENTITY,.034)
+	for s:float in [-1.,1.]:
+		var edge:=pt+Vector3(s*3.813,3.63,-1.86)
+		g.paint(Fittings.STEEL,.34,.71)
+		g.bevel(edge,Vector3(.106,1.195,.217),Basis.IDENTITY,.018)
+		var rod:=edge-X*s*.506
+		g.rod(rod+Y*.566,rod+Y*1.02,.041,-1.,9,false)
+		g.paint(Fittings.COPPER,.34,.64)
+		g.rod(rod+Y*.578,rod+Y*.658,.09,.06,10)
 	var c:=Color("50ffda") if way>0 else Color("ffbf61")
 	g.paint(c,.3,.28,1.8)
 	g.box(pt+Vector3(0,2.78,-1.80),Vector3(7.6,.035,.17))
@@ -56,18 +67,27 @@ func _platform(index:int,way:int):
 		var id:=str(index)+":"+str(way)
 		var at:=frame*pt
 		points[id]={"from":index,"way":way,"to":destination,"at":at}
-		g.ring(pt+Y*.026,Y,1.21,.042,40)
-		g.ring(pt+Y*.026,Y,1.43,.021,40)
+		g.paint(Fittings.FRAME,.46,.28)
+		g.rod(pt+Y*.008,pt+Y*.018,1.461,-1.,64)
+		g.paint(Fittings.STEEL,.58,.36)
+		g.rod(pt+Y*.018,pt+Y*.021,1.179,-1.,64)
+		for j in 48:
+			var turn:=Basis(Y,j*TAU/48.)
+			g.paint(c if j%4==0 else Fittings.ALLOY,.34,.42,.72 if j%4==0 else 0.)
+			g.box(pt+turn*Vector3(0,.02,1.325),Vector3(.031 if j%4==0 else .017,.011,.126),turn)
+		g.paint(c,.3,.28,1.49)
+		g.ring(pt+Y*.026,Y,1.21,.018,64,5)
+		g.ring(pt+Y*.026,Y,1.43,.012,64,5)
 		shore.ch.add_use(to_global(at+Y*.94),func():return _prompt(id),func():_request(id),3.18)
 		for i in 3:
 			lift_mark(g,pt+Vector3(0,.018,-.4+i*.38))
+	_shaft(n,index,way,c,g)
 	g.place(n,"Boarding",D.art_mat([]),145.)
-	_shaft(n,index,way,c)
 
 # The outer end of every platform has a small through-car. Both
 # landings belong to the same shaft, even across a seam in the ring.
 var lifts:={}
-func _shaft(n:Node3D,index:int,way:int,c:Color):
+func _shaft(n:Node3D,index:int,way:int,c:Color,landing:F):
 	var id:=str(index)+":"+str(way)
 	var x:=T.HALF+1.6
 	var z:=-T.TRACK-1.62-2.2
@@ -80,12 +100,30 @@ func _shaft(n:Node3D,index:int,way:int,c:Color):
 	g.paint(Color("283845"),.32,.6)
 	g.box(Vector3(0,-.1,0),Vector3(1.98,.19,1.98))
 	g.box(Vector3(0,2.65,0),Vector3(1.98,.17,1.98))
+	for j in 9:
+		g.paint(Fittings.FRAME,.68,.16)
+		g.box(Vector3((j-4)*.176,-.003,0),Vector3(.167,.012,1.685))
+		g.paint(Fittings.STEEL,.45,.56)
+		g.box(Vector3((j-4)*.157,2.559,0),Vector3(.142,.023,.949))
 	for side:float in [-1.,1.]:
 		g.paint(Color("9ba6aa"),.29,.47)
 		g.box(Vector3(0,.28,.91*side),Vector3(1.93,.56,.08))
 		g.rod(Vector3(-.94,1.04,.89*side),Vector3(.94,1.04,.89*side),.046)
 		for sx:float in [-1.,1.]:
+			g.paint(Fittings.ALLOY,.34,.63)
 			g.rod(Vector3(.91*sx,0,.91*side),Vector3(.91*sx,2.6,.91*side),.066)
+			var joint:=Vector3(.774*sx,1.04,.89*side)
+			Fittings.rail_clamp(g,joint,X)
+			g.paint(Fittings.COPPER,.33,.67)
+			g.rod(joint,joint-Y*.51,.019,.029,8,false)
+			g.paint(Fittings.FRAME,.43,.35)
+			g.rod(Vector3(.91*sx,0,.91*side),Vector3(.91*sx,.183,.91*side),.095,.078,9)
+		g.paint(Fittings.FRAME,.49,.27)
+		for j in 7:
+			g.box(Vector3((j-3)*.22,.282,.866*side),Vector3(.026,.436,.016))
+		g.paint(Fittings.ALLOY,.4,.71)
+		for j in 4:
+			g.box(Vector3((.816+j*.042)*side,.001,0),Vector3(.024,.011,1.64))
 		g.paint(c,.28,.12,1.83)
 		g.box(Vector3(0,2.54,.73*side),Vector3(1.84,.054,.15))
 		g.box(Vector3(0,.58,.91*side),Vector3(1.86,.038,.11))
@@ -94,6 +132,18 @@ func _shaft(n:Node3D,index:int,way:int,c:Color):
 	lifts[id]=data
 	car.position=Vector3(x,-T.DECK+street.y,z)
 	for up in [true,false]:
+		var outward:=1. if up else -1.
+		var origin:=Vector3(x+outward*1.1,street.y-T.DECK if up else 0.,z)
+		var face:=Basis(Y,outward*PI*.5)
+		var stem:=origin+Z*outward*1.1
+		landing.paint(Fittings.STEEL,.36,.61)
+		landing.bevel(stem+Y*1.32,Vector3(.257,2.64,.181),face,.025)
+		Fittings.calls(landing,stem+Y*1.264+face.z*.109,face,c,1 if up else -1)
+		landing.paint(Fittings.FRAME,.43,.39)
+		var sign_pos:=origin+Y*(3.36 if up else 3.09)
+		landing.bevel(sign_pos-face.z*.041,Vector3(3.69,.508,.143),face,.024)
+		landing.paint(c,.32,.21,1.37)
+		landing.box(sign_pos-Y*.244,Vector3(3.51,.024,.105),face)
 		var label:String="PLATFORM   /   "+T.NAMES[index].to_upper() if up else "EXIT    /    STREET"
 		var sign_:=Kit.label(n,label,Vector3(x+(1.14 if up else -1.14),-T.DECK+3.36+street.y if up else 3.09,z),84,c,1.33,Vector3(0,90. if up else -90.,0),Ui.head)
 		sign_.pixel_size=.0033

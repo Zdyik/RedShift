@@ -1,0 +1,560 @@
+extends Node3D
+## The railway supplies a local frame at each car centre. The railhead is
+## y = 0, down the line is -Z. The separate drawbars let the consist bend.
+const Batch = preload("batch.gd")
+const Instruments = preload("instruments.gd")
+const X := Vector3.RIGHT
+const Y := Vector3.UP
+const Z := Vector3.BACK
+const SIDE := Basis(Z, PI * .5)
+const END := Basis(X, PI * .5)
+const SIDES := [-1., 1.]
+const CAR_CENTRES := [0., 10.5, 22.5, 39.5, 56.5]
+const DRIVER_Z := [-1.25, .74, 2.73]
+const RADIUS := .94
+const STROKE := .355
+const ROD := 3.64
+const SOOT := Color("171d20")
+const GUN := Color("384246")
+const STEEL := Color("aea793")
+const COPPER := Color("ba6232")
+const GOLD := Color("e6ae54")
+const RED := Color("b03427")
+const IVORY := Color("f4d28d")
+const FIRED := Color("ffb452")
+const GLASS := Color("355262")
+const PAINT := [Color("196161"), Color("932c28"), Color("205542"), Color("374883"), Color("752f47")]
+
+var cars: Array[Node3D] = []
+var _wheels: Array[Node3D] = []
+var _links: Array[Node3D] = []
+var _rods: Array[Node3D] = []
+var _sliders: Array[Node3D] = []
+var _paint: Color
+var _steam := ShaderMaterial.new()
+var _last_mileage := INF
+var _pace := 12.
+var _furnace: Array[OmniLight3D] = []
+
+func setup(palette: Dictionary, variant: int) -> void:
+	_paint = PAINT[posmod(variant, PAINT.size())]
+	var engine := Batch.new(palette)
+	engine.root.name = "Pacific"
+	_chassis(engine)
+	_boiler(engine)
+	_fittings(engine, 7304 + variant * 113)
+	_inspection(engine.detail(Vector3(0.,2.65,-3.4), 29.))
+	_headlights(engine)
+	_cab(engine)
+	_drivers(engine)
+	_plume(engine.root)
+	cars.append(engine.finish())
+	var tender := Batch.new(palette)
+	tender.root.name = "Tender"
+	_coal(tender)
+	cars.append(tender.finish())
+	var coach := Batch.new(palette)
+	_passenger(coach)
+	_vestibule(coach.detail(Vector3(0.,1.9,0.), 26.))
+	cars.append(coach.finish())
+	for i in 2: cars.append(cars[2].duplicate())
+	var tail := Batch.new(palette)
+	for s: float in SIDES:
+		tail.rod(Vector3(s, 2.07, 7.9), Vector3(s, 2.07, 8.1), .137, GOLD, "brass")
+		tail.rod(Vector3(s, 2.07, 8.1), Vector3(s, 2.07, 8.16), .106, Color("ff3f22"), "glow")
+	cars.back().add_child(tail.finish(false))
+	for i in cars.size():
+		if i >= 2: cars[i].name = "Coach%d" % (i - 1)
+		add_child(cars[i])
+
+func pose(sample: Callable, mileage: float) -> void:
+	for i in cars.size(): cars[i].transform = sample.call(CAR_CENTRES[i])
+	# Quartering: when one piston is at dead centre, the other can still
+	# turn the axle. The crosshead slides along the cylinder axis.
+	for side in 2:
+		var angle := -fposmod(mileage / RADIUS, TAU) + side * PI * .5
+		var pin := Vector3(0., cos(angle), sin(angle)) * STROKE
+		for j in 3: _wheels[side * 3 + j].rotation.x = angle
+		_links[side].position = Y * RADIUS + pin
+		var crank := _links[side].position + Z * DRIVER_Z[1]
+		_rods[side].position = crank
+		_rods[side].rotation.x = asin(-pin.y / ROD)
+		_sliders[side].position.z = crank.z - sqrt(ROD * ROD - pin.y * pin.y)
+	var dt := get_process_delta_time()
+	var fire := .61 + .092 * sin(4.37 * mileage) + .054 * sin(1.343 * mileage)
+	for light in _furnace: light.light_energy = fire
+	if is_finite(_last_mileage) and dt > 0.:
+		var speed := absf(mileage - _last_mileage) / dt
+		if speed < 60.:
+			_pace = lerpf(_pace, speed, 1. - exp(-dt * 1.8))
+			_steam.set_shader_parameter("pace", _pace)
+	_last_mileage = mileage
+
+func _drivers(b: Batch) -> void:
+	for z: float in DRIVER_Z:
+		b.rod(Vector3(-.77, RADIUS, z), Vector3(.77, RADIUS, z), .128, SOOT, "iron")
+	for s: float in SIDES:
+		# Reuse the same wheel meshes on each of the three coupled axles.
+		var wheel := Batch.new(b.palette)
+		wheel.part("torus", Vector3.ZERO, Vector3(RADIUS * 2., 1.8, RADIUS * 2.), STEEL, "iron", SIDE)
+		wheel.part("torus", X * s * .049, Vector3(1.675, 1., 1.675), RED, "iron", SIDE)
+		wheel.rod(-X * .088, X * .088, .202, RED, "iron")
+		wheel.rod(X * .09 * s, X * .14 * s, .113, GOLD, "brass")
+		for j in 9:
+			wheel.part("box", Vector3.ZERO, Vector3(.105, 1.61, .054), RED, "iron", Basis(X, PI * j / 9.))
+		wheel.box(Y * .22, Vector3(.135, .41, .215), RED, "iron")
+		wheel.rod(Y * STROKE, Y * STROKE + X * s * .264, .095, STEEL, "iron")
+		for j in range(-3, 4):
+			var axes := Basis(X, j * .17)
+			wheel.part("box", axes * (-Y * .667), Vector3(.14, .216, .138), SOOT, "iron", axes)
+		var driver := wheel.finish(false)
+		for i in 3:
+			var axle := driver if i == 0 else driver.duplicate() as Node3D
+			axle.position = Vector3(.77 * s, RADIUS, DRIVER_Z[i])
+			b.root.add_child(axle)
+			_wheels.append(axle)
+		var link := Batch.new(b.palette)
+		link.box(Vector3(s * 1.015, 0, .74), Vector3(.093, .124, 4.), STEEL, "iron")
+		for z: float in DRIVER_Z:
+			link.rod(Vector3(.95 * s, 0, z), Vector3(1.115 * s, 0, z), .14, GOLD, "brass")
+			link.rod(Vector3(1.11 * s, 0, z), Vector3(1.137 * s, 0, z), .076, GUN, "iron")
+		_links.append(link.finish(false))
+		b.root.add_child(_links.back())
+		var rod := Batch.new(b.palette)
+		rod.box(Vector3(1.176 * s, 0, -ROD * .5), Vector3(.106, .134, ROD), STEEL, "iron")
+		rod.box(Vector3(1.23 * s, 0, -ROD * .5), Vector3(.011, .06, ROD - .53), GUN, "iron")
+		for z: float in [0., -ROD]:
+			rod.rod(Vector3(s * 1.111, 0, z), Vector3(s * 1.262, 0, z), .153, COPPER, "brass")
+			rod.rod(Vector3(s * 1.26, 0, z), Vector3(s * 1.295, 0, z), .089, STEEL, "iron")
+		_rods.append(rod.finish(false))
+		b.root.add_child(_rods.back())
+		var slide := Batch.new(b.palette)
+		slide.box(Vector3(s * 1.062, RADIUS, 0), Vector3(.18, .321, .435), GUN, "iron")
+		slide.rod(Vector3(s * 1.063, RADIUS, 0), Vector3(s * 1.063, RADIUS, -1.325), .081, STEEL, "iron")
+		_sliders.append(slide.finish(false))
+		b.root.add_child(_sliders.back())
+
+func _truck(b: Batch, z: float, radius := .486) -> void:
+	b.rod(Vector3(-1, radius, z), Vector3(1, radius, z), .097, GUN, "iron")
+	for s: float in SIDES:
+		b.rod(Vector3(.691 * s, radius, z), Vector3(.87 * s, radius, z), radius, GUN, "iron")
+		b.rod(Vector3(.87 * s, radius, z), Vector3(.89 * s, radius, z), radius * .79, SOOT, "iron")
+		b.box(Vector3(s * 1.01, radius + .073, z), Vector3(.19, .39, .355), GUN, "iron")
+		b.rod(Vector3(1.1 * s, radius, z), Vector3(1.15 * s, radius, z), .121, STEEL, "iron")
+		for i in 3:
+			b.box(Vector3(s, radius + .468 - i * .07, z), Vector3(.152, .05, .97 - i * .163), SOOT, "iron")
+
+func _coupler(b: Batch, z: float) -> void:
+	var s := signf(z)
+	b.box(Vector3(0, 1.07, z), Vector3(2.71, .281, .19), RED, "iron")
+	b.box(Vector3(0, .94, z + s * .246), Vector3(.277, .238, .507), SOOT, "iron")
+	for side: float in SIDES:
+		var p := Vector3(.901 * side, 1.07, z + .095 * s)
+		b.rod(p, p + Z * s * .287, .109, GUN, "iron")
+		b.rod(p + Z * s * .287, p + Z * s * .352, .193, SOOT, "iron")
+
+func _chassis(b: Batch) -> void:
+	b.box(Vector3(0, 1.309, 0), Vector3(1.23, .88, 12.94), SOOT, "iron")
+	b.box(Vector3(0, 2., 0), Vector3(2.733, .133, 12.92), GUN, "iron")
+	_coupler(b, -6.5)
+	_coupler(b, 6.5)
+	# Leading truck inspection plate, brake hoses, coupling eye and keeper.
+	b.box(Vector3(0., 1.583, -6.511), Vector3(1.05, .548, .093), GUN, "iron")
+	for k in 5:
+		b.box(Vector3(0., 1.386 + k * .094, -6.574), Vector3(.821, .046, .13), STEEL, "iron")
+	b.part("torus", Vector3(0., .738, -6.884), Vector3(.333, .42, .462), STEEL, "iron", END)
+	b.rod(Vector3(0., 1.096, -6.829), Vector3(0., .8, -6.829), .072, GUN, "iron")
+	for z: float in [-5.31, -3.93, 4.928]: _truck(b, z)
+	for s: float in SIDES:
+		for k in 5:
+			var p := Vector3(s * (.283 + k * .226), 1.085, -6.564)
+			b.rod(p, p - Z * .071, .043, STEEL, "iron")
+		b.rod(Vector3(s * .901, 1.07, -6.821), Vector3(s * .901, 1.07, -6.87), .172, STEEL, "iron")
+		b.rod(Vector3(s * .901, 1.07, -6.945), Vector3(s * .901, 1.07, -6.961), .128, GUN, "iron")
+		var hose := Vector3(s * .45, 1.696, -6.551)
+		b.rod(hose, hose - Z * .184, .067, GOLD, "brass")
+		b.rod(hose - Z * .184, Vector3(s * .611, 1.31, -6.768), .056, SOOT, "iron")
+		b.rod(Vector3(s * .611, 1.31, -6.768), Vector3(s * .564, 1.084, -6.721), .068, COPPER, "brass")
+		var chest := Vector3(s * 1.063, RADIUS, -4.389)
+		b.rod(chest - Z * .738, chest + Z * .738, .397, SOOT, "iron")
+		for end: float in SIDES:
+			b.rod(chest + Z * end * .61, chest + Z * end * .703, .42, GOLD, "brass")
+			b.rod(chest + Z * end * .738, chest + Z * end * .816, .238, GUN, "iron")
+			b.box(Vector3(s * 1.063, RADIUS + .208 * end, -2.962), Vector3(.113, .065, 1.58), STEEL, "iron")
+		b.rod(chest + .37 * Y, Vector3(1.063 * s, 1.95, -4.834), .155, COPPER, "brass")
+		b.box(Vector3(s * 1.34, 1.907, 0), Vector3(.081, .083, 12.92), GOLD, "brass")
+		b.rod(Vector3(s * .98, 1.671, -1.76), Vector3(s * .98, 1.671, 2.209), .096, COPPER, "brass")
+		for i in 5:
+			var x := s * (.16 + i * .216)
+			b.beam(Vector3(x, .931, -6.52), Vector3(x, .211, -6.96 + absf(x) * .226), .066, .062, RED, "iron")
+		b.beam(Vector3(0, .2, -6.96), Vector3(s * 1.296, .2, -6.692), .106, .098, RED, "iron")
+
+func _boiler(b: Batch) -> void:
+	var axis := Y * 3.066
+	b.rod(axis - 3.89 * Z, axis + 3.972 * Z, 1.08, _paint, "iron")
+	b.rod(axis - 5.934 * Z, axis - 3.846 * Z, 1.085, SOOT, "iron")
+	for z: float in [-5.901, -3.888, -2.636, -1.384, -.132, 1.12, 2.372, 3.624]:
+		b.rod(axis + z * Z, axis + (z + .117) * Z, 1.126, GUN, "iron")
+		b.rod(axis + (z + .028) * Z, axis + (z + .086) * Z, 1.138, GOLD, "brass")
+		for j in 28:
+			var n := X * cos(j * TAU / 28.) + Y * sin(j * TAU / 28.)
+			var head := axis + n * 1.135 + (z + .058) * Z
+			b.rod(head - n * .045, head + n * .024, .029, STEEL, "iron")
+	# Smokebox door and brass locking wheel.
+	b.rod(axis - 6.002 * Z, axis - 5.933 * Z, .941, GOLD, "brass")
+	b.part("sphere", axis - 6.02 * Z, Vector3(1.76, 1.76, .297), GUN, "iron")
+	b.part("torus", axis - 6.218 * Z, Vector3(.731, .556, .731), GOLD, "brass", END)
+	for i in 16:
+		var dir := Vector3(cos(i * PI / 8.), sin(i * PI / 8.), 0)
+		var bolt := axis + .892 * dir - 6.002 * Z
+		b.rod(bolt, bolt - Z * .052, .042, STEEL, "iron")
+		if i % 2 == 0:
+			b.rod(axis - 6.222 * Z, axis + dir * .316 - 6.222 * Z, .023, GOLD, "brass")
+	b.rod(axis - 6.159 * Z, axis - 6.289 * Z, .139, COPPER, "brass")
+	b.rod(axis - 6.288 * Z, axis - 6.308 * Z, .083, STEEL, "iron")
+	# Paired hinges, dogs and handles around the inspection door.
+	for s: float in SIDES:
+		b.box(Vector3(.658, 3.066 + s * .338, -6.121), Vector3(.533, .095, .087), GUN, "iron")
+		b.rod(Vector3(.876, 3.066 + s * .209, -6.12), Vector3(.876, 3.066 + s * .435, -6.12), .079, STEEL, "iron")
+		b.rod(Vector3(-.747, 3.066 + s * .317, -6.112), Vector3(-.747, 3.066 + s * .317, -6.279), .034, GOLD, "brass")
+	b.rod(Vector3(-.747, 2.749, -6.279), Vector3(-.747, 3.383, -6.279), .032, GOLD, "brass")
+	# Flared stack with a dark hollow lip. Domes, safety valves and whistles.
+	for dimensions: Vector3 in [Vector3(4.11, .216, .931), Vector3(4.55, .741, .548),
+			Vector3(4.92, .187, .69), Vector3(5.075, .174, .817), Vector3(5.23, .174, .94)]:
+		b.part("cylinder", Vector3(0, dimensions.x, -4.942), Vector3(dimensions.z, dimensions.y, dimensions.z), SOOT, "iron")
+	for y: float in [4.209, 5.267]:
+		b.part("cylinder", Vector3(0, y, -4.942), Vector3(.967, .085, .967), GOLD, "brass")
+	for z: float in [-2.04, 1.736]:
+		b.part("cylinder", Vector3(0, 4.236, z), Vector3(.921, .66, .921), COPPER, "brass")
+		b.part("sphere", Vector3(0, 4.565, z), Vector3(.922, .692, .922), GOLD, "brass")
+		b.part("cylinder", Vector3(0, 4.54, z), Vector3(.959, .087, .959), GUN, "iron")
+		b.part("cylinder", Vector3(0, 4.906, z), Vector3(.231, .095, .231), STEEL, "iron")
+		b.part("cylinder", Vector3(0, 4.174, z), Vector3(1.041, .111, 1.041), GOLD, "brass")
+	for s: float in SIDES:
+		b.rod(Vector3(.249 * s, 4., 3.137), Vector3(.249 * s, 4.76 + s * .138, 3.137), .102, GOLD, "brass")
+		b.rod(Vector3(1.122 * s, 2.765, -5.644), Vector3(1.122 * s, 2.765, 3.983), .062, COPPER, "brass")
+		b.rod(Vector3(1.133 * s, 3.412, -5.644), Vector3(1.133 * s, 3.412, 3.983), .036, GOLD, "brass")
+		for i in 9:
+			b.rod(Vector3(.94 * s, 3.412, i - 5.603), Vector3(1.158 * s, 3.412, i - 5.603), .049, GOLD, "brass")
+		for y: float in [2.099, 2.271, 2.443]:
+			b.rod(Vector3(1.16 * s, y, -.575), Vector3(1.16 * s, y, 3.803), .048, COPPER, "brass")
+
+func _fittings(b: Batch, serial: int) -> void:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Georgia", "Cambria", "Liberation Serif", "Times New Roman"])
+	font.font_weight = 700
+	for s: float in SIDES:
+		# Cast builder's plate with raised rim, corner screws and fleet number.
+		var plate := Vector3(s * 1.101, 3.086, -4.894)
+		b.box(plate, Vector3(.122, .491, 1.253), GOLD, "brass")
+		b.box(plate + X * s * .069, Vector3(.029, .432, 1.192), Color("4d1712"), "iron")
+		for d: float in SIDES:
+			var screw := plate + Z * d * .534 + X * s * .079
+			b.rod(screw, screw + X * s * .035, .036, GOLD, "brass")
+		var number := Label3D.new()
+		number.font = font
+		number.font_size = 96
+		number.pixel_size = .00412
+		number.text = str(serial)
+		number.position = plate + X * s * .092
+		number.rotation.y = s * PI * .5
+		number.modulate = IVORY
+		number.outline_size = 0
+		number.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		number.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		number.visibility_range_end = 64.
+		b.root.add_child(number)
+		# Ribbed air pumps, feed line, steam tap and hand wheel.
+		var pump := Vector3(s * 1.227, 2.085, -3.227)
+		b.rod(pump, pump + Y * 1.235, .186, GUN, "iron")
+		for k in 13:
+			var ring := pump + Y * (.104 + k * .085)
+			b.rod(ring, ring + Y * .041, .235, STEEL if k in [0, 12] else GUN, "iron")
+		b.rod(pump + Y * .636, pump + Y * .791, .246, COPPER, "brass")
+		b.rod(pump + Y * 1.197, pump + Y * 1.281, .215, GOLD, "brass")
+		b.rod(pump + Y * 1.224, pump + Y * 1.574, .069, COPPER, "brass")
+		b.rod(pump + Y * 1.574, pump + Y * 1.574 - X * s * .486, .069, COPPER, "brass")
+		var valve := Vector3(1.283 * s, 2.576, -2.41)
+		b.rod(valve, valve - X * .53 * s, .071, STEEL, "iron")
+		b.part("torus", valve, Vector3(.451, .445, .451), RED, "iron", SIDE)
+		for i in 3:
+			var dir := Basis(X, PI * i / 3.) * Y * .195
+			b.rod(valve - dir, valve + dir, .021, RED, "iron")
+		b.rod(valve, pump + Y * .493, .051, COPPER, "brass")
+		b.rod(pump + Y * .194, Vector3(s * 1.16, 2.27, -.574), .052, COPPER, "brass")
+		for h in [2.099,2.443]:
+			var end := Vector3(s * 1.16,h,-.575)
+			b.rod(end,end-Z*.194-X*s*.167,.048,COPPER,"brass")
+			b.rod(end-Z*.194-X*s*.167,end-Z*.194-X*s*.548,.048,COPPER,"brass")
+		for z in [-1.76,2.209]:
+			var end := Vector3(s*.98,1.671,z)
+			b.rod(end,end-X*s*.419,.096,COPPER,"brass")
+			b.rod(end-Z*.063,end+Z*.063,.108,STEEL,"iron")
+		# Jacketing straps, steam lines and footplate edge rivets.
+		for k in 45:
+			var bolt := Vector3(s * 1.359, 2., .283 * k - 6.237)
+			b.rod(bolt, bolt + X * s * .043, .034, STEEL, "iron")
+		for k in 7:
+			var z := .563 * k + .036
+			b.box(Vector3(s * 1.21, 2.283, z), Vector3(.055, .497, .067), STEEL, "iron")
+			b.rod(Vector3(s * 1.12, 2.765, z), Vector3(s * 1.12, 2.765, z + .093), .091, GOLD, "brass")
+		var foot := Vector3(s * 1.272, 2.062, -5.679)
+		b.rod(foot, foot + Y * 1.362, .04, GOLD, "brass")
+		b.rod(foot + Y * 1.362, foot + Y * 1.362 - X * s * .38, .04, GOLD, "brass")
+		b.rod(foot, Vector3(s * 1.283, 1.13, -6.442), .054, STEEL, "iron")
+		# Furnace light escapes below the ash pan and catches the polished rods.
+		b.box(Vector3(s * .637, 1.345, 2.819), Vector3(.071, .321, 1.346), Color("d55318"), "glow")
+		for j in 9:
+			b.box(Vector3(s * .689, 1.345, 2.179 + j * .16), Vector3(.048, .384, .105), SOOT, "iron")
+		var fire := OmniLight3D.new()
+		fire.position = Vector3(s * 1.38, 1.276, 2.935)
+		fire.light_color = Color("ff813a")
+		fire.light_volumetric_fog_energy = .31
+		fire.omni_range = 2.93
+		fire.light_size = .368
+		fire.distance_fade_enabled = true
+		fire.distance_fade_begin = 44.
+		fire.distance_fade_length = 30.
+		_furnace.append(fire)
+		b.root.add_child(fire)
+
+func _inspection(b: Batch) -> void:
+	# The pump's lubricator, pressure dial and isolation cock form a single
+	# assembly above the running board, with an amber inspection lamp.
+	for s: float in SIDES:
+		var out := X*s
+		var gauge := Vector3(s*1.343,2.802,-3.829)
+		var elbow := gauge-Y*.513
+		b.rod(gauge-out*.111,elbow-out*.111,.046,COPPER,"brass")
+		b.rod(elbow-out*.111,elbow+Z*.481-out*.111,.051,COPPER,"brass")
+		Instruments.flange(b,elbow+Z*.181-out*.111,Z,.056)
+		Instruments.flange(b,gauge-out*.111-Y*.318,Y,.048)
+		Instruments.dial(b,gauge,out,.235,.624)
+		for h in [-.271,.275]:
+			b.rod(gauge-out*.116+Y*h,gauge-out*.414+Y*h,.027,GUN,"iron")
+		var tap := elbow-out*.071
+		b.rod(tap,tap+out*.145,.043,GOLD,"brass")
+		b.rod(tap+out*.113-Y*.067,tap+out*.113+Y*.103,.018,RED,"enamel")
+		var oil := Vector3(s*1.245,2.812,-2.806)
+		b.rod(oil-Y*.135,oil+Y*.124,.071,Color("9d652d"),"bottle")
+		for h in [-.14,.123]:
+			b.rod(oil+Y*h,oil+Y*(h+.024),.092,GOLD,"brass")
+		for j in range(-2,3):
+			b.rod(oil+out*.07+Y*j*.039,oil+out*.071+Y*j*.039+Z*.029,.006,IVORY,"enamel")
+		b.rod(oil-Y*.114,oil-Y*.114-Z*.286,.033,COPPER,"brass")
+		b.rod(oil+Y*.122,oil+Y*.197,.038,STEEL,"iron")
+		var light := Vector3(s*1.331,3.243,-3.83)
+		b.rod(light-Y*.083,light+Y*.095,.066,Color("ffcd72"),"glow")
+		b.rod(light+Y*.128,light+Y*.128-out*.31,.023,STEEL,"iron")
+		b.rod(light-Y*.089,light-Y*.067,.089,GOLD,"brass")
+		b.part("cone",light+Y*.096,Vector3(.248,.109,.248),_paint,"enamel")
+		for j in 4:
+			var offset := X.rotated(Y,PI*j*.5+.72)*.071
+			b.rod(light+offset-Y*.075,light+offset+Y*.095,.009,GUN,"iron")
+		var lantern := OmniLight3D.new()
+		lantern.position = light+b.shift+out*.142-Y*.094
+		lantern.light_color = Color("ffbd7a")
+		lantern.light_energy = .246
+		lantern.light_specular = .29
+		lantern.omni_range = 1.751
+		lantern.light_size = .083
+		lantern.light_volumetric_fog_energy = .12
+		lantern.distance_fade_enabled = true
+		lantern.distance_fade_begin = 13.
+		lantern.distance_fade_length = 12.
+		b.root.add_child(lantern)
+
+func _headlights(b: Batch) -> void:
+	var centre := Vector3(0, 4.485, -5.955)
+	b.box(centre - Y * .383 + Z * .09, Vector3(.618, .155, .724), GUN, "iron")
+	for x: float in [-1.095, 0., 1.095]:
+		var lamp := centre if x == 0. else Vector3(x, 2.329, -6.013)
+		var r := .389 if x == 0. else .214
+		var lens := lamp - Z * r * 1.166
+		b.rod(lamp - Y * r, lamp - Y * r * 1.32, r * .62, STEEL, "iron")
+		b.part("sphere", lamp, Vector3.ONE * 1.853 * r, GUN, "iron")
+		b.rod(lamp, lens, r, SOOT, "iron")
+		b.rod(lamp - Z * r * .149, lamp - Z * r * .343, r * 1.051, COPPER, "brass")
+		b.part("torus", lens, Vector3(2.14, 1.89, 2.14) * r, GOLD, "brass", END)
+		b.part("torus", lens - Z * r * .061, Vector3(1.81, 1.61, 1.81) * r, GUN, "iron", END)
+		b.part("sphere", lens - Z * r * .034, Vector3(1.544, 1.544, .342) * r, IVORY if x == 0. else FIRED, "glow")
+		for j in 4:
+			var u := Vector3(cos(j * PI * .5), sin(j * PI * .5), 0)
+			var clamp_pos := lens + u * r * .919
+			b.rod(clamp_pos, clamp_pos - Z * .166 * r, .104 * r, STEEL, "iron")
+		if x == 0.:
+			for i in range(-2, 3):
+				var half := sqrt(.59 - .073 * i * i) * r
+				var guard := lens - Z * r * .233 + Y * r * .27 * i
+				b.rod(guard - X * half, guard + X * half, .009, STEEL, "iron")
+		else:
+			var marker := OmniLight3D.new()
+			marker.position = lens + Y * .095 - Z * .142
+			marker.light_color = FIRED
+			marker.light_energy = .244
+			marker.light_volumetric_fog_energy = .38
+			marker.omni_range = 1.967
+			marker.distance_fade_enabled = true
+			marker.distance_fade_begin = 36.
+			marker.distance_fade_length = 26.
+			b.root.add_child(marker)
+	var beam := SpotLight3D.new()
+	beam.name = "Headlamp"
+	beam.position = centre - Z * .582
+	beam.rotation.x = deg_to_rad(-10.5)
+	beam.light_color = Color("ffda9d")
+	beam.light_energy = 76.
+	beam.light_volumetric_fog_energy = 2.4
+	beam.spot_angle = 14.7
+	beam.spot_angle_attenuation = .77
+	beam.spot_attenuation = 1.046
+	beam.spot_range = 46.
+	beam.distance_fade_enabled = true
+	beam.distance_fade_begin = 104.
+	beam.distance_fade_length = 78.
+	b.root.add_child(beam)
+	# A small analytic volume fills the near-field scattering lost between
+	# the fog grid's cells. The spot itself illuminates the rails and mist.
+	var glass := CylinderMesh.new()
+	glass.height = 21.
+	glass.top_radius = .31
+	glass.bottom_radius = 5.7
+	glass.radial_segments = 28
+	glass.rings = 0
+	var rays := ShaderMaterial.new()
+	rays.shader = preload("express_lens.gdshader")
+	glass.material = rays
+	var shaft := MeshInstance3D.new()
+	shaft.mesh = glass
+	shaft.position = -Z * 10.5
+	shaft.basis = END
+	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shaft.visibility_range_end = 128.
+	beam.add_child(shaft)
+
+func _cab(b: Batch) -> void:
+	b.box(Vector3(0, 2.552, 5.009), Vector3(2.72, 1.052, 2.548), _paint, "iron")
+	b.box(Vector3(0, 3.666, 5.009), Vector3(2.644, 1.218, 2.46), SOOT, "iron")
+	b.part("cylinder", Vector3(0, 4.261, 5.009), Vector3(2.986, 2.955, .77), SOOT, "iron", END)
+	for s: float in SIDES:
+		for z: float in [4.248, 5.173, 5.861]:
+			b.box(Vector3(s * 1.332, 3.58, z), Vector3(.044, .813, .631), Color("ae723e"), "glow")
+			b.box(Vector3(s * 1.362, 3.741, z), Vector3(.04, .044, .642), GUN, "iron")
+		b.rod(Vector3(s * 1.106, 3.68, 3.782), Vector3(s * 1.106, 3.68, 3.711), .211, GOLD, "brass")
+		b.rod(Vector3(s * 1.106, 3.68, 3.711), Vector3(s * 1.106, 3.68, 3.701), .162, GLASS, "glass")
+		b.box(Vector3(s * 1.397, 4.255, 5.022), Vector3(.155, .082, 2.86), GOLD, "brass")
+		for z: float in [3.808, 4.745, 6.217]:
+			b.box(Vector3(s * 1.327, 3.681, z), Vector3(.09, 1.272, .126), GUN, "iron")
+		for y: float in [2.131, 3.108, 3.939, 4.229]:
+			b.box(Vector3(s * 1.366, y, 5.009), Vector3(.056, .059, 2.568), GOLD, "brass")
+		for i in 4:
+			b.box(Vector3(s * 1.292, .486 + .392 * i, 5.99), Vector3(.381, .065, .784), STEEL, "iron")
+		b.rod(Vector3(s * 1.403, .486, 5.627), Vector3(s * 1.403, 3.611, 5.627), .031, GOLD, "brass")
+		_crest(b, Vector3(s * 1.394, 2.589, 5.), s, .718)
+
+func _crest(b: Batch, p: Vector3, s: float, scale: float) -> void:
+	# Winged sun of the municipal railway.
+	b.rod(p, p + X * s * .035, .385 * scale, GOLD, "brass")
+	b.rod(p + X * s * .035, p + X * s * .047, .303 * scale, SOOT, "iron")
+	b.rod(p + X * s * .047, p + X * s * .059, .183 * scale, GOLD, "brass")
+	for d: float in SIDES:
+		for i in 3:
+			var v := p + Y * (.17 - i * .123) * scale
+			b.beam(v + Z * d * .398 * scale, v + Z * d * (1.422 - i * .22) * scale + Y * .112 * scale,
+				.05, .066 * scale, GOLD, "brass")
+
+func _coal(b: Batch) -> void:
+	b.box(Vector3(0, 1.014, 0), Vector3(2.264, .537, 6.303), SOOT, "iron")
+	b.box(Vector3(0, 2.095, 0), Vector3(2.676, 1.831, 5.972), _paint, "iron")
+	b.box(Vector3(0, 3.032, 0), Vector3(2.745, .159, 6.082), GUN, "iron")
+	for s: float in SIDES:
+		_coupler(b, 3. * s)
+		_truck(b, 2.139 * s)
+		_truck(b, .883 * s)
+		for y: float in [1.343, 2.835]:
+			b.box(Vector3(1.348 * s, y, 0), Vector3(.036, .059, 5.898), GOLD, "brass")
+		for z: float in [-2.88, -2.02, 2.02, 2.88]:
+			b.box(Vector3(1.354 * s, 2.095, z), Vector3(.071, 1.751, .06), GUN, "iron")
+		_crest(b, Vector3(s * 1.364, 2.073, 0), s, 1.317)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17319
+	for i in 98:
+		var x := rng.randf_range(-.958, .958)
+		var z := rng.randf_range(-2.517, 2.517)
+		var y := 3.419 - .256 * x * x - .049 * z * z
+		var axis := Vector3(.31, .779, .231).normalized()
+		b.part("box", Vector3(x, y, z), Vector3.ONE * rng.randf_range(.28, .611),
+				SOOT.lightened(rng.randf() * .057), "base", Basis(axis, rng.randf() * PI))
+
+func _passenger(b: Batch) -> void:
+	b.box(Vector3(0, 1.106, 0), Vector3(2.762, .432, 15.952), SOOT, "iron")
+	b.box(Vector3(0, 1.838, 0), Vector3(2.697, 1.141, 15.812), _paint, "wood")
+	b.box(Vector3(0, 2.944, 0), Vector3(2.674, 1.233, 15.794), IVORY, "wood")
+	b.part("cylinder", Y * 3.616, Vector3(2.931, 16.138, .771), GUN, "iron", END)
+	b.box(Y * 3.94, Vector3(1.37, .369, 14.094), Color("ad6f3c"), "glow")
+	b.part("cylinder", Y * 4.115, Vector3(1.724, 14.534, .324), SOOT, "iron", END)
+	for i in 15: b.box(Vector3(0, 4.016, i - 7.), Vector3(1.41, .241, .085), SOOT, "iron")
+	for s: float in SIDES:
+		_coupler(b, 8. * s)
+		for z: float in [4.895, 6.791]: _truck(b, z * s)
+		b.box(Vector3(0, 2.402, s * 8.19), Vector3(1.424, 2.47, .569), SOOT, "iron")
+		b.box(Vector3(s * 1.086, .663, 0), Vector3(.093, .107, 6.711), GUN, "iron")
+		for d: float in SIDES:
+			b.beam(Vector3(1.086 * s, .663, d * 3.34), Vector3(1.086 * s, 1.12, d * 4.792), .094, .101, GUN, "iron")
+			for i in 3:
+				b.box(Vector3(s * 1.299, .594 + i * .287, d * 7.211), Vector3(.361, .047, 1.027), STEEL, "iron")
+			b.box(Vector3(s * 1.36, 2.417, d * 7.211), Vector3(.082, 2.274, 1.072), GUN, "iron")
+			b.box(Vector3(s * 1.412, 2.398, d * 7.211), Vector3(.031, 2.072, .949), _paint, "wood")
+			b.box(Vector3(s * 1.438, 2.913, d * 7.211), Vector3(.032, .875, .67), GLASS, "glass")
+			b.rod(Vector3(s * 1.45, 1.169, d * 6.603), Vector3(s * 1.45, 2.823, d * 6.603), .03, GOLD, "brass")
+		for y: float in [1.336, 2.274, 3.484]:
+			b.box(Vector3(s * 1.359, y, 0), Vector3(.053, .056, 15.821), GOLD, "brass")
+		for i in 12:
+			var z := (i - 5.5) * 1.081
+			var lit := i % 5 != 1
+			b.box(Vector3(s * 1.351, 2.899, z), Vector3(.056, 1.025, .923), SOOT, "iron")
+			b.box(Vector3(s * 1.385, 2.899, z), Vector3(.027, .911, .813),
+				Color("c0844c") if lit else GLASS, "glow" if lit else "glass")
+			b.box(Vector3(s * 1.413, 3.117, z), Vector3(.031, .051, .861), GUN, "iron")
+			b.box(Vector3(s * 1.413, 2.899, z), Vector3(.031, .944, .034), GUN, "iron")
+			b.box(Vector3(s * 1.362, 1.809, z), Vector3(.044, .69, .966), _paint.lightened(.108), "wood")
+			b.box(Vector3(s * 1.39, 1.809, z), Vector3(.034, .582, .846), _paint, "wood")
+		b.box(Vector3(s * 1.423, 1.809, 0), Vector3(.034, .657, 2.061), SOOT, "iron")
+		_crest(b, Vector3(s * 1.44, 1.809, 0), s, .653)
+
+func _vestibule(b: Batch) -> void:
+	# One prototype is shared by all three coaches. Nothing extends past
+	# the outer edge of the folding steps or into the swept platform gap.
+	for s: float in SIDES:
+		for d: float in SIDES:
+			var door := Vector3(1.444*s,1.95,7.211*d)
+			for k in 3:
+				var hinge := door+Y*(k*.727-.379)+Z*.438*d
+				b.box(hinge,Vector3(.049,.095,.132),GOLD,"brass")
+				b.rod(hinge+Y*.076,hinge-Y*.076,.028,STEEL,"iron")
+				for j in 3:
+					b.box(door+Y*(.594+.287*k-1.926)+X*s*(j*.109-.224),
+						Vector3(.031,.011,.996),SOOT,"iron")
+			var latch := door+Y*.223-Z*.314*d
+			b.box(latch,Vector3(.028,.233,.094),GOLD,"brass")
+			b.rod(latch,latch+X*s*.036,.032,GUN,"iron")
+			b.rod(latch+X*s*.026,latch+X*s*.026+Z*d*.152,.019,GOLD,"brass")
+			b.box(door-Y*.184,Vector3(.027,.408,.397),GOLD,"brass")
+			b.box(door-Y*.184+X*s*.016,Vector3(.016,.364,.355),RED,"enamel")
+			for j: float in SIDES:
+				b.box(door-Y*.184+X*s*.032+Z*j*.052,Vector3(.012,.222,.036),IVORY,"enamel")
+				b.box(door-Y*(.184+j*.116)+X*s*.032,Vector3(.012,.021,.218),IVORY,"enamel")
+
+func _plume(engine: Node3D) -> void:
+	_steam.shader = preload("express_steam.gdshader")
+	var draw := MultiMeshInstance3D.new()
+	var smoke := MultiMesh.new()
+	smoke.transform_format = MultiMesh.TRANSFORM_3D
+	smoke.mesh = QuadMesh.new()
+	smoke.instance_count = 96
+	for i in smoke.instance_count: smoke.set_instance_transform(i, Transform3D.IDENTITY)
+	draw.multimesh = smoke
+	draw.custom_aabb = AABB(Vector3(-11, -1, -8), Vector3(22, 24, 116))
+	draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	draw.material_override = _steam
+	engine.add_child(draw)

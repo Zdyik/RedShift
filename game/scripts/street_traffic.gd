@@ -453,7 +453,7 @@ func _drive(dt:float,p:PlayerTP):
 		v.basis=rotation_next
 		heading+=change
 	else:yaw=heading
-	var speed:float=[39.,32.,26.,43.,23.,16.][v.kind]
+	var speed:float=[39.,32.,26.,43.,23.,16.,45.,34.,21.,32.][v.kind]
 	speed*=v.hull.thrust()*(1.55 if Input.is_action_pressed("sprint") else 1.)
 	if fine:speed=minf(5.5,speed)
 	var demand:=v.basis*Vector3(stick.x if v.air else 0.,0,stick.y)*speed
@@ -495,6 +495,8 @@ func _drive(dt:float,p:PlayerTP):
 		if slide.length_squared()>.000001:v.move_and_collide(slide,false,.012)
 	v.lid.rotation.z=lerpf(v.lid.rotation.z,clampf(change/maxf(.001,dt)*.068-stick.x*.082,-.22,.22) if v.air else 0.,1.-exp(-6.7*dt))
 	v.lid.rotation.x=lerpf(v.lid.rotation.x,clampf(v.velocity.dot(v.basis.z)*.0023,-.111,.084) if v.air else 0.,1.-exp(-6.7*dt))
+	if not v.air:v.run-=v.facing*v.velocity.dot(v.basis.z)*dt
+	v.ground(maxf(height,low) if v.air else low)
 	v.light(clock,brake or repair,false)
 	dash=lerpf(dash,v.velocity.length(),1.-exp(-dt*7.))
 
@@ -549,6 +551,7 @@ func advance(delta:float,p:PlayerTP):
 				_cancel()
 				_note("Undocked   /   reverse clear")
 	if not pilot:return
+	if v.mode!="manual":v.ground(v.clearance)
 	if v.mode not in ["crossing","returning"]:
 		p.global_position=v.global_position
 		p.actor.hide()

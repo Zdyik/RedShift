@@ -64,9 +64,10 @@ var _blocked_at := Vector3.ZERO
 var _back_out := Vector3.ZERO
 var _back_time := 0.0
 
-static func make(g: Node, spec := {}) -> PlayerTP:
+static func make(g: Node, spec := {}, rig: Actor = null) -> PlayerTP:
 	var p := PlayerTP.new()
 	p.game = g
+	p.actor = rig
 	p._build(spec)
 	return p
 
@@ -81,7 +82,7 @@ func _build(spec: Dictionary) -> void:
 	floor_max_angle = deg_to_rad(50)
 	var s := {"female": true, "height": 1.7, "top": Color("405463"), "pants": Color("222d39"), "hair": "ponytail", "hair_col": Color(0.06, 0.045, 0.035), "backpack": true, "skin": Color(0.74, 0.55, 0.45)}
 	s.merge(spec, true)
-	actor = Actor.make("C01", s)
+	if not actor: actor = Actor.make("C01", s)
 	add_child(actor)
 	_meshes.assign(actor.find_children("*", "GeometryInstance3D", true, false))
 	_lens.configure(collision_mask, [get_rid()])
@@ -107,6 +108,19 @@ func face(deg: float) -> void:
 	_view_yaw = deg_to_rad(deg)
 	_facing = _view_yaw
 	actor.rotation.y = _facing
+
+## A floating-origin shift moves the entire world together. Keep the camera,
+## cached footholds and any jump or climb in the same reference frame.
+func shift_origin(delta: Vector3) -> void:
+	global_position += delta
+	cam.global_position += delta
+	_previous_feet += delta
+	_last_feet += delta
+	_eye_y += delta.y
+	_blocked_at += delta
+	mantle_from += delta
+	mantle_to += delta
+	for i in _ground_history.size(): _ground_history[i] += delta
 
 func _reset_after_warp() -> void:
 	_ground_history.clear()
@@ -453,7 +467,7 @@ func _place_camera(feet: Vector3, view: Basis, delta: float) -> void:
 	# touch render instances during the short transition into/out of close-up.
 	var distance := cam.global_position.distance_to(feet + up_direction * 1.5)
 	# Gone altogether at arm's length: the last few hundredths would hang in the picture as a tinted film.
-	var fade := 1.0 - smoothstep(0.62, 0.95, distance)
+	var fade := 1.0 - smoothstep(0.62 if armed else 0.48, 0.95, distance)
 	if not is_equal_approx(_fade, fade):
 		_fade = fade
 		actor.visible = fade < 1.0

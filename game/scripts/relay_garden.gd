@@ -4,6 +4,8 @@ extends RefCounted
 ## Metres from the lift along the ring, station z, like relay_district.gd; the floor here is RingCity.LF.
 ## Kept open: the three walks, the lift doors, the cafe counter, the telescope and Ines's cart.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Bakery = preload("res://scripts/meridian_bakery.gd")
+const Furniture = preload("res://scripts/relay_furniture.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const Service = preload("res://scripts/relay_service.gd")
@@ -29,7 +31,7 @@ static func spot(x: float, z: float, yaw := 0., up := 0.) -> Transform3D:
 static func stream_z(x: float) -> float: return 462.+14.*sin(x*.017)+5.*sin(x*.043)
 static func stream_half(x: float) -> float: return 2.4+.9*sin(x*.031+1.)+.5*sin(x*.083)
 
-func build(architecture, terrace: Node3D, detail_ := 1., loading = null):
+func build(architecture, terrace: Node3D, detail_ := 1., lawn: ShaderMaterial = null, loading = null):
 	arch = architecture
 	detail = detail_
 	root = Node3D.new()
@@ -37,20 +39,143 @@ func build(architecture, terrace: Node3D, detail_ := 1., loading = null):
 	terrace.add_child(root)
 	_stream()
 	if loading: await loading.step()
-	_trees()
+	_trees(lawn)
 	if loading: await loading.step()
 	_beds()
 	if loading: await loading.step()
-	_grass()
-	_understory()
+	_grass(lawn)
 	if loading: await loading.step()
 	_seats()
 	if loading: await loading.step()
+	_glasshouses()
+	if loading: await loading.step()
+	_flowering_banks()
 	_cafe()
 	_lookout()
+	# Low pockets of humidity lit through the foliage. Keep the upper
+	# glazing and all neighbouring decks clear.
+	if detail>.8:
+		var mist:=FogMaterial.new()
+		mist.density=.00148
+		mist.albedo=Color(.79,.88,.98)
+		mist.edge_fade=.55
+		mist.height_falloff=.02
+		for i in range(-4,5):
+			var v:=FogVolume.new()
+			v.name="RillAir%d"%i
+			v.size=Vector3(106.,24.,72.)
+			v.transform=spot(i*81.,stream_z(i*81.)-7.,0.,5.)
+			v.material=mist
+			root.add_child(v)
 
 static func art_mat(lamps: Array, more := {}) -> ShaderMaterial:
 	return Works.lit(lamps,{"art":load("res://assets/ui/signs/sheet_works.png"),"wear":.25,"grime":.45}.merged(more))
+
+# The two conservatories stand on existing frames. At Moonwell the ribs
+# spring from the arches over the upper walks. Across the stream they fork
+# from the timber pergola, leaving the seats and the bank unobstructed.
+const CALYX_FRAME:=Color("e6d9b8")
+const CALYX_DARK:=Color("164446")
+const CALYX_BRASS:=Color("ba7843")
+const CALYX_LIGHT:=Color("a2f0de")
+const UP:=Vector3.UP
+
+func _glasshouses():
+	var glaze:=StandardMaterial3D.new()
+	glaze.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	glaze.cull_mode=BaseMaterial3D.CULL_DISABLED
+	glaze.albedo_color=Color(.48,.83,.81,.38)
+	glaze.roughness=.17
+	glaze.metallic=.27
+	glaze.metallic_specular=.69
+	var metal:=Mats.sm("relay_prop",{"wear":.12,"grime":.19})
+	for large:bool in [true,false]:
+		var frame:=Forge.new()
+		var glass:=Forge.new()
+		var transform:=spot(0.,407.5) if large else spot(-76.,481.,0.,.03)
+		var centre:=UP*10.31 if large else Vector3(0,6.85,-4.63)
+		var span:=Vector3(28.9,10.08,13.72) if large else Vector3(14.2,6.85,10.21)
+		var count:=48 if large else 36
+		var gauge:=.16 if large else .114
+		var rows:=[]
+		for i in count:
+			var a:=TAU*i/count
+			var lobe:=.5-.5*cos(a*(8. if large else 6.))
+			var ray:=Vector3(cos(a),0.,sin(a))
+			var profile:=[]
+			# A high scalloped eave gathers into a raised open lantern.
+			for q:Vector3 in [Vector3(1.,0.,1.),Vector3(.932,.209,.72),Vector3(.773,.55,.43),
+				Vector3(.549,.824,.21),Vector3(.329,.945,.03),Vector3(.202,.968,0.),Vector3(.177,1.066,0.)]:
+				var radius:=q.x+.065*q.z*lobe
+				profile.append(centre+span*(ray*radius+UP*(q.y+.21*lobe*q.z)))
+			rows.append(profile)
+		for i in count:
+			var row:Array=rows[i]
+			var next:Array=rows[(i+1)%count]
+			var main:=i%3==0
+			for j in 6:
+				var a:Vector3=row[j]
+				var b:Vector3=next[j]
+				var c:Vector3=row[j+1]
+				var d:Vector3=next[j+1]
+				# Translucent clerestory with ceramic sun fins at the eaves.
+				var fin:=j==5 or (j==0 and i%6 in [1,2,3,4])
+				var layer:Forge=frame if fin else glass
+				var normal:Vector3=(b-a).cross(c-a).normalized()
+				var k:=layer._pos.size()
+				layer.paint(CALYX_DARK if j==5 else CALYX_FRAME,.36,.32)
+				for point:Vector3 in [a,b,c,d]:
+					layer._v(point,normal,Vector2(point.x,point.z),Vector2.ONE*1000.)
+				layer._idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+				if fin:
+					# The soffit faces the park, not the sky.
+					for point:Vector3 in [a,b,c,d]:
+						layer._v(point,-normal,Vector2(point.x,point.z),Vector2.ONE*1000.)
+					layer._idx.append_array(PackedInt32Array([k+4,k+5,k+6,k+5,k+7,k+6]))
+				frame.paint(CALYX_FRAME if main else CALYX_DARK,.38,.48)
+				frame.rod(a,c,gauge*(1.05 if main else .37),-1.,6,false)
+				if j in [0,2,4,5]:
+					frame.paint(CALYX_BRASS if j in [0,5] else CALYX_DARK,.35,.68)
+					frame.rod(a,b,gauge*(1.12 if j==0 else .49),-1.,6,false)
+				if j in [0,5]:
+					frame.paint(CALYX_LIGHT,.23,.21,1.41,Forge.LAMP)
+					frame.rod(a-UP*gauge,b-UP*gauge,gauge*.32,-1.,5,false)
+				if j==5:
+					frame.paint(CALYX_FRAME,.46,.38)
+					frame.rod(c,d,gauge*.71,-1.,6,false)
+			if main:
+				var bearing:Vector3=row[1]
+				var sign_z:=1. if bearing.z>centre.z else -1.
+				var foot:=Vector3(clampf(roundf(bearing.x/4.)*4.,-20.,20.),9.41,sign_z*6.5)
+				if not large:foot=Vector3(roundf(bearing.x/11.)*4.4,3.135,sign_z*1.9)
+				var fork:=foot.lerp(bearing,.57)-UP*.48
+				frame.paint(CALYX_DARK,.37,.43)
+				frame.rod(foot,fork,gauge*1.66,gauge,8)
+				frame.paint(CALYX_FRAME,.37,.42)
+				frame.rod(fork,bearing,gauge,gauge*.64,7,false)
+				frame.rod(fork,row[2],gauge*.73,gauge*.44,6,false)
+				frame.paint(CALYX_BRASS,.37,.65)
+				frame.rod(fork,row[0],gauge*.53,gauge*.39,6,false)
+				_pendant_garden(frame,row[0],i)
+		var title:="Moonwell" if large else "Rill"
+		frame.place(root,title+"Conservatory",metal,324.,true).transform=transform
+		glass.place(root,title+"Skylights",glaze,324.,false).transform=transform
+
+func _pendant_garden(frame:Forge,point:Vector3,index:int):
+	var basket:=point-UP*(1.15+.56*sin(index*1.78))
+	frame.paint(CALYX_BRASS,.45,.47)
+	frame.rod(basket,point,.039,.022,5,false)
+	frame.rod(basket-UP*.4,basket,.31,.684,12)
+	frame.paint(WARM,.33,.12,1.28,Forge.LAMP)
+	frame.rod(basket-UP*.453,basket-UP*.39,.246,.312,12)
+	for j in 14:
+		var direction:=Vector3(cos(j*2.4),0,sin(j*2.4))
+		var tip:=basket+direction*(.865+.198*sin(j*4.37))-UP*(.6+.537*sin(index+j*5.11))
+		var colour:=Color("689442") if j%3==0 else Color("236348")
+		Botany.blade(frame,colour,basket+direction*.486,tip,direction.cross(UP)*.188,UP*.61)
+		if j%4==0:
+			frame.paint(Color("cf78a9"),.74)
+			frame.rod(tip-UP*.44,tip,.023,.099,6)
 
 ## Free ground? Keeps planting off the walks, the water and the places people have business.
 static func open(x: float, z: float, room := 1.) -> bool:
@@ -115,7 +240,6 @@ func _stream():
 	var uv := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var n := 420
-	var lip := Forge.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6
 	for i in n+1:
@@ -143,7 +267,7 @@ func _stream():
 	var mi := MeshInstance3D.new()
 	mi.name = "Stream"
 	mi.mesh = m
-	var mat := Mats.sm("relay_water",{"flow":.55,"lit":.6})
+	var mat := preload("res://scripts/relay_finish.gd").material("relay_water",3,{"flow":.55,"lit":.6})
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
@@ -155,9 +279,10 @@ func _stream():
 		for s in [-1.,1.]:
 			var near := absf(x)<300.
 			if not near and rng.randf()<.5: continue
-			var r := rng.randf_range(.30,.62)
-			var zz: float = stream_z(x)+s*(stream_half(x)+rng.randf_range(-.1,.35))
-			var stone:=spot(x+rng.randf_range(-.2,.2),zz,rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3(r*1.25,r*rng.randf_range(.55,.95),r)),Vector3(0,.10,0))
+			var scallop:=sin(.67*x+s*2.4)*.5+.5
+			var r := rng.randf_range(.21,.47)+.24*scallop
+			var zz: float = stream_z(x)+s*(stream_half(x)+rng.randf_range(-.18,.44)+.22*sin(.58*x))
+			var stone:=spot(x+rng.randf_range(-.2,.2),zz,rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3(r*1.25,r*rng.randf_range(.43,.96),r)),Vector3(0,.10,0))
 			var entrance:=false
 			for bx in BRIDGES:
 				if absf(x-bx)<1.43+r*1.25:
@@ -174,11 +299,11 @@ func _stream():
 		Forge.many(root,"BankStones%d"%j,b,shale,sets[j],[],212.,true,0.,54.)
 	# Footbridges: two boards wide and a handrail, where the paths want to cross.
 	var g := Forge.new()
-	g.paint(TIMBER,.62)
+	g.paint(TIMBER,.62,0.,0.,Forge.TIMBER)
 	for i in 21:
 		var a := (i-10)*.40
 		g.box(Vector3(0,.62-.0042*a*a*4.,a),Vector3(2.6,.07,.36),Basis(Vector3.RIGHT,a*.034))
-	g.paint(DARKWOOD,.6)
+	g.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for s in [-1.25,1.25]:
 		g.pipe([Vector3(s,.10,-4.4),Vector3(s,.48,-2.),Vector3(s,.56,0),Vector3(s,.48,2.),Vector3(s,.10,4.4)],.09,6)
 		g.pipe([Vector3(s,1.0,-4.2),Vector3(s,1.42,-2.),Vector3(s,1.52,0),Vector3(s,1.42,2.),Vector3(s,1.0,4.2)],.045,6)
@@ -217,7 +342,7 @@ static func tree(kind: int, seed: int) -> Array:
 	var lean := Vector3(rng.randf_range(-.3,.3),0,rng.randf_range(-.3,.3))
 	var top := lean+Vector3(0,fork,0)
 	f.rod(Vector3(0,-.1,0),lean*.5+Vector3(0,fork*.5,0),thick*1.25,thick*.92,10,false)
-	f.rod(lean*.5+Vector3(0,fork*.5,0),top,thick*.92,thick*.80,10,false)
+	f.rod(lean*.5+Vector3(0,fork*.5,0),top,thick*.92,thick*.80,10,true)
 	for i in 5:
 		var a := TAU*i/5.+rng.randf()
 		f.rod(Vector3(cos(a),0,sin(a))*thick*2.1+Vector3(0,-.06,0),Vector3(0,thick*1.8,0),thick*.22,thick*.55,6,false)
@@ -230,10 +355,10 @@ static func tree(kind: int, seed: int) -> Array:
 		var y := lerpf(fork*1.25,tall*.92,u)
 		var base := top+Vector3(0,(tall-fork)*.42*u*(1. if kind!=1 else 1.9),0)
 		var tip := lean+Vector3(cos(a)*out,y,sin(a)*out)
-		var mid := base.lerp(tip,.5)+Vector3(0,-.10*out+.2,0)
-		if i==limbs-1:f.rod(top,base,thick*.74,thick*.19,9,false)
-		f.rod(base,mid,thick*.42,thick*.28,7,false)
-		f.rod(mid,tip,thick*.28,thick*.10,6,false)
+		var mid := base.lerp(tip,.46)+Vector3(sin(a)*.11,.23*cos(a*2.3)-.117,-cos(a)*.11)*out
+		if i==limbs-1:f.rod(top-Vector3.UP*thick*.36,base+Vector3.UP*thick*.16,thick*.812,thick*.19,9,true)
+		f.rod(base,mid.lerp(tip,.036),thick*.42,thick*.28,7,true)
+		f.rod(mid.lerp(base,.042),tip,thick*.28,thick*.10,6,true)
 		blobs.append([tip,wide*rng.randf_range(.36,.50) if kind!=1 else wide*.55])
 		for k in 2:
 			var tw := tip.lerp(mid,.35)+Vector3(rng.randf_range(-1,1),rng.randf_range(.1,.8),rng.randf_range(-1,1))*wide*.34
@@ -249,8 +374,8 @@ static func tree(kind: int, seed: int) -> Array:
 			var q: Array = blobs[rng.randi()%blobs.size()]
 			f.ball(q[0]+Vector3(rng.randf_range(-1,1),rng.randf_range(-1,.1),rng.randf_range(-1,1)).normalized()*q[1]*.95,Vector3.ONE*.075,7,5)
 	# leaves
-	var count: int = [733,496,686,267][kind]
-	var size: float = [.84,.55,.65,.44][kind]
+	var count: int = [803,495,690,265][kind]
+	var size: float = [.92,.61,.69,.46][kind]
 	var pos := PackedVector3Array()
 	var nor := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -267,7 +392,7 @@ static func tree(kind: int, seed: int) -> Array:
 		var t := Vector3(rng.randfn(),rng.randfn()*.5,rng.randfn()).normalized()
 		var u := n.cross(t).normalized()
 		var v := (u.cross(n)*.8+n*rng.randf_range(-.5,.5)).normalized()
-		var s := size*rng.randf_range(.7,1.25)
+		var s := size*rng.randf_range(.66,1.31)
 		var depth := clampf((c-middle).length()/wide,.35,1.15)
 		var tone := Color.from_hsv(hue[0]+rng.randf_range(-.03,.03),hue[1]*rng.randf_range(.85,1.1),hue[2]*(.45+.62*depth)*rng.randf_range(.8,1.15))
 		var seed_ := rng.randf()
@@ -297,7 +422,24 @@ static func _leafy(pos, nor, uv, uv2, col, idx) -> ArrayMesh:
 static func bark_material()->ShaderMaterial:
 	return Mats.sm("relay_bark",{"bark":load("res://assets/botanical/bark_willow_diff_1k.jpg")})
 
-func _trees():
+# A single density field for the walkable kilometre. Stamp each root in
+# the same unrolled coordinates the turf uses, including at facet joints.
+func _root_map(sorts:Array,lawn:ShaderMaterial):
+	var field:=Image.create(2048,256,false,Image.FORMAT_R8)
+	for batch in sorts:
+		for tr:Transform3D in batch:
+			var x:=atan2(tr.origin.x,3760.-tr.origin.y)*RingCity.LF
+			if absf(x)>508.:continue
+			var at:=Vector2(x+512.,tr.origin.z-366.)*2.
+			var r:=tr.basis.x.length()*5.6
+			for j in range(maxi(0,floori(at.y-r)),mini(256,ceili(at.y+r))):
+				for i in range(floori(at.x-r),ceili(at.x+r)):
+					var fall:=1.-smoothstep(.08,r,at.distance_to(Vector2(i+.5,j+.5)))
+					if fall>field.get_pixel(i,j).r:field.set_pixel(i,j,Color(fall,0.,0.))
+	field.generate_mipmaps()
+	lawn.set_shader_parameter("root_map",ImageTexture.create_from_image(field))
+
+func _trees(lawn:ShaderMaterial):
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 88
 	var sorts := []
@@ -326,6 +468,8 @@ func _trees():
 	for i in 150:
 		var x := rng.randf_range(420.,2100.)*(1. if i%2 else -1.)
 		sorts[(i%3)*2].append(spot(x,rng.randf_range(372.,488.),rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.9,1.4)),Vector3(0,.04,0)))
+	if lawn:_root_map(sorts,lawn)
+	_understory(sorts)
 	var bark := bark_material()
 	for k in 4:
 		var leaf := Mats.sm("relay_leaf",{"petals":.79 if k==2 else 0.,"petal":Color("ffc5d6")})
@@ -349,7 +493,7 @@ static func bed(style: int) -> Array:
 	var f := Forge.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 40+style
-	f.paint([DARKWOOD,Color(.36,.20,.13),STONE][style],.75,.1)
+	f.paint([DARKWOOD,Color(.36,.20,.13),STONE][style],.75,0.,0.,Forge.PLAIN if style==2 else Forge.TIMBER)
 	for s in [-1.,1.]:
 		f.box(Vector3(0,.26,s*1.),Vector3(7.1,.52,.10))
 		f.box(Vector3(s*3.5,.26,0),Vector3(.10,.52,2.))
@@ -401,50 +545,173 @@ func _beds():
 		Forge.many(root,"Bed%d" % k,got[0],wood,at[k],[],260.)
 		Forge.many(root,"BedLeaves%d" % k,got[1],leaf,at[k],[],190.)
 
-func _understory():
-	# Low, soft planting only. Leave a dry approach to each bridge and keep
-	# the foreground off the paths. Two cuttings share meshes across the park.
+# Use one folded blade profile for the leaf fans, petals and narrow sepals.
+# Each colony has its own lean, palette and growing habit.
+const Botany=preload("res://scripts/relay_botany.gd")
+static func flower(g:Forge,tip:Vector3,r:float,tint:Color,angle:float):
+	var plane:=Basis(Vector3.UP,angle)*Basis(Vector3.RIGHT,.45*sin(angle*4.))
+	for i in 8:
+		var a:=angle+i*TAU/8.
+		var ray:=plane*Vector3(cos(a),0.,sin(a))
+		Botany.blade(g,tint,tip,tip+(ray+plane.y*(.17+.23*cos(5.*a)))*r,plane.y.cross(ray)*r*.30,plane.y*r*.22)
+	g.paint(Color("de8c22"),.55)
+	g.ball(tip+plane.y*r*.14,Vector3(.32,.24,.32)*r,6,3,plane)
+
+static func _herb(kind:int)->ArrayMesh:
+	var g:=Forge.new()
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=537+kind
+	var green:Color=[Color("618940"),Color("66944f"),Color("496e49"),Color("92a14a")][kind]
+	for i in (33 if kind==0 else 14):
+		var a:=i*2.39996
+		var ray:=Vector3(cos(a),0,sin(a))
+		var reach:=rng.randf_range(.12,.58)
+		var tip:=ray*reach+Vector3.UP*(.68-.86*reach)*rng.randf_range(.68,1.23)
+		var base:=ray*.051
+		var c:=green.lerp(Color("1e4e37"),rng.randf()*.76)
+		Botany.blade(g,c,base,tip,Vector3.UP.cross(ray)*rng.randf_range(.027,.086),Vector3.UP*reach*.46)
+	if kind>0:
+		var petal:Color=[Color.WHITE,Color("fff2ce"),Color("cea8fe"),Color("ffb938")][kind]
+		for i in 6:
+			var a:=i*2.396
+			var ray:=Vector3(cos(a),0,sin(a))
+			var tip:=ray*rng.randf_range(.06,.32)+Vector3.UP*rng.randf_range(.41,.72)
+			var node:=tip*.64+ray*.06
+			g.paint(green,.7)
+			g.rod(Vector3.ZERO,node,.006,.004,4,false)
+			g.rod(node,tip,.004,.002,4,false)
+			Botany.blade(g,green,node,node+ray*.09+Vector3.UP*.065,ray.cross(Vector3.UP)*.021,Vector3.UP*.033)
+			flower(g,tip,rng.randf_range(.037,.066),petal,a)
+	return g.mesh()
+
+# Loose drifts of pickerel flowers: broad leaf fans at the water's edge
+# and tapering spires above the reeds. One mesh per flower colour.
+static func _spire(kind:int)->ArrayMesh:
+	var g:=Forge.new()
+	var leaf:=Color("366540") if kind==0 else Color("527432")
+	var petal:=Color("aa7ac7") if kind==0 else Color("efa058")
+	for j in 9:
+		var v:=Vector3(cos(2.4*j),0,sin(2.4*j))
+		var tip:=v*(.49-.025*j)+UP*(.28+.064*j)
+		Botany.blade(g,leaf.lightened(.08*(j%3)),v*.049,tip,UP.cross(v)*.079,UP*.22)
+	for j in 3:
+		var v:=Vector3(cos(2.4*j),0,sin(2.4*j))
+		var base:=v*.035
+		var tip:=v*(.147+.067*j)+UP*(1.22-.126*j)
+		g.paint(leaf,.71)
+		g.rod(base,tip,.015,.006,4,false)
+		for k in 3:
+			var p:=tip-UP*(.128*k)
+			g.paint(petal.lightened(.29-.112*k),.74,.01)
+			g.rod(p-UP*.093,p+UP*.086,.052+.016*k,.012+.012*k,5,false)
+	return g.mesh()
+
+func _flowering_banks():
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=78318
+	var clusters:=[[],[]]
+	# Anchor colonies on both sides of the actual meander, rather than
+	# placing a constant-width decorative stripe along the water.
+	for j in 42:
+		var mid:float=-100.+j*2.09+rng.randf_range(-.64,.64)
+		var side:float=1. if j%3 else -1.
+		var kind:=int(sin(mid*.27+side)>0.)
+		for i in int(rng.randf_range(4.,11.)*detail):
+			var x:=mid+rng.randf_range(-1.81,1.81)
+			if _crossing(x,3.87):continue
+			var z:=stream_z(x)+side*(stream_half(x)+rng.randf_range(.41,2.18))
+			if absf(z-430.)<7.:continue
+			var s:=rng.randf_range(.54,1.31)
+			if side<0.:s*=.77
+			clusters[kind].append(spot(x,z,rng.randf()*TAU,.024).scaled_local(Vector3(s,s*rng.randf_range(.74,1.23),s)))
+	# Leave the four stair landings, the central axis and the benches
+	# clear. A lower crescent of flowers leads the eye towards the canopy.
+	for j in 12:
+		var angle:=j*TAU/12.
+		for i in int(8*detail):
+			var x:=14.+5.69*cos(angle)+rng.randf_range(-1.39,1.39)
+			var z:=388.+3.26*sin(angle)+rng.randf_range(-1.29,1.29)
+			var s:=rng.randf_range(.39,.87)
+			clusters[(j/2)%2].append(spot(x,z,rng.randf()*TAU,.03).scaled_local(Vector3.ONE*s))
+	var plants:=Mats.sm("relay_prop",{"grime":.024,"wear":0.})
+	for k in 2:
+		if not clusters[k].is_empty():
+			Forge.many(root,"Pickerel%d"%k,_spire(k),plants,clusters[k],[],77.,false,.18,56.)
+
+static func _crossing(x:float,margin:float)->bool:
+	for bx in BRIDGES:
+		if absf(x-bx)<margin:return true
+	return false
+
+func _understory(sorts:Array):
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=6904
-	var patches:=[[],[]]
-	for i in int(370*detail):
+	var patches:=[[],[],[],[]]
+	# A loose crescent round the root flare. The paths cut into some of these.
+	for grove in sorts:
+		for tree_at:Transform3D in grove:
+			if absf(tree_at.origin.x)>345.:continue
+			var x:=atan2(tree_at.origin.x,3760.-tree_at.origin.y)*RingCity.LF
+			var z:=tree_at.origin.z
+			var angle:=rng.randf()*TAU
+			var kind:=rng.randi_range(1,3)
+			for i in rng.randi_range(6,14):
+				var a:=angle+i*.37
+				var r:=rng.randf_range(.51,1.69)
+				var u:=x+r*cos(a)
+				var v:=z+r*sin(a)
+				if not open(u,v,.12):continue
+				var size:=rng.randf_range(.53,1.46)*(1.16-.21*r)
+				patches[kind if i%4==1 else 0].append(spot(u,v,a,.031).scaled_local(Vector3.ONE*size))
+	for i in int(564*detail):
 		var x:=rng.randf_range(-327.,327.)
 		var side:=1. if rng.randf()>.5 else -1.
-		var bank:=i%3!=0
-		var z:=stream_z(x)+side*(stream_half(x)+1.84) if bank else rng.randf_range(371.,489.)
-		if bank:
-			var skip:=false
-			for foot in [-210.,-88.,-18.,52.,128.,196.,290.,-300.]:
-				if absf(x-foot)<3.2:skip=true
-			if skip:continue
-		for j in rng.randi_range(3,8):
+		var bank:=i%2==0
+		var z:=stream_z(x)+side*(stream_half(x)+1.24) if bank else rng.randf_range(371.,489.)
+		if bank and _crossing(x,4.):continue
+		var kind:=rng.randi_range(1,3)
+		for j in rng.randi_range(3,9):
 			var u:=x+rng.randf_range(-1.65,1.65)
 			var v:=z+rng.randf_range(-1.,1.)
-			if not open(u,v,.22):continue
-			var s:=rng.randf_range(.53,1.28) if bank else rng.randf_range(.47,1.)
+			if not open(u,v,-.58 if bank else .22):continue
+			var s:=rng.randf_range(.58,1.38) if bank else rng.randf_range(.34,.79)
 			var tr:=spot(u,v,rng.randf()*TAU,.035)
-			tr.basis=tr.basis.scaled(Vector3(s,s*rng.randf_range(.73,1.16),s))
-			patches[int(j==0 or j==2)].append(tr)
-	for variety in 2:
+			patches[kind if j%3==0 else 0].append(tr.scaled_local(Vector3(s,s*rng.randf_range(.73,1.16),s)))
+	var green:=Mats.sm("relay_prop",{"grime":.025,"wear":0.})
+	for variety in 4:
+		Forge.many(root,"CreekBorder%d"%variety,_herb(variety),green,patches[variety],[],67.,true,.08,27.)
+	_waterlilies(green,rng)
+
+func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
+	# Pad edges ride the same facet as the nearest water vertex. Leave
+	# the middle of the stream, facet seams and bridge clearances open.
+	var pads:=[[],[]]
+	for i in int(172*detail):
+		var x:=rng.randf_range(-340.,340.)
+		if _crossing(x,3.9) or absf(wrapf(x,-FACET*.5,FACET*.5))>FACET*.5-4.:continue
+		var side:=1. if rng.randf()>.5 else -1.
+		var n:=rng.randi_range(3,10)
+		for k in n:
+			var u:=x+.26*sqrt(k)*cos(k*2.4)
+			var v:=stream_z(u)+side*(stream_half(u)-.95+.26*sqrt(k)*sin(k*2.4))
+			if absf(v-stream_z(u))>stream_half(u)-.42:continue
+			var r:=rng.randf_range(.46,1.05)
+			pads[int(k==0 and n>6)].append(spot(u,v,rng.randf()*TAU,.171+.001*k).scaled_local(Vector3(r,1.,r)))
+	for kind in 2:
 		var g:=Forge.new()
-		for i in 27:
-			var angle:=i*2.39996
-			var shape:=Vector3(cos(angle),0,sin(angle))
-			var reach:=rng.randf_range(.18,.62)
-			var high:=.16+.35*(1.-reach)
-			var tip:=shape*reach+Vector3.UP*high
-			var center:=tip*.48+Vector3.UP*.043
-			g.paint(Color("1c4935").lerp(Color("88a946"),rng.randf()),.73)
-			g.rod(Vector3.ZERO,center,.017,.011,5,false)
-			g.ball(center.lerp(tip,.34),Vector3(reach*.48,.032,.09),7,4,Basis(Vector3.UP,-angle)*Basis(Vector3.BACK,.74-reach))
-		if variety:
-			for i in 7:
-				var tip:=Vector3(rng.randf_range(-.25,.25),rng.randf_range(.32,.59),rng.randf_range(-.23,.23))
-				g.paint(Color("67804b"),.74)
-				g.rod(Vector3.ZERO,tip,.008,-1.,5,false)
-				g.paint(Color("ffc16d") if i%3==0 else Color("fff0d9"),.63)
-				g.ball(tip,Vector3(.049,.034,.049),6,4)
-		Forge.many(root,"CreekBorder%d"%variety,g.mesh(),Mats.sm("relay_prop",{"grime":.07,"wear":0.}),patches[variety],[],92.,true,.08,32.)
+		var center:=Vector3(0,.001,0)
+		g.paint(Color("4b752c"),.34)
+		g._v(center,Vector3.UP,Vector2.ZERO,Vector2.ONE)
+		for i in 16:
+			var a:=.17+(TAU-.34)*i/15.
+			var ray:=Vector3(cos(a),0,sin(a))
+			g.paint(Color("78a94d") if i%3==0 else Color("547f40"),.39)
+			g._v(ray*.17+Vector3.UP*(.008+.005*cos(a*3.)),(Vector3.UP-ray*.13).normalized(),Vector2.ZERO,Vector2.ONE)
+			if i>0:g._idx.append_array(PackedInt32Array([0,i,i+1]))
+		if kind:
+			flower(g,center+Vector3.UP*.018,.11,Color("ffe8ea"),0.)
+			flower(g,center+Vector3.UP*.042,.069,Color("fffbdb"),.78)
+		Forge.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.)
 
 static func tuft(blades: int, high: float, spread: float, hue: float, seed: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
@@ -458,32 +725,67 @@ static func tuft(blades: int, high: float, spread: float, hue: float, seed: int)
 	for i in blades:
 		var a := rng.randf()*TAU
 		var r := spread*sqrt(rng.randf())
-		var at := Vector3(cos(a*3.)*r,-.048,sin(a*3.)*r)
+		var at := Vector3(cos(a*3.)*r,-.014,sin(a*3.)*r)
+		if high<.11:at=Vector3(rng.randf_range(-spread,spread),-.014,rng.randf_range(-spread,spread))
 		var side := Vector3(cos(a),0,sin(a))
 		var out := Vector3(-sin(a),0,cos(a))
 		var h := high*rng.randf_range(.55,1.2)
 		var bend := out*h*rng.randf_range(.23,.92)
-		var w := .004+.004*rng.randf()+high*.008
+		var w := (.0031+.0045*rng.randf()+high*.011)*(1.13 if high<.11 else 1.)
 		var tone := Color.from_hsv(hue+rng.randf_range(-.028,.028),.57,rng.randf_range(.32,.51))
+		tone.a=clampf(high,0.,1.)
 		var s := rng.randf()
 		var k := pos.size()
-		for e in [[-1.,0.],[1.,0.],[-.75,.5],[.75,.5],[0.,1.]]:
+		# The low sward uses a single tapered triangle per blade. Keep a
+		# curved profile on the taller reeds which break the waterline.
+		var simple:=high<.25
+		for e in ([[-1.,0.],[1.,0.],[0.,1.]] if simple else [[-1.,0.],[1.,0.],[-.75,.5],[.75,.5],[0.,1.]]):
 			pos.append(at+side*w*e[0]+Vector3(0,h*e[1]*(1.-.2*e[1]),0)+bend*e[1]*e[1])
 			nor.append((Vector3(0,1.,0)+out*.35).normalized())
 			uv.append(Vector2(e[0]*.5+.5,e[1]))
 			uv2.append(Vector2(s,e[1]*e[1]))
 			col.append(tone)
-		idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3,k+2,k+4,k+3]))
+		if simple:idx.append_array(PackedInt32Array([k,k+2,k+1]))
+		else:idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3,k+2,k+4,k+3]))
 	return _leafy(pos,nor,uv,uv2,col,idx)
 
-func _grass():
+# Project a blade onto the same unrolled strip as the meadow. Custom data
+# survives buffering and world origin shifts, including rotated 2 m cells.
+static func _turf_coords(cells:Array)->Array:
+	var coords:=[]
+	for t:Transform3D in cells:
+		var x:=atan2(t.origin.x,RingCity.AY-t.origin.y)*RingCity.LF
+		coords.append(Color(x,t.origin.z,t.basis.x.normalized().z,t.basis.z.normalized().z))
+	return coords
+
+func _grass(lawn:ShaderMaterial):
 	# Long grass where the mower does not go and reeds in the wet edge. In blocks, so only the near ones draw.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	var leaf := Mats.sm("relay_leaf",{"mode":1})
-	var short := tuft(38,.142,.724,.256,1)
-	var long := tuft(25,.29,.628,.259,2)
-	var reed := tuft(16,.87,.49,.243,3)
+	var leaf := Mats.sm("relay_leaf",{"mode":2})
+	if lawn:leaf.set_shader_parameter("roots",lawn.get_shader_parameter("root_map"))
+	var short := tuft(130,.164,.89,.264,1)
+	var long := tuft(99,.244,.87,.276,2)
+	var reed := tuft(35,.87,.54,.272,3)
+	# 2 m turf squares. The close carpet fades under the scattered long
+	# grass. Cardinal rotations maintain coverage across tile seams.
+	if detail>.5:
+		var mat:=tuft(1036 if detail>.8 else 716,.103,1.,.277,445)
+		var blades:=[]
+		var sod:=RandomNumberGenerator.new()
+		sod.seed=413
+		for xi in range(-342,342,2):
+			var x:=xi+1.
+			for zi in range(368,492,2):
+				var z:=zi+1.
+				if absf(z-430.)<6. or absf(z-stream_z(x))<stream_half(x)+.39:continue
+				if absf(x)<4. and z<372.:continue
+				if not open(x,z,-.55) and not (absf(x)<28. and z<399.):continue
+				var h:=sod.randf_range(.94,1.12)
+				var turf:=spot(x,z,PI*.5*(sod.randi()%4),.044).scaled_local(Vector3(1.,h,1.))
+				if absf(x-CAFE_X)<12.1 and absf(z-378.2)<11.1:continue
+				blades.append(turf)
+		Forge.many(root,"Sward",mat,leaf,blades,_turf_coords(blades),14.,false,.12,6.)
 	for b in range(-9,10):
 		var lo := []
 		var hi := []
@@ -491,17 +793,22 @@ func _grass():
 		for i in int((3400 if absi(b)<6 else 900)*detail):
 			var x := b*38.+rng.randf_range(-19.,19.)
 			var z := rng.randf_range(368.6,491.4)
-			if not open(x,z,-.8): continue
+			# Keep the paved approach clear, but allow the mown verge
+			# between the Moonwell and the first trees.
+			if z<368.6 or z>491.4 or absf(z-430.)<5.65:continue
+			if not open(x,z,-.8) and not (absf(x)<27. and z>376. and z<396.): continue
 			var t := spot(x,z,rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.8,1.5)),Vector3(0,.04,0))
-			if vnoise(x*.045,z*.045)>.56: hi.append(t)
+			if absf(x-CAFE_X)<12.6 and absf(z-378.2)<11.6:continue
+			if vnoise(x*.092,z*.092)>.58: hi.append(t)
 			else: lo.append(t)
 		for i in int(150*maxf(detail,.5)):
 			var x := b*38.+rng.randf_range(-19.,19.)
 			var s := 1. if rng.randf()<.5 else -1.
+			if _crossing(x,2.1):continue
 			wet.append(spot(x,stream_z(x)+s*(stream_half(x)+rng.randf_range(-.4,.8)),rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.55,1.2)),Vector3(0,.05,0)))
-		Forge.many(root,"Grass%d" % b,short,leaf,lo,[],35.,false,.09,13.)
-		if not hi.is_empty(): Forge.many(root,"LongGrass%d" % b,long,leaf,hi,[],53.,false,.13,18.)
-		Forge.many(root,"Reeds%d" % b,reed,leaf,wet,[],130.)
+		Forge.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.)
+		if not hi.is_empty(): Forge.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.)
+		Forge.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),130.)
 
 static func vnoise(x: float, y: float) -> float:
 	var h := func(a: float, b: float) -> float: return fposmod(sin(a*127.1+b*311.7)*43758.5453,1.)
@@ -518,17 +825,31 @@ func _seats():
 	var f := Forge.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 14
-	f.paint(TIMBER,.62)
+	f.paint(TIMBER,.62,0.,0.,Forge.TIMBER)
 	for x in [-4.4,0.,4.4]:
 		for z in [-1.9,1.9]: f.box(Vector3(x,1.45,z),Vector3(.18,2.9,.18))
 	for z in [-1.9,1.9]: f.box(Vector3(0,2.95,z),Vector3(10.2,.20,.12))
 	for i in 21: f.box(Vector3(-4.9+i*.49,3.12,0),Vector3(.07,.16,4.9))
-	f.paint(DARKWOOD,.6)
 	for z in [-1.35,1.35]:
 		for x in [-2.2,2.2]:
-			f.box(Vector3(x,.46,z),Vector3(3.6,.07,.50))
-			f.box(Vector3(x,.86,z+signf(z)*.24),Vector3(3.6,.44,.06))
-			for s in [-1.6,1.6]: f.box(Vector3(x+s,.23,z),Vector3(.08,.44,.44))
+			var seat:=Vector3(x,.46,z)
+			for i in 5:
+				f.paint(TIMBER.lerp(DARKWOOD,(i*3%5)*.162),.59,0.,0.,Forge.TIMBER)
+				f.bevel(seat+Vector3(0,0,(i-2)*.102),Vector3(3.6,.067,.094),Basis.IDENTITY,.009)
+				if i<4:
+					f.bevel(seat+Vector3(0,.232+i*.11,signf(z)*(.22+i*.012)),
+						Vector3(3.6,.101,.046),Basis(Vector3.RIGHT,.104*signf(z)),.008)
+			for s in [-1.558,0.,1.558]:
+				var leg:=Vector3(x+s,.102,z)
+				f.paint(IRON,.46,.56)
+				f.bevel(leg,Vector3(.191,.047,.428))
+				f.rod(leg,leg+Vector3(0,.3,signf(z)*.069),.059,.042,8,false)
+				f.rod(leg+Vector3(0,.29,-signf(z)*.236),leg+Vector3(0,.29,signf(z)*.275),.041,-1.,8)
+				f.rod(leg+Vector3(0,.292,signf(z)*.25),leg+Vector3(0,.9,signf(z)*.303),.03,-1.,8)
+				f.paint(Furniture.BRONZE,.36,.57)
+				for i in 5:
+					var pin:=seat+Vector3(s,.032,(i-2)*.102)
+					f.rod(pin,pin+Vector3.UP*.006,.01,.008,6)
 	for i in 90:
 		f.paint(Color.from_hsv(rng.randf_range(.24,.34),.55,rng.randf_range(.16,.34)),.8,0.,0.,Forge.SWAY)
 		var z := rng.randf_range(-2.4,2.4)
@@ -562,8 +883,15 @@ func _seats():
 	# Lamps along the walks: low bollards at the edges, taller posts with a hood at the crossings.
 	var b := Forge.new()
 	b.paint(IRON,.5,.5)
-	b.rod(Vector3(0,0,0),Vector3(0,.62,0),.06,.05,10)
-	b.rod(Vector3(0,.78,0),Vector3(0,.82,0),.14,.12,14)
+	b.turned(Vector3.ZERO,[Vector2(.112,0),Vector2(.112,.043),Vector2(.064,.083),
+		Vector2(.052,.584),Vector2(.068,.615),Vector2(.068,.647)],12)
+	b.turned(Vector3.ZERO,[Vector2(.059,.767),Vector2(.139,.778),Vector2(.141,.791),
+		Vector2(.087,.815),Vector2(.001,.82)],16)
+	for j in 4:
+		var post:=Basis(Vector3.UP,j*PI*.5).z*.061
+		b.rod(post+Vector3.UP*.641,post+Vector3.UP*.775,.006,-1.,5,false)
+	b.paint(Furniture.BRONZE,.39,.62)
+	b.rod(Vector3(0,.615,0),Vector3(0,.629,0),.07,.07,12,false)
 	b.paint(WARM,.3,0.,4.,Forge.LAMP)
 	b.rod(Vector3(0,.64,0),Vector3(0,.77,0),.05,.05,10)
 	var posts := []
@@ -589,8 +917,19 @@ func _seats():
 	p.box(Vector3(0,.06,0),Vector3(2.4,.03,1.8),Basis(Vector3.UP,.3))
 	p.paint(Color(.72,.66,.52),.9)
 	for i in 4: p.box(Vector3(-.9+i*.6,.078,0),Vector3(.12,.01,1.7),Basis(Vector3.UP,.3))
-	p.paint(TIMBER,.7)
-	p.box(Vector3(.5,.2,.3),Vector3(.42,.26,.30))
+	p.paint(TIMBER,.7,0.,0.,Forge.TIMBER)
+	p.bevel(Vector3(.5,.204,.3),Vector3(.42,.25,.30))
+	p.bevel(Vector3(.5,.347,.3),Vector3(.432,.031,.31))
+	for i in 6:
+		p.paint(DARKWOOD.lerp(TIMBER,.48),.68,0.,0.,Forge.TIMBER)
+		p.box(Vector3(.5,.113+.035*i,.3),Vector3(.423,.013,.303))
+	for x in [.378,.622]:
+		p.paint(Furniture.LEATHER,.64)
+		p.bevel(Vector3(x,.225,.3),Vector3(.035,.292,.321))
+		p.paint(Furniture.BRONZE,.36,.59)
+		p.box(Vector3(x,.282,.463),Vector3(.046,.034,.009))
+	p.paint(DARKWOOD,.62,0.,0.,Forge.TIMBER)
+	p.ring(Vector3(.5,.342,.3),Vector3.BACK,.129,.014,18,6,PI,TAU)
 	Crowd.still(p,Vector3(-.5,-.42,.5),.4,0,Color(.62,.52,.36),1)
 	Crowd.still(p,Vector3(.6,-.42,-.6),2.6,2,Color(.32,.42,.48),1)
 	Crowd.still(p,Vector3(-1.6,.04,-1.3),-2.2,1,Color(.50,.30,.26))
@@ -613,66 +952,86 @@ func _cafe():
 		for z in [-5.4,-.4]:Kit.box_part(furniture,Vector3(x,1.7,z),Vector3(.24,3.4,.24))
 	Kit.box_part(furniture,Vector3(0,3.67,-2.7),Vector3(15.4,.18,8.),Basis(Vector3.RIGHT,-.10))
 	f.paint(Color(.46,.44,.39),.85)
+	f.pivot=Vector2(999,990)
 	f.box(Vector3(0,.05,3.),Vector3(22.,.12,20.))
-	f.paint(TIMBER,.6)
+	f.pivot=Vector2.INF
+	f.paint(TIMBER,.6,0.,0.,Forge.TIMBER)
 	for x in [-6.4,-2.2,2.2,6.4]:
 		for z in [-5.4,-.4]: f.box(Vector3(x,1.7,z),Vector3(.24,3.4,.24))
 	# roof in two leaves, with the planks showing underneath
 	for s in [0.,1.]:
-		f.paint(Color(.30,.17,.11) if s==0. else TIMBER,.7)
+		f.paint(Color(.30,.17,.11) if s==0. else TIMBER,.7,0.,0.,Forge.TIMBER)
 		for i in 24: f.box(Vector3(-7.4+i*.645,3.72-.10*s,-2.7),Vector3(.62,.08,8.),Basis(Vector3.RIGHT,-.10))
-	f.paint(DARKWOOD,.6)
+	f.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for z in [-5.4,-.4]: f.box(Vector3(0,3.42,z),Vector3(15.,.24,.16))
 	# back wall, shelves, oven
 	f.paint(Color(.56,.50,.40),.85)
 	f.box(Vector3(0,1.6,-6.),Vector3(13.6,3.2,.24))
-	f.paint(Color(1.,.86,.66),.4,0.,1.2,Forge.GOODS)
-	f.panel(Vector3(-2.8,1.95,-5.85),Vector2(7.2,1.7))
-	f.paint(Color(.42,.24,.16),.8)
-	f.turned(Vector3(4.6,0,-4.7),[Vector2(1.3,0),Vector2(1.3,1.1),Vector2(1.1,1.7),Vector2(.6,2.1),Vector2(.2,2.3),Vector2(.2,3.5)],20)
-	f.paint(Color(1.,.44,.12),.4,0.,3.4,Forge.PULSE)
-	f.ball(Vector3(4.6,1.10,-3.62),Vector3(.44,.30,.26),14,8)
-	# counter
-	f.paint(DARKWOOD,.6)
-	f.box(Vector3(-1.2,.55,-1.7),Vector3(8.6,1.1,.7))
-	for i in 28: f.box(Vector3(-5.3+i*.305,.55,-1.32),Vector3(.20,1.,.05))
-	f.paint(Color(.62,.45,.28),.35)
-	f.box(Vector3(-1.2,1.13,-1.62),Vector3(8.9,.07,.95))
-	for i in 12:
-		f.paint([Color(.62,.38,.18),Color(.72,.50,.26),Color(.50,.28,.14)][i%3],.75)
-		f.ball(Vector3(-4.6+(i%6)*.34,1.25+.10*(i/6),-1.7),Vector3(.17,.10,.12),9,6)
-	f.paint(Color(.62,.60,.56),.25,.9)
-	f.box(Vector3(1.6,1.42,-1.8),Vector3(.9,.52,.5))
+	# Three deep shelves. The rear wall used to carry one flat print.
+	f.paint(DARKWOOD,.51,0.,0.,Forge.TIMBER)
+	f.bevel(Vector3(-2.8,1.946,-5.851),Vector3(7.22,1.86,.051))
+	for u in [-6.34,-4.,-1.66,.71]:
+		f.box(Vector3(u,1.947,-5.68),Vector3(.089,1.864,.34))
+	for row in 4:
+		var y:=1.072+.586*row
+		f.paint(TIMBER,.48,0.,0.,Forge.TIMBER)
+		f.bevel(Vector3(-2.8,y,-5.681),Vector3(7.18,.054,.354))
+		f.paint(Furniture.BRONZE,.32,.74)
+		f.box(Vector3(-2.8,y,-5.5),Vector3(7.18,.023,.012))
+		if row==3:break
+		for slot in 21:
+			var pos:=Vector3(-6.16+slot*.333,y+.027,-5.661+.021*cos(slot*3.14))
+			var flavour:=(row*3+slot/3)%8
+			if (slot/7+row)%2==0:
+				preload("res://scripts/prop_cellar.gd").bottle(f,pos,flavour,.083,.309+.069*cos(slot*.57),true,sin(slot)*.13)
+			else:
+				var h:float=.263+.086*sin(slot*.65)
+				f.paint(TIMBER.darkened(.35),.63)
+				f.bevel(pos+Vector3.UP*h*.5,Vector3(.192,h,.171),Basis.IDENTITY,.009)
+				f.paint(Furniture.BRONZE,.36,.62)
+				f.bevel(pos+Vector3.UP*h,Vector3(.201,.024,.178),Basis.IDENTITY,.003)
+				preload("res://scripts/prop_print.gd").face(f,15+flavour%6,pos+Vector3(0,h*.486,.086),.152,h*.732)
+	Bakery.oven(f)
+	Bakery.counter(f)
+	_espresso(f,Vector3(1.6,1.165,-1.8))
 	Crowd.still(f,Vector3(-2.6,.10,-2.6),PI,0,Color(.62,.58,.48),2)
 	Crowd.still(f,Vector3(3.4,.10,-3.2),.6,1,Color(.36,.42,.36),2)
 	# tables under a string of lamps
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
+	var chairs:=[[],[]]
+	var tables:=Forge.new()
+	var tea:=[]
 	for e in [[-7.6,4.6],[-3.9,7.2],[-7.2,10.4],[4.2,5.],[7.8,7.6],[4.4,10.6],[8.6,2.6]]:
 		var c := Vector3(e[0],.10,e[1])
 		Kit.cylinder_part(furniture,c+Vector3.UP*.74,.46,.055)
 		Kit.cylinder_part(furniture,c+Vector3.UP*.36,.049,.72)
-		f.paint(IRON,.5,.5)
-		f.rod(c,c+Vector3(0,.72,0),.035,.035,8)
-		f.rod(c,c+Vector3(0,.03,0),.28,.24,14)
-		f.paint([TIMBER,Color(.60,.56,.48),Color(.30,.38,.34)][rng.randi()%3],.45)
-		f.rod(c+Vector3(0,.72,0),c+Vector3(0,.76,0),.46,.46,20)
-		f.paint(Color(.80,.78,.74),.3)
-		f.turned(c+Vector3(.16,.76,.1),[Vector2(.03,0),Vector2(.05,.07),Vector2(.05,.08)],10)
-		f.paint(WARM,.3,0.,3.4,Forge.LAMP)
-		f.ball(c+Vector3(-.12,.84,-.05),Vector3(.035,.06,.035),8,5)
+		Furniture.pedestal(tables,c,.718,.28,Furniture.BRONZE)
+		var finish:=rng.randi()%3
+		tables.paint([Color("b17b54"),Color("aa967a"),Color("65897f")][finish],.46,.02,0.,23 if finish==0 else 27)
+		tables.rod(c+Vector3.UP*.716,c+Vector3.UP*.76,.442,-1.,36)
+		tables.turned(c,[Vector2(.442,.716),Vector2(.456,.72),Vector2(.46,.727),
+			Vector2(.46,.751),Vector2(.455,.757),Vector2(.442,.76)],36)
+		tables.paint(Furniture.BRONZE,.36,.71,0.,32)
+		tables.rod(c+Vector3.UP*.726,c+Vector3.UP*.736,.461,-1.,36,false)
+		tea.append(at*Transform3D(Basis(Vector3.UP,.65*sin(c.z)),c+Vector3.UP*.76))
 		for s in 3:
 			var a := TAU*s/3.+rng.randf()
 			var q := c+Vector3(cos(a)*.86,0,sin(a)*.86)
 			var turn:=Basis(Vector3.UP,-a)
 			Kit.box_part(furniture,q+Vector3.UP*.23,Vector3(.42,.46,.42),turn)
 			Kit.box_part(furniture,q+turn.x*.19+Vector3.UP*.7,Vector3(.056,.46,.4),turn)
-			f.paint(TIMBER if s%2 else IRON,.6)
-			f.box(q+Vector3(0,.44,0),Vector3(.42,.05,.42),Basis(Vector3.UP,-a))
-			f.box(q+Vector3(cos(a),0,sin(a))*.19+Vector3(0,.70,0),Vector3(.05,.46,.40),Basis(Vector3.UP,-a))
-			for l in [[-.17,-.17],[.17,-.17],[-.17,.17],[.17,.17]]: f.rod(q+Vector3(l[0],0,l[1]),q+Vector3(l[0],.44,l[1]),.018,.018,5,false)
+			chairs[s%2].append(at*Transform3D(turn*Basis(Vector3.UP,-PI*.5),q+Vector3.UP*.01))
 			if rng.randf()<.58: Crowd.still(f,q+Vector3(0,-.04,0),atan2(cos(a),sin(a)),rng.randi()%3,Color.from_hsv(rng.randf(),.28,rng.randf_range(.32,.52)),1)
-	f.paint(DARKWOOD,.6)
+	var skin:=preload("res://scripts/relay_finish.gd").material("relay_clad",3)
+	tables.place(root,"BistroTables",skin,124.,true).transform=at
+	for i in 2:
+		var chair:=Forge.new()
+		var fabric:=Color("935239") if i else Color("3e6a5b")
+		Furniture.chair(chair,Vector3.ZERO,Basis.IDENTITY,fabric,fabric.lightened(.105),Color("c28d61"),true)
+		Forge.many(root,"BistroChairs%d"%i,chair.mesh(),skin,chairs[i],[],102.,true,0.,124.)
+	Forge.many(root,"CafeService",_cup_and_light(),art_mat([[Vector3(-.12,.14,-.05),.8,WARM,.48]]),tea,[],47.,true)
+	f.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for p in [[-10.,1.],[10.,1.],[-10.,12.4],[10.,12.4]]: f.rod(Vector3(p[0],0,p[1]),Vector3(p[0],3.8,p[1]),.08,.06,8)
 	for row in 4:
 		var z := 1.4+row*3.6
@@ -683,10 +1042,15 @@ func _cafe():
 		for i in 16: f.rod(Vector3(-10.+i*1.25,3.76-.75*sin(PI*i/16.),z),Vector3(-10.+(i+1)*1.25,3.76-.75*sin(PI*(i+1)/16.),z),.010,.010,4,false)
 	Service.sign_(f,Service.CAFE,Vector3(-3.6,4.5,1.05),Vector2(4.,2.),Basis.IDENTITY,.75)
 	Service.sign_(f,Service.BREAD,Vector3(4.4,4.3,1.05),Vector2(2.6,1.3),Basis.IDENTITY,.65)
-	f.paint(DARKWOOD,.6)
+	f.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for x in [-5.2,-2.,3.4,5.4]: f.rod(Vector3(x,3.3,.9),Vector3(x,4.9,.95),.05,.05,6)
 	var lamps := [[Vector3(-4,3.,-2.4),8.,WARM,2.6],[Vector3(2,3.,-2.4),8.,WARM,2.6],[Vector3(4.6,1.4,-2.8),5.,Color(1.,.5,.2),1.8],[Vector3(-6,3.2,6.),9.,WARM,1.6],[Vector3(6,3.2,6.),9.,WARM,1.6],[Vector3(0,3.2,9.),10.,WARM,1.4]]
-	f.place(root,"CafeMeridian",art_mat(lamps),0.,true).transform = at
+	var mat:=art_mat(lamps,{"shop_print":preload("res://assets/ui/shop_transfer.png")})
+	var cafe:=f.place(root,"CafeMeridian",mat,0.,true)
+	cafe.transform=at
+	for x:float in [-3.91,1.61]:
+		preload("res://scripts/task_lighting.gd").mount(cafe,mat,Vector3(x-.91,2.925,-1.19),
+			Vector3(x,1.165,-1.67),Color("ffddaf"),.87,4.37,49.,.064,Color("b36432"),1.96)
 	arch.frame = at
 	arch.block(Vector3(-1.2,.6,-2.),Vector3(9.,1.3,1.6))
 	arch.block(Vector3(0,1.6,-6.),Vector3(13.6,3.2,.5))
@@ -694,18 +1058,91 @@ func _cafe():
 	_lamp(at*Vector3(0,3.,-.2),16.,1.9)
 	_lamp(at*Vector3(0,3.2,7.),15.,1.3)
 
+static func _espresso(f:Forge,p:Vector3):
+	# The working face is recessed. A drain tray and two portafilters
+	# project towards the customer; the hot-water wand lives to the side.
+	var dark:=Color("223033")
+	var bright:=Color("bbc1bb")
+	f.paint(dark,.4,.39)
+	f.bevel(p+Vector3(0,.033,0),Vector3(.91,.066,.528))
+	f.bevel(p+Vector3(0,.255,-.174),Vector3(.906,.45,.156))
+	for s in [-1.,1.]:
+		f.paint(Color("245349"),.31,.46)
+		f.bevel(p+Vector3(s*.42,.266,-.008),Vector3(.067,.482,.449))
+	f.paint(bright,.27,.76)
+	f.bevel(p+Vector3(0,.451,0),Vector3(.921,.142,.505))
+	for j in 11:
+		f.box(p+Vector3(0,.068,-.052+j*.028),Vector3(.805,.009,.012))
+	for s in [-1.,1.]:
+		var brew:=p+Vector3(s*.159,.38,.114)
+		f.paint(bright,.25,.83)
+		f.rod(brew,brew-Vector3.UP*.068,.063,.054,18)
+		f.rod(brew-Vector3.UP*.065,brew-Vector3.UP*.104,.021,.013,12)
+		f.rod(brew-Vector3.UP*.051,brew+Vector3(.034*s,-.057,.105),.011,-1.,9)
+		f.paint(dark,.42,.27)
+		f.rod(brew+Vector3(.033*s,-.057,.099),brew+Vector3(.079*s,-.062,.213),.019,.022,12)
+		for j in 3:
+			var key:=brew+Vector3((j-1)*.052,.065,.139)
+			f.paint(dark,.43,.21)
+			f.rod(key,key+Vector3.BACK*.01,.019,-1.,10)
+			f.paint(WARM if j==1 else bright,.34,.14,.83 if j==1 else .0)
+			f.rod(key+Vector3.BACK*.01,key+Vector3.BACK*.014,.012,-1.,10)
+	var dial:=p+Vector3(0,.45,.251)
+	f.paint(dark,.37,.45)
+	f.rod(dial,dial+Vector3.BACK*.012,.055,-1.,20)
+	f.paint(Color("e4d6b9"),.44)
+	f.rod(dial+Vector3.BACK*.012,dial+Vector3.BACK*.014,.045,-1.,20)
+	f.paint(Color("bd3523"),.5)
+	f.rod(dial+Vector3.BACK*.016,dial+Vector3(.021,.028,.016),.003,-1.,6)
+	f.paint(bright,.29,.74)
+	f.pipe([p+Vector3(.321,.39,.14),p+Vector3(.321,.31,.14),
+		p+Vector3(.352,.243,.256),p+Vector3(.352,.175,.26)],.008)
+
+static func _cup_and_light()->Mesh:
+	var f:=Forge.new()
+	var saucer:=Vector3(.16,0,.1)
+	var cup:=saucer+Vector3.UP*.008
+	f.paint(Color("eddfc0"),.24,.04)
+	f.pivot=Bakery.GLAZE
+	f.rod(saucer,saucer+Vector3.UP*.008,.073,.079,24)
+	f.turned(saucer,[Vector2(.07,.004),Vector2(.092,.011),Vector2(.105,.019),
+		Vector2(.106,.023),Vector2(.096,.021),Vector2(.077,.008)],28)
+	f.turned(cup,[Vector2(.032,0),Vector2(.033,.008),Vector2(.043,.018),
+		Vector2(.052,.046),Vector2(.056,.085),Vector2(.055,.089)],28)
+	f.turned(cup,[Vector2(.051,.07),Vector2(.052,.089)],28,Basis.IDENTITY,true)
+	f.ring(cup+Vector3(.054,.051,0),Vector3.BACK,.026,.006,16,6,PI*.39,PI*1.61)
+	f.pivot=Vector2.INF
+	f.paint(Furniture.BRONZE,.34,.53)
+	f.ring(cup+Vector3.UP*.089,Vector3.UP,.0535,.002,28,5)
+	f.paint(Color("723315"),.22)
+	f.pivot=Vector2(-13.,1.)
+	f.rod(cup+Vector3.UP*.072,cup+Vector3.UP*.077,.052,-1.,36)
+	f.pivot=Vector2.INF
+	var light:=Vector3(-.12,0,-.05)
+	f.paint(Furniture.BRONZE,.37,.69)
+	f.turned(light,[Vector2(.067,0),Vector2(.067,.012),Vector2(.054,.018),
+		Vector2(.013,.028),Vector2(.01,.123),Vector2(.031,.13)],22)
+	f.rod(light+Vector3.UP*.191,light+Vector3.UP*.205,.028,.015,16)
+	f.ring(light+Vector3.UP*.105,Vector3.UP,.085,.003,24,5)
+	f.paint(Color("dca15d"),.54,.08,.39)
+	f.turned(light,[Vector2(.085,.105),Vector2(.084,.119),Vector2(.068,.154),
+		Vector2(.051,.182),Vector2(.024,.193)],24)
+	f.rod(light+Vector3.UP*.106,light+Vector3.UP*.111,.084,-1.,24)
+	Bakery.place_setting(f)
+	return f.mesh()
+
 ## The lookout: a boarded deck by the telescope, with steps to sit on and the whole wheel overhead.
 func _lookout():
 	var f := Forge.new()
-	f.paint(TIMBER,.64)
+	f.paint(TIMBER,.64,0.,0.,Forge.TIMBER)
 	for i in 34: f.box(Vector3(-5.2+i*.315,.05,0),Vector3(.29,.10,12.))
-	f.paint(DARKWOOD,.6)
+	f.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for s in [-1.,1.]: f.box(Vector3(s*5.4,.09,0),Vector3(.18,.18,12.2))
 	# tiered seats at the back
 	for k in 3:
-		f.paint(TIMBER,.62)
+		f.paint(TIMBER,.62,0.,0.,Forge.TIMBER)
 		f.box(Vector3(0,.42+k*.42,5.+k*.9),Vector3(9.4,.08,.9))
-		f.paint(DARKWOOD,.7)
+		f.paint(DARKWOOD,.7,0.,0.,Forge.TIMBER)
 		f.box(Vector3(0,.21+k*.42,4.6+k*.9),Vector3(9.4,.42,.08))
 		f.paint(WARM,.3,0.,1.6,Forge.LAMP)
 		f.box(Vector3(0,.10+k*.42,4.54+k*.9),Vector3(9.2,.025,.02))
@@ -746,7 +1183,7 @@ func _lookout():
 	f.place(root,"Lookout",art_mat([[Vector3(-3,1.,4.),6.,WARM,1.2],[Vector3(3,1.,4.),6.,WARM,1.2]]),0.,true).transform = at
 	# notice boards at the path ends
 	var g := Forge.new()
-	g.paint(DARKWOOD,.6)
+	g.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for x in [-.9,.9]: g.box(Vector3(x,.95,0),Vector3(.10,1.9,.10))
 	g.box(Vector3(0,1.96,0),Vector3(2.3,.08,.5))
 	Service.sign_(g,Service.ORCHARD,Vector3(0,1.42,.05),Vector2(1.7,.85),Basis.IDENTITY,.6)

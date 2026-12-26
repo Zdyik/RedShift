@@ -1,6 +1,6 @@
 # REDSHIFT Chapter 1 surface library
 
-The [Poly Haven asset license](https://polyhaven.com/license) releases the original textures under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). We ship local copies of the 1024 × 1024 JPEG maps. The game makes no web requests for materials.
+The [Poly Haven asset license](https://polyhaven.com/license) releases the original textures under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). We ship local copies of 1K JPEG maps (1024 × 1024, except Rough Linen at 1024 × 1026 and Wool Boucle at 1024 × 1269). The game makes no web requests for materials.
 
 | Set | Use | Files in this directory |
 | --- | --- | --- |
@@ -13,6 +13,9 @@ The [Poly Haven asset license](https://polyhaven.com/license) releases the origi
 | [Concrete Floor](https://polyhaven.com/a/concrete_floor) | Aggregate on the station concourse, paving and creek stones | Colour, OpenGL normal, roughness |
 | [Sparse Grass](https://polyhaven.com/a/sparse_grass) | Fine detail on the planted decks | Colour, OpenGL normal, roughness |
 | [Asphalt 01](https://polyhaven.com/a/asphalt_01) | Exposed dry surfaces between wet areas on the trade deck | Colour, OpenGL normal, roughness |
+| [Concrete](https://polyhaven.com/a/concrete) | Market window reveals, terrace walls and rooftop parapets | Colour, OpenGL normal, roughness |
+| [Rough Linen](https://polyhaven.com/a/rough_linen) | Street pennants, cafe awnings, sunshades and valances | Colour, OpenGL normal, roughness |
+| [Rusty Metal Sheet](https://polyhaven.com/a/rusty_metal_sheet) | Coated steel, sheltered piers and wear around cladding joints on the trade deck | Colour, OpenGL normal, roughness |
 | [Bark Willow](https://polyhaven.com/a/bark_willow) | Trees | OpenGL normal, roughness |
 | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Brick façades | OpenGL normal, roughness |
 | [Sandstone Blocks 05](https://polyhaven.com/a/sandstone_blocks_05) | Masonry, reveals, plinths | OpenGL normal, roughness |
@@ -22,6 +25,8 @@ The [Poly Haven asset license](https://polyhaven.com/license) releases the origi
 | [Terrazzo Tiles](https://polyhaven.com/a/terrazzo_tiles) | Counters and inlaid floors | OpenGL normal, roughness |
 
 The last seven sets reuse colour from [botanical](../botanical/SOURCES.md). The suffixes `_diff_1k`, `_nor_gl_1k` and `_rough_1k` identify colour, tangent-space normals and perceptual roughness respectively. Source files follow the pattern `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{set}/{set}_{channel}_1k.jpg`.
+
+The illustrated fabric panels in `../ui/signs/festival.png` are original AI-generated artwork. Each of the three columns occupies one 512 × 1024 section. The cloth shader handles seams, sampling guards, back faces and transmission.
 
 ## Rendering references
 

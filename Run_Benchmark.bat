@@ -6,13 +6,21 @@ set "GODOT=%~1"
 if "%GODOT%"=="" if exist "%~dp0godot.exe" set "GODOT=%~dp0godot.exe"
 if "%GODOT%"=="" for %%G in ("%~dp0Godot_v4.8*.exe") do set "GODOT=%%~G"
 if "%GODOT%"=="" for /f "delims=" %%G in ('where godot 2^>nul') do set "GODOT=%%G"
+if not defined GODOT if exist "D:\Godot\godot.exe" set "GODOT=D:\Godot\godot.exe"
 if "%GODOT%"=="" (
   echo Godot was not found. Drag your Godot 4.8 executable onto Run_Benchmark.bat.
   pause
   exit /b 1
 )
-for %%G in ("%~dp0game\.godot\imported\town_signs.webp-*.ctex") do if exist "%%G" goto run
+if not exist "%~dp0game\.godot\global_script_class_cache.cfg" goto import
+rem Both sets of art must be imported after switching from either older checkout.
+for %%A in (campaign.png street_goods.png prop_print.png town_signs.webp) do if not exist "%~dp0game\.godot\imported\%%A-*.ctex" goto import
+if not exist "%~dp0game\.godot\imported\hold_kit.glb-*.scn" goto import
+if not exist "%~dp0game\.godot\imported\relief_normal.webp-*.ctexarray" goto import
+goto run
+:import
 "%GODOT%" --headless --path "%~dp0game" --import
+if errorlevel 1 exit /b 1
 :run
 "%GODOT%" --path "%~dp0game" --windowed --audio-driver Dummy --resolution 1920x1080 --script res://tests/ch01_bench.gd -- ch=1 q=2 test=relay only=orbit,road,approach,lock
 if errorlevel 1 exit /b 1

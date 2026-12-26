@@ -1,7 +1,7 @@
 extends SceneTree
 ## The same places through the player's own camera, before and after a change. Puts the player on the deck, turns
 ## them towards something, lets the game's camera settle and saves the frame. No free camera and no staging:
-##   godot --path . --resolution 1920x1080 --script res://tests/ch01_stills.gd -- ch=1 docked=1 q=2
+##   godot --path . --resolution 1920x1080 --script res://tests/ch01_stills.gd -- test=flight ch=1 docked=1 q=2
 ## Options after the double dash: out=<folder ending in />, tag=<name>, only=ramp,mess to pick some,
 ## frames=<rendered frames before the picture, 8>, walk=ramp to film that spot for two seconds instead.
 ## Places are in the station's frame or, with "ship", in the Kestrel's. Feet first, then what to look at.

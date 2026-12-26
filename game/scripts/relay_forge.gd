@@ -8,6 +8,8 @@ extends RefCounted
 enum {PLAIN, LAMP, BLINK, SCREEN, WELD, CHASE, GLASS, SPIN_Y, SPIN_Z, SPIN_X, SWAY, PULSE, GOODS, ART, TINT, WINDOWS, SWING, TROLLEY, HOOK, LOAD, SLIDE_X, SLIDE_Y, SLIDE_Z, ARM, WATER, LEG_A, LEG_B, ARM_A, ARM_B, DOOR, PANE}
 const GLOW_MAX := 12.0
 const KINDS := 32.0
+# Last encoded value for relay_prop. Cladding has a separate finish table.
+const TIMBER := 32
 var at := Transform3D.IDENTITY           # placed in front of everything that follows
 var pivot := Vector2.INF                 # for the spinning kinds: where the axle is, in the finished mesh
 var _pos := PackedVector3Array()

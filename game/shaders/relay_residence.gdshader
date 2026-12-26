@@ -1,25 +1,55 @@
 shader_type spatial;
+#include "res://shaders/common.gdshaderinc"
 varying flat vec4 code;
-varying vec3 p;
-varying vec3 side;
+varying flat float tenant;
+varying flat float wall;
+varying flat vec2 border;
+varying vec2 grid;
+
 void vertex(){
 	code=INSTANCE_CUSTOM;
-	p=VERTEX+.5;
-	side=NORMAL;
+	int style=int(mod(code.w,8.)+.01)-1;
+	code.w=floor(code.w/8.);
+	border=vec2(.073,.137);
+	if(style==0)border=vec2(.162,.251);
+	else if(style==1)border=vec2(.135,.252);
+	else if(style==2)border=vec2(.228,.117);
+	else if(style==4)border=vec2(.194,.221);
+	else if(style==5)border=vec2(.147,.186);
+	wall=1.-abs(NORMAL.y);
+	bool end=abs(NORMAL.x)>.5;
+	float span=length(end?MODEL_MATRIX[2].xyz:MODEL_MATRIX[0].xyz);
+	// One pane per real bay, including wide towers. No horizontal windows.
+	float bays=max(1.,round(span/3.34));
+	grid=(vec2(end?VERTEX.z:VERTEX.x,VERTEX.y)+.5)*vec2(bays,code.w);
+	tenant=hash12(vec2(float(INSTANCE_ID)+NORMAL.x*2.+NORMAL.z,code.w+dot(code.rgb,vec3(7.,11.,13.))));
 }
 void fragment(){
-	vec3 c=code.rgb;
-	c=mix(c*c,vec3(.19,.237,.268),.53);
-	vec2 panel=vec2(abs(side.x)>.5?p.z:p.x,p.y*code.w);
-	vec2 edge=abs(fract(panel)-.5);
-	float seed=fract(sin(dot(floor(panel*vec2(4.,1.)),vec2(6.249,9.73))+code.w*5.4)*377.37);
-	float lit=smoothstep(.38,.69,seed);
-	float glass=(1.-smoothstep(.345,.45,edge.y))*(1.-smoothstep(.413,.49,abs(fract(panel.x*6.)-.5)));
-	float rib=smoothstep(.408,.466,edge.x)+smoothstep(.385,.478,edge.y);
-	vec3 pane=mix(vec3(.025,.046,.087),mix(vec3(.55,.361,.189),vec3(.235,.392,.52),seed),lit*.48);
-	float wall=1.-abs(side.y);
-	ALBEDO=mix(c,mix(c,pane,glass)*clamp(1.-rib*.37,.22,1.),wall);
-	EMISSION=wall*glass*pane*.28;
-	ROUGHNESS=.28;
-	METALLIC=.29;
+	vec2 px=max(fwidth(grid),vec2(.0001));
+	vec2 edge=.5-abs(fract(grid)-.5);
+	vec2 pane=smoothstep(border-px*.58,border+px*.58,edge);
+	// At grazing angles the window columns may disappear long before
+	// the horizontal storeys do. Filter each axis separately.
+	vec2 blur=smoothstep(vec2(.26),vec2(.76),px);
+	pane=mix(pane,vec2(1.)-border*2.,blur);
+	float glass=pane.x*pane.y*wall;
+	float far_=max(blur.x,blur.y);
+	vec2 seed=hash22(floor(grid)+tenant*41.);
+	vec3 lamp=mix(vec3(.17,.092,.042),vec3(.078,.13,.16),seed.y);
+	// Retain the floor-to-floor rhythm as clustered pools of light, with
+	// smooth interpolation across adjoining bays at subpixel distances.
+	float group=vnoise2(grid*vec2(.37,.49)+tenant*21.);
+	vec3 light=mix(lamp*smoothstep(.45,.69,seed.x),vec3(.054,.048,.045)*(.12+1.76*group),far_);
+	float crown=smoothstep(code.w-1.24,code.w-.54,grid.y);
+	float belt=abs(fract(grid.y*.25+.5)-.5)*4.;
+	float beam=1.-smoothstep(.036,.107+px.y*.53,belt);
+	vec3 shell=mix(vec3(.061,.065,.069),code.rgb*code.rgb*.704,wall);
+	shell*=1.-.44*beam*min(1.,.38/px.y);
+	shell*=.806+.242*group;
+	vec3 pane_color=vec3(.011,.019,.031);
+	ALBEDO=mix(shell,pane_color,glass);
+	EMISSION=mix(shell*.077,light+vec3(.006,.012,.021),glass)+vec3(.032,.024,.017)*crown*wall;
+	ROUGHNESS=mix(.76,.338,glass);
+	SPECULAR=mix(.247,.395,glass);
+	METALLIC=.004;
 }

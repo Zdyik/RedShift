@@ -21,6 +21,20 @@ godot --headless --path game --import
 godot --path game
 ```
 
+## Explore the three planets
+
+The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
+
+| Planet | Windows launcher | Godot scene |
+| --- | --- | --- |
+| [Vesper](VESPER.md) | [Run_Vesper.bat](Run_Vesper.bat) | [vesper.tscn](game/scenes/vesper.tscn) |
+| [Jinglan](JINGLAN.md) | [Run_Jinglan.bat](Run_Jinglan.bat) | [jinglan.tscn](game/worlds/jing/jinglan.tscn) |
+| [Brumere](BRUMERE.md) | [Run_Brumere.bat](Run_Brumere.bat) | [brumere.tscn](game/worlds/brumere/brumere.tscn) |
+
+On a planet, press **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
+
+[Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
+
 ## Playing with sound
 
 On Windows, double-click **Run_Game.bat** in this folder or drop the Godot 4.8 executable onto it. The launcher imports the game on first use. F5 in the editor also uses the normal audio device. **Run_Benchmark.bat** deliberately selects the silent Dummy driver.

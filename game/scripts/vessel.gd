@@ -235,7 +235,7 @@ func build(g: Node, with_pit: bool, loading = null) -> void:
 	model.add_child(coupling)
 	if with_pit:
 		if loading: await loading.step()
-		preload("res://scripts/kestrel_interior.gd").new().fit(self)
+		preload("res://scripts/kestrel_interior.gd").new().fit(model)
 		if loading: await loading.step(0.88)
 		living = Living.new()
 		await living.build(self, loading)

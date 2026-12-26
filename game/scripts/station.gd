@@ -13,12 +13,19 @@ const Fleet = preload("res://scripts/relay_fleet.gd")
 const Service = preload("res://scripts/relay_service.gd")
 const Dressing = preload("res://scripts/bay_dressing.gd")
 const Structure = preload("res://scripts/bay_structure.gd")
+const TugForge = preload("res://scripts/relay_forge.gd")
 var service: Service
 var detail := 1.0                          # how crowded the lanes, streets and decks are; set from the quality preset
 var ring: Node3D
 var hangar: Node3D
 var couriers := {}
 var tugs: Array[Node3D] = []
+var tug_mesh: ArrayMesh
+var tug_paint: ShaderMaterial
+var landing_plate: ShaderMaterial
+var beacon_shell: ArrayMesh
+var beacon_lens: CylinderMesh
+var beacon_paint: ShaderMaterial
 var clamps: Array = []
 var clamp_stroke := 0.0
 var bay_lights: Array = []
@@ -96,6 +103,9 @@ func build(loading = null) -> void:
 	exterior.append(Fleet.new().build(self, detail))
 	if loading: await loading.step(0.75)
 	for l in find_children("*", "Light3D", true, false):
+		# These lamps already have a local reflector. A second bounce
+		# from the extension can put a very bright point inside a cup.
+		if l.is_in_group(&"task_light"):continue
 		if (l as Light3D).shadow_enabled or l is SpotLight3D: l.add_to_group("gi_source")
 		(l as Light3D).light_cull_mask = 0xFFFFF & ~4          # never into the ship interior (layer 3)
 	_dressing(H, D, LIT, rng)
@@ -269,7 +279,127 @@ func _tug(parent: Node3D, p: Vector3, yaw: float) -> void:
 	for side in [-1.,1.]:
 		for axle in [-1.3,1.3]:
 			Kit.cylinder_part(chassis,Vector3(side*1.25,.45,axle),.45,.42,Basis(Vector3.BACK,PI*.5))
-	Dressing.tractor(n, tugs.size())
+	if not tug_mesh:
+		tug_mesh = _tug_shell()
+		tug_paint = Works.lit([], {"wear":.41, "grime":.32})
+	Kit.mi(n, tug_mesh, tug_paint).name = "TugBody"
+
+# All six tractors share one surface. Tyres, lamps and towing beam line up with
+# the existing wheel colliders and the switchable work lights in BayOps.
+func _tug_shell() -> ArrayMesh:
+	var f := TugForge.new()
+	var enamel := Color("d9d8c9")
+	var graphite := Color("273640")
+	var alloy := Color("92a2a6")
+	var rescue := Color("ea7924")
+	var rubber:=Color("171d21")
+	var rake:=Basis(Vector3.RIGHT,.248)
+	var windscreen:=Vector3(0,2.015,-1.401)
+	f.paint(graphite,.46,.45)
+	f.bevel(Vector3(0,.64,0),Vector3(2.38,.38,4.18),Basis.IDENTITY,.075)
+	f.paint(enamel,.38,.14)
+	f.bevel(Vector3(0,1.161,0),Vector3(2.4,.778,4.2),Basis.IDENTITY,.107)
+	# Raked cab and rain gutter. A separate rubber seal surrounds the glass.
+	f.bevel(Vector3(0,1.994,-.474),Vector3(2.176,.948,1.532),Basis.IDENTITY,.128)
+	f.bevel(Vector3(0,1.632,-.605),Vector3(2.19,.206,1.781),Basis.IDENTITY,.062)
+	f.bevel(Vector3(0,2.46,-.533),Vector3(2.244,.125,1.744),Basis.IDENTITY,.055)
+	f.bevel(Vector3(0,1.515,-1.815),Vector3(2.173,.125,.557),Basis(Vector3.RIGHT,-.079),.043)
+	f.paint(rubber,.58,.04)
+	f.bevel(Vector3(0,2.386,-.541),Vector3(2.182,.068,1.708))
+	f.bevel(Vector3(0,.645,-2.106),Vector3(2.46,.253,.147),Basis.IDENTITY,.05)
+	f.paint(alloy,.39,.59)
+	for x in [-.85,.85]:
+		f.rod(Vector3(x,.513,-2.119),Vector3(x,.777,-2.119),.081)
+	f.paint(rescue,.35,.2)
+	f.bevel(Vector3(0,.95,2.1),Vector3(2.5,.25,.5),Basis.IDENTITY,.047)
+	f.box(Vector3(0,.835,-2.104),Vector3(2.21,.135,.056))
+	f.paint(graphite,.35,.32)
+	f.bevel(windscreen,Vector3(2.092,.815,.124),rake,.046)
+	f.bevel(Vector3(0,1.187,-2.11),Vector3(1.128,.418,.053))
+	f.bevel(Vector3(0,1.567,1.156),Vector3(2.094,.054,1.585))
+	f.bevel(Vector3(0,2.529,-.6),Vector3(1.54,.075,.32))
+	f.bevel(Vector3(0,1.045,2.334),Vector3(.448,.258,.15))
+	f.paint(alloy,.29,.69)
+	f.rod(Vector3(0,.919,2.356),Vector3(0,1.234,2.356),.069)
+	f.rod(Vector3(0,1.212,2.356),Vector3(0,1.247,2.356),.095)
+	for j in 5:
+		f.box(Vector3(0,1.046+.069*j,-2.142),Vector3(.999,.028,.024))
+	for j in 9:
+		f.box(Vector3(-.9+j*.225,1.6,1.156),Vector3(.048,.024,1.458))
+	for side in [-1.,1.]:
+		var axle := Vector3.RIGHT * float(side)
+		f.paint(enamel,.34,.21)
+		f.bevel(Vector3(1.016*side,2.015,-1.244),Vector3(.159,.863,.355),rake,.052)
+		f.paint(graphite,.34,.42)
+		f.bevel(Vector3(1.093*side,2.027,-.517),Vector3(.065,.702,1.374))
+		f.bevel(Vector3(.854*side,1.151,-2.107),Vector3(.472,.309,.091))
+		f.bevel(Vector3(1.198*side,1.128,0),Vector3(.047,.472,1.518))
+		f.paint(Color("204560"),.104,.48,.0,TugForge.GLASS)
+		f.bevel(windscreen+rake*Vector3(.487*side,.037,-.071),Vector3(.919,.625,.034),rake)
+		f.bevel(Vector3(1.128*side,2.047,-.522),Vector3(.027,.573,1.21))
+		# Wiper blades, quarter window dividers, steps and recessed grilles.
+		f.paint(rubber,.52,.12)
+		f.rod(windscreen+rake*Vector3(.072*side,-.343,-.104),windscreen+rake*Vector3(.681*side,-.114,-.104),.019,-1.,6)
+		f.rod(windscreen+rake*Vector3(.368*side,-.144,-.11),windscreen+rake*Vector3(.895*side,-.089,-.11),.026,-1.,6)
+		f.bevel(Vector3(1.149*side,2.038,-.844),Vector3(.029,.623,.051),Basis(Vector3.RIGHT,.19))
+		f.bevel(Vector3(1.211*side,.622,.006),Vector3(.32,.147,1.422))
+		f.paint(alloy,.34,.58)
+		f.box(Vector3(1.287*side,.7,.006),Vector3(.157,.025,1.284))
+		f.rod(Vector3(1.107*side,1.682,-.062),Vector3(1.107*side,1.682,.123),.032)
+		f.paint(graphite,.41,.45)
+		for j in 7:
+			f.box(Vector3(1.29*side,.718,-.516+.172*j),Vector3(.139,.016,.068))
+		f.paint(rescue,.38,.2)
+		f.box(Vector3(1.198*side,1.431,0),Vector3(.03,.099,3.911))
+		f.bevel(Vector3(1.213*side,1.122,0),Vector3(.048,.38,1.41))
+		f.paint(graphite,.43,.45)
+		for j in 6:
+			f.box(Vector3(1.238*side,1.122,.019+j*.106),Vector3(.029,.244,.052),Basis(Vector3.RIGHT,.36))
+		f.paint(enamel,.48,.11)
+		for j in 3:
+			f.box(Vector3(1.24*side,1.122,-.517+j*.131),Vector3(.013,.241,.062),Basis(Vector3.RIGHT,.36))
+		# The switch is reachable from either side. BayOps lights the lens
+		# together with the two work lights, leaving the housing fixed.
+		f.at=Transform3D(Basis(Vector3.UP,side*PI*.5),Vector3(side*1.2,1.33,-.83))
+		f.paint(graphite,.4,.26)
+		f.bevel(Vector3(0,0,.018),Vector3(.235,.227,.051))
+		f.paint(alloy,.34,.58)
+		f.rod(Vector3(0,-.02,.041),Vector3(0,-.02,.069),.074,.069,16)
+		f.paint(rubber,.48,.09)
+		f.rod(Vector3(0,-.02,.069),Vector3(0,-.02,.089),.054,-1.,16)
+		f.box(Vector3(0,.081,.044),Vector3(.104,.027,.011))
+		f.paint(enamel,.45,.09)
+		f.ring(Vector3(0,-.02,.09),Vector3.BACK,.027,.004,14,5,.56,TAU-.56)
+		f.box(Vector3(-.024,-.02,.091),Vector3(.031,.008,.005))
+		f.at=Transform3D.IDENTITY
+		for z in [-1.3,1.3]:
+			var centre := Vector3(1.25*side,.45,z)
+			f.paint(rubber,.78,.02)
+			var wheel:=Basis(Vector3.BACK,-side*PI*.5)
+			f.turned(centre,[Vector2(.245,-.214),Vector2(.385,-.202),Vector2(.445,-.133),
+				Vector2(.45,-.107),Vector2(.45,.107),Vector2(.445,.133),Vector2(.385,.202),Vector2(.274,.215)],24,wheel)
+			f.rod(centre-axle*.247,centre+axle*.206,.279,.279,16)
+			f.paint(graphite,.33,.62)
+			f.rod(centre+axle*.198,centre+axle*.212,.313,.313,20)
+			f.paint(alloy,.27,.63)
+			f.rod(centre+axle*.211,centre+axle*.224,.252,.252,20)
+			f.paint(graphite,.39,.52)
+			for j in 6:
+				var angle := TAU*j/6.
+				var stud := centre + Vector3(0,cos(angle),sin(angle))*.176
+				f.rod(stud+axle*.223,stud+axle*.24,.029,-1.,6)
+			f.paint(rescue,.3,.41)
+			f.rod(centre+axle*.22,centre+axle*.254,.102,-1.,10)
+			f.bevel(Vector3(1.235*side,.981,z),Vector3(.444,.108,.641),Basis.IDENTITY,.035)
+			for end in [-1.,1.]:
+				f.bevel(Vector3(1.235*side,.885,z+end*.419),Vector3(.443,.103,.361),Basis(Vector3.RIGHT,end*.621),.029)
+		f.paint(Color("fff1cd"),.21,.08,3.2)
+		f.box(Vector3(.854*side,1.151,-2.156),Vector3(.331,.137,.03))
+		f.paint(Color("ffaf39"),.25,.13,2.3)
+		f.bevel(Vector3(side*.413,2.594,-.6),Vector3(.574,.127,.24))
+		f.paint(Color("f85427"),.27,.11,1.33)
+		f.box(Vector3(side*.944,1.252,2.1),Vector3(.269,.095,.026))
+	return f.mesh()
 
 func _emblem(n: Node3D, s: float, mat: Material) -> void:
 	# council insignia: an upward chevron over a split triangle, painted on the wall
@@ -281,7 +411,18 @@ func set_pad(state: String) -> void:
 	pad_state = state; pad_t = 0.0
 
 func _pad_tick(delta: float) -> void:
+	var prev:=pad_t
 	pad_t += delta
+	# Keep the elapsed time for the service gantry. Only the approach chase
+	# runs continuously; the other states have a finite settling envelope.
+	if (pad_state=="idle" and prev>0.) or (pad_state=="landed" and prev>=5.5) or (pad_state=="launch" and prev>=4.):
+		return
+	# Fade the short-range foot occlusion in on contact and out with liftoff.
+	if landing_plate:
+		if pad_state == "landed" and pad_t - delta < .18:
+			landing_plate.set_shader_parameter("landed", smoothstep(0., .18, pad_t))
+		elif pad_state == "launch" and pad_t >= 2. and pad_t - delta < 2.68:
+			landing_plate.set_shader_parameter("landed", 1. - smoothstep(2., 2.68, pad_t))
 	var col := Color(1.0, 0.8, 0.5); var k := 1.0
 	match pad_state:
 		"approach":
@@ -301,7 +442,7 @@ func _pad_tick(delta: float) -> void:
 			var age := pad_t - (3 - i) * .085
 			kk += 1.5 * exp(-pow((age - .11) / .11, 2.0))
 			kk += .95 * exp(-pow((pad_t - 2.0 - .052*i) / .09, 2.0))
-		pm.emission = col
+		if prev==0. or pad_state=="launch":pm.emission = col
 		pm.emission_energy_multiplier = float(pad_mats[i][1]) * kk
 	if pad_light:
 		pad_light.light_color = col
@@ -329,14 +470,13 @@ func tick(delta: float) -> void:
 	if has_meta("field_age") and field_mat:
 		var fa: float = float(get_meta("field_age")) + delta
 		set_meta("field_age", fa); field_mat.set_shader_parameter("hit_age", fa)
-	for i in holos.size():
-		var primary: bool = holos[i] == pad_number
-		var strength := 0.24 if not primary else 0.78
-		if primary and pad_state == "landed":
+	if pad_number:
+		var strength := .78
+		if pad_state == "landed":
 			strength = lerpf(0.78, 0.0, smoothstep(0.0, 1.6, pad_t))
-		elif primary and pad_state == "launch":
+		elif pad_state == "launch":
 			strength *= smoothstep(0.15, 1.8, pad_t) * (1.0 - smoothstep(5.5, 7.1, pad_t))
-		(holos[i] as Label3D).modulate.a = strength
+		if not is_equal_approx(pad_number.modulate.a,strength):pad_number.modulate.a=strength
 	if not sun_scanned and tt > 0.5: _find_suns()
 	var cam := get_viewport().get_camera_3d()
 	if cam and city:
@@ -366,7 +506,9 @@ func tick(delta: float) -> void:
 				sun_lights.remove_at(i); sun_e.remove_at(i); continue
 			var sl := sun_lights[i] as DirectionalLight3D
 			RingCity.fade_source(sl, 0.0 if inside else float(sun_e[i]), delta)
-	for i in navs.size(): navs[i].visible = fmod(tt * 0.8 + i * 0.13, 1.0) < 0.5
+	for i in navs.size():
+		var on:=fmod(tt * 0.8 + i * 0.13, 1.0) < 0.5
+		if navs[i].visible!=on:navs[i].visible=on
 	# Keep the lane readable between pulses. Reverse the running lights on the way out.
 	var direction := -1.0 if pad_state == "launch" else 1.0
 	for i in guide.size():
@@ -377,7 +519,9 @@ func tick(delta: float) -> void:
 			guide[i].emission_energy_multiplier = .42 + 3.6 * ready
 		else:
 			guide[i].emission_energy_multiplier = 0.56 + 2.6 * wave * wave
-	for i in guide_floor.size(): guide_floor[i].visible = fmod(tt * 1.2 + i * 0.125, 1.0) < 0.5
+	for i in guide_floor.size():
+		var on:=fmod(tt * 1.2 + i * 0.125, 1.0) < 0.5
+		if guide_floor[i].visible!=on:guide_floor[i].visible=on
 	for ln in lanes:
 		var n3: Node3D = ln[0]
 		var f := fmod(tt * float(ln[3]) / float(ln[2]) + float(ln[4]), 1.0)
@@ -510,7 +654,6 @@ func _wall_pieces() -> Array:
 var tun_frames: Array = []    # [material, index] chase lights in the tunnel
 var field: MeshInstance3D
 var field_mat: ShaderMaterial
-var holos: Array = []         # pad hologram labels
 var sun_lights: Array = []
 var sun_scanned := false
 var sun_e: Array = []
@@ -580,25 +723,36 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for s in [-1.0, 1.0]:
 		for yb in [HALL_Y0 + 10.0, HALL_Y0 + 46.0, HALL_Y0 + 92.0]:
 			Dressing.fittings(dk, Vector3(s * (HALL_X - 1.16), yb, HALL_Z0 + 4.0), Vector3(s * (HALL_X - 1.16), yb, HALL_Z1 - 4.0), Vector3(0.26, 0.20, 2.4), 2.6, TUBE if yb > HALL_Y0 + 20 else SODIUM)
-	# fill light from the ceiling (no shadows: the pads get shadowed spots of their own), plus a low warm
-	# bounce off the floor along the walls: the hall should read bright and busy, not a dark box
+	_pressure_bays(dk)
+	preload("res://scripts/relay_dockworks.gd").new().build(dk)
+	# Stagger the existing ceiling keys over the service runs. Preserve the
+	# full shadow budget for the landing spots and the lift.
 	for i in 4:
 		for x in [-75.0, 0.0, 75.0]:
-			# big spaces need a flat falloff, not more energy: 0.25 keeps ~30 % of the light 100 m down
-			var o := Kit.omni(dk, Vector3(x, HALL_Y1 - 24.0, HALL_Z0 + 55.0 + i * 110.0), Color(0.91, 0.955, 1.0), 1.04, 190.0, false)
-			o.light_specular = 0.2; o.omni_attenuation = 0.22
+			var key:bool=(i%2==0)==(x==0.)
+			var tint:=Color(.72,.855,1.) if key else Color(.99,.859,.68)
+			var o := Kit.omni(dk, Vector3(x, HALL_Y1 - 24.0, HALL_Z0 + 55.0 + i * 110.0),tint,1.84 if key else .83,164.,false)
+			o.light_specular = 0.26; o.omni_attenuation = 0.24
 			o.light_volumetric_fog_energy = 0.25
+			if i==2 and x>0.:
+				# Bias the existing key towards the cool battens over the
+				# service road, leaving the opposite side for the amber rim.
+				o.position=Vector3(35.,HALL_Y1-24.,475.)
+				o.light_color=Color(.57,.799,1.)
+				o.light_energy=4.16
+				o.omni_range=143.
+				o.light_volumetric_fog_energy=.095
 	for i in 5:
 		for s in [-1.0, 1.0]:
-			var o2 := Kit.omni(dk, Vector3(s * (HALL_X - 20.0), HALL_Y0 + 14.0, HALL_Z0 + 40.0 + i * 90.0), Color(1.0, 0.92, 0.82), 1.0, 80.0, false)
-			o2.light_specular = 0.1; o2.omni_attenuation = 0.4
+			var o2 := Kit.omni(dk, Vector3(s * (HALL_X - 19.0), HALL_Y0 + 12.0, HALL_Z0 + 60.0 + i * 80.0), Color(1.0,.681,.379),2.86,63.,false)
+			o2.light_specular = .32; o2.omni_attenuation = .45
 
 	# Raking light from the portal and two low amber work lamps beside the pad.
-	_bay_fill(dk, Vector3(12, -125, 640), Color(0.77, 0.89, 1), 4.6, 123.0)
-	_bay_fill(dk, Vector3(-39, -134, 724), Color(0.80, 0.91, 1), 2.8, 94.0)
+	_bay_fill(dk, Vector3(12, -125, 640), Color(0.43, 0.77, 1), 5.4, 123.0)
+	_bay_fill(dk, Vector3(-39, -134, 724), Color(0.51, 0.82, 1), 3.2, 94.0)
 	for side in [-1.0, 1.0]:
 		var pos := PAD3 + Vector3(29 * side, 0.25, 4.5 * side)
-		_bay_fill(dk, pos, Color(1, 0.80, 0.60), 2.8, 38.0)
+		_bay_fill(dk, pos, Color(1, 0.59, 0.29), 3.6, 38.0)
 	# ---- back wall: control gallery windows, concourse door, signage
 	for k in 21:
 		Kit.box(dk, Vector3(1.0, GAL_WIN.y + 1.0, 0.8), D, Vector3(-GAL_WIN.x + k * GAL_WIN.x / 10.0, GAL_Y + GAL_WIN.y * 0.5, HALL_Z0 + 0.4), Vector3.ZERO, 0.05)
@@ -655,8 +809,15 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 		couriers[pi+1]=cs
 	for k in 6:
 		_tug(dk, Vector3(rng.randf_range(-120.0, 120.0), HALL_Y0, rng.randf_range(250.0, 620.0)), rng.randf_range(0.0, 360.0))
+	# These fixed tractors have movable lights, but their wheel contacts are static.
+	var footprints := PackedVector4Array()
+	for tug in tugs:
+		footprints.append(Vector4(tug.position.x,tug.position.z,tug.basis.x.x,tug.basis.x.z))
+	for mat in deck_materials:
+		mat.set_shader_parameter("tractors",footprints)
 	# Paired stacks stand on the deck, away from the service stairs,
 	# freight shuttle track, bowser crews and structural ribs.
+	var freight:=[[],[]]
 	for k in 14:
 		var side:float=-1. if k%2 else 1.
 		var row:=k/2
@@ -665,11 +826,19 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 		var right:=Vector3.RIGHT.rotated(Vector3.UP,deg_to_rad(yaw))
 		for j in rng.randi_range(2,5):
 			var base:=center+right*(-1.62 if j%2 else 1.62)+Vector3.UP*(j/2)*2.4
-			var crate:=Kit.collision_body(dk,base,Basis(Vector3.UP,deg_to_rad(yaw)))
-			Kit.box_part(crate,Vector3(0,1.2,0),Vector3(3.,2.4,2.4))
-			Dressing.container(crate,k*5+j)
+			# Preserve the original crate transforms, collision and individual
+			# recovery lockers. Only the fixed outer skins are instanced.
+			var crate:=Node3D.new()
+			crate.position=base
+			crate.rotation_degrees.y=yaw
+			dk.add_child(crate)
+			Kit.col_box(crate,Vector3(3.,2.4,2.4),Vector3(0,1.2,0))
+			freight[int(k%3==0)].append(crate.transform)
 			if j<2:
 				preload("res://scripts/cargo_list.gd").locker(crate,Vector3(0,.91,1.21),Basis.IDENTITY,k+j)
+	var crate_paint:=Works.lit([],{"wear":.52,"grime":.38})
+	for variant in 2:
+		TugForge.many(dk,"FreightCases%d"%variant,_freight_case(variant),crate_paint,freight[variant],[],560.,true,0.,136.)
 	if loading: await loading.step()
 	Dressing.berth(dk, PAD3, HALL_Y0)
 	if loading: await loading.step(0.17)
@@ -707,6 +876,152 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 			Kit.beacon(dk, Vector3(18.0 + cos(ang) * (58.0 + k * 4.0), TUN_CY + sin(ang) * (58.0 + k * 4.0), rz), Color(0.4, 0.9, 1.0), 1.4, 8.0)
 	# find the sun(s) once: they are dimmed while the camera is inside the dock (no sunlight through steel)
 
+
+# Stackable cargo case, 3 x 2.4 x 2.4 m. Hard corner shoes carry the weight
+# to the next case, leaving the seals, carry ribs and front locker inset.
+func _freight_case(variant:int) -> ArrayMesh:
+	var f:=TugForge.new()
+	var skin:=Color("667275") if variant==0 else Color("7b804f")
+	var edge:=Color("293842")
+	var seal:=Color("141d23")
+	var alloy:=Color("9aabb3")
+	f.paint(skin,.48,.34)
+	f.bevel(Vector3(0,1.2,0),Vector3(2.91,2.25,2.323),Basis.IDENTITY,.103)
+	f.paint(edge,.41,.48)
+	for y in [.144,2.256]:
+		f.bevel(Vector3(0,y,0),Vector3(2.966,.165,2.358),Basis.IDENTITY,.032)
+	for s in [-1.,1.]:
+		f.paint(seal,.57,.2)
+		f.box(Vector3(0,1.2,s*1.157),Vector3(2.126,1.599,.038))
+		f.paint(skin,.4,.29)
+		f.bevel(Vector3(0,1.2,s*1.182),Vector3(2.036,1.52,.035))
+		for j in [-1.,1.]:
+			f.paint(edge,.38,.48)
+			f.bevel(Vector3(s*1.269,1.2,j*1.094),Vector3(.24,2.29,.196))
+			f.paint(alloy,.38,.53)
+			f.box(Vector3(s*1.269,1.2,j*1.19),Vector3(.114,2.051,.02))
+			for y in [.13,2.27]:
+				f.paint(edge,.4,.5)
+				f.bevel(Vector3(s*1.302,y,j*1.047),Vector3(.396,.26,.306),Basis.IDENTITY,.047)
+				f.paint(Color("e59b32"),.46,.22)
+				f.box(Vector3(s*1.302,y,j*1.201),Vector3(.24,.094,.009))
+		f.paint(edge,.42,.51)
+		for j in 6:
+			f.box(Vector3(s*1.462,1.2,-.862+.3448*j),Vector3(.06,1.871,.169))
+		f.paint(Color("d4c7aa"),.52,.17)
+		for j in 3:
+			f.box(Vector3(s*.858,.808+.163*j,1.201),Vector3(.108,.086,.016))
+		# Keep the middle of the +Z face clear for the recovery locker.
+		f.paint(seal,.51,.19)
+		f.bevel(Vector3(s*.827,1.494,1.2),Vector3(.224,.499,.03))
+		f.paint(alloy,.31,.66)
+		f.bevel(Vector3(s*.827,1.494,1.221),Vector3(.123,.346,.036),Basis(Vector3.RIGHT,-.151))
+		f.rod(Vector3(s*.827-.088,1.642,1.228),Vector3(s*.827+.088,1.642,1.228),.036,-1.,10)
+		f.paint(edge,.45,.46)
+		for j in 3:
+			f.box(Vector3(s*.827,1.39+j*.033,1.258-.005*j),Vector3(.113,.012,.012))
+		f.paint(seal,.57,.17)
+		f.box(Vector3(s*1.472,1.324,0),Vector3(.035,.295,.856))
+		f.paint(alloy,.31,.68)
+		f.rod(Vector3(s*1.498,1.331,-.315),Vector3(s*1.498,1.331,.315),.033,-1.,10)
+		for z in [-.315,.315]:f.box(Vector3(s*1.488,1.335,z),Vector3(.066,.214,.099))
+		f.paint(edge,.41,.52)
+		f.rod(Vector3(s*.617,1.234,-1.202),Vector3(s*.617,1.234,-1.22),.233,-1.,16)
+		f.paint(alloy,.35,.66)
+		f.rod(Vector3(s*.617,1.234,-1.22),Vector3(s*.617,1.234,-1.245),.148,-1.,8)
+	return f.mesh()
+
+# The service rooms project nearly ten metres over the lower wall. Hang their
+# weight on steel knees under each column, with a recessed heat exchanger
+# behind. All twenty-two bays reuse one mesh, including its warm soffit wash.
+func _pressure_bays(dk:Node3D):
+	var f:=TugForge.new()
+	var ink:=Color("14222f")
+	var steel:=Color("546978")
+	var alloy:=Color("96a6ab")
+	var bronze:=Color("c47035")
+	var sodium:=Color("ffb25d")
+	var cool:=Color("9ddaff")
+	var axis:=Vector3.BACK
+	f.paint(ink,.49,.43)
+	f.box(Vector3(0,15.16,.17),Vector3(29.04,7.77,.56))
+	f.box(Vector3(0,27.,4.677),Vector3(34.3,2.42,9.338))
+	f.paint(steel,.43,.58)
+	for i in 7:
+		f.box(Vector3(0,12.14+i*.965,.622),Vector3(28.55,.398,1.012),Basis(Vector3.RIGHT,.56))
+	for s in [-1.,1.]:
+		f.paint(steel,.38,.62)
+		f.bevel(Vector3(s*15.511,17.68,1.54),Vector3(2.49,18.33,3.24),Basis.IDENTITY,.24)
+		f.bevel(Vector3(s*15.511,21.43,5.52),Vector3(2.338,12.92,1.496),Basis(Vector3.RIGHT,.609),.246)
+		f.paint(alloy,.35,.61)
+		f.box(Vector3(s*15.511,21.188,6.182),Vector3(.952,12.21,.347),Basis(Vector3.RIGHT,.609))
+		f.paint(bronze,.37,.38)
+		f.box(Vector3(s*15.511,11.628,1.983),Vector3(2.84,1.156,3.08))
+		for lane in 2:
+			var x:float=s*(11.45+lane*1.248)
+			f.paint(bronze if lane==0 else alloy,.32,.52)
+			f.rod(Vector3(x,10.09,1.392),Vector3(x,25.864,1.392),.478,-1.,10)
+			f.paint(ink,.43,.35)
+			for y in [11.03,15.194,19.372,24.72]:
+				f.rod(Vector3(x,y-.218,1.392),Vector3(x,y+.218,1.392),.579,-1.,10)
+		f.paint(ink,.41,.45)
+		f.box(Vector3(s*12.078,10.622,.749),Vector3(2.847,1.988,1.861))
+		f.paint(steel,.4,.52)
+		for j in 3:
+			f.box(Vector3(s*(1.+j*3.575),15.19,1.146),Vector3(.46,7.7,.456))
+		f.paint(cool,.34,.12,1.29)
+		f.box(Vector3(s*15.51,21.15,6.384),Vector3(.264,7.445,.143),Basis(Vector3.RIGHT,.609))
+	f.paint(steel,.4,.61)
+	for y in [22.328,24.107]:
+		f.rod(Vector3(-20.,y,5.745),Vector3(20.,y,5.745),.662,-1.,10)
+		f.paint(bronze,.38,.48)
+	for i in 7:
+		f.paint(steel,.43,.6)
+		f.box(Vector3(4.848*(i-3),26.893,9.429),Vector3(4.611,1.46,.284))
+		f.paint(ink,.39,.51)
+		f.box(Vector3(4.848*(i-3),23.64,5.745),Vector3(.436,4.918,1.635))
+	f.paint(sodium,.31,.13,2.43)
+	f.box(Vector3(0,25.78,9.216),Vector3(25.917,.349,.41))
+	var bays:=[]
+	for s in [-1.,1.]:
+		for k in 11:
+			bays.append(Transform3D(Basis(Vector3.UP,-s*PI*.5),Vector3(s*149.362,HALL_Y0,235.+40.*k)))
+	var wash:=Works.lit([[Vector3(0.,24.493,9.846),26.,sodium,3.79],[Vector3(0.,10.32,3.21),15.,sodium,2.72]],{"lamp_soft":.005,"grime":.44})
+	TugForge.many(dk,"ServiceRoomBrackets",f.mesh(),wash,bays,[],566.)
+	# The gallery's upper pressure belt carries the control walk and the
+	# two outer air intakes. Do not bridge across the actual windows.
+	f=TugForge.new()
+	f.paint(ink,.49,.47)
+	f.box(Vector3(0,-117.64,219.446),Vector3(204.,2.65,8.764))
+	f.box(Vector3(0,-131.767,219.714),Vector3(196.8,1.863,5.461))
+	f.paint(steel,.36,.53)
+	f.box(Vector3(0,-132.546,222.487),Vector3(197.28,.556,.367))
+	for s in [-1.,1.]:
+		for j in 3:
+			var x:float=s*(15.+j*30.)
+			f.paint(steel,.42,.54)
+			for h in [-1.,1.]:
+				f.box(Vector3(x+h*6.9,-125.23,220.947),Vector3(1.56,18.81,2.122),Basis(axis,h*.84))
+			f.paint(bronze,.38,.42)
+			f.rod(Vector3(x-14.98,-120.23,222.132),Vector3(x+14.98,-120.23,222.132),.713)
+			f.paint(ink,.37,.49)
+			f.box(Vector3(x,-116.911,224.056),Vector3(27.42,3.644,.93))
+			f.paint(alloy,.35,.56)
+			for k in 12:
+				f.box(Vector3(x-11.73+k*2.14,-116.766,224.68),Vector3(.933,2.56,.85),Basis(Vector3.UP,.514))
+			f.paint(cool,.29,.09,1.94)
+			f.box(Vector3(x,-118.868,224.116),Vector3(17.11,.393,.892))
+		for x in [99.,129.]:
+			f.paint(steel,.39,.48)
+			f.box(Vector3(s*x,-130.,220.04),Vector3(4.89,81.2,6.883))
+			f.paint(bronze,.38,.59)
+			f.rod(Vector3(s*x,-170.,224.),Vector3(s*x,-89.8,224.),1.13)
+			for j in 9:
+				f.paint(ink,.42,.47)
+				f.box(Vector3(s*x,-164.+j*9.,224.),Vector3(4.63,.832,2.741))
+			f.paint(sodium,.28,.11,1.97)
+			f.box(Vector3(s*x,-146.92,225.507),Vector3(.352,28.4,.347))
+	f.place(dk,"GalleryPressureBelt",Works.lit([[Vector3(-46.,-118.,230.),62.,cool,1.78],[Vector3(46.,-118.,230.),62.,cool,1.78]],{"lamp_soft":.002}),610.)
 
 func _bay_fill(parent: Node3D, pos: Vector3, colour: Color, energy: float, radius: float) -> void:
 	var light := Kit.omni(parent, pos, colour, energy, radius, false)
@@ -753,28 +1068,44 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 	for rr in [[27.5, 0.065, 1.05], [24.0, 0.055, 1.0], [16.0, 0.06, 0.95], [8.0, 0.055, 0.9]]:
 		var pm := Mats.std(Color(0.2, 0.15, 0.1), 0.3, 0, Color(1.0, 0.8, 0.5), rr[2])
 		if ours: pad_mats.append([pm, float(rr[2])])
-		var w: float = rr[1]
-		Kit.mi(p, Geo.lathe(PackedVector2Array([Vector2(rr[0] + w, 0.006), Vector2(rr[0] - w, 0.006)]), 160), pm).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for s in [-1.0, 1.0]:
-			var at: float = rr[0] + s * (w + 0.03)
-			Kit.mi(p, Geo.lathe(PackedVector2Array([Vector2(at + 0.03, 0.0), Vector2(at + 0.024, 0.014), Vector2(at - 0.024, 0.014), Vector2(at - 0.03, 0.0)]), 160), frame).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var bezels := []
+		Kit.mi(p, Geo.torus(rr[0], rr[1], 128, 6), pm, Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1, 0.3, 1))
+	# Recess the diffuser in a turned, bolted steel bezel. Share the ring of
+	# twenty lenses on fixed pads. Only bay 3 needs separate chase intensities.
+	if not beacon_shell:
+		var rim:=TugForge.new()
+		rim.paint(Color("455360"),.36,.65)
+		rim.turned(Vector3.ZERO,[Vector2(.524,-.012),Vector2(.524,.02),Vector2(.415,.103),Vector2(.36,.108),Vector2(.341,.096)],16)
+		rim.paint(Color("16212c"),.39,.29)
+		rim.rod(Vector3.ZERO,Vector3.UP*.097,.364,.364,16)
+		rim.paint(Color("adb8bc"),.31,.65)
+		for j in 4:
+			var bolt:=Vector3(cos(j*PI*.5),0.,sin(j*PI*.5))*.449
+			rim.rod(bolt+Vector3.UP*.032,bolt+Vector3.UP*.073,.032,-1.,6)
+		beacon_shell=rim.mesh()
+		beacon_paint=Works.lit([],{"wear":.48,"grime":.24})
+		beacon_lens=Geo.cyl(.324,.04,16,.319)
+	var bezels:=[]
+	var lenses:=[]
 	for k in 20:
 		var a := TAU * k / 20.0
-		var bm := Mats.std(Color(0.3, 0.3, 0.3), 0.3, 0, Color(1.0, 0.8, 0.5), 1.5)
-		if ours: pad_mats.append([bm, 1.5])
-		var spot := Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a), 0, sin(a)) * 29.0)
-		bezels.append(spot)
-		var lens := Kit.mi(p, Geo.lathe(PackedVector2Array([Vector2(0.20, 0.026), Vector2(0.185, 0.040), Vector2(0.13, 0.058), Vector2(0.001, 0.062)]), 28), bm)
-		lens.transform = spot; lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Kit.multi(p, Geo.lathe(PackedVector2Array([Vector2(0.42, 0.0), Vector2(0.40, 0.020), Vector2(0.27, 0.046), Vector2(0.215, 0.050), Vector2(0.20, 0.022)]), 28), frame, bezels, false)
+		var center:=Vector3(cos(a),0.,sin(a))*29.
+		bezels.append(Transform3D(Basis.IDENTITY,center))
+		var lens:=center+Vector3.UP*.103
+		if ours:
+			var bm := Mats.std(Color(.3,.3,.3),.3,0.,Color(1.,.8,.5),4.)
+			pad_mats.append([bm,4.])
+			Kit.mi(p,beacon_lens,bm,lens,Vector3.ZERO,Vector3.ONE,false)
+		else:
+			lenses.append(Transform3D(Basis.IDENTITY,lens))
+	Kit.multi(p,beacon_shell,beacon_paint,bezels,false)
+	if not ours:Kit.multi(p,beacon_lens,Mats.std(Color(.3,.3,.3),.3,0.,Color(1.,.8,.5),4.),lenses,false)
 	# number painted on the plate, and a hologram of it floating high above
 	var num := Kit.label(p, label, Vector3(0, 0.05, 0), 2600, Color(0.95, 0.8, 0.3), 0.0, Vector3(-90, 0, 0))
 	num.modulate.a = 0.7
 	var hl := Kit.label(p, label, Vector3(0, 42, 0), 3390, Color(0.4, 0.84, 1.0) if not ours else Color(1.0, 0.72, 0.3), 1.15)
 	if ours: pad_number = hl
 	hl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; hl.outline_size = 0; hl.no_depth_test = false
-	holos.append(hl)
+	hl.modulate.a=.78 if ours else .24
 	# two floods per pad from the ceiling; ours cast shadows
 	for s in [-1.0, 1.0]:
 		# Coordinates belong to this pad, which is nested under the rotated relay.
@@ -787,17 +1118,18 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 		sp.spot_angle_attenuation = 1.5
 		sp.light_energy = 3.0
 		sp.light_specular = 0.36
-		sp.light_color = Color(0.91, 0.955, 1.0)
+		sp.light_color = Color(0.78, 0.88, 1.0)
 		sp.light_volumetric_fog_energy = 0.16
 		sp.shadow_enabled = ours
 		sp.shadow_caster_mask = Vessel.OUTSIDE_MASK
 		if ours:
 			sp.light_size = 1.8
 			sp.shadow_bias = 0.035
-			sp.light_color = Color(1.0, 0.90, 0.78) if s > 0 else Color(0.86, 0.93, 1.0)
+			sp.light_color = Color(1.0, 0.78, 0.55) if s > 0 else Color(0.63, 0.82, 1.0)
 			sp.light_energy = 15.0 if s > 0 else 8.0
 		p.add_child(sp)
 	if ours:
+		landing_plate = plate
 		clamps = preload("res://scripts/kestrel_refit.gd").clamps(p)
 		pad_light = OmniLight3D.new(); pad_light.position = Vector3(0, 2.0, 0); pad_light.omni_range = 34.0; pad_light.light_energy = 0.6
 		pad_light.light_color = Color(1.0, 0.8, 0.5); pad_light.shadow_enabled = false; pad_light.light_specular = 0.1

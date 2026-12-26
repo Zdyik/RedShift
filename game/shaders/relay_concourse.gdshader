@@ -28,18 +28,17 @@ void fragment(){
 	float fine=mix(.5,vnoise2(p*71.),near_);
 	float scuff=vnoise2(p*vec2(4.,32.));
 	vec3 stone=upper?vec3(.031,.037,.046):vec3(.067,.073,.085);
-	vec3 c=stone*(.84+.09*seed+.06*patches+.10*fine);
-	float r=(upper?.35:.32)+.17*(patches-.5)+.06*near_*(scuff-.5);
-	float m=upper?.4:.30;
-	float h=-.005*seam+.00074*fine;
-	Mineral slab=stone_face(p,unit,c*1.33,.20);
+	vec3 c=stone*(.71+.23*seed+.21*patches+.17*fine);
+	Mineral slab=stone_face(p,unit,c*1.33,.52);
 	c=slab.base;
-	h=slab.relief;
-	r=slab.polish;
+	float h=slab.relief;
+	float r=slab.polish+.068*near_*(scuff-.5);
+	float m=0.;
 	float polish=1.;
 	float brass=0.;
 	float ink=0.;
 	float marker=0.;
+	float fibres=0.;
 	if(upper){
 		float d=abs(p.y-201.65);
 		ink=stripe(d-2.56,.275,step_.y);
@@ -49,6 +48,21 @@ void fragment(){
 		vec2 t=p-vec2(0.,158.);
 		float a=atan(t.y,t.x);
 		float radius=length(t);
+		// Repeated turning around the orrery polishes the stone. Leave
+		// chalky edges and dirty grout outside the lanes and under benches.
+		float route=(1.-smoothstep(.7,2.25,abs(radius-10.4)+.38*(patches-.5)));
+		float flow=1.-smoothstep(1.22,3.6,abs(p.x)+.75*(patches-.5));
+		float footfall=max(route,flow*smoothstep(165.,176.,p.y));
+		vec2 under=abs(t)-vec2(5.656854);
+		vec2 seat=abs(vec2(under.x-under.y,under.x+under.y)*.707107);
+		float plinth=length(max(abs(t)-4.,vec2(0.)));
+		float contact=min(plinth,length(max(seat-vec2(2.,.5),vec2(0.))));
+		float dark=.45+.36*smoothstep(.0,.36,contact)+.19*smoothstep(.01,1.41,contact);
+		float rim=1.-smoothstep(.002,.039+px,min(lip.x,lip.y));
+		float dirt=rim*near_*(.12+.3*patches)*(1.-footfall*.61);
+		c*=dark*(1.-dirt)*mix(vec3(.89,.92,.963),vec3(1.035,.992,.942),seed);
+		r=clamp(r+.076+.155*dirt-.163*footfall,.316,.83);
+		polish*=.54+.46*footfall;
 		float orbit=radius-11.7;
 		ink=stripe(orbit,.55,px)+stripe(orbit-1.1,.085,px);
 		brass=stripe(abs(orbit)-.48,.037,px)+stripe(orbit-1.1,.025,px);
@@ -66,29 +80,49 @@ void fragment(){
 			vec2 plank=vec2(p.x/2.93+hash11(row),p.y/.328);
 			float cut=hash12(floor(plank));
 			float band=abs(p.y-162.);
-			float wood=vnoise2(vec2(p.x*.52,p.y*36.)+patches*2.);
-			float fibre=sin(p.y*414.+17.*wood+3.*patches)*near_;
+			// Quarter-sawn wood changes at the staggered ends, with a
+			// broad crown following the grain and a separate fine fibre.
+			float pitch=step_.y+.017*step_.x;
+			float depth=(fract(plank.y)-.5)*.328;
+			float run=fract(plank.x)*2.93;
+			float cut_y=depth+cut*.97+.009*sin(run*2.+cut*13.);
+			float wood=vnoise2(vec2(run*1.19,cut_y*19.));
+			float cut_grain=sin(cut_y*125.+3.2*wood);
+			float fibre=sin(cut_y*374.+7.*wood+2.*patches)*(1.-smoothstep(.002,.009,pitch));
+			float growth=.061*cut_grain*(1.-smoothstep(.005,.023,pitch))+.047*fibre;
 			vec2 joint=(.5-abs(fract(plank)-.5))*vec2(2.93,.328);
-			seam=stripe(min(joint.x,joint.y),.004,px);
-			c=mix(vec3(.033,.014,.009),vec3(.118,.058,.036),.42*cut+.58*mix(.46,wood,near_))*(.98+.11*fibre);
+			seam=max(stripe(joint.x,.004,step_.x),stripe(joint.y,.004,step_.y));
+			float roll=1.-smoothstep(.003,.014+px,min(joint.x,joint.y));
+			c=mix(vec3(.033,.014,.009),vec3(.118,.058,.036),.58*cut+.42*mix(.46,wood,near_));
+			c*=1.+growth-.13*roll+.12*(patches-.5);
 			float carpet=1.-smoothstep(3.61,3.66,band);
-			vec2 warp=p*vec2(4.,3.6);
-			float thread=abs(abs(fract(warp.x)-.5)-abs(fract(warp.y)-.5));
-			float diamond=(1.-smoothstep(.02,.084,thread))*near_;
-			c=mix(c,vec3(.044,.018,.015)*(.73+.53*fine+.34*diamond),carpet);
+			float bar_edge=1.-smoothstep(.214,.232,abs(band-3.18));
+			float braid=abs(abs(fract(p.x*2.51)-.5)*.31-abs(band-3.18));
+			float tuft=sin(p.y*141.+p.x*24.)*(1.-smoothstep(.003,.022,px));
+			float felt=.86+.22*patches+.26*(scuff-.5)*near_+.063*tuft;
+			vec3 wool=mix(vec3(.046,.016,.013),vec3(.024,.012,.009),bar_edge*.74);
+			wool+=vec3(.073,.042,.022)*stripe(braid,.013,px)*bar_edge;
+			c=mix(c,wool*felt,carpet);
 			c+=vec3(.163,.079,.034)*stripe(abs(band-3.31)-.113,.017,step_.y);
 			seam*=1.-carpet;
 			ink=stripe(band-3.9,.19,step_.y);
 			brass=stripe(abs(band-3.9)-.125,.014,step_.y);
 			marker=0.;
-			h=.001*wood+.00013*fibre-.004*seam;
-			m=.045;
+			h=mix(.00063*wood+.000099*fibre-.003*roll,.00047*felt,carpet)-.003*seam;
+			fibres=.44+.56*carpet;
 			polish=0.;
-			r=mix(.34+.13*wood,.86,carpet);
+			r=mix(.42+.093*wood+.084*(cut-.5),.86,carpet);
+			// The seven bolted bar stools and the kick rail are permanent.
+			float foot=length(vec2(p.x+54.3,p.y-151.-3.4*clamp(round((p.y-151.)/3.4),0.,6.)));
+			float bar=length(max(abs(p-vec2(-56.,162.))-vec2(.7,15.),vec2(0.)));
+			c*=.25+.46*smoothstep(.28,.41,foot)+.29*smoothstep(.31,.79,foot);
+			c*=.36+.64*smoothstep(.0,.53,bar);
 		}
 	}
 	c=mix(c,vec3(.019,.026,.034),clamp(ink,0.,1.));
-	c*=1.-.67*seam;
+	c*=1.-.41*seam;
+	AO=1.-.57*seam*(1.-clamp(brass,0.,1.));
+	AO_LIGHT_AFFECT=.56;
 	c=mix(c,vec3(.54,.321,.123),clamp(brass,0.,1.));
 	ALBEDO=c;
 	ROUGHNESS=mix(r,.285,clamp(brass,0.,1.));
@@ -96,14 +130,14 @@ void fragment(){
 	EMISSION=marker*(upper?vec3(.2,.53,.69):vec3(.93,.58,.25))*.87;
 	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
 	float fres=arch_fresnel(dot(NORMAL,VIEW));
-	EMISSION+=polish*skylight(reflected,3.37)*(.038+.157*fres);
+	EMISSION+=polish*skylight(reflected,2.8+r*2.5)*(.021+.102*fres)*(1.-.71*seam);
 	NORMAL=bump_dd(VERTEX,NORMAL,h+.0013*brass,1.);
 
 	vec2 scan_uv=p*.245;
-	float response=clamp((1.-brass)*(.48+.46*polish),0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
+	float response=clamp((1.-brass)*(polish+fibres*.31),0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(concrete_floor_d,scan_uv).g-0.244;
-	ALBEDO*=1.+response*clamp(variation*.55,-.10,.10);
+	ALBEDO*=1.+response*clamp(variation*3.4,-.57,.56);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(concrete_floor_n,scan_uv).rg,response*.31);
 	float micro_r=texture(concrete_floor_r,scan_uv).r-0.834;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.30*micro_r,NORMAL);
+	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.51*micro_r,NORMAL);
 }

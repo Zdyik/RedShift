@@ -1,11 +1,21 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/prop_print.gdshaderinc"
+uniform sampler2D panel_faces : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 #include "res://shaders/relay_air.gdshaderinc"
+#define STATION_FITTINGS
 #include "res://shaders/relay_prop.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-#include "res://shaders/relief.gdshaderinc"
-#include "res://shaders/lens.gdshaderinc"
-uniform float fittings = 0.;             // how much of a metal face is dressed with louvres, hatches and ribs
+#include "res://shaders/relay_sheetmetal.gdshaderinc"
+#include "res://shaders/relay_lightbox.gdshaderinc"
+#include "res://shaders/prop_surfaces.gdshaderinc"
+#include "res://shaders/task_lighting.gdshaderinc"
+uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D wood_table_001_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D wood_table_001_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D wood_table_001_r : repeat_enable, filter_linear_mipmap;
 uniform float air = 0.;                  // 1 on the trade canyon's street
 uniform vec4 lamps[8];                   // the group's own lamps: place in the model, reach in metres
 uniform vec3 lamp_c[8];                  // and colour times strength
@@ -14,99 +24,258 @@ uniform float lamp_soft = .10;           // how quickly a lamp falls off: small 
 varying vec3 facing;
 varying flat vec4 mine;                  // per instance: tint, and whether to use it
 varying vec3 local;
-varying float world_y;
-varying float level;
-varying flat float face;                    // from relay_forge.gd: 0 curved, .04 round cap, above that a rectangle and its own number
 void vertex(){
-	face=COLOR.a;
 	mine=INSTANCE_CUSTOM;
 	PROP_PAINT(fract(sin(dot(MODEL_MATRIX[3].xyz,vec3(1.7,9.2,3.1)))*43.7));
 	prop_motion(kind,CUSTOM0.z,VERTEX,NORMAL,UV2,seed);
 	local=VERTEX;
 	facing=NORMAL;
-	world_y=(MODEL_MATRIX*vec4(VERTEX,1.)).y;
-	level=normalize(mat3(MODEL_MATRIX)*NORMAL).y;
 }
 void fragment(){
-	bool cap=face>.02 && face<=.06;
-	Finish f=prop_finish(cap?vec2(length(UV),0.):UV,cap?vec2(UV2.x*.99,1e3):UV2,clamp(dot(NORMAL,VIEW),0.,1.),mine.rgb,mine.a);
-	// Rims, screws, louvres and grain, fitted to the face.
-	Relief r=relief_flat();
-	vec2 cx=dFdx(UV);
-	vec2 cy=dFdy(UV);
-	float px=max(length(cx),length(cy));
-	vec3 along;
-	vec3 up;
-	relief_frame(VERTEX,NORMAL,cx,cy,along,up);
-	bool still=kind==0 || kind==14 || kind==29 || (kind>=17 && kind<=23);
-	bool flat_=face>.06 && (kind==0 || kind==14 || kind==3 || kind==6);
-	if(relief_detail>.5 && still){
-		float metal=pay.y;
-		float own=fract(face*37.3+seed*3.1);
-		float hard=smoothstep(.10,.30,metal)*(1.-smoothstep(.66,.76,pay.x));
-		float narrow=min(UV2.x,UV2.y)*2.;
-		if(flat_ && hard>0. && narrow>.15 && px<narrow*.10){
-			vec2 run=vec2(dot(VIEW,along),dot(VIEW,up))/max(dot(VIEW,NORMAL),.18);
-			// Vents and hatches belong on the upright faces of machines, not on lids or pale lining.
-			float calm=max(1.-fittings,max(step(.6,abs(level)),smoothstep(.56,.68,dot(paint_,vec3(.3,.6,.1)))));
-			relief_add(r,relief_face(UV,UV2,own,calm,cx,cy,run,px,relief_dither(FRAGCOORD.xy,TIME)),hard*(1.-smoothstep(.05,.10,px/narrow)));
+	Finish f=prop_finish(UV,UV2,clamp(dot(NORMAL,VIEW),0.,1.),mine.rgb,mine.a);
+	// Roll highlights over a milled lip without subdividing every fitting.
+	vec2 remain=UV2-abs(UV);
+	float px=length(fwidth(at));
+	float fine=1.-smoothstep(.01,.085,px);
+	if(kind==3 && abs(UV2.y-777.)<.1){
+		vec2 q=fract(UV*4.);
+		vec3 face=texture(panel_faces,UV).rgb;
+		float band=abs(q.x-.077-.452*fract(TIME*.29+seed));
+		float beam=(1.-smoothstep(.0,.012+fwidth(q.x),band))*step(.284,q.y)*step(q.y,.784);
+		float line=cos(q.y*741.)*(1.-smoothstep(.001,.007,fwidth(q.y)));
+		f.glow=face*(1.44+.064*line)+vec3(.067,.164,.153)*beam;
+		f.albedo=vec3(.005,.009,.011)+.048*face;
+		f.rough=.212;
+		f.metal=.058;
+		f.ao=1.;
+	}
+	if(kind==31){
+		float x=abs(UV.x);
+		float midrib=1.-smoothstep(.009,.042,x);
+		float vein=abs(fract((UV.y-.15*x+.056*x*x)*15.)-.5);
+		float strand=(1.-smoothstep(.017,.077,vein))*fine*(1.-x);
+		f.albedo*=vec3(.94,1.08,.85)*(1.+.66*midrib+.41*strand);
+		f.albedo*=.88+.31*UV.y-.11*x;
+		f.rough=.48+.14*x-.1*midrib;
+	}
+	float edge=min(remain.x,remain.y);
+	float size=min(UV2.x,UV2.y);
+	float bevel=min(.014,max(.001,size*.19));
+	float chamfer=clamp(1.-edge/bevel,0.,1.);
+	float machining=vnoise2(UV*vec2(13.,129.));
+	float brush=(machining-.5)*.00037*f.metal;
+	float pressing=0.;
+	if(kind==13){
+		// Works and market sheets both contain 512 x 256 cells.
+		vec2 texel=UV*vec2(textureSize(art,0));
+		float pitch=max(length(dFdx(texel)),length(dFdy(texel)));
+		vec3 lens=lightbox_finish(fract(texel/vec2(512.,256.)),pitch,clamp(dot(NORMAL,VIEW),0.,1.));
+		f.albedo=mix(f.albedo,vec3(.028,.034,.043),lens.y)+vec3(.20,.23,.25)*lens.z;
+		f.glow*=lens.x;
+		f.metal=max(lens.y,lens.z)*.64;
+		f.rough=.32+.16*lens.y-.08*lens.z;
+	}else if(kind==1 && size>.035 && max(UV2.x,UV2.y)<500. && max(UV2.x,UV2.y)>.26){
+		// Etched diffuser sits just behind the metal lip of a light strip.
+		float seal=(1.-smoothstep(.006,.014+px*.4,edge))*min(1.,.025/max(px,.001));
+		float scatter=smoothstep(.0,min(size,.14),edge);
+		f.glow*=(.71+.36*scatter)*(1.-seal*.92);
+		f.albedo=mix(f.albedo,vec3(.041,.047,.055),seal);
+		f.rough=.32+.21*seal;
+	}
+	// Use metre UVs even after rotation. A rod's axial coordinate runs
+	// along V. The scan also has its fibres along V.
+	vec2 chart=UV*.47;
+	vec2 sample_n=vec2(.5);
+	float strength=0.;
+	if(kind==0 && abs(UV2.x-999.)<.1 && UV2.y>987.9 && UV2.y<996.1){
+		surface_detail(int(UV2.y+.5),UV,px,at,f,chart,sample_n,strength,pressing);
+	}else if(kind==0 && abs(UV2.x+13.)<.01){
+		if(UV2.y>2.5){
+			wood_coal(UV,at,px,TIME,f,pressing);
+		}else if(UV2.y>1.5){
+			f.albedo=vec3(.006,.002,.001);
+			f.glow=firebox(at.xy-vec2(4.6,1.334),TIME);
+			f.rough=.92;
+		}else{
+			f.albedo=rosetta(UV,px);
+			f.rough=.228;
+			pressing=.000035*vnoise2(UV*900.);
 		}
-		if(px<.012){
-			int stuff=relief_stuff(pow(max(paint_,vec3(0.)),vec3(2.2)),pay.x,metal,fract(own*5.7));
-			bool turn=flat_ && UV2.y>UV2.x*1.1 && (stuff==WOOD || stuff==BRUSHED);
-			float k=relief_stuff_gain(stuff)*(1.-smoothstep(.005,.012,px));
-			Relief grain=relief_grain(stuff,UV+own*vec2(3.7,9.1),turn,relief_stuff_pitch(stuff),cx,cy);
-			relief_add(r,grain,k);
-			if(stuff==WOOD) f.albedo*=1.-k*grain.rough*2.1;
+	}else if(kind==0 && abs(UV2.x+11.)<.01){
+		// The inverted UV2.y flags fired glaze. Sample away from the
+		// edges of the cell to protect the linework at oblique angles.
+		float cell=abs(UV2.y+11.)<.01?floor(UV.x*4.)+4.*floor(UV.y*4.):1.;
+		vec2 cell_mid=(floor(UV*4.)+.5)*.25;
+		vec2 span=vec2(.123)-min(vec2(.054),fwidth(UV));
+		vec2 st=cell_mid+clamp(UV-cell_mid,-span,span);
+		f.albedo=textureGrad(shop_print,st,dFdx(UV),dFdy(UV)).rgb;
+		f.metal=0.;
+		f.ao=1.;
+		if(cell==1. || UV2.y>0.){
+			surface_detail(993,UV,px,at,f,chart,sample_n,strength,pressing);
+		}else{
+			f.rough=.69;
+			chart=UV*2.5;
+			sample_n=texture(rough_linen_n,chart).rg;
+			strength=.21*fine;
+		}
+	}else if(kind==0 && is_print(UV2)){
+		f.albedo=print_colour(UV);
+		f.ao=1.;
+		// Registered paper grain stays put when a label turns with a bottle.
+		chart=UV*vec2(2.21,2.45);
+		sample_n=texture(rough_linen_n,chart).rg;
+		strength=.19*fine;
+		float tooth=texture(rough_linen_r,chart).r-.55;
+		f.rough=.59+tooth*.27;
+		f.albedo*=1.+tooth*.24*fine;
+		f.metal=.015;
+		if(street_stock && UV.y>.75){
+			chart=UV*vec2(3.1,6.8);
+			textile(chart,false,fine,f,sample_n,strength);
+		}
+	}else if(kind==0 && abs(UV2.x+10.)<.01){
+		// M2 stock uses the last row of its own atlas for scales and
+		// fruit skin. Retain the gloss, unlike the matte paper labels.
+		vec3 skin=texture(print_sheet,UV).rgb;
+		f.albedo=skin*UV2.y;
+		float pore=dot(skin,vec3(.3,.6,.1));
+		f.rough=clamp(f.rough-.18*pore,.16,.55);
+		pressing=pore*.00061;
+	}else if(kind==6){
+		float fresnel=1.-clamp(dot(NORMAL,VIEW),0.,1.);
+		float haze=vnoise3(at*vec3(154.,16.,154.))-.5;
+		f.albedo*=.52+.35*fresnel;
+		f.metal=.01;
+		f.rough=.113+.074*fine*haze;
+		pressing=.000052*haze*fine;
+	}else if(kind==32){
+		vec2 board=UV2.x>UV2.y && UV2.x<500.?UV.yx:UV;
+		// Different cuts from the same stock, continuous along each face.
+		chart=board*vec2(1.12,.63)+vec2(seed,dot(facing,at)*.65);
+		vec3 oak=texture(wood_table_001_d,chart).rgb;
+		float pore=texture(wood_table_001_r,chart).r-.234;
+		sample_n=texture(wood_table_001_n,chart).rg;
+		strength=1.48*fine;
+		float ring=clamp((oak.r-.05)*13.2,-.48,.65);
+		f.albedo*=vec3(1.)+ring*vec3(.91,1.,1.05);
+		f.rough=clamp(.16+.63*f.rough+1.33*pore-.089*ring,.34,.86);
+	}else if(kind==0 && abs(UV2.y-998.)<.1){
+		// Line 3 moquette. The seat UVs run in metres along each curved
+		// cushion and preserve the weave across its rolled shoulder.
+		float lip_dist=UV2.x-abs(UV.x);
+		float resolve=1.-smoothstep(.0018,.006,px);
+		float sewn=1.-smoothstep(.001,.0025+.4*px,abs(lip_dist-.045));
+		float stitch=sewn*(1.-smoothstep(.19,.35+.12*px*95.,abs(fract(UV.y*97.)-.5)))*resolve;
+		float tuck=(1.-smoothstep(.002,.008+.5*px,abs(lip_dist-.038)))*(1.-smoothstep(.004,.018,px));
+		float yarn=sin(UV.x*1450.)*cos(UV.y*1380.)*resolve;
+		float pick=abs(fract(UV.x*19.)-.5);
+		float motif=abs(fract(UV.y*23.+pick*.78)-.5);
+		float twill=(1.-smoothstep(.06,.15+px*21.,motif))*(1.-smoothstep(.006,.023,px));
+		f.albedo*=1.+.14*yarn+.115*twill-.38*tuck+.63*stitch;
+		f.rough=clamp(.805+.075*yarn-.064*stitch+.053*tuck,.63,.96);
+		f.ao*=1.-.22*tuck;
+		pressing=-.0022*tuck+.00058*stitch+.00023*twill;
+		chart=UV;
+		sample_n+=vec2(sin(UV.x*1450.),cos(UV.y*1380.))*.16;
+		strength=.58*resolve;
+	}else if(kind==0 || kind==14){
+		// Enamel is insulating. Bare stock shows the rolled metal pattern
+		// and much stronger directional tooling in the reflected light.
+		float core=smoothstep(.13,.36,pay.y);
+		float patina=texture(metal_plate_02_r,chart).r-.659;
+		float grain=texture(metal_plate_02_d,chart).g-.067;
+		sample_n=texture(metal_plate_02_n,chart).rg;
+		float micro=1.-smoothstep(.026,.16,length(fwidth(chart)));
+		strength=core*micro*(.12+.44*f.metal);
+		f.albedo*=1.+strength*clamp(grain*7.4,-.43,.47);
+		f.rough+=micro*core*(patina*(.33+.41*f.metal)+.055*(1.-f.metal));
+		f.rough=max(f.rough,mix(.31,.184,f.metal));
+		if(core>.03 && px<.19 && pay.x>.17){
+			float extent=max(UV2.x,UV2.y);
+			if(size>.116 && extent<500. && extent>.39 && extent>size*1.01){
+				pressing=sheet_press(UV,UV2,px,patina,f.albedo,f.rough,f.ao);
+				// Dust builds up on the lower return. Interrupted oxides
+				// take the direction of the original rolled plate.
+				float toe=(1.-smoothstep(0.,.22,UV.y+UV2.y))*smoothstep(.4,.95,1.-abs(facing.y));
+				float oxide=clamp(.44+patina*1.83-grain*3.1,.0,1.);
+				float wash=core*(1.-smoothstep(.045,.19,px))*(.31+.69*toe)*oxide;
+				f.albedo*=vec3(1.)-wash*vec3(.23,.32,.37);
+				f.rough+=wash*.23;
+				f.metal*=1.-wash*.35;
+			}else if(UV2.x>999. && UV2.y>.66 && UV2.y<500.){
+				// A rolled collar where structural tubes meet a socket.
+				float endcap=UV2.y-abs(UV.y);
+				float collar=(1.-smoothstep(.054,.073+px*.45,endcap))*fine;
+				float weld=(1.-smoothstep(.008,.019+px*.25,abs(endcap-.063)))*fine;
+				pressing=.004*collar-.003*weld;
+				f.albedo*=1.-.21*collar-.44*weld;
+				f.rough+=.12*collar;
+			}
 		}
 	}
-	if((kind==1 || kind==11) && face>.06){
-		// Every strip light is a fitting: housing, end caps, diffuser.
-		float housing;
-		f.glow*=lamp_lens(UV,UV2,px,.045,housing)*mix(.62,1.,sqrt(clamp(dot(NORMAL,VIEW),0.,1.)));
-		f.glow*=1.-housing;
-		f.albedo=mix(f.albedo,vec3(.09,.095,.10),housing);
-		f.metal=mix(f.metal,.7,housing);
-		f.rough=mix(f.rough,.38,housing);
+	float trim=(kind==0 || kind==32 || kind==1 || kind==3 || kind==6) && size>.002 ? fine : 0.;
+	NORMAL=bump_dd(VERTEX,NORMAL,pressing+trim*(brush-.32*bevel*chamfer*chamfer),1.);
+	NORMAL=relief_normal(VERTEX,NORMAL,chart,sample_n,strength);
+	if(display_case>=0){
+		float occlusion=window_shadow(local,display_case);
+		f.albedo*=occlusion;
+		f.glow*=occlusion;
+		f.ao*=occlusion;
 	}
-	if(flat_) r.slope+=relief_round(UV,UV2,clamp(min(UV2.x,UV2.y)*.17,.0015,.020),px);
-	else if(cap){
-		float out_=length(UV);
-		r.slope+=UV/max(out_,1e-4)*relief_round(vec2(out_,0.),vec2(UV2.x*.99,1e3),clamp(UV2.x*.12,.0015,.020),px).x;
-	}
-	NORMAL=relief_tilt(NORMAL,along,up,r.slope);
-	// Dirt keeps to the recesses and paint goes first from the lips.
-	float bare=r.edge*wear*step(pay.x,.69)*smoothstep(.10,.30,pay.y);
-	f.albedo*=mix(1.,r.ao,.62);
-	f.albedo=mix(f.albedo,vec3(.42,.41,.39),bare*.42*(1.-f.metal*.5));
-	f.metal=mix(f.metal,.85,bare*.4);
-	f.rough=clamp(f.rough+r.rough-bare*.10+(1.-r.ao)*.10,.055,1.);
-	f.ao*=r.ao;
-	f.albedo*=1.+(r.part-.5)*.05;
-	f.rough+=(r.part-.5)*.05;
 	ALBEDO=f.albedo;
-	ROUGHNESS=f.rough;
+	ROUGHNESS=clamp(f.rough+trim*(f.metal*(machining-.5)*.14-chamfer*.10),.055,1.);
 	METALLIC=f.metal;
 	AO=f.ao;
-	AO_LIGHT_AFFECT=.55;
+	ROUGHNESS=filtered_roughness(ROUGHNESS,NORMAL);
+	AO_LIGHT_AFFECT=.47;
 	SPECULAR=.45;
-	// A shop's own lamps light it here, pixel by pixel, so the renderer never has to carry them.
+	// Analytic lighting covers distant props, fading under nearby shadowed lamps.
 	vec3 lit=vec3(0.);
 	vec3 n=normalize(facing);
-	if(lamp_n>0){
-		// The same tilt, in the space the lamps are placed in.
-		vec3 la;
-		vec3 lu;
-		relief_frame(local,n,cx,cy,la,lu);
-		n=relief_tilt(n,la,lu,r.slope);
-	}
+	vec3 gloss=vec3(0.);
+	// Bring the perturbed normal and the view into the same local space
+	// as the lamps. A ceramic lip should catch each light as the eye moves.
+	mat3 to_view=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
+	vec3 eye=normalize(VIEW*to_view);
+	if(lamp_n>0) n=normalize(NORMAL*to_view);
+	float facing_eye=clamp(dot(eye,n),0.,1.);
+	float refl=pow(1.-facing_eye,5.);
+	vec3 substrate=mix(vec3(.034),ALBEDO,METALLIC);
+	vec3 spec=mix(substrate,vec3(1.),refl);
+	float alpha=max(.018,ROUGHNESS*ROUGHNESS);
 	for(int i=0;i<lamp_n;i++){
 		vec3 d=lamps[i].xyz-local;
-		float gap=length(d);
-		float fall=clamp(1.-gap/lamps[i].w,0.,1.);
-		lit+=lamp_c[i]*fall*fall/(1.+gap*gap*lamp_soft)*(.18+.82*clamp(dot(n,d/max(gap,.01)),0.,1.));
+		float r=length(d);
+		float fall=clamp(1.-r/lamps[i].w,0.,1.);
+		vec3 l=d/max(r,.01);
+		vec3 flux=lamp_c[i]*fall*fall/(1.+r*r*lamp_soft);
+		float cosine=max(0.,dot(n,l));
+		lit+=flux*(.08+.92*cosine);
+		if(cosine>.001 && ROUGHNESS<.68 && fine>.0 && fall>0.){
+			float nh=max(dot(n,normalize(l+eye)),0.);
+			float width=alpha*alpha+clamp(.008/(r*r+.02),.002,.18);
+			float denom=1.+(width-1.)*nh*nh;
+			float lobe=width/(denom*denom);
+			gloss+=flux*spec*(min(19.,lobe)*cosine*.16*fine)*(1.-smoothstep(.48,.68,ROUGHNESS));
+		}
 	}
-	EMISSION=f.glow/(1.+.056*f.glow)+f.albedo*(1.-f.metal*.6)*lit*f.ao*.86;
+	if(kind==6 && fine>0.){
+		// Stretched reflections of recessed strip lights on curved glass.
+		vec3 ray=reflect(-eye,n);
+		float bars=smoothstep(.988,.9998,abs(dot(normalize(ray.xz+vec2(.0001)),vec2(.8,.6))));
+		gloss+=vec3(.68,.86,1.)*(.083+.65*refl)*bars*fine;
+	}
+	vec4 indirect=vec4(0.);
+	if(beam_count>0){
+		vec3 world=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+		mat3 frame=mat3(INV_VIEW_MATRIX);
+		indirect=local_return(world,frame*NORMAL,frame*VIEW,ALBEDO,METALLIC,ROUGHNESS,f.ao);
+	}
+	// Emissive displays and bulbs keep their output. Let the shadow map
+	// handle the key, leaving just a subdued broad fill from the old lamps.
+	EMISSION=f.glow/(1.+.056*f.glow)+indirect.rgb
+		+(f.albedo*(1.-f.metal*.74)*lit*.69*(1.-.87*indirect.a)+gloss*(1.-.79*indirect.a))*f.ao;
 	// The canyon's own glow, off the cliffs and the wet deck. Keeps the backs of buildings from going to black.
 	if(air>0.) EMISSION+=(f.albedo+.012)*mix(vec3(.30,.13,.30),vec3(.13,.20,.38),clamp(n.y*.5+.5+local.y*.012,0.,1.))*.62*f.ao*air;
 	if(air>0.){
@@ -116,5 +285,4 @@ void fragment(){
 		ALBEDO*=1.-thick;
 	}
 
-	ROUGHNESS=relief_rough(filtered_roughness(ROUGHNESS,NORMAL),r);
 }

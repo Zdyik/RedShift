@@ -1,6 +1,71 @@
-// The reflective pass samples the same puddle boundaries as the ceramic.
-float street_water(vec2 q){
-	float film=fbm2(q*vec2(.118,.156),3);
-	float broken=vnoise2(q*vec2(1.8,2.75));
-	return smoothstep(.423,.592,film+.082*(broken-.5));
+// Coordinates in metres along and across the market, relative to z = 430.
+// The deck and the reflected shop signs must agree where a puddle ends.
+// x = damp stone, y = standing water. The former darkens well before it shines.
+#include "res://shaders/relay_shelter.gdshaderinc"
+const float STRAINER_RADIUS=.6525;
+vec2 street_water(vec2 q, float pixel){
+	float across=abs(q.y);
+	float chips=vnoise2(q*vec2(2.27,3.9))-.5;
+	float bed=fbm2(q*vec2(.18,.26)+vec2(5.1,11.4),3);
+	float resolved=1.-smoothstep(.045,.32,pixel);
+	bed+=.173*chips*resolved;
+	// Water follows the drains. Under the two rows of market awnings
+	// the paving dries out first, with a wet strip under the drip edge.
+	float gutter=abs(across-47.6);
+	// Water collects against the grate's lip, not on the tops of its bars.
+	bed+=.124*exp(-.98*gutter);
+	float canopy=1.-smoothstep(1000.,1048.,abs(q.x));
+	float edge=abs(across-58.)+.44*chips;
+	float extent=market_extent(q);
+	float shelter=0.;
+	float runoff=0.;
+	if(extent>0.){
+		// Wind-blown spray breaks up the wet edge without moving the roof.
+		float coverage=market_roof(q,1.48).g;
+		coverage+=chips*coverage*(1.-coverage)*1.55;
+		shelter=extent*smoothstep(.29,.975,coverage);
+		runoff=extent*smoothstep(.025,.24,coverage)*(1.-smoothstep(.28,.72,coverage));
+	}
+	bed+=canopy*(1.-extent)*(.105*exp(-2.8*abs(edge-2.95))-.118*(1.-smoothstep(.9,2.8,edge)));
+	bed+=runoff*(.096+.164*chips)-.102*shelter;
+	// A shallow crown sheds water from each hex tile into the joints.
+	// The shoulders of the travelled lanes dry sooner than the gutter.
+	vec2 tile=q/vec2(2.7,1.7);
+	vec2 a=mod(tile,vec2(1.,1.732))-vec2(.5,.866);
+	vec2 b=mod(tile-vec2(.5,.866),vec2(1.,1.732))-vec2(.5,.866);
+	vec2 h=abs(dot(a,a)<dot(b,b)?a:b);
+	float crown=smoothstep(.008,.218,.5-max(h.x,dot(h,vec2(.5,.866))));
+	float lane=1.-smoothstep(.3,2.4,abs(across-10.12));
+	bed-=(.087*crown-.027+.047*lane)*resolved;
+	float aa=min(.097,.22*pixel);
+	vec2 moisture=vec2(smoothstep(.275,.643,bed),smoothstep(.512-aa,.654+aa,bed));
+	// The shared water channel drives both splash rings and reflections.
+	// Damp stone persists in the lee after the drops themselves have stopped.
+	moisture*=vec2(1.-.24*shelter,1.-shelter);
+	moisture.y*=smoothstep(.30,.49+aa,gutter);
+	// Strainer and cross-drain at the lift. Sediment stays wet around
+	// their edges but the slots cannot hold a mirror-smooth water film.
+	vec2 cover=q-vec2(.035,-54.58);
+	if(abs(cover.x)<1.35 && abs(cover.y-3.)<4.45){
+		float basin=length(cover);
+		float trench=abs(cover.x)+max(0.,abs(cover.y-3.50)-3.48);
+		float d=min(basin-STRAINER_RADIUS,trench-.16);
+		moisture.y*=smoothstep(-.015,.23+aa,d+chips*.109);
+		moisture.x=max(moisture.x,.83*(1.-smoothstep(.05,.46,d)));
+	}
+	return moisture;
+}
+
+// Each splash stays within its cell until it has died away, including
+// its trailing trough. Two oblique grids give independent droplet scales.
+float drop_wave(vec2 q,float time){
+	vec2 cell=floor(q);
+	float seed=hash12(cell+8.4);
+	float cycle=time*(.81+.47*seed)+seed*31.;
+	vec2 centre=.5+.34*(hash22(cell+floor(cycle)*vec2(1.,-3.))-.5);
+	float age=fract(cycle);
+	float d=length(fract(q)-centre)-age*.268;
+	float crest=1.-smoothstep(.0,.032,abs(d));
+	float trough=1.-smoothstep(.0,.029,abs(d+.043));
+	return (crest-.46*trough)*smoothstep(.0,.10,age)*(1.-age)*(1.-age);
 }

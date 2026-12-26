@@ -22,10 +22,17 @@ void fragment(){
 	float fruit=step(.76,tone.r);
 	c=mix(c*clamp(.32+l*14.,.35,2.36),c,fruit);
 	NORMAL=bump_dd(VERTEX,NORMAL,(1.-fruit)*l,.03);
+	float soil=(1.-smoothstep(.05,.95,p.y+l*.81))*(1.-fruit);
+	float birch=smoothstep(.4,.65,tone.r)*(1.-fruit);
+	float scar=1.-smoothstep(.018,.087,abs(fract(p.y*2.4+.083*sin(p.x*48.)+.41*l)-.5));
+	c*=1.-birch*(.18+.61*scar*smoothstep(.04,.13,l));
+	c=mix(c,vec3(.021,.033,.013)*(.45+l*9.),soil*.65);
 	ALBEDO=c;
+	AO=1.-.75*soil;
+	AO_LIGHT_AFFECT=.58;
 	ROUGHNESS=.89;
 	SPECULAR=.16;
-	EMISSION=c*.12;
+	EMISSION=c*.035;
 
 	vec2 scan_uv=local_chart(p,axis)*(w.y>.5?vec2(.76):vec2(.91,.52));
 	float response=clamp(1.-fruit,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));

@@ -125,6 +125,21 @@ static func pads(parent:Node3D,spots:Array):
 	f.ring(Y*.07,Y,4.86,.053,64,6)
 	f.paint(TRIM,.39,.37)
 	f.ring(Y*.07,Y,3.98,.033,64,6)
+	# Anchor slots, inspection seams and recessed approach lights. No
+	# fitting on the touchdown disc rises above the skids' contact plane.
+	for j in 12:
+		var b:=Basis(Y,TAU*(j+.5)/12.)
+		f.paint(DARK,.5,.38)
+		f.box(b*Vector3(2.477,.064,0),Vector3(2.743,.004,.021),b)
+		f.bevel(b*Vector3(3.377,.069,0),Vector3(.251,.011,.665),b)
+		f.paint(TRIM,.33,.66)
+		for s in [-1.,1.]:
+			var stud:=b*Vector3(3.377,.074,.254*s)
+			f.rod(stud,stud+Y*.009,.041,-1.,6)
+		f.paint(AMBER,.29,.13,.92)
+		f.box(b*Vector3(3.377,.075,0),Vector3(.098,.006,.317),b)
+	f.paint(DARK,.39,.42)
+	f.ring(Y*.064,Y,1.094,.012,48,5)
 	for i in 24:
 		var b:=Basis(Y,TAU*i/24.)
 		f.paint(ORANGE if i%3 else AMBER,.4,.2,1.35 if i%3==0 else 0.)
@@ -157,7 +172,7 @@ static func kiosk(parent:Node3D,pos:Vector3,yaw:float,title:String,caption:Strin
 	n.rotation.y=yaw
 	var f:=F.new()
 	f.paint(DARK,.3,.5)
-	f.box(Vector3(0,.811,0),Vector3(1.16,1.62,.47))
+	f.bevel(Vector3(0,.565,0),Vector3(1.16,1.13,.47),Basis.IDENTITY,.027)
 	f.box(Vector3(0,1.48,0),Vector3(1.6,.979,.43))
 	f.paint(TRIM,.35,.46)
 	f.box(Vector3(0,1.129,.31),Vector3(1.527,.089,.39),Basis(X,.23))
@@ -168,8 +183,35 @@ static func kiosk(parent:Node3D,pos:Vector3,yaw:float,title:String,caption:Strin
 		f.box(Vector3(s*.69,.783,.27),Vector3(.044,1.27,.04))
 		f.paint(STEEL,.4,.5)
 		f.rod(Vector3(s*.694,1.953,0),Vector3(s*.694,2.631,0),.044)
-	f.paint(ICE,.31,.2,.84,F.SCREEN)
-	f.panel(Vector3(0,1.55,.224),Vector2(1.19,.71))
+	preload("res://scripts/prop_print.gd").display(f,6,Vector3(0,1.55,.224),1.19,.71)
+	# Follow the original shelf angle. One bank of recessed switches, a track
+	# ball and the nav dial, all in the terminal's existing mesh.
+	f.at=Transform3D(Basis(X,.23-PI*.5),Vector3(0,1.129,.31))
+	f.paint(DARK,.45,.24)
+	f.bevel(Vector3(0,.016,.047),Vector3(1.119,.302,.023))
+	for i in 3:
+		for j in 8:
+			var key:=Vector3((j-3.5)*.081,.094-i*.085,.064)
+			f.paint(STEEL if j%4 else TRIM,.46,.25)
+			f.bevel(key,Vector3(.068,.069,.027),Basis(X,.104))
+			f.paint(ORANGE if j%4==0 else DARK,.52,.08)
+			f.box(key+Y*.014+Z*.016,Vector3(.034,.01,.004))
+	preload("res://scripts/service_hardware.gd").dial(f,Vector3(-.44,0,.055),.075,AMBER,-.77)
+	f.paint(TRIM,.24,.74)
+	f.ring(Vector3(.443,0,.064),Z,.079,.012,24,6)
+	f.paint(Color("36819b"),.15,.1)
+	f.ball(Vector3(.443,0,.051),Vector3.ONE*.073,18,10)
+	f.at=Transform3D.IDENTITY
+	f.paint(STEEL,.34,.51)
+	for s in [-1.,1.]:
+		f.bevel(Vector3(s*.597,1.575,.234),Vector3(.03,.695,.034))
+	f.bevel(Vector3(0,1.914,.234),Vector3(1.22,.027,.034))
+	f.paint(DARK,.51,.21)
+	f.bevel(Vector3(0,.832,.251),Vector3(.816,.165,.039))
+	f.paint(AMBER,.3,.17,.65)
+	f.box(Vector3(-.17,.821,.273),Vector3(.358,.015,.015))
+	f.paint(TRIM,.37,.52)
+	for j in 5:f.box(Vector3(.127+.047*j,.83,.275),Vector3(.019,.087,.015),Basis(Z,-.35))
 	f.paint(DARK,.35,.49)
 	f.box(Vector3(0,2.778,0),Vector3(3.87,.8,.183))
 	f.paint(AMBER,.3,.2,2.)

@@ -73,7 +73,8 @@ static func clear(mesh: Mesh, list := HOLES) -> ArrayMesh:
 
 func build(ship: Node3D, loading = null) -> void:
 	name = "LivingDeck"
-	ship.add_child(self)
+	# Follow the sprung hull in the same frame as its doors and deck.
+	ship.model.add_child(self)
 	for id in ROOMS:
 		if loading: await loading.step(0.88 + 0.045 * rooms.size() / ROOMS.size())
 		var room := Node3D.new(); room.name = String(id).to_pascal_case(); add_child(room)

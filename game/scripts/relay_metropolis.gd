@@ -2,27 +2,143 @@ extends RefCounted
 ## Full-width street walls on a metre grid. The central bay is owned by
 ## relay_housefronts, including the retractable panel and service ladder.
 const F=preload("res://scripts/relay_forge.gd")
-const Town=preload("res://scripts/town.gd")
+const Campaign=preload("res://scripts/relay_campaign.gd")
+const Print=preload("res://scripts/prop_print.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
+const CANVAS:=14 # Tight outdoor duck, separate from indoor wool.
 const INK:=Color("212b31")
 const STONE:=Color("cfc1a8")
 const ZINC:=Color("667379")
 const BRASS:=Color("b5874e")
 const BULB:=Color("ffda95")
-const PAINT:=[Color("363b42"),Color("c9cbc9"),Color("c4bcae"),Color("22344c"),Color("aeb8c0"),Color("3c5148")]
-const AWNING:=[Color("254d40"),Color("85372e"),Color("856337"),Color("223646"),Color("273438"),Color("2e5650")]
+const PAINT:=[Color("87412f"),Color("693b32"),Color("c59e6d"),Color("375266"),Color("c7bca9"),Color("3e5554")]
+const AWNING:=[Color("197566"),Color("b4392b"),Color("bc612c"),Color("176981"),Color("842f43"),Color("2c665b")]
+const STORES:=[
+	["CANAL GOODS","PANTRY","RIVERSIDE","ORGANICS"],
+	["KILN COFFEE","COCOA","PASTRY","BEAN & LEAF"],
+	["ORCHARD TEA","FLOWERS","FRUIT MARKET","THE APIARY"],
+	["NORTH OPTICS","CAMERA","BLUE LAB","PRECISION"],
+	["THE BAKERY","WHEAT","MILL HOUSE","RYE & SALT"],
+	["DAILY PRESS","ATLAS","TYPESET","BOOKS"]
+]
 var cache:={}
 var roofs:={}
 var shops:={}
 var f:F
 var shapes:=[]
 var modules:={}
+var screens:={}
+var terraces:={}
+
+# Each cafe table, bentwood chair and sunshade is one instanced assembly.
+# Keep the group within the side-shop span, clear of the central entrance.
+func _terrace(kind:int):
+	if terraces.has(kind):return
+	f=F.new()
+	shapes=[]
+	var tea:=kind==2
+	var shade:Color=Color("d9a64e") if tea else Color("506b60")
+	var wood:=Color("975737")
+	var hub:=Vector3(0,0,0)
+	f.paint(INK,.42,.37)
+	f.rod(hub,hub+Y*.089,.411,.331,16)
+	f.rod(hub+Y*.078,hub+Y*.769,.115,.077,12)
+	f.paint(wood,.38,.17,0.,23)
+	f.rod(hub+Y*.738,hub+Y*.811,.773,-1.,24)
+	f.paint(BRASS,.3,.61)
+	f.ring(hub+Y*.776,Y,.771,.025,24,5)
+	f.rod(Y*.811,Y*3.56,.061,-1.,10)
+	# Two sides of the same cloth. Each stretcher terminates on a rib,
+	# and the valance hangs from the edge instead of exposing the back.
+	var cover:=[Vector2(1.956,2.813),Vector2(.636,3.346),Vector2(.048,3.488)]
+	var skirt:=[Vector2(1.967,2.631),Vector2(1.956,2.813)]
+	f.paint(shade,.69,0.,0.,CANVAS)
+	for profile in [skirt,cover]:
+		f.turned(hub,profile,12)
+		f.turned(hub,profile,12,Basis.IDENTITY,true)
+	f.paint(STONE,.66,0.,0.,CANVAS)
+	f.turned(hub,[Vector2(1.97,2.63),Vector2(1.968,2.656)],12)
+	f.paint(BRASS,.34,.88,0.,32)
+	f.rod(Y*3.46,Y*3.603,.094,.078,8)
+	f.rod(Y*2.142,Y*2.255,.108,.095,10)
+	for i in 12:
+		var axis:=Vector3(sin(i*TAU/12.),0,cos(i*TAU/12.))
+		var end:=axis*1.946+Y*2.796
+		f.paint(INK,.41,.14,0.,32)
+		f.rod(Y*3.333+axis*.632,end,.015,.012,5,false)
+		f.rod(Y*2.19,Y*3.097+axis*1.209,.018,-1.,5,false)
+		f.paint(STONE,.62,0.,0.,CANVAS)
+		f.rod(Y*3.359+axis*.63,Y*2.82+axis*1.955,.013,.014,5,false)
+		f.paint(BRASS,.29,.74,0.,32)
+		f.ball(end,Vector3(.034,.052,.034),6,4)
+	for side in [-1.,1.]:
+		var p:=Vector3(side*1.074,0,.13*side)
+		f.paint(wood,.46,.08,0.,23)
+		f.rod(p+Y*.429,p+Y*.517,.351,-1.,14)
+		for s in [-1.,1.]:
+			for j in [-1.,1.]:
+				var v:=Vector3(s*.225,0,j*.211)
+				f.paint(INK,.34,.51)
+				f.rod(p+v*1.27,p+v+Y*.454,.031,.042,6)
+			var back:Vector3=p+X*side*.267+Z*s*.217
+			f.rod(back+Y*.44,back+Y*.97+X*side*.126,.034,-1.,6)
+		# Curved chair backs and brass foot rails.
+		f.paint(wood,.46,.04,0.,23)
+		for j in 6:
+			var a:float=side*(j-2.5)*.299
+			var back:=p+Vector3(side*.374*cos(a),.868,.376*sin(a))
+			f.box(back,Vector3(.056,.203,.113),Basis(Y,-side*a)*Basis(Z,-side*.136))
+		f.paint(BRASS,.34,.68,0.,32)
+		f.ring(p+Y*.39,Y,.329,.014,16,4)
+		for j in [-1.,1.]:
+			var foot:=p+Vector3(.266*j,.169,0.)
+			f.rod(foot-Z*.248,foot+Z*.248,.013,-1.,5,false)
+		# Recessed coffee, a glazed inner wall, handle roots, enamel saucer.
+		var cup:=Vector3(side*.432,.812,.246*side)
+		f.paint(STONE,.23,0.,0.,17)
+		f.turned(cup,[Vector2(0,.006),Vector2(.081,0),Vector2(.12,.009),Vector2(.144,.024),
+			Vector2(.142,.028),Vector2(.09,.012),Vector2(.002,.012)],24)
+		f.turned(cup,[Vector2(.05,.012),Vector2(.05,.022),Vector2(.07,.043),Vector2(.087,.146),
+			Vector2(.087,.159),Vector2(.082,.162),Vector2(.079,.156),Vector2(.076,.141)],28)
+		f.ring(cup+X*.082+Y*.094,Z,.045,.009,20,6,1.13,5.12)
+		f.paint(Color("301812"),.125,0.,0.,17)
+		f.rod(cup+Y*.138,cup+Y*.146,.077,-1.,24)
+		f.paint(Color("c8965e"),.21,0.,0.,17)
+		f.ring(cup+Y*.145,Y,.073,.0039,20,4)
+		f.paint(BRASS,.225,.71,0.,32)
+		for h in [.051,.127]:f.ring(cup+Y*h,Y,.072+(h-.051)*.159,.0018,20,4)
+		f.ring(cup+Y*.026,Y,.143,.0027,24,4)
+		f.rod(cup+Vector3(.109,.032,-.107),cup+Vector3(.109,.027,.061),.005,-1.,6,false)
+		f.ball(cup+Vector3(.109,.029,.085),Vector3(.019,.004,.03),10,5)
+		for j in [-1.,1.]:
+			f.rod(p+Vector3(side*.26,.464,j*.217),p+Vector3(side*.356,.832,j*.217),.018,-1.,7)
+			f.rod(p+Vector3(side*.349,.887,j*.217),p+Vector3(side*.39,.887,j*.217),.017,-1.,8)
+		f.ring(p+Y*.499,Y,.35,.009,22,4)
+	# A ribbed bud vase and a spray of flowers on the cafe table.
+	var vase:=Vector3(-.125,.812,.219)
+	f.paint(Color("28695c"),.27,.01,0.,17)
+	f.turned(vase,[Vector2(.059,0),Vector2(.091,.098),Vector2(.043,.217),Vector2(.056,.251)],12)
+	for j in 5:
+		var bud:=vase+Vector3(.123*cos(j*2.4),.387+.124*sin(j*1.41),.11*sin(j*2.4))
+		f.paint(Color("426136"),.58,.0,0.,13)
+		f.rod(vase+Y*.198,bud,.006,-1.,4,false)
+		f.paint(Color("f7a050") if j%2 else Color("f4d5cd"),.75,.0,0.,13)
+		for i in 5:
+			var side:=Basis(Y,i*TAU/5.)
+			f.ball(bud+side.z*.036,Vector3(.024,.021,.041),5,3,side)
+	for data in [[Vector3(2.96,.88,1.29),.44],[Vector3(.14,1.97,.14),1.764],[Vector3(3.62,.398,3.62),2.896]]:
+		var shape:=BoxShape3D.new()
+		shape.size=data[0]
+		shapes.append([shape,Transform3D(Basis.IDENTITY,Y*data[1])])
+	terraces[kind]=[f.mesh(),shapes]
 
 func _face(c:Vector3,w:float,angle:float,relief:float):
 	var rot:=Basis(Y,angle)
-	var n:=maxi(1,roundi(w/3.34))
+	# Both halves of each tenant need a full opening. An independent
+	# rounding here used to place every other pier through the merchandise.
+	var n:=2*maxi(1,roundi(w/6.54)) if angle==0. else maxi(1,roundi(w/3.34))
 	var pitch:=w/n
 	for j in n:
 		f.paint(STONE,.71,.1,0.,1)
@@ -44,7 +160,7 @@ func _skin(dims:Vector2)->Mesh:
 	var w:=dims.x*.5
 	var d:=dims.y
 	for s in [-1.,1.]:
-		if w>8.7:_face(Vector3(s*(7.61+w)*.5,.5,.273),w-7.61,0.,.291)
+		if w>8.7:_face(Vector3(s*(7.63+w)*.5,.5,.273),w-7.63,0.,.291)
 		# Leave the two bridge thresholds physically clear.
 		var az:float=s*PI*.5
 		_face(Vector3(s*(w+.141),.5,-2.68),5.36,az,.148)
@@ -54,7 +170,8 @@ func _skin(dims:Vector2)->Mesh:
 	return cache[dims]
 
 func _part(c:Color,p:Vector3,dims:Vector3,finish:=32,solid:=false,basis:=Basis.IDENTITY):
-	f.paint(c,.38,.38,0.,finish)
+	var stock:=finish==32 and (c==BRASS or c==ZINC)
+	f.paint(c,.34 if stock else .46,.83 if stock else .16,0.,finish)
 	if solid and finish==32 and dims[dims.min_axis_index()]>.219 and dims[dims.max_axis_index()]<4.:
 		f.bevel(p,dims,basis,.027)
 	else:f.box(p,dims,basis)
@@ -67,6 +184,207 @@ func _lit(p:Vector3,dims:Vector3):
 	f.paint(BULB,.3,.4,.069,1)
 	f.box(p,dims)
 
+# A structural bay spans four storeys. Only its width is fitted to the
+# frontage. Shelf heights always coincide with the actual floor slabs.
+func _screen(kind:int):
+	if screens.has(kind):return
+	shapes=[]
+	f=F.new()
+	var chalk:=Color("e5e0cd")
+	var copper:=Color("b66b45")
+	var verdigris:=Color("418582")
+	match kind:
+		0:
+			# A projecting masonry flue, a dark recessed slot and copper caps.
+			_part(PAINT[0],Vector3(-3.89,7.6,.64),Vector3(2.1,15.2,1.13),3,true)
+			_part(INK,Vector3(-3.89,7.6,1.212),Vector3(.86,15.18,.11))
+			for x in [-4.47,-3.31]:
+				_part(copper,Vector3(x,7.6,1.241),Vector3(.115,15.2,.31))
+			for j in 4:
+				var y:=j*3.8+3.52
+				_part(INK,Vector3(.99,y,.748),Vector3(7.96,.29,1.12),32,true)
+				_part(copper,Vector3(.99,y+.133,1.32),Vector3(7.99,.18,.14))
+				_part(BRASS,Vector3(-3.89,y,1.223),Vector3(1.78,.31,.418))
+		1:
+			# Riveted transfer girder and a pair of slender steel diagonals.
+			for s in [-1.,1.]:
+				_part(INK,Vector3(4.64*s,7.6,.772),Vector3(.66,15.2,1.09),32,true)
+				_part(copper,Vector3(4.64*s,7.6,1.321),Vector3(.333,15.17,.14))
+				_part(ZINC,Vector3(0,7.6,.92+s*.177),Vector3(.35,17.41,.302),32,false,Basis(Z,s*.544))
+			_part(INK,Vector3(0,7.6,.69),Vector3(9.92,1.54,1.05),32,true)
+			for j in [-1.,0.,1.]:
+				_part(copper,Vector3(0,7.6+j*.54,1.253),Vector3(9.98,.116,.338))
+		2:
+			# Champagne bronze fluting climbs a stepped pair of stone fins.
+			for s in [-1.,1.]:
+				var x:float=s*4.16
+				_part(STONE,Vector3(x,7.6,.688),Vector3(1.54,15.2,1.19),4,true)
+				_part(PAINT[2],Vector3(x,7.6,1.368),Vector3(.93,15.2,.542),4)
+				_part(BRASS,Vector3(x,7.6,1.654),Vector3(.556,15.2,.217))
+				_lit(Vector3(x,7.6,1.79),Vector3(.104,14.91,.065))
+				for j in [-1.,1.]:
+					_part(BRASS,Vector3(x+j*.626,7.6,1.291),Vector3(.107,15.2,.212))
+			# Cast sunburst over the spandrel, picked out by narrow drip rails.
+			_part(Color("584334"),Vector3(0,7.56,.55),Vector3(7.43,.96,.726))
+			for s in [-1.,1.]:
+				_part(BRASS,Vector3(0,7.56+s*.49,.957),Vector3(7.42,.163,.22))
+				_part(STONE,Vector3(0,7.56+s*.622,.853),Vector3(7.4,.148,.31),4)
+			for i in range(-3,4):
+				var bar:=1.79-absf(i)*.19
+				_part(BRASS,Vector3(i*.59,7.79,1.),Vector3(.242,bar,.243),32,false,Basis(Z,-i*.196))
+		3:
+			# Staggered white solar shelves with a blue-grey folded soffit.
+			for j in 4:
+				var depth:float=[1.01,1.48,1.98,1.48][j]
+				var y:=j*3.8+3.36
+				_part(PAINT[3],Vector3(0,y,.19+depth*.5),Vector3(9.99,.61,depth),32,true)
+				_part(chalk,Vector3(0,y+.177,.291+depth),Vector3(9.997,.47,.39),4)
+				_part(ZINC,Vector3(0,y-.197,.255+depth),Vector3(9.99,.131,.17))
+			for x in [-2.11,1.31]:
+				_part(Color("6f979f"),Vector3(x,7.6,.746),Vector3(.247,15.2,1.07),32,false,Basis(Y,.467))
+		4:
+			# Offset double-height loggias, with a deep reveal in warm timber.
+			for j in 2:
+				var y:=3.8+j*7.6
+				var s:=1.-j*2.
+				_part(chalk,Vector3(s*3.57,y,.834),Vector3(2.72,7.6,1.471),4,true)
+				_part(STONE,Vector3(-s*4.52,y,.69),Vector3(.872,7.6,1.129),4,true)
+				_part(chalk,Vector3(0,y+3.13,.8),Vector3(9.99,1.296,1.453),4,true)
+				_part(Color("89482c"),Vector3(-s*.9,y+2.404,.851),Vector3(6.21,.19,1.32),23)
+				for i in 3:
+					_part(copper,Vector3(s*(1.37+i*.32),y-.52,.951),Vector3(.13,5.88,1.27))
+		5:
+			# Patinated iron folded into a two-storey diamond truss.
+			for s in [-1.,1.]:
+				_part(verdigris,Vector3(4.72*s,7.6,.7),Vector3(.53,15.2,1.096),32,true)
+				for j in [-1.,1.]:
+					var rot:=Basis(Z,s*j*.552)
+					var p:=Vector3(s*2.34,7.6+j*3.8,.845)
+					_part(PAINT[5],p,Vector3(.7,8.89,.612),32,false,rot)
+					_part(verdigris,p+Z*.32,Vector3(.386,8.867,.198),32,false,rot)
+				_part(BRASS,Vector3(s*4.6,7.6,1.21),Vector3(.77,.87,.46))
+			_part(INK,Vector3(0,.36,.692),Vector3(9.96,.71,.963),32,true)
+			_part(BRASS,Vector3(0,.715,1.076),Vector3(9.93,.149,.39))
+			_part(verdigris,Vector3(0,.45,1.186),Vector3(1.19,.87,.153))
+	screens[kind]=[f.mesh(),shapes]
+
+# The centre has the address, retractable window and ladder. On the sides
+# the bridge reaches z=-8.48. Keep both corridors clear to the roof.
+func _wings(d:Dictionary)->Array:
+	var out:=[]
+	var half_width:float=d.size.x*.5
+	var wing:=half_width-7.68
+	var run:float=d.size.y-8.61
+	var bays:=maxi(1,roundi(wing/11.))
+	var sides:=maxi(1,roundi(run/17.))
+	for s in [-1.,1.]:
+		if wing>3.8 and not (d.style==1 and s>0. and d.size.x>=30.):
+			var pitch:=wing/bays
+			for i in bays:
+				var p:=Vector3(s*(7.68+pitch*(i+.5)),0,0)
+				# Leave the landmark's glulam trusses in front of the screen.
+				var depth:=.63 if d.landmark else 1.
+				out.append(Transform3D(Basis.IDENTITY.scaled(Vector3(pitch*.1,1.,depth)),p))
+		for j in sides:
+			var p:=Vector3(half_width*s,0,-8.61-run*(j+.5)/sides)
+			out.append(Transform3D(Basis(Y,s*PI*.5).scaled_local(Vector3(run*.1/sides,1.,.56)),p))
+	return out
+
+# Shallow display cases sit within the existing stone reveal. They never
+# occupy the doorway. Use real shelves around a recessed timber back.
+func _display(kind:int,x:float):
+	var frame:=Color("694332") if kind%2 else INK
+	var accent:Color=AWNING[kind]
+	var base:=Vector3(x,.42,.265)
+	_part(frame,base+Y*.68,Vector3(2.55,1.36,.041),23)
+	for j in [-1.,1.]:
+		_part(BRASS,base+Vector3(1.248*j,.68,.099),Vector3(.031,1.36,.231))
+	for row in 3:
+		var level:=base+Y*(row*.449)
+		_part(frame,level+Z*.097,Vector3(2.54,.042,.247),23)
+		_part(BRASS,level+Z*.224,Vector3(2.54,.013,.014))
+		_lit(level+Vector3(0,.418,.152),Vector3(2.42,.013,.041))
+		for j in 9:
+			if (kind*3+j+row*4)%11==0:continue
+			var size:=.19+.029*((j/2*3+kind+row*2)%5)
+			var p:=level+Vector3((j-4)*.268,.022,.117+.009*sin(j*3.76+row))
+			var tint:Color=[accent,STONE,Color("c29b6d"),Color("324250")][(j/3+row+kind)%4]
+			# Recessed closures and a wrapped front at eye level.
+			if (row+kind)%3==1:
+				f.paint(tint,.41,.04,0.,16)
+				f.rod(p,p+Y*size,.081,-1.,18)
+				f.paint(BRASS,.38,.8,0.,32)
+				f.rod(p+Y*size,p+Y*(size+.018),.085,.084,18)
+				for edge in [.005,size-.007]:
+					f.rod(p+Y*edge,p+Y*(edge+.006),.082,-1.,18,false)
+				Print.wrap(f,8+(kind+j/3+row)%7,p+Y*.023,.083,size-.048,2.31,-1.,12)
+			else:
+				f.paint(tint,.58,.0,0.,16)
+				f.bevel(p+Y*size*.5,Vector3(.182,size,.141),Basis.IDENTITY,.007)
+				f.paint(accent.darkened(.38),.56,.0,0.,13)
+				f.box(p+Y*(size-.016),Vector3(.185,.026,.144))
+				f.box(p+Y*.009,Vector3(.185,.009,.144))
+				Print.face(f,15+(kind+j/3+row)%6,p+Vector3(0,size*.452,.0714),.148,size*.717)
+	_part(frame,base+Vector3(0,1.345,.093),Vector3(2.54,.065,.236),23)
+
+# Portrait of a trade in each second window. The campaign print above
+# sits inside its own stepped light box, independent of the live glass.
+const WINDOW_ART:=[5,8,4,1,10,7]
+func _counter(kind:int,x:float):
+	var frame:=Vector3(x,1.838,.369)
+	_part(INK,frame,Vector3(2.289,1.168,.171))
+	_part(BRASS,frame+Z*.081,Vector3(2.181,1.109,.034))
+	_part(INK,frame+Z*.106,Vector3(2.131,1.065,.024))
+	for s in [-1.,1.]:
+		_part(BRASS,frame+Vector3(s*.794,.637,0),Vector3(.024,.192,.031))
+		_part(INK,Vector3(x+s*1.22,.803,.342),Vector3(.07,.822,.176))
+	_part(Color("6c3826"),Vector3(x,.592,.358),Vector3(2.487,.36,.244),23)
+	_part(INK,Vector3(x,1.053,.299),Vector3(2.449,.529,.041),23)
+	_part(STONE,Vector3(x,.787,.41),Vector3(2.545,.073,.304),27)
+	_lit(Vector3(x,1.235,.42),Vector3(2.27,.033,.137))
+	for j in 6:
+		var p:=Vector3(x+(j-2.5)*.393,.828,.41)
+		match kind:
+			1,4:
+				# Glazed serving plates and scored, golden brown loaves.
+				f.paint(STONE,.38,.03,0.,32)
+				f.rod(p,p+Y*.027,.132,.17,10)
+				f.paint(Color("d39249") if j%3 else Color("995326"),.76,0.,0.,8)
+				f.ball(p+Y*.1,Vector3(.158,.124+.016*sin(3.79*j),.116),14,7)
+				f.paint(Color("f9ca7a"),.79,0.,0.,8)
+				for m in [-1.,0.,1.]:
+					f.rod(p+Vector3(.05*m,.196,-.047),p+Vector3(.05*m+.024,.151,.093),.013,-1.,4,false)
+			0,2:
+				f.paint(Color("f6b75a") if (j+kind)%2 else Color("c5532b"),.59,.01,0.,8)
+				for dx in [-.088,.088]:f.ball(p+Vector3(dx,.091,0.),Vector3(.091,.089,.091),12,7)
+				f.ball(p+Y*.239,Vector3(.097,.102,.097),14,8)
+				f.paint(INK,.64)
+				f.rod(p+Y*.331,p+Y*.368+X*.009,.006,.004,6)
+				f.paint(Color("547336"),.59,0.,0.,13)
+				f.ball(p+Y*.347-X*.037,Vector3(.048,.007,.022),8,4,Basis(Z,-.32))
+				_part(Color("6d462d"),p+Vector3(0,.043,.115),Vector3(.382,.079,.036),23)
+			3:
+				_part(INK,p+Y*.12,Vector3(.31,.216,.139))
+				f.paint(ZINC,.37,.62,0.,32)
+				f.rod(p+Y*.12,p+Y*.12+Z*.155,.096,-1.,10)
+				f.paint(BRASS,.37,.65,0.,32)
+				f.ring(p+Y*.12+Z*.157,Z,.083,.009,10,3)
+				f.paint(INK,.16,.07,0.,6)
+				f.rod(p+Y*.12+Z*.154,p+Y*.12+Z*.161,.074,-1.,24)
+				f.ball(p+Y*.12+Z*.161,Vector3(.064,.064,.014),20,8)
+				f.paint(INK,.46,.23,0.,32)
+				for k in 3:f.ring(p+Y*.12+Z*(.084+.023*k),Z,.096,.006,18,4)
+				f.bevel(p+Vector3(.114,.122,.071),Vector3(.067,.196,.054),Basis.IDENTITY,.014)
+				f.paint(ZINC,.38,.67,0.,32)
+				f.rod(p+Vector3(.094,.222,0),p+Vector3(.094,.247,0),.023,-1.,12)
+				f.bevel(p+Vector3(-.019,.231,0),Vector3(.081,.029,.116),Basis.IDENTITY,.005)
+				Print.face(f,60,p+Vector3(-.117,.189,.071),.06,.039)
+			_:
+				for i in 4:
+					var height:=.19+.13*absf(sin(j*5.7+i))
+					var spine:=p+Vector3((i-1.5)*.073,height*.5,0)
+					Print.volume(f,spine,.067,height,.161,PAINT[(j+i)%6],j+i)
+
 # A double shop bay, hung from the stone transom with diagonal tie rods.
 func _shop(kind:int):
 	if shops.has(kind):return
@@ -75,11 +393,13 @@ func _shop(kind:int):
 	var loft:=kind<2
 	var paint:Color=AWNING[kind]
 	var trim:=BRASS if kind in [0,2,5] else ZINC
-	var front:=1.794 if loft else 1.52
+	var front:=2.573 if loft else 2.291
 	for s in [-1.,1.]:
 		var x:float=s*1.637
 		_part(INK,Vector3(x,.19,.317),Vector3(3.17,.379,.37))
 		_part(trim,Vector3(x,.38,.49),Vector3(3.16,.071,.104))
+		if s==(-1. if kind%2 else 1.):_display(kind,x)
+		else:_counter(kind,x)
 		# Store glass gets a stepped reveal and a transom independent of
 		# the loading state of the rooms behind it.
 		for edge_x in [-1.,1.]:
@@ -88,20 +408,28 @@ func _shop(kind:int):
 		_part(trim,Vector3(x,2.549,.456),Vector3(2.732,.032,.044))
 		for n in range(-2,3):
 			_part(trim,Vector3(x+n*.476,2.879,.398),Vector3(.037,.427,.066))
-		var rot:=Basis(X,.274 if loft else 0.)
-		var mid:=Vector3(x,3.217,(front+.39)*.5)
-		_part(paint,mid,Vector3(3.123,.111,front-.29),24 if loft else 32,false,rot)
+		var rot:=Basis(X,.274 if loft else .18)
+		var mid:=Vector3(x,3.236,(front+.39)*.5)
+		_part(paint,mid,Vector3(3.123,.111,front-.29),CANVAS if loft or kind in [2,4] else 32,false,rot)
 		var edge:=mid+rot.z*(front-.29)*.5
-		_part(paint,edge,Vector3(3.16,.318,.108),24 if loft else 32)
-		_part(trim,edge+Y*.162,Vector3(3.18,.035,.138))
-		_lit(edge-Y*.151,Vector3(3.039,.029,.12))
+		_part(paint,edge,Vector3(3.16,.486,.108),CANVAS)
+		_part(trim,edge+Y*.243,Vector3(3.18,.035,.138))
+		_lit(edge-Y*.237,Vector3(3.039,.035,.12))
 		for j in [-1.,1.]:
 			var offset:=Vector3(j*1.197,0,0)
 			f.paint(INK)
-			f.rod(Vector3(x,3.716,.38)+offset,edge+offset,.026,-1.,6)
-		if loft:
+			var bracket:=Vector3(x,3.716,.38)+offset
+			f.rod(bracket,edge+offset,.026,-1.,8)
+			f.paint(trim,.37,.69,0.,32)
+			f.bevel(bracket,Vector3(.184,.267,.166),Basis.IDENTITY,.02)
+			for u in [-1.,1.]:
+				var lug:Vector3=bracket+Y*.091*u+Z*.079
+				f.rod(lug,lug+Z*.024,.018,-1.,6)
+			f.rod(edge+offset-X*.08,edge+offset+X*.08,.062,-1.,10)
+		if loft or kind in [2,4]:
 			for j in range(-3,4):
-				_part(STONE,mid+rot.y*.057+X*j*.411,Vector3(.046,.012,front-.31),24,false,rot)
+				_part(STONE,mid+rot.y*.057+X*j*.411,Vector3(.146,.012,front-.31),CANVAS,false,rot)
+				_part(STONE,edge+Z*.059+X*j*.411,Vector3(.146,.441,.018),CANVAS)
 		else:
 			for j in 4:
 				_part(trim,mid+X*(j-1.5)*.778-rot.y*.087,Vector3(.064,.14,front-.36))
@@ -113,9 +441,60 @@ func _shop(kind:int):
 		_part(trim,Vector3(x,1.94,.661),Vector3(.079,2.86,.077))
 		_part(INK,Vector3(x,2.081,.74),Vector3(.248,.761,.23))
 		_lit(Vector3(x,2.081,.861),Vector3(.149,.618,.04))
+	# A hanging enamel blade and a backlit fascia serve the side shops.
+	_part(INK,Vector3(0.,4.18,.581),Vector3(6.4,.77,.647),32,true)
+	_part(paint,Vector3(0.,4.18,.912),Vector3(6.27,.666,.047),9)
+	# Rolled cornice with three gooseneck downlights.
+	_part(trim,Vector3(0.,4.584,.71),Vector3(6.53,.102,.868))
+	for x in [-2.33,0.,2.33]:
+		var mount:=Vector3(x,4.63,.706)
+		f.paint(INK,.42,.54,0.,32)
+		f.pipe([mount,mount+Y*.264,mount+Vector3(0,.33,.634),mount+Vector3(0,.202,.834)],.031,6)
+		var lens:=mount+Vector3(0,.172,.838)
+		f.paint(trim,.36,.58,0.,32)
+		f.rod(lens,lens-Y*.18,.074,.237,10,false)
+		f.paint(BULB,.29,.01,1.51,1)
+		f.rod(lens-Y*.18,lens-Y*.196,.214,.181,10)
+	_lit(Vector3(0.,3.82,.931),Vector3(6.25,.041,.069))
+	_part(BRASS,Vector3(2.68,5.83,1.85),Vector3(.157,.146,3.42))
+	for z in [1.85,3.17]:
+		_part(INK,Vector3(2.68,5.457,z),Vector3(.091,.75,.096))
+	if kind in [0,3,4]:
+		var centre:=Vector3(2.68,4.437,2.51)
+		f.paint(BRASS,.36,.58,0.,32)
+		f.rod(centre-X*.143,centre+X*.143,.943,-1.,24)
+		f.paint(paint,.31,.02,0.,9)
+		f.rod(centre-X*.153,centre+X*.153,.833,-1.,24)
+		var lens:=CylinderShape3D.new()
+		lens.radius=.943
+		lens.height=.3
+		shapes.append([lens,Transform3D(Basis(Z,PI*.5),centre)])
+	else:
+		_part(INK,Vector3(2.68,4.437,2.51),Vector3(.27,1.54,2.06),32,true)
+		_part(paint,Vector3(2.68,4.437,2.51),Vector3(.306,1.393,1.906),9)
+	for s in [-1.,1.]:
+		f.paint(BULB,.36,.26,.69,1)
+		var face:=Vector3(2.68+s*.191,4.437,2.51)
+		f.ring(face,X,.413,.047,20,4)
+		if kind in [0,2,4]:
+			for i in 3:
+				var dir:=Vector3(0.,cos((i-1)*.89),sin((i-1)*.89))
+				f.rod(face-Y*.201,face-Y*.201+dir*.436,.024,.067,6)
+		elif kind==1:
+			f.ring(face+Z*.174,X,.077,.022,10,4)
+			f.rod(face-Y*.163,face+Y*.054,.104,.182,12)
+			f.box(face-Y*.194,Vector3(.042,.027,.434))
+			for i in [-1.,1.]:
+				f.rod(face+Vector3(0,.118,.055*i),face+Vector3(0,.223,.078*i),.019,.009,5)
+		elif kind==3:
+			f.ring(face,X,.225,.036,16,4)
+			f.rod(face-X*.023,face+X*.023,.089,-1.,12)
+		else:
+			for i in 3:
+				f.box(face+Vector3(0,-.172+i*.17,0),Vector3(.048,.066,.52-i*.086))
 	var box:=BoxShape3D.new()
-	box.size=Vector3(6.43,.476 if loft else .29,front-.24)
-	shapes.append([box,Transform3D(Basis(X,.23 if loft else 0.),Vector3(0,3.19,(front+.43)*.5))])
+	box.size=Vector3(6.43,.442,front-.24)
+	shapes.append([box,Transform3D(Basis(X,.274 if loft else .18),Vector3(0,3.236,(front+.39)*.5))])
 	shops[kind]=[f.mesh(),shapes]
 
 func _roof(kind:int):
@@ -124,7 +503,7 @@ func _roof(kind:int):
 	shapes=[]
 	var facade:Color=PAINT[kind]
 	var material:=3 if kind<2 else (4 if kind in [2,4] else 32)
-	var count:int=[1,2,4,3,2,2][kind]
+	var count:int=[1,1,4,2,2,2][kind]
 	var rise:=3.62 if kind!=2 else 3.91
 	for j in count:
 		var w:=22.-j*4.1
@@ -146,7 +525,22 @@ func _roof(kind:int):
 			for k in 6:
 				_part(INK,Vector3(side*w*.5,y+.73+k*.374,0),Vector3(.34,.22,d-.88))
 	var h:=count*rise
-	if kind in [0,1,5]:
+	if kind==1:
+		# An asymmetrical battery of flues above the foundry boiler room.
+		for j in 3:
+			var p:=Vector3(-7.3+4.25*j,h,-1.2)
+			var rise_flue:=12.3-2.64*j
+			_part(PAINT[1],p+Y*1.78,Vector3(3.82,3.56,3.82),3,true)
+			f.paint(PAINT[0],.69,.08,0.,3)
+			f.rod(p+Y*3.56,p+Y*rise_flue,1.42,.84,16)
+			f.paint(INK,.39,.34)
+			for dh in [.17,.63,1.87]:
+				f.rod(p+Y*(rise_flue-dh),p+Y*(rise_flue-dh+.18),1.083,-1.,16)
+			var flue:=CylinderShape3D.new()
+			flue.radius=1.14
+			flue.height=rise_flue-3.56
+			shapes.append([flue,Transform3D(Basis.IDENTITY,p+Y*(rise_flue+3.56)*.5)])
+	elif kind==0:
 		# Timber rooftop cisterns and steel saddle frames.
 		for s in [-1.,1.]:
 			var p:=Vector3(s*5.72,h,0)
@@ -166,64 +560,206 @@ func _roof(kind:int):
 			shapes.append([tank,Transform3D(Basis.IDENTITY,p+Y*5.235)])
 	elif kind==2:
 		for j in range(-2,3):
-			var y:=7.48-absf(j)*2.14
+			var y:=9.48-absf(j)*2.74
 			_part(BRASS,Vector3(1.46*j,h+y*.5,0),Vector3(.77,y,1.19),32,true)
 			_lit(Vector3(1.46*j,h+y-.32,0),Vector3(.83,.172,1.25))
+		_part(ZINC,Y*(h+12.17),Vector3(.24,5.43,.24),32,true)
+		_lit(Y*(h+14.87),Vector3(.33,.397,.33))
+	elif kind==3:
+		# Paired asymmetric cooling blades above a dark glazed penthouse.
+		_part(INK,Vector3(1.83,h+2.61,0.),Vector3(12.68,5.22,6.27),6,true)
+		for j in 7:
+			var x:=j*2.31-6.54
+			var v:=6.41+j*.82
+			_part(Color("b1c5c8"),Vector3(x,h+v*.5,0.),Vector3(.45,v,7.77),32,true)
+			_part(PAINT[3],Vector3(x+.09,h+v-.33,0.),Vector3(.74,.79,8.02))
+			_lit(Vector3(x,h+v+.1,0),Vector3(.57,.12,7.82))
+	elif kind==5:
+		# Two tiers of oxidised metal roof, with a lantern at the apex.
+		_part(PAINT[5],Y*(h+2.11),Vector3(11.42,4.22,6.02),32,true)
+		for s in [-1.,1.]:
+			_part(Color("42847a"),Vector3(0,h+5.35,s*2.6),Vector3(14.04,.47,6.49),32,true,Basis(X,s*.581))
+			_part(BRASS,Vector3(0,h+3.63,s*5.25),Vector3(14.21,.44,.4))
+		_part(INK,Y*(h+7.2),Vector3(4.55,2.72,2.47),32,true)
+		for j in 6:_lit(Vector3(-1.85+j*.74,h+7.72,1.25),Vector3(.46,1.31,.062))
+		_part(PAINT[5],Y*(h+8.69),Vector3(5.33,.41,3.09),32,true)
 	else:
 		for j in [-1.,1.]:
 			_part(ZINC,Vector3(j*3.8,h+1.56,0.),Vector3(5.72,3.12,3.2),32,true)
 			for i in 11:_part(INK,Vector3(j*3.8,h+.22+i*.24,1.61),Vector3(5.55,.128,.17))
 	roofs[kind]=[f.mesh(),shapes]
 
+# Centre of the image is the origin of the rig. Fix the front clearance
+# in metres so the light-box is never coplanar with its printed insert.
+func _hoarding()->Mesh:
+	f=F.new()
+	_part(INK,Vector3(0,0,-.294),Vector3(10.46,5.46,.444))
+	for side in [-1.,1.]:
+		_part(ZINC,Vector3(0,side*2.608,-.051),Vector3(10.32,.147,.126))
+		_part(ZINC,Vector3(side*5.099,0,-.051),Vector3(.149,5.12,.126))
+		_part(INK,Vector3(side*4.16,0,-.654),Vector3(.26,5.82,.408))
+		for s in [-1.,1.]:
+			_part(ZINC,Vector3(side*4.16,s*1.917,-1.376),Vector3(.221,.194,2.29))
+			f.paint(INK,.51,.41,0.,32)
+			f.rod(Vector3(side*4.16,s*.67,-.688),Vector3(side*4.16,s*1.92,-2.345),.089,-1.,6)
+	_part(INK,Vector3(0,-2.924,-.924),Vector3(10.65,.162,1.677))
+	for i in range(-2,3):
+		_part(ZINC,Vector3(i*2.,2.81,-.046),Vector3(.16,.166,1.129))
+		_part(INK,Vector3(i*2.,2.805,.506),Vector3(.952,.24,.354))
+		_lit(Vector3(i*2.,2.682,.487),Vector3(.866,.042,.261))
+	return f.mesh()
+
+# Twin condenser fans and a folded cooling coil on steel L-brackets.
+# This small fitting can disappear independently of the display rig.
+func _compressor()->Mesh:
+	f=F.new()
+	var case_p:=Vector3(0,0,.642)
+	f.paint(Color("a6a7a0"),.49,.21,0.,32)
+	f.bevel(case_p,Vector3(2.63,1.23,.837),Basis.IDENTITY,.057)
+	for s in [-1.,1.]:
+		var hub:=Vector3(s*.619,0,1.063)
+		f.paint(INK,.43,.17,0.,32)
+		f.rod(hub,hub+Z*.038,.527,-1.,18)
+		f.box(Vector3(s*1.03,-.675,.641),Vector3(.156,.126,1.31))
+		f.rod(Vector3(s*1.03,-1.345,.05),Vector3(s*1.03,-.686,1.12),.076,-1.,6)
+		f.paint(ZINC,.32,.51,0.,32)
+		for i in 5:
+			var rot:=Basis(Z,1.2566*i)
+			f.box(hub+rot.x*.284+Z*.047,Vector3(.339,.135,.06),rot*Basis(Z,.31))
+		f.rod(hub+Z*.044,hub+Z*.115,.144,-1.,10)
+		f.ring(hub+Z*.091,Z,.505,.024,24,5)
+		for i in 9:
+			var offset:=(i-4)*.107
+			var half:=sqrt(.509*.509-offset*offset)
+			f.box(hub+Z*.129+Y*offset,Vector3(half*2.,.017,.032),Basis(X,.22))
+		f.paint(INK,.42,.28,0.,32)
+		for u in [-1.,1.]:
+			for v in [-1.,1.]:
+				var pt:=hub+Vector3(u*.483,v*.467,.002)
+				f.rod(pt,pt+Z*.011,.028,-1.,6)
+		f.paint(BRASS,.31,.7,0.,32)
+		f.rod(hub+Z*.112,hub+Z*.12,.059,-1.,10)
+	Print.face(f,63,Vector3(0,-.41,1.064),.142,.132)
+	for x in [-1.456,-1.538]:
+		f.paint(BRASS,.41,.53,0.,32)
+		f.rod(Vector3(x,1.48,.467),Vector3(x,0,.467),.027,-1.,6)
+		f.rod(Vector3(x,0,.467),Vector3(-1.27,0,.467),.027,-1.,6)
+	return f.mesh()
+
+func _pitches(d:Dictionary)->Array:
+	var mounts:=[]
+	if d.landmark or d.n<9 or d.z<720.:return mounts
+	var wing:float=d.size.x*.5-7.79
+	var wide:=minf(18.,wing*.901)
+	var seed:=posmod(d.id*17+floori(d.x*.234)+d.deck*13,101)
+	var side:float=-1. if seed%2 or d.style==1 else 1.
+	var depth:=2.96 if d.style==3 else 2.37
+	var foot:=Vector3(side*(7.79+wing*.5),8.38+wide*.25+(seed%3)*3.8,depth)
+	if seed%5!=0 or d.z==882.:
+		mounts.append([Transform3D(Basis.IDENTITY,foot),wide,seed%12])
+		if seed%3==2 and d.n>13:
+			mounts.append([Transform3D(Basis.IDENTITY,foot+Y*(wide*.58+1.46)),wide,(seed+5)%12])
+	if seed%3!=1:
+		# The leading ten metres of each return are reserved for the bridge.
+		# The remaining side faces a through street or the cross-block lane.
+		var end:float=-1. if d.x<0. else 1.
+		var run:=minf(18.,(d.size.y-10.)*.55)
+		var centre:=Vector3(end*(d.size.x*.5+1.975),17.1+(seed%3)*7.6,-10.-run*.536)
+		if centre.y+run*.3<d.n*3.8:
+			mounts.append([Transform3D(Basis(Y,end*PI*.5),centre),run,(seed+7)%12])
+	return mounts
+
 func build(b, loading = null):
+	var rig:=_hoarding()
+	var service_unit:=_compressor()
+	var gardens:=[]
+	for k in 2:gardens.append(preload("res://scripts/relay_promenade.gd").loggia(k))
 	for deck in 7:
-		if loading: await loading.step()
 		var host:Node3D=b.city.districts.hosts[deck]
+		var nearby:Node3D=b.neighbourhoods.street_props.get(deck,host)
 		var walls:={}
+		if loading: await loading.step()
 		var skyline:={}
 		var retail:={}
+		var balconies:=[[],[]]
+		var tables:={}
+		var signs:=[]
+		var compressors:=[]
+		var relief:={}
 		var ladders:=[]
 		var cornices:=[]
-		var corners:=[]
-		var rings:={}
 		for d in b.plots:
 			if loading and d.id % 128 == 0: await loading.step()
 			if d.deck!=deck or d.style<0:continue
 			var t:Transform3D=d.frame
 			var h:float=d.n*3.8
 			var k:int=d.style
-			var shade:Color=PAINT[k].lerp(b.Quarters.TONES[deck],.06)
+			var shade:Color=PAINT[k].lerp(b.Quarters.TONES[deck],.122)
 			shade=shade.lightened((d.id%5)*.024)
 			if not walls.has(d.size):walls[d.size]=[[],[]]
 			walls[d.size][0].append(t.scaled_local(Vector3(1.,h,1.)))
 			walls[d.size][1].append(Color(shade.r,shade.g,shade.b,d.n*8+k))
-			if d.n>=10:
-				# What makes a tower of it: rounded edges the whole way up, a gallery every seven storeys, a rim.
-				for s in [-1.,1.]:
-					for z in [-.30,-d.size.y+.36]:corners.append(t.translated_local(Vector3(s*(d.size.x*.5-.12),0,z)).scaled_local(Vector3(1.,h,1.)))
-				var plan:="%sx%s"%[_tidy(d.size.x),_tidy(d.size.y)]
-				if not rings.has(plan):rings[plan]=[[],[]]
-				for level in range(7+d.id%3,d.n-2,7):rings[plan][0].append(t.translated_local(Y*level*3.8))
-				if not d.landmark:rings[plan][1].append(t.translated_local(Y*h))
+			if d.n>=6 and deck>=2:
+				_screen(k)
+				if not relief.has(k):relief[k]=[]
+				for wing in _wings(d):
+					var face:Transform3D=t*wing
+					for level in range(2,d.n-3,4):
+						relief[k].append(face.translated_local(Y*(level*3.8)))
 			if d.size.x<30.:continue
 			_roof(k)
-			_shop(k)
+			if not d.landmark:
+				for s in [-1.,1.]:
+					var edge:=Transform3D(Basis(Y,s*PI*.5),Vector3(s*d.size.x*.5,0.,-2.786))
+					for row in range(2+posmod(d.id+int(s),4),d.n,5):
+						compressors.append(t*edge.translated_local(Y*(3.8*row-.287)))
 			if not skyline.has(k):
 				skyline[k]=[]
-				retail[k]=[]
 			var z:float=-d.size.y*.638 if not d.landmark else -52.
 			var crown:=Transform3D(Basis.IDENTITY,Vector3(0,h,z))
 			skyline[k].append(t*crown)
 			var side_bays:=[]
+			var dining:=[]
 			if not d.landmark:
 				var n:=maxi(1,roundi((d.size.x*.5-7.63)/6.54))
 				var step:float=(d.size.x*.5-7.63)/n
 				for side in [-1.,1.]:
 					for j in n:
 						var tr:=Transform3D(Basis.IDENTITY.scaled(Vector3(step/6.54,1.,1.)),X*side*(7.63+(j+.5)*step))
-						retail[k].append(t*tr)
-						side_bays.append(tr)
-			modules[d.id]=[crown,side_bays]
+						# Tenancies are independent of the tower's structural style.
+						var bay:=n+j if side>0. else n-1-j
+						var tenant:=posmod(d.id*5+k+5*bay+floori(d.x/34.),6)
+						if j==0 and side<0. and posmod(d.id,3)==0:tenant=2
+						_shop(tenant)
+						if not retail.has(tenant):retail[tenant]=[]
+						retail[tenant].append(t*tr)
+						var picture:=tr.translated_local(Vector3(1.637 if tenant%2 else -1.637,1.838,.492))
+						Campaign.billboard(nearby,t*picture,2.09,1.034,WINDOW_ART[tenant],true)
+						if d.n>=3 and tenant in [1,2,4]:
+							balconies[tenant%2].append(t*tr.translated_local(Y*6.87))
+						if d.n>=5 and posmod(d.id+bay,3)==1:
+							balconies[(tenant+1)%2].append(t*tr.translated_local(Y*14.81))
+						if absf(d.x)<223. and d.z>=720.:
+							var panel:Transform3D=t*tr
+							var unit:=posmod(d.id+bay,STORES[tenant].size())
+							var title:=Kit.label(nearby,STORES[tenant][unit],panel*Vector3(0,4.18,.954),119,BULB,1.14,Vector3.ZERO,Ui.head)
+							title.basis=panel.basis
+							title.visibility_range_end=124.
+						side_bays.append([tr,tenant])
+						if tenant in [1,2] and d.z>=850. and step>4.28:
+							var table:=Transform3D(Basis(Y,.24*side),tr.origin+Z*5.141)
+							_terrace(tenant)
+							if not tables.has(tenant):tables[tenant]=[]
+							tables[tenant].append(t*table)
+							dining.append([table,tenant])
+			var mounts:=_pitches(d)
+			for ad in mounts:
+				var pose:Transform3D=t*ad[0]
+				var width:float=ad[1]
+				var depth_scale:=1. if pose.basis.z.dot(t.basis.z)>.9 else .79
+				signs.append(pose.scaled_local(Vector3(width*.1,width*.1,depth_scale)))
+				Campaign.billboard(host,pose,width,width*.5,ad[2])
+			modules[d.id]=[crown,side_bays,dining,mounts]
 			if not d.landmark:
 				var length:float=d.size.x*.5-7.64
 				for s in [-1.,1.]:
@@ -231,35 +767,117 @@ func build(b, loading = null):
 					for y in [7.6,h-3.8,h]:cornices.append(front.translated_local(Y*y))
 				if k==1:
 					for level in range(2,d.n):ladders.append(t.translated_local(Vector3(d.size.x*.5-4.45,3.8*level,0)))
-		# The lip between storeys, the outside stairs, the crowns and the shop bays are art/town/blocks.py.
-		if not cornices.is_empty():Town.stack(host,"Lip","cope",cornices,240.,112.,true)
-		if not ladders.is_empty():Town.stack(host,"Galleries","gallery",ladders,170.,92.)
-		if not corners.is_empty():Town.stack(host,"Corners","corner",corners,900.,300.,true)
-		for plan in rings:
-			if loading: await loading.step()
-			if not rings[plan][0].is_empty():Town.stack(host,"Collar","collar_"+plan,rings[plan][0],700.,300.,true)
-			if not rings[plan][1].is_empty():Town.stack(host,"Cap","cap_"+plan,rings[plan][1],900.,300.,true)
+		# Stepped cornices throw a real shadow over the arched windows.
+		f=F.new()
+		_part(INK,Vector3(0,-.37,.476),Vector3(1.002,.221,.42))
+		_part(STONE,Vector3(0,-.271,.572),Vector3(1.004,.166,.522),4)
+		_part(STONE,Vector3(0,-.115,.666),Vector3(1.009,.139,.696),4)
+		_part(ZINC,Vector3(0,-.035,.721),Vector3(1.012,.062,.744))
+		for i in 36:
+			_part(STONE,Vector3((i-17.5)/36.,-.49,.56),Vector3(.009,.254,.324),4)
+		if not cornices.is_empty():F.many(nearby,"StoneCoping",f.mesh(),b.cladding[deck],cornices,[],202.,true,0.,112.)
+		if not ladders.is_empty():
+			_escape()
+			F.many(nearby,"IronGalleries",f.mesh(),b.cladding[deck],ladders,[],153.,true,0.,92.)
 		var wall_mat:=Mats.sm("relay_rainscreen")
+		for texture in ["red_brick_03","sandstone_blocks_05"]:
+			wall_mat.set_shader_parameter(texture,load("res://assets/botanical/"+texture+"_diff_1k.jpg"))
 		for dims in walls:
 			if loading: await loading.step()
 			F.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
+		for k in relief:
+			F.many(host,"SolarScreen",screens[k][0],b.cladding[deck],relief[k],[],374.,true,0.,184.)
 		for k in skyline:
-			if loading: await loading.step()
-			Town.stack(host,"Crown%d"%k,"crown%d"%k,skyline[k],640.,242.,true)
-			if not retail[k].is_empty():Town.stack(host,"Shops%d"%k,"shop%d"%k,retail[k],170.,113.,true)
+			F.many(host,"Setback",roofs[k][0],b.cladding[deck],skyline[k],[],633.,true,0.,242.)
+		for k in retail:
+			F.many(nearby,"Storefront",shops[k][0],b.cladding[deck],retail[k],[],152.,true,0.,113.)
+		for k in 2:
+			F.many(nearby,"BalconyGardens",gardens[k],b.neighbourhoods.mat,balconies[k],[],133.,true,0.,99.)
+		var feet:=[]
+		var foot_shades:=[]
+		for k in tables:
+			F.many(nearby,"CafeTables",terraces[k][0],b.cladding[deck],tables[k],[],118.,true,0.,96.)
+			for tr in tables[k]:
+				feet.append(tr.translated_local(Y*.012).scaled_local(Vector3(1.4,1.,1.4)))
+				foot_shades.append(Color(.386,.386,.37,.76))
+				for side in [-1.,1.]:
+					feet.append(tr.translated_local(Vector3(side*1.074,.013,.13*side)).scaled_local(Vector3(1.21,1.,1.21)))
+					foot_shades.append(Color(.307,.292,.167,.45))
+		if not feet.is_empty():
+			var plane:=PlaneMesh.new()
+			plane.size=Vector2(2.,2.)
+			F.many(nearby,"CafeContacts",plane,Mats.sm("relay_street_contact"),feet,foot_shades,85.,false,0.,81.)
+		# Use the campaign atlas' cell size and culling distance for both
+		# meshes so blank housings never outlive their illuminated faces.
+		if not signs.is_empty():F.many(host,"SignRigs",rig,b.cladding[deck],signs,[],292.,true,0.,110.)
+		if not compressors.is_empty():F.many(nearby,"HeatPumps",service_unit,b.cladding[deck],compressors,[],104.,true,0.,87.)
 	f=null
 
-func _tidy(v:float)->String:return str(int(v)) if is_equal_approx(v,roundf(v)) else "%.1f"%v
+func _escape():
+	f=F.new()
+	_part(INK,Vector3(0,.092,1.32),Vector3(4.8,.184,1.75))
+	for j in 23:
+		_part(INK,Vector3((j-11)*.21,.685,2.12),Vector3(.042,1.18,.044))
+	for h in [.38,1.23]:
+		_part(INK,Vector3(0,h,2.12),Vector3(4.86,.082,.092))
+		for x in [-2.34,2.34]:
+			_part(INK,Vector3(x,h,1.3),Vector3(.082,.082,1.72))
+	for x in [-2.,2.]:
+		_part(INK,Vector3(x,-.547,1.194),Vector3(.11,1.69,.142),32,false,Basis(X,.799))
+	for z in [.781,1.618]:
+		_part(INK,Vector3(0,1.96,z),Vector3(.079,4.929,.093),32,false,Basis(Z,-.701))
+	for j in 17:
+		_part(ZINC,Vector3((j-8)*.187,.225+j*.224,1.199),Vector3(.229,.052,.862))
 
 func attach(node:StaticBody3D,d:Dictionary,i:int):
+	# Fit the deep shelves and piers only for the streamed floors.
+	if d.deck>=2 and d.style>=0 and i>=2 and screens.has(d.style):
+		var row:=posmod(i-2,4)
+		if i-row+4<=d.n:
+			for wing in _wings(d):
+				for item in screens[d.style][1]:
+					var shape:BoxShape3D=item[0]
+					var placement:Transform3D=wing*item[1]
+					placement.origin.y-=row*3.8
+					var y:=placement.origin.y
+					var half_h:=shape.size.y*.5
+					var low:=maxf(0.,y-half_h)
+					var high:=minf(3.8,y+half_h)
+					if high-low<.01:continue
+					var size:=shape.size*placement.basis.get_scale()
+					size.y=high-low
+					placement.origin.y=(low+high)*.5
+					Kit.box_part(node,placement.origin,size,placement.basis.orthonormalized())
 	if not modules.has(d.id):return
 	var data:Array=modules[d.id]
+	for ad in data[3]:
+		var pose:Transform3D=ad[0]
+		var width:float=ad[1]
+		var y:=pose.origin.y-i*3.8
+		var low:=maxf(0.,y-width*.3)
+		var high:=minf(3.8,y+width*.286)
+		if high-low>.005:
+			var at:=pose.origin-Y*pose.origin.y+Y*((high+low)*.5)-pose.basis.z*.283
+			Kit.box_part(node,at,Vector3(width*1.05,high-low,.548),pose.basis)
 	if i==0:
-		for tr in data[1]:
-			for item in shops[d.style][1]:
+		for bay in data[1]:
+			var tr:Transform3D=bay[0]
+			for item in shops[bay[1]][1]:
+				if item[0] is CylinderShape3D:
+					var oid:=node.create_shape_owner(node)
+					var placement:Transform3D=tr*item[1]
+					placement.basis=placement.basis.orthonormalized()
+					node.shape_owner_set_transform(oid,placement)
+					node.shape_owner_add_shape(oid,item[0])
+					continue
 				var box:BoxShape3D=item[0]
 				var t:Transform3D=tr*item[1]
 				Kit.box_part(node,t.origin,box.size*tr.basis.get_scale(),t.basis.orthonormalized())
+		for table in data[2]:
+			for item in terraces[table[1]][1]:
+				var oid:=node.create_shape_owner(node)
+				node.shape_owner_set_transform(oid,table[0]*item[1])
+				node.shape_owner_add_shape(oid,item[0])
 	if not d.landmark:
 		if i>=2 and d.style==1:
 			var foot:=Vector3(d.size.x*.5-4.45,0,0)

@@ -1,93 +1,280 @@
-// The long walls of the city blocks, either side of the modelled bays (art/town/blocks.py): a shell of hull plate
-// with ports in it, one make for each kind of block. The ports are holes: what shows in them is the building behind,
-// and the throat of the shell is worked out along the line of sight, so the wall has its real thickness.
 shader_type spatial;
 render_mode cull_disabled;
 #include "res://shaders/common.gdshaderinc"
-#include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-#include "res://shaders/relief.gdshaderinc"
+uniform sampler2D red_brick_03_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D red_brick_03_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D sandstone_blocks_05_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D sandstone_blocks_05_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D red_brick_03 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D sandstone_blocks_05 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 varying flat vec3 pigment;
 varying flat int style;
 varying flat int part;
 varying flat float floors;
+varying flat float exposure_age;
 varying vec3 local;
 varying vec3 side;
+
 void vertex(){
 	pigment=pow(INSTANCE_CUSTOM.rgb,vec3(2.2));
 	style=int(mod(INSTANCE_CUSTOM.a,8.)+.01);
 	floors=floor(INSTANCE_CUSTOM.a/8.);
+	exposure_age=hash12(vec2(float(INSTANCE_ID),INSTANCE_CUSTOM.a*.391));
 	local=VERTEX*vec3(1.,3.8*floors,1.);
 	side=NORMAL;
 	part=int(CUSTOM0.w*32.+.5);
-}
-float round_(vec2 q, vec2 h, float r){ vec2 d=abs(q)-h+r; return length(max(d,vec2(0.)))+min(max(d.x,d.y),0.)-r; }
-// Metres outside the nearest port, negative inside it. q.x from the middle of the bay, q.y up from the floor.
-float port_(vec2 q, float bay, bool ground){
-	if(ground) return round_(q-vec2(0.,1.66),vec2(bay-.32,1.20),.30);
-	if(style==0) return round_(q-vec2(0.,1.77),vec2(bay-.34,1.25),.42);
-	if(style==1) return length(q-vec2(0.,1.86))-min(.86,bay-.42);
-	if(style==2) return round_(vec2(abs(q.x)-bay*.48,q.y-1.72),vec2(bay*.48-.22,1.42),.24);
-	if(style==3) return round_(q-vec2(0.,1.69),vec2(bay-.12,1.53),.20);
-	if(style==4) return round_(vec2(abs(q.x)-bay*.45,q.y-1.78),vec2(.44,1.32),.439);
-	return round_(q-vec2(0.,1.66),vec2(bay-.32,1.04),.62);
 }
 void fragment(){
 	vec3 n=normalize(side);
 	vec2 p=abs(n.y)>.6?local.xz:vec2(abs(n.x)>.6?local.z:local.x,local.y);
 	float level=floor(local.y/3.8);
 	float y=mod(local.y,3.8);
+	bool loft=style==0 || style==1;
+	bool deco=style==2;
+	bool tower=style==3;
+	bool iron=style==5;
 	bool ground=level<1.;
-	float px=max(length(fwidth(p)),.0006);
+	bool top=level>=floors-1.;
+	bool podium=level<2. && !loft;
+	bool stone=podium || style==4 || deco;
+	bool brick=loft && !ground;
 	float far_=smoothstep(27.,165.,length(VERTEX));
-	float fine=1.-smoothstep(.006,.030,px);
-	vec3 along; vec3 up;
-	vec2 chart=vec2(part==1?UV.x:p.x,local.y);
-	relief_frame(VERTEX,NORMAL,dFdx(chart),dFdy(chart),along,up);
-	vec3 bezel=style==0 || style==5?vec3(.020,.024,.030):vec3(.60,.61,.58);
-	vec3 accent=style==0?vec3(.25,.070,.030):(style==1?vec3(.62,.115,.024):(style==2?vec3(.26,.145,.060):(style==5?vec3(.38,.125,.050):vec3(.16,.18,.20))));
-	vec3 lamp=style==0?vec3(1.,.33,.06):(style==1 || style==3?vec3(.08,.66,1.):(style==5?vec3(.10,1.,.48):vec3(1.,.70,.40)));
-	vec3 base=pigment;
-	float rough=.31; float metal=0.; float ao=1.; vec3 led=vec3(0.); vec2 slope=vec2(0.);
-	// plates: seams every storey-width with a hairline between them, never quite the same tone twice
-	vec2 q=p/vec2(3.8,3.8); vec2 e=(.5-abs(fract(q)-.5))*3.8; vec2 e2=(.5-abs(fract(p/1.9)-.5))*1.9;
-	float seam=(1.-smoothstep(.004,.005+px,min(e.x,e.y)))*.010/(.010+px*.5); float hair=(1.-smoothstep(.0015,.002+px,min(e2.x,e2.y)))*fine;
-	base*=(.94+.12*hash12(floor(p/1.9)+float(style)*7.))*(1.-.80*seam)*(1.-.45*hair);
-	if(part==1){
-		vec2 at=vec2(UV.x,y); float d=port_(at,UV2.x,ground);
-		bool band=y>3.42;
-		if(!band && d<0.){
-			vec2 see=vec2(dot(-VIEW,along),dot(-VIEW,up))/max(abs(dot(VIEW,NORMAL)),.10);
-			float deep=.30; vec2 q2=at+see*deep; float d2=port_(q2,UV2.x,ground);
-			if(d2<0.) discard;
-			// the wall of the throat: where the line of sight meets it
-			float a=0.; float b=1.; for(int i=0;i<5;i++){ float m=(a+b)*.5; if(port_(at+see*deep*m,UV2.x,ground)<0.) a=m; else b=m; }
-			base=vec3(.012,.013,.015); rough=.55; ao=1.-.55*a; led+=lamp*(1.-smoothstep(.006,.010+px*.6,abs(a*deep-.040)))*.9*min(1.,.010/px+.12);
-		}else if(!band){
-			float ring_=1.-smoothstep(.108-px,.108+px,d); float lip=(1.-smoothstep(.002,.004+px,abs(d-.110)))*fine;
-			base=mix(base,bezel,ring_); base*=1.-.75*lip; rough=mix(rough,.24,ring_);
-			vec2 g=vec2(port_(at+vec2(.01,0.),UV2.x,ground)-d,port_(at+vec2(0.,.01),UV2.x,ground)-d)*100.;
-			slope+=g*ring_*(smoothstep(.03,.0,d)*-.9+smoothstep(.075,.108,d)*.9)*(1.-smoothstep(.01,.05,px));
-			ao*=mix(1.,.82,(1.-smoothstep(.10,.34,d))*(1.-ring_));
-			slope.y+=(smoothstep(3.30,3.42,y)-smoothstep(.14,.02,y))*.9*(1.-smoothstep(.02,.10,px));
-		}else{
-			// the recess between storeys, with its main and its line of light
-			float t=(y-3.60)/.075; float pipe=1.-smoothstep(.92,1.+px*12.,abs(t)); base=mix(vec3(.013,.015,.018),accent,pipe); slope.y+=pipe*clamp(t,-1.,1.)*.95; ao=mix(.55,.9,pipe); rough=mix(.7,.34,pipe); metal=pipe*.4;
-			float clamp_=(1.-smoothstep(.028,.030+px,abs(fract(p.x/1.7)-.5)*1.7))*step(abs(y-3.60),.14); base=mix(base,vec3(.30,.31,.32),clamp_); metal=mix(metal,.8,clamp_);
-			led+=lamp*(1.-smoothstep(.008,.010+px*.8,abs(y-3.765)))*1.6*min(1.,.02/px);
+	vec2 dx=dFdx(p),dy=dFdy(p);
+	vec2 pixel=max(vec2(.0001),abs(dx)+abs(dy));
+	float footprint=max(pixel.x,pixel.y);
+	float fine=1.-smoothstep(.025,.147,footprint);
+	float x=abs(UV.x);
+	float bay=UV2.x;
+	float edge=bay-x;
+	float jamb=loft?.32:(deco?.36:(tower?.102:.27));
+	float sill=ground?.32:(loft?.83:(tower?.21:.69));
+	float head=ground?2.85:(iron?3.26:(deco?3.18:3.03));
+	// Narrow vertical lights on the stone towers, squat punched openings
+	// on the warehouses and uninterrupted ribbon windows on the exchanges.
+	// Five to seven floors share a service band, offset for each building.
+	float shaft=mod(level+floor(exposure_age*4.),6.);
+	bool service=!top && level>2. && shaft<1. && floors>9.;
+	if(!ground){
+		if(style==0){
+			jamb=bay*.324;
+			sill=1.01;
+			head=2.88;
+		}else if(style==1){
+			jamb=bay*.269;
+			sill=mod(level,2.)<1.?1.12:.73;
+			head=2.73;
+		}else if(deco){
+			jamb=bay*.46;
+			sill=.424;
+			head=3.336;
+		}else if(style==4){
+			jamb=bay*.388;
+			sill=.87;
+			head=mod(level,2.)<1.?3.24:2.69;
+		}else if(iron){
+			jamb=bay*.21;
+			sill=.68;
 		}
-	}else if(part==2){ base=mix(pigment,bezel,style==1 || style==4?.0:.35)*(.96+.06*hash12(vec2(level,3.)))*(1.-.8*seam); if(y>3.42){ base*=.35; } }
-	else{ base=bezel; rough=.24; if(style!=3) led+=lamp*(1.-smoothstep(.010,.012+px,abs(UV.x)))*.9*step(.5,abs(n.z)+abs(n.x))*min(1.,.024/px); }
-	if(length(slope)>0.) NORMAL=relief_tilt(NORMAL,along,up,slope);
-	if(!FRONT_FACING) base*=.25;
-	rough=filtered_roughness(rough,NORMAL);
-	vec3 ray=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
-	float f=mix(.04,1.,pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),5.));
-	// The street's own light on it, as art/town/lumen.cpp gives the modelled bays beside it.
-	float lift=dot(NORMAL,up)*.5+.5;
-	vec3 street=mix(vec3(.30,.225,.195),vec3(.10,.105,.13),lift);
-	vec3 glow=base*street*ao+skylight(ray,1.2+rough*4.2)*.9*mix(vec3(f*(1.-rough*.7)),base,metal)*(.35+.65*ao);
-	ALBEDO=base*.6;
-	METALLIC=metal; ROUGHNESS=rough; SPECULAR=.45; AO=ao; AO_LIGHT_AFFECT=.35;
-	EMISSION=glow+led*(1.+.5*far_);
+		if(service){
+			head=2.62;
+			sill=1.38;
+			jamb=min(jamb,.18);
+		}
+	}
+	if(top && !tower)head-=.25;
+	float arch=0.;
+	if((ground || top || iron && mod(level,4.)==3. || style==0 && mod(level,4.)==1.) && !tower && !service){
+		float u=clamp(x/max(.1,bay-jamb),0.,1.);
+		arch=(1.-sqrt(max(.0,1.-u*u)))*.68;
+		head+=.24-arch;
+	}
+	// Apertures reveal the actual curtain wall, including the live rooms.
+	// The shader only supplies stone, metal and window muntins.
+	bool opening=part==1 && edge>jamb && y>sill && y<head;
+	float bars=abs(y-(sill*.28+head*.72));
+	if(loft || iron)bars=min(bars,abs(y-(sill*.68+head*.32)));
+	float upright=loft?min(x,abs(x-(bay-jamb)*.52)):x;
+	if(service){
+		// Sun-control blades. Fade the highlights before they alias.
+		bars=abs(mod(y-sill,.248)-.124)*.73;
+	}
+	float line_width=mix(.016,.035,fine);
+	if(opening && bars>line_width && upright>line_width)discard;
+	// One broad band of discoloration runs down multiple storeys. Dirt
+	// collects below projecting stone, especially under the ends of sills.
+	float runoff=vnoise2(p*vec2(.72,.061)+exposure_age*31.);
+	float deposit=smoothstep(.34,.81,runoff)*(.19+.23*exposure_age);
+	// Adjacent buildings use the same library of brick and precast.
+	// Give a group of bays one batch of stone rather than tinting
+	// individual storeys, which would break up the vertical piers.
+	float facade_bay=floor((p.x+exposure_age*13.)/6.54);
+	float batch=hash12(vec2(facade_bay,exposure_age*57.));
+	float height=clamp(local.y/max(1.,3.8*floors),0.,1.);
+	float age=(.97-deposit)*mix(.792,1.049,smoothstep(.0,.59,height));
+	vec3 base=pigment*age;
+	vec2 scanned=vec2(.5);
+	float pores=0.;
+	float depth_scale=0.;
+	float metal=.003;
+	float rough=.72;
+	float bump=0.;
+	vec3 pearl=vec3(.437,.392,.321);
+	vec3 bronze=vec3(.317,.178,.067);
+	vec3 steel=iron?vec3(.069,.113,.112):vec3(.035,.043,.052);
+	if(brick){
+		vec2 tile=vec2(1.56,-1.266667);
+		// Offset the bond at each slab, maintaining a consistent brick size.
+		vec2 uv=p/tile+vec2(fract(level*.381+exposure_age),0.);
+		vec3 bond=textureGrad(red_brick_03,uv,dx/tile,dy/tile).rgb;
+		base=(.21+bond*vec3(3.31,6.08,7.72))*pigment*age;
+		base=mix(base,vec3(dot(base,vec3(.34,.53,.13))),.18+.24*deposit);
+		if(far_<1.){
+			scanned=textureGrad(red_brick_03_n,uv,dx/tile,dy/tile).rg;
+			pores=textureGrad(red_brick_03_r,uv,dx/tile,dy/tile).r-.532;
+			depth_scale=.93;
+			bump+=dot(bond,vec3(.005));
+		}
+		rough=.828;
+	}else if(stone || ground){
+		vec2 tile=vec2(2.94,-1.9);
+		vec2 uv=p/tile+vec2(fract(level*.503+exposure_age),0.);
+		vec3 shell=textureGrad(sandstone_blocks_05,uv,dx/tile,dy/tile).rgb;
+		vec3 limestone=podium || ground?pearl:pigment;
+		base=limestone*(.189+shell*1.75)*age;
+		if(far_<1.){
+			scanned=textureGrad(sandstone_blocks_05_n,uv,dx/tile,dy/tile).rg;
+			pores=textureGrad(sandstone_blocks_05_r,uv,dx/tile,dy/tile).r-.833;
+			depth_scale=.77;
+			bump+=dot(shell,vec3(.004));
+		}
+		if(deco && part==2){
+			float groove=smoothstep(.24,.48,abs(fract(p.x/.105)-.5))*fine;
+			base*=1.-.29*groove;
+			bump-=.004*groove;
+		}
+	}else if(iron || tower){
+		base=pigment*(.56+.44*age);
+		// Powder coating over the aluminium reads as dielectric paint.
+		rough=.416+deposit*.32;
+		metal=.092;
+	}
+	vec3 led=vec3(0.);
+	if(part==1){
+		float lintel=y-head;
+		float reveal=min(edge-jamb,min(y-sill,head-y));
+		float corner=abs(edge-jamb);
+		if(opening){
+			float rebate=1.-smoothstep(.004,.012+footprint,abs(min(bars,upright)-.025));
+			base=mix(steel,pearl,.18*rebate*fine);
+			metal=.19;
+			rough=.409+.123*deposit;
+			pores=0.;
+			depth_scale=0.;
+			bump=.004*rebate*fine;
+		}else if(edge>jamb-.17 && ((lintel>0. && lintel<.16) || (sill-y>0. && sill-y<.14))){
+			base=(iron || tower)?bronze:pearl;
+			base*=.76+.21*age;
+			float lip=1.-smoothstep(.0,.028+footprint,abs(abs(reveal)-.104));
+			base*=1.-.36*lip*fine;
+			bump+=.008*lip*fine;
+			metal=(iron || tower)?.714:.003;
+			rough=(iron || tower)?.376:.688;
+			depth_scale*=.28;
+		}else if((deco || iron) && edge>jamb-.025 && !ground){
+			// Cast chevrons beneath the tall windows.
+			float flute=abs(fract((y+x*.62)*5.)-.5);
+			base=mix(steel,bronze,mix(.16,1.-smoothstep(.061,.14,flute),fine));
+			metal=.5;
+			rough=.351;
+			depth_scale=0.;
+		}else if(abs(reveal)<.046)base=steel;
+		if(!opening){
+			float shadow=(1.-smoothstep(.14,.43,sill-y))*step(.14,sill-y)*smoothstep(jamb-.28,jamb+.04,edge);
+			float stain=(1.-smoothstep(.025,.19,corner))*step(y,sill-.14);
+			base*=1.-shadow*.41-stain*(.11+deposit*.72);
+			base*=.61+.39*smoothstep(.025,.39,edge);
+		}
+	}
+	if(part==3){
+		base=deco || iron?bronze:(loft?steel:pearl);
+		metal=deco || iron?.774:(loft?.37:.03);
+		rough=(deco || iron?.362:(loft?.47:.639))+deposit*.16;
+		depth_scale=0.;
+		pores=0.;
+	}
+	if(service && !opening && part==1){
+		float strip=abs(mod(y,.19)-.095);
+		float slat=mix(.46,smoothstep(.022,.077,strip),fine);
+		base=mix(steel,bronze,.1+.24*slat)*(.57+.57*slat);
+		metal=.53;
+		rough=.39;
+		depth_scale=0.;
+	}
+	if(y>3.48 || level==1. && y<.22 || top && y>3.12){
+		base=(loft || stone?pearl:steel)*(.46+.34*age);
+		if(y>3.69)base*=.32;
+	}
+	if((top || ground) && part==3 && y>2.62 && y<3.14)led=vec3(.52,.264,.089);
+	if(!opening && part!=3 && !service){
+		float weathered=clamp(.54*batch+.46*exposure_age,0.,1.);
+		base*=mix(vec3(.852,.896,.936),vec3(1.148,1.083,1.025),weathered);
+		// Slab ends catch dirt below a projecting ledge. The vertical
+		// tie strips use a dark expansion joint at each storey.
+		if(part==2){
+			float gasket=abs(y-3.452);
+			float joint=(1.-smoothstep(.008,.024+pixel.y,gasket))*.039/(.039+pixel.y);
+			float skirt=1.-smoothstep(.0,.236+.24*runoff,gasket);
+			base*=1.-.54*joint-.19*skirt;
+			rough+=.08*skirt;
+			bump-=.007*joint;
+		}
+	}
+	// Mineral repairs at grade and run-off from the two ends of a sill.
+	// Use the existing vertical wall chart, not screen position. A patched
+	// face interrupts the masonry relief instead of staining its high spots.
+	float pocket=0.;
+	if(!opening && !service && part!=3 && metal<.1 && fine>.0){
+		float drip=vnoise2(p*vec2(11.6,.96)+exposure_age*13.);
+		float grain=vnoise2(p*52.7)-.5;
+		float fall=sill-y-.14;
+		float drip_line=abs(edge-jamb+.032+.067*(drip-.5));
+		float capillary=(1.-smoothstep(.017,.139+footprint,drip_line))
+			*smoothstep(.0,.045,fall)*(1.-smoothstep(.09,.31+drip*.49,fall))*fine;
+		float salt=smoothstep(.46,.72,drip+grain*.33);
+		base*=1.-capillary*vec3(.41,.36,.32);
+		rough-=.146*capillary;
+		pocket+=.33*capillary;
+		if(ground && y<.61){
+			float line=.184+.079*runoff+.034*drip+.023*grain;
+			float margin=abs(y-line);
+			float repair=(1.-smoothstep(.022,.059+pixel.y,margin))*fine*smoothstep(.32,.56,drip+runoff*.28);
+			float splash=(1.-smoothstep(.08,.29+drip*.28,y))*fine;
+			base*=1.-splash*(.14+.22*salt);
+			base=mix(base,vec3(.22,.203,.174)*(.87+.43*grain+.21*salt),repair*.83);
+			depth_scale*=1.-repair*.73;
+			bump+=.0025*repair;
+			rough=mix(rough,.874,repair);
+			pocket+=.48*(1.-smoothstep(.003,.018+pixel.y,margin))*fine+.39*splash;
+		}
+		// Mask narrow recesses in the normal scan while retaining the
+		// front-lit albedo. Fade before the crack falls below a pixel.
+		pocket+=smoothstep(.066,.238,length(scanned-.5))*.38*fine;
+	}
+	AO=clamp(1.-pocket,.26,1.);
+	AO_LIGHT_AFFECT=.57;
+	if(ground)base*=mix(vec3(.51,.49,.46),vec3(1.),smoothstep(.01,.54+deposit,y));
+	base*=.76+.24*smoothstep(.0,.55,3.8-y);
+	NORMAL=bump_dd(VERTEX,NORMAL,bump,1.-far_);
+	NORMAL=relief_normal(VERTEX,NORMAL,vec2(p.x,-p.y),scanned,depth_scale*(1.-far_));
+	// Distant walls past the last shadow split were almost as bright as
+	// a sunlit shopfront. Soften the unshadowed shell without veiling the sky.
+	float distant=smoothstep(64.,346.,length(VERTEX));
+	ALBEDO=base*(1.-.55*distant);
+	EMISSION=base*(.057-.019*distant)+led*(1.-.43*distant)+vec3(.044,.059,.079)*distant;
+	SPECULAR=mix(.296,.422,metal);
+	METALLIC=metal;
+	float grain=pores*(1.-far_)*.74;
+	float floor_roughness=depth_scale>.01?.563:.303;
+	ROUGHNESS=filtered_roughness(clamp(rough+grain,floor_roughness,.946),NORMAL);
 }

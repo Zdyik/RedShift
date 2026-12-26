@@ -4,6 +4,8 @@ extends RefCounted
 const C=preload("res://scripts/cargo_list.gd")
 const F=preload("res://scripts/relay_forge.gd")
 const Arsenal=preload("res://scripts/arsenal_data.gd")
+const Field=preload("res://scripts/cargo_field_models.gd")
+const Print=preload("res://scripts/prop_print.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -17,18 +19,18 @@ const W:=Color("a56239")
 const G:=Color("6d9b64")
 const L:=Color("395779")
 var shapes:={}
+var f:F
 
 ## Weapons carry their own finish. Everything else shares one.
 static func finish(id:int,common:Material,studio:=false)->Material:
 	return Arsenal.material(id,studio) if C.ARMS.has(id) else common
-var f:F
 
 func get_mesh(id:int)->Mesh:
 	if C.ARMS.has(id):return Arsenal.mesh(id)
 	if not shapes.has(id):
 		f=F.new()
 		if id>=C.ARRAY:
-			preload("res://scripts/cargo_field_models.gd").new().build(f,id)
+			Field.new().build(f,id)
 		elif C.is_arm(id):
 			preload("res://scripts/arsenal_models.gd").new().build(f,id)
 		else:_model(id)
@@ -36,8 +38,9 @@ func get_mesh(id:int)->Mesh:
 		f=null
 	return shapes[id]
 
-func box(c:Color,x:float,y:float,z:float,w:float,h:float,d:float,glow:=0.,rot:=Basis.IDENTITY):
-	f.paint(c,.36,.41,glow)
+func box(c:Color,x:float,y:float,z:float,w:float,h:float,d:float,glow:=0.,rot:=Basis.IDENTITY,kind:=0):
+	if kind:Field.surface(f,c,kind)
+	else:f.paint(c,.36,.41,glow)
 	if glow==0. and minf(w,minf(h,d))>.012:
 		f.bevel(Vector3(x,y,z),Vector3(w,h,d),rot,.006)
 	else:f.box(Vector3(x,y,z),Vector3(w,h,d),rot)
@@ -50,12 +53,18 @@ func rim(c:Color,pt:Vector3,axis:Vector3,r:float,gauge:float,lit:=0.):
 	f.paint(c,.24,.51,lit)
 	f.ring(pt,axis,r,gauge,24,6)
 
-func lines(x:float,y:float,z:float,width:float,c:=P):
+func lines(x:float,y:float,z:float,width:float,c:=P,kind:=0):
 	for j in 9:
-		box(c,x+width*(j-4)*.11,y,z,width*(.027 if j%3 else .078),width*.24,.0013)
+		box(c,x+width*(j-4)*.11,y,z,width*(.027 if j%3 else .078),width*.24,.0013,0.,Basis.IDENTITY,kind)
 
 func band(c:Color,y:float,h:float,r:float,r2:=-1.,lit:=0.):
 	cyl(c,Y*y,Y*h,r,r2,lit)
+
+func glazed(c:Color,y:float,h:float,r:float,r2:=-1.):
+	Field.surface(f,c,Field.GLAZE)
+	f.rod(Y*y,Y*(y+h),r,r2,40)
+
+
 
 func optic(pt:Vector3,r:float,deep:float):
 	cyl(D,pt,Z*deep,r)
@@ -156,59 +165,128 @@ func _model(id:int):
 	match id:
 		C.SCAN,C.LAMP,C.DRIVE,C.CAMERA:_instrument(id)
 		C.TEA:
-			band(M,0,.014,.056)
-			band(Color("284646"),.013,.145,.055,.072)
-			for j in 2:band(W,.042+j*.084,.002,.059+.01*j)
-			band(Color("17222a"),.045,.079,.059,.068)
-			for j in 3:box(W,.008*j-.008,.102,.066,.005,.026,.002,0.,Basis(Z,-.3))
-			band(D,.154,.014,.073)
-			band(W,.16,.012,.068)
-			rim(P,Y*.171,Y,.068,.006)
-			rim(M,Vector3(.065,.085,0),Z,.049,.01)
-		C.BOTTLE,C.TONIC,C.SEED,C.REEF,C.TIN,C.CELL:
-			var col:Color={C.BOTTLE:W,C.TONIC:T,C.SEED:G,C.REEF:L,C.TIN:A,C.CELL:B}[id]
-			var h:=.325 if id==C.BOTTLE else (.245 if id==C.TONIC else .224)
-			var r:=.076 if id==C.TIN else .061
-			band(D,0,.022,r)
-			band(col,.019,h-.076,r,r,.02)
-			band(col,h-.057,.031,r,.034)
-			band(M,h-.026,.026,.035)
-			band(D,.036,.064,r+.002)
-			band(P,.102,.02,r+.002)
-			lines(0,.052,r+.003,.046)
-			for j in 22:
-				var a:=j*TAU/22.
-				box(B,sin(a)*.035,h-.013,cos(a)*.035,.003,.018,.0015,0.,Basis(Y,a))
-			for y in [.019,.026,h-.057]:rim(B,Y*y,Y,r,.0015)
+			# A continuous wheel-thrown profile. Adjacent glaze bands meet
+			# on the same rings instead of overlapping two tapered cups.
+			Field.surface(f,Color("9b7252"),Field.PAPER)
+			f.rod(Vector3.ZERO,Y*.009,.054,.056,40)
+			Field.surface(f,Color("35635d"),Field.GLAZE)
+			f.turned(Vector3.ZERO,[Vector2(.056,.009),Vector2(.058,.014),Vector2(.059,.042)],40)
+			f.turned(Vector3.ZERO,[Vector2(.069,.126),Vector2(.072,.154)],40)
+			Field.surface(f,Color("203b38"),Field.GLAZE)
+			f.turned(Vector3.ZERO,[Vector2(.059,.042),Vector2(.069,.126)],40)
+			f.paint(Color("be8f55"),.41,.56)
+			for j in 2:
+				var r:=.059+.01*j
+				var y:=.042+.084*j
+				f.turned(Vector3.ZERO,[Vector2(r+.00042,y-.001),Vector2(r+.00067,y+.001)],40)
+			Print.wrap(f,34,Y*.042,.05946,.084,2.23,.06946)
+			Field.surface(f,Color("325650"),Field.GLAZE)
+			for y in [.037,.134]:
+				f.ball(Vector3(.064,y,0),Vector3(.017,.015,.018),18,8)
+			# Open inner rim and a shallow concave meniscus.
+			Field.surface(f,D,Field.GLAZE)
+			f.turned(Vector3.ZERO,[Vector2(.072,.154),Vector2(.073,.165),Vector2(.072,.17)],48)
+			Field.surface(f,P,Field.GLAZE)
+			f.turned(Vector3.ZERO,[Vector2(.062,.155),Vector2(.062,.171)],48,Basis.IDENTITY,true)
+			f.ring(Y*.171,Y,.068,.006,48,7)
+			Field.surface(f,Color("733516"),Field.TEA)
+			f.rod(Y*.157,Y*.161,.059,.059,48)
+			f.turned(Vector3.ZERO,[Vector2(.0589,.161),Vector2(.061,.1616),Vector2(.0622,.1632)],48,Basis.IDENTITY,true)
+			Field.surface(f,Color("325650"),Field.GLAZE)
+			f.ring(Vector3(.065,.085,0),Z,.049,.01,28,8,PI-1.84,PI+1.73)
+		C.BOTTLE,C.TONIC:
+			preload("res://scripts/prop_cellar.gd").bottle(f,Vector3.ZERO,0 if id==C.BOTTLE else 1,.061,.325 if id==C.BOTTLE else .245)
+		C.TIN:
+			var can:=Field.new()
+			can.f=f
+			can.tin(6)
+		C.SEED,C.REEF,C.CELL:
+			var h:=.224
+			var coat:=Color("356774") if id==C.REEF else (Color("496641") if id==C.SEED else B)
+			Field.surface(f,D,Field.RUBBER)
+			f.rod(Vector3.ZERO,Y*.017,.058,.062,36)
+			band(M,.016,.014,.063)
+			f.paint(coat,.22,.0,0.,27 if id==C.CELL else 25)
+			f.turned(Vector3.ZERO,[Vector2(.061,.03),Vector2(.061,.157),Vector2(.058,.169),Vector2(.045,.181)],40)
+			var label:=36 if id==C.CELL else (37 if id==C.SEED else 38)
+			Print.wrap(f,label,Y*.045,.0617,.087,1.61)
+			band(M,.176,.009,.051)
+			band(D,.185,.009,.047)
+			band(A if id==C.CELL else W,.194,.027,.05)
+			band(M,.221,.003,.049,.042)
+			for j in 32:
+				var a:=j*TAU/32.
+				box(B,sin(a)*.05,.207,cos(a)*.05,.003,.018,.0015,0.,Basis(Y,a))
+			for y in [.033,.14,.157]:rim(M,Y*y,Y,.061,.00145)
+			for j in 5:
+				var a:=1.26+j*.94
+				var turn:=Basis(Y,a)
+				f.paint(D,.36,.45)
+				f.bevel(turn*Z*.061+Y*.092,Vector3(.022,.123,.006),turn,.002)
+				for k in 6:
+					f.paint((T if id!=C.SEED else G) if k<4 else B,.29,.14,.74 if k<4 else 0.)
+					f.box(turn*Z*.064+Y*(.056+.012*k),Vector3(.015,.007,.001),turn)
 			if id==C.CELL:
-				for j in 8:
-					var a:=j*PI/4.
-					box(T,sin(a)*.061,.145,cos(a)*.061,.013,.04,.005,1.4,Basis(Y,a))
-				band(A,.17,.027,.066)
-				band(D,.188,.004,.0665)
-				for s in [-1.,1.]:cyl(M,Vector3(s*.018,h,0),Y*.015,.009)
-			if id in [C.SEED,C.REEF]:
-				band(D,h-.054,.021,.063)
-				for j in 6:
-					var a:=j*TAU/6.
-					var q:=Vector3(sin(a),0,cos(a))*.062+Y*.126
-					cyl(G if id==C.SEED else T,q,Y*(.023+.014*cos(j)),.012,.005,.57,6)
+				for s in [-1.,1.]:
+					cyl(D,Vector3(s*.018,h,0),Y*.004,.012)
+					cyl(M,Vector3(s*.018,h,0),Y*.015,.009)
+			else:
+				band(D,h,.002,.033)
+				rim(M,Y*.226,Y,.029,.0016)
+				for j in 9:
+					var pt:=Basis(Y,j*2.4)*Z*(.006+.009*(j%2))+Y*.226
+					f.paint(G if id==C.SEED else T,.24,.07)
+					f.ball(pt,Vector3(.004,.003,.008),9,4,Basis(Y,j*2.4))
 		C.MEAL,C.PLATE:
-			f.paint(P,.28,.16)
-			var h:=.113 if id==C.MEAL else .037
-			f.turned(Vector3.ZERO,[Vector2(.062,0),Vector2(.071,.012),Vector2(.159,h),Vector2(.148,h),Vector2(.059,.013),Vector2(.001,.013)],24)
-			rim(W,Y*h,Y,.155,.004)
-			if id==C.MEAL:
-				band(A,.084,.014,.141)
-				for i in 8:
-					rim(G if i%3==0 else Color("ffd086"),Vector3(.047*cos(i),.1,.053*sin(i)),Y,.043,.01)
-				for x in [.018,.042]:cyl(W,Vector3(x,.099,0),Vector3(.11,.213,.059),.006)
+			var soup:=id==C.MEAL
+			var h:=.113 if soup else .037
+			Field.surface(f,Color("224857") if soup else P,Field.GLAZE)
+			f.turned(Vector3.ZERO,[Vector2(0.,.006),Vector2(.051,.005),Vector2(.054,0),
+				Vector2(.062,0),Vector2(.065,.01),Vector2(.083,h*.28+.007),
+				Vector2(.137,h*.71+.003),Vector2(.156,h-.007),Vector2(.159,h)],48)
+			Field.surface(f,Color("eadfbf"),Field.GLAZE)
+			f.turned(Vector3.ZERO,[Vector2(0.,.014),Vector2(.06,.014),Vector2(.081,h*.28+.014),
+				Vector2(.131,h*.71+.011),Vector2(.15,h),Vector2(.155,h+.001)],48,Basis.IDENTITY,true)
+			rim(Color("c99555"),Y*h,Y,.156,.0035)
+			for j in 2:rim(Color("35636d"),Y*(h-.002-j*.001),Y,.149-.004*j,.001)
+			if soup:
+				f.paint(Color("863912"),.146,.0,0.,27)
+				f.rod(Y*.09,Y*.095,.127,.137,48)
+				# Bundles of buckwheat, an egg and scallion rings break the surface.
+				for j in 19:
+					var rot:=Basis(Y,TAU*j/19.)
+					var anchor:=rot*Z*(.036+.038*(j%3)*.5)+Y*(.095+.002*sin(j))
+					f.paint(Color("ecb65f").lightened(.102*(j%3)),.32)
+					f.ring(anchor,rot*Vector3(.07,1.,.18),.037+.003*(j%4),.0034,18,5,-1.,3.84)
+				for j in 13:
+					var anchor:=Basis(Y,j*2.4)*Z*(.027+.019*(j%5))+Y*.102
+					f.paint(Color("467334"),.33)
+					f.ring(anchor,Vector3(.2,1.,.28*sin(j)),.008,.0024,9,4)
+				var egg:=Vector3(-.072,.102,.027)
+				f.paint(P,.49)
+				f.ball(egg,Vector3(.039,.012,.048),20,9)
+				f.paint(Color("ed861e"),.26)
+				f.ball(egg+Y*.009,Vector3(.024,.009,.026),18,7)
+				for x in [.018,.042]:
+					var start:=Vector3(x,.083,0)
+					var v:=Vector3(.096,.23,.059)
+					cyl(W,start,v,.0038,.0065)
+					for j in 3:cyl(D,start+v*(.86+j*.039),v*.014,.0066)
+			else:
+				for j in 2:rim(Color("25526c"),Y*.015,Y,.066+j*.005,.00115)
 		C.FRUIT,C.QUARTZ,C.POT,C.JAR:
 			if id==C.FRUIT:
-				f.paint(A,.38,.12,.22)
-				f.ball(Y*.078,Vector3(.082,.078,.074),17,9)
-				cyl(W,Y*.14,Y*.054,.008)
-				cyl(G,Y*.169,Vector3(.062,.014,0),.026,.002,0.,6)
+				# The bottom flare and the recessed calyx break the perfect sphere.
+				f.paint(Color("ba431a"),.44,0.,0.,26)
+				f.turned(Vector3.ZERO,[Vector2(0,.007),Vector2(.025,0),Vector2(.046,.006),
+					Vector2(.066,.021),Vector2(.078,.043),Vector2(.078,.069),Vector2(.069,.093),
+					Vector2(.051,.114),Vector2(.042,.142),Vector2(.031,.156),Vector2(.015,.159),Vector2(0,.151)],36)
+				f.paint(Color("60321f"),.71)
+				f.rod(Y*.15,Y*.19-X*.012,.005,.0035,10)
+				f.paint(Color("477033"),.51)
+				f.ball(Vector3(.024,.177,0),Vector3(.037,.003,.014),16,6,Basis(Z,.16))
+				f.paint(Color("adc559"),.56)
+				f.rod(Y*.175-X*.006,Y*.184+X*.054,.0011,.0004,6,false)
 			elif id==C.QUARTZ:
 				for j in 7:
 					var q:=Vector3(cos(j*4.),0,sin(j*4.))*.056
@@ -216,15 +294,34 @@ func _model(id:int):
 					cyl(L.lightened(.07*j),q+Y*.012,t,.034,.031,.25,6)
 					cyl(T,q+Y*.012+t,Y*.047,.031,.001,.34,6)
 			elif id==C.POT:
-				band(P,0,.142,.095,.127)
-				band(W,.103,.021,.129)
-				band(D,.141,.01,.116)
-				preload("res://scripts/relay_botany.gd").tuft(f,Y*.15,.28,1,26)
+				Field.surface(f,Color("d4c3a4"),Field.GLAZE)
+				f.turned(Vector3.ZERO,[Vector2(0,.004),Vector2(.091,0),Vector2(.095,.009),Vector2(.117,.102),
+					Vector2(.125,.107),Vector2(.129,.135),Vector2(.127,.142),Vector2(.118,.143),Vector2(.114,.134)],36)
+				rim(W,Y*.107,Y,.124,.0031)
+				Field.surface(f,Color("332117"),Field.PAPER)
+				f.rod(Y*.124,Y*.136,.113,.117,32)
+				for j in 21:
+					var q:=Basis(Y,j*2.4)*Z*(.021+.013*(j%7))+Y*.136
+					f.paint(Color("50402e").lightened(.031*(j%4)),.8)
+					f.ball(q,Vector3(.008,.004,.007),7,4)
+				preload("res://scripts/relay_botany.gd").tuft(f,Y*.136,.28,1,26)
 			else:
-				f.paint(Color("29888c"),.22,.23)
-				f.turned(Vector3.ZERO,[Vector2(.091,0),Vector2(.124,.05),Vector2(.123,.12),Vector2(.062,.236),Vector2(.076,.276)],24)
-				for j in 5:rim(P,Y*(.133+j*.014),Y,.116-j*.007,.0035)
-				rim(W,Y*.275,Y,.075,.006)
+				Field.surface(f,Color("297774"),Field.GLAZE)
+				f.turned(Vector3.ZERO,[Vector2(0,.008),Vector2(.081,0),Vector2(.091,.003),Vector2(.093,.015),
+					Vector2(.112,.037),Vector2(.123,.066),Vector2(.125,.104),Vector2(.119,.137),
+					Vector2(.098,.181),Vector2(.071,.207),Vector2(.062,.232),Vector2(.066,.253),
+					Vector2(.076,.272),Vector2(.074,.279),Vector2(.063,.278),Vector2(.055,.255),Vector2(.051,.232)],40)
+				Field.surface(f,Color("143130"),Field.GLAZE)
+				f.turned(Vector3.ZERO,[Vector2(0,.024),Vector2(.077,.03),Vector2(.111,.078),
+					Vector2(.107,.123),Vector2(.089,.173),Vector2(.054,.21),Vector2(.051,.232)],40,Basis.IDENTITY,true)
+				rim(W,Y*.276,Y,.074,.0041)
+				for j in 4:
+					Field.surface(f,Color("d5deb3"),Field.GLAZE)
+					f.ring(Y*(.138+j*.011),Y,.1185-j*.0052,.0026,40,5)
+				for j in 16:
+					var turn:=Basis(Y,TAU*j/16.)
+					f.paint(Color("bca25c"),.32,.44)
+					f.panel(turn.z*.126+Y*.092,Vector2(.019,.019),turn*Basis(Z,PI*.25))
 		C.COIL,C.LENS,C.GYRO:
 			if id==C.GYRO:
 				band(D,0,.035,.114)
@@ -244,34 +341,72 @@ func _model(id:int):
 			var w:=.128 if id in [C.BOOK,C.MAP,C.GEL] else .209
 			var h:=.287 if id in [C.BOOK,C.MAP] else .162
 			var d:=.069 if id!=C.LOG else .14
+			var bound:=id in [C.BOOK,C.MAP]
+			if bound:
+				Field.binding(f,id-C.BOOK,colour,w,h,d)
+				return
 			box(colour,0,h*.5,0,w,h,d)
 			box(D,0,h*.585,d*.5,w*.88,h*.64,.004)
+			var code:int={C.GEL:35,C.LOG:40,C.TAPE:41,C.TABLET:42,C.CIRCUIT:39}[id]
+			var face:=d*.5+.0024
 			if id in [C.CIRCUIT,C.TABLET]:
-				for j in 9:box(T if id==C.TABLET else M,.016*j-.067,h*.55,d*.5+.004,.009,.051+.027*sin(j),.004,.9)
-				box(P,0,h*.27,d*.5+.004,.135,.005,.004,.74)
-			elif id in [C.BOOK,C.MAP]:
-				for k in 5:rim(M if k%2 else W,Y*h*.61+Z*.039,Z,.017+k*.007,.0013)
-				box(P,0,h*.99,0,w*.86,.01,d*.87)
-				box(W,0,h*.345,.039,w*.67,.002,.002)
+				Print.face(f,code,Vector3(-.026,.095,face),.115,.095)
+				for j in 7:
+					box(T if j<5 else B,.055,.061+.011*j,face,.039,.005,.002,.74 if j<5 else 0.)
+				for i in 5:box(B,.063,.159,(i-2)*.009,.053,.008,.004)
+				for i in 3:
+					cyl(M,Vector3(.045+.016*i,.023,.034),Z*.003,.006)
+				box(Color("15222b"),-.037,.024,.035,.105,.019,.003)
+				for j in 20:box(B,-.081+j*.0045,.024,.037,.0018,.014,.001)
+			elif id==C.GEL:
+				Print.face(f,code,Vector3(0,.094,face),.098,.096)
+				for i in 15:box(P,(i-7)*.007,.019,.035,.004,.017,.001)
 			else:
-				for x in [-.22,.22]:
-					cyl(M,Vector3(w*x,h*.6,d*.5),Z*.009,h*.19)
-					cyl(D,Vector3(w*x,h*.6,d*.5+.01),Z*.004,h*.11)
-			lines(0,h*.123,d*.5+.002,w*.61)
+				for s in [-1.,1.]:
+					var spindle:=Vector3(w*.22*s,h*.6,d*.5)
+					cyl(M,spindle,Z*.009,h*.19)
+					cyl(D,spindle+Z*.009,Z*.004,h*.11)
+					for j in 6:
+						var rot:=Basis(Z,j*TAU/6.)
+						f.paint(B,.37,.71)
+						f.box(spindle+rot.y*.012+Z*.013,Vector3(.005,.01,.002),rot)
+				Print.face(f,code,Vector3(0,.023,d*.5+.0013),.112,.039)
+			for side in [-1.,1.]:
+				for y in [.015,h-.015]:
+					var pin:=Vector3((w*.5-.012)*side,y,d*.5)
+					cyl(M,pin,Z*.0014,.0033,-1.,0.,10)
+					f.paint(D,.53)
+					f.panel(pin+Z*.00145,Vector2(.005,.001),Basis(Z,.8*side))
 		C.BOX:
-			box(B,0,.195,0,.52,.39,.39)
+			box(B,0,.195,0,.52,.39,.39,0.,Basis.IDENTITY,Field.ENAMEL)
 			for s in [-1.,1.]:
-				box(A,.205*s,.205,0,.051,.41,.422)
-				for y in [.041,.365]:box(D,0,y,0,.573,.074,.438)
+				box(A,.205*s,.205,0,.051,.41,.422,0.,Basis.IDENTITY,Field.ENAMEL)
 				box(M,.205*s,.239,.217,.071,.1,.031)
-			box(P,-.031,.208,.196,.212,.146,.005)
-			lines(-.031,.208,.2,.171,D)
+			for y in [.041,.365]:box(D,0,y,0,.573,.074,.438,0.,Basis.IDENTITY,Field.RUBBER)
+			box(P,-.031,.208,.196,.212,.146,.005,0.,Basis.IDENTITY,Field.PAPER)
+			Print.face(f,43,Vector3(-.031,.208,.199),.201,.139)
+			for side in [-1.,1.]:
+				box(D,.205*side,.238,.234,.052,.079,.006)
+				box(M,.205*side,.251,.238,.039,.047,.006)
+				box(B,.205*side,.237,.242,.028,.009,.006)
+				var grip:=Vector3(.28*side,.228,0)
+				for a in [-1.,1.]:
+					box(B,.267*side,.228,.083*a,.052,.041,.027)
+					cyl(M,grip+Z*.083*a,X*.012*side,.011)
+				Field.surface(f,D,Field.RUBBER)
+				f.rod(grip-Z*.082,grip+Z*.082,.014,-1.,16)
 		C.TOOL:
 			cyl(B,Y*.046-X*.184,X*.23,.046,.042)
 			for j in 5:rim(A,Vector3(-.166+.038*j,.046,0),X,.042,.005)
 			cyl(M,Y*.046+X*.042,X*.152,.019)
 			cyl(D,Y*.046+X*.194,X*.051,.026,.021,0.,6)
+			for i in 9:
+				var turn:=Basis(X,TAU*i/9.)
+				Field.surface(f,D,Field.RUBBER)
+				f.bevel(Vector3(-.071,.046,0)+turn.z*.043,Vector3(.194,.011,.006),turn,.001)
+			for j in 4:rim(B,Vector3(.052+j*.009,.046,0),X,.022,.0036)
+			cyl(M,Y*.046+X*.244,X*.009,.018,.013,0.,6)
+			cyl(B,Y*.046+X*.253,X*.016,.009,-1.,0.,6)
 		C.PILLOW:
-			f.paint(Color("7a98ac"),.84,.03)
-			f.ball(Y*.097,Vector3(.35,.097,.261),20,10)
-			box(P,0,.091,0,.57,.014,.361)
+			preload("res://scripts/relay_furniture.gd").pad(f,Y*.097,Vector3(.7,.194,.522),Basis.IDENTITY,Color("7a98ac"),.112,Field.CLOTH)
+			box(P,.141,.103,.263,.062,.024,.006,0.,Basis.IDENTITY,Field.CLOTH)

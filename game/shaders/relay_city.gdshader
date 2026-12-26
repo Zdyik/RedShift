@@ -1,6 +1,7 @@
 // Street facades, baked in ring space: offices, homes and shopfronts. Frames and floor bands are in front,
 // then glass, then a traced room. Storeys follow the flat deck segments, so they line up with the geometry.
 shader_type spatial;
+#include "res://shaders/relay_precast.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/relay_room.gdshaderinc"
@@ -31,6 +32,7 @@ void fragment(){
 	ray=normalize(vec3(ray.xy,max(ray.z,1e-3)));
 	vec3 env=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
 	vec3 sheen=skylight(env,2.4)*(.13+.36*arch_fresnel(dot(VIEW,NORMAL)));
+	float solid;
 	if(shop){
 		float unit=floor((local+50.47)/12.618);
 		float wide=10.42;
@@ -46,18 +48,25 @@ void fragment(){
 		float sd=length(max(q,0.))+min(max(q.x,q.y),0.)-1.55;
 		float wm=max(w.x,w.y);
 		float open=1.-smoothstep(-wm*.6,wm*.6,sd);
-		float far=smoothstep(.2,1.,wm);
+		float far=smoothstep(.095,.55,wm);
 		vec3 brand=mix(display_tint,vec3(dot(display_tint,vec3(.33))),.08);
 		float asleep=step(10.,height)*step(hash11(seed+19.),.3);
 		vec3 room=vec3(.1);
-		if(axial) room=pod_view(at,vec3(wide,tall,8.),ray,seed,brand,1)*1.25;
+		if(axial && far<1. && open>.0) room=pod_view(at,vec3(wide,tall,8.),ray,seed,brand,1)*1.25;
 		room=mix(room,mix(vec3(.30,.27,.24),brand,.35)*(.35+.35*hash11(seed+14.))*(.6+.8*smoothstep(0.,tall,at.y)),far)*mix(1.,.05,asleep);
-		float rim=exp(-abs(sd-.02)*26.)+exp(-abs(sd)*2.6)*.07;
-		ALBEDO=mix(vec3(.105,.115,.135),vec3(.008),open);
+		// Frame the showroom with an anodised reveal and two slim joints.
+		float lip=exp(-abs(sd-.02)/(.038+.36*wm))*.038/(.038+.36*wm);
+		float rim=lip+exp(-abs(sd)*2.6)*.07;
+		float rib=1.-smoothstep(.012,.026+w.x*.57,abs(abs(at.x-wide*.5)-wide/6.));
+		rib*=min(1.,.045/w.x)*(1.-far);
+		float recess=mix(.56,1.,smoothstep(.0,.24,-sd));
+		room*=mix(recess,1.,far);
+		solid=1.-open*(1.-rib);
+		ALBEDO=mix(vec3(.105,.115,.135),vec3(.008),open*(1.-rib));
 		METALLIC=mix(.4,0.,open);
-		ROUGHNESS=mix(.35,.02,open);          // see relay_windows.gdshader
+		ROUGHNESS=mix(.35,.132+.15*far,open*(1.-rib));
 		SPECULAR=.4;
-		EMISSION=((room*.79+sheen)*open+brand*rim*(1.-.9*asleep)*.75*(1.-.5*far))*front;
+		EMISSION=((room*.79+sheen)*open*(1.-.88*rib)+brand*rim*(1.-.9*asleep)*.75*(1.-.5*far))*front;
 		float thick=air_thick(distance(p,eye));
 		EMISSION=mix(EMISSION,air_tint(height,local+k*99.75),thick);
 		ALBEDO*=1.-thick;
@@ -97,10 +106,12 @@ void fragment(){
 		vec3 even=mix(lamp*use*rows*(.07+.13*hash11(seed+3.)),vec3(1.,.82,.6)*far_lights(g,w/size,13.)*.3,crowded);
 		vec3 paint=housing?mix(vec3(.32,.275,.213),vec3(.61,.56,.46),block):vec3(.075,.085,.1)*(.7+.7*block);
 		float ledge=1.-.5*smoothstep(.2,.0,at.y)*(1.-far);
+		solid=1.-pane;
 		ALBEDO=mix(paint*ledge,vec3(.014,.018,.022),pane);
 		METALLIC=mix(housing?.05:.35,0.,pane);
-		ROUGHNESS=mix(.52,.02,pane);
+		ROUGHNESS=mix(.52,.2,pane);
 		SPECULAR=mix(.5,.3,pane);
 		EMISSION=mix((seen+sheen)*open,even,far)*front;
 	}
+	precast(vec2(axial?local:p.z,height),solid,VERTEX,ALBEDO,NORMAL,ROUGHNESS);
 }

@@ -5,7 +5,9 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-#include "res://shaders/relief.gdshaderinc"
+uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
 uniform vec2 belt = vec2(.3,.7);         // glass, as a share of the width. Equal values for none
 uniform vec2 rails = vec2(-1.);          // energy lines, same units
 uniform float drive = .6;
@@ -93,6 +95,16 @@ void fragment(){
 	float small=max(line((fract(x*5.+.5)-.5)*plate/5.,.06),line((fract(v*rows*5.+.5)-.5)/rows/5.*UV2.x,.05))*(1.-smoothstep(.05,.3,px.x));
 	float tone=hash12(vec2(floor(x),row));
 	vec3 skin=mix(hull,vec3(.30,.46,.78),rim)*(.84+.26*mix(tone,.5,smoothstep(8.,30.,px.x)));
+	// Clamp rails and grouped inspection covers use the same staggered
+	// coordinates as the armour. Fade the hardware before the large joint.
+	vec2 edge=(.5-abs(fract(vec2(x,v*rows))-.5))*vec2(plate,UV2.x/rows);
+	float detail=1.-smoothstep(.21,1.14,max(px.x,px.y));
+	float rail_edge=thin(edge.y-.68,.102,px.y)*detail;
+	vec2 hatch=abs(edge-vec2(2.25,2.18))-vec2(1.22,.61);
+	float cover=max(max(hatch.x,hatch.y),dot(hatch,vec2(.7071))+.18);
+	float lid=(1.-smoothstep(-.06,.1+px.x,cover))*step(.63,tone)*detail;
+	float lock=thin(cover,.09,max(px.x,px.y))*step(.63,tone)*detail;
+	skin*=1.+.23*rail_edge-.238*lid-.46*lock;
 	float trim=belt.y>belt.x?max(line((v-belt.x)*UV2.x,.9),line((v-belt.y)*UV2.x,.9)):0.;
 	// Ports in the plating: small, lit, sparse. They give it its size.
 	vec2 h=vec2(UV.x/27.,v*UV2.x/9.);
@@ -103,6 +115,7 @@ void fragment(){
 	ALBEDO=mix(mix(skin*(1.-.55*max(seam,small*.7)),vec3(.46,.42,.36),trim),mix(vec3(.006,.010,.018),vec3(.05,.06,.075),brace),glass*(1.-trim));
 	METALLIC=mix(.25,.7,max(trim,glass*.4*brace));
 	ROUGHNESS=mix(.5+.1*seam,.3,glass*(1.-brace));
+	ROUGHNESS+=(.122*lock+.055*lid-.105*rail_edge)*(1.-glass);
 	CLEARCOAT=.2*(1.-glass);
 	CLEARCOAT_ROUGHNESS=.42;
 	SPECULAR=.32;
@@ -129,33 +142,13 @@ void fragment(){
 		ALBEDO*=1.-thick;
 	}
 
-	// The scales are armour: raked strakes, ribs and long hatches at the size of the plate, and sheets of a
-	// dozen metres inside them once you are close enough to tell.
-	Relief r=relief_flat();
-	if(relief_detail>.5 && glass<.5){
-		vec3 along_;
-		vec3 up_;
-		vec2 chart=vec2(UV.x,v*UV2.x);
-		vec2 cx=dFdx(chart);
-		vec2 cy=dFdy(chart);
-		relief_frame(VERTEX,NORMAL,cx,cy,along_,up_);
-		float foot=max(length(cx),length(cy));
-		vec2 run=vec2(dot(VIEW,along_),dot(VIEW,up_))/max(dot(VIEW,NORMAL),.18);
-		Module m;
-		m.size=vec2(plate,UV2.x/rows);
-		m.q=vec2(fract(x),1.-fract(v*rows))*m.size;
-		m.id=tone;
-		float wide=min(m.size.x,m.size.y);
-		float far_=1.-smoothstep(.05,.10,foot/wide);
-		if(far_>0.) relief_add(r,relief_show(m,tone<.5?ARMOUR:relief_dress(vec2(2.),fract(tone*7.7),.42),cx,cy,run,foot,.5),far_*.8*(1.-glass));
-		Module s=relief_sheets(m,9.);
-		wide=min(s.size.x,s.size.y);
-		float near_=1.-smoothstep(.05,.10,foot/wide);
-		if(near_>0.) relief_add(r,relief_show(s,s.id<.22?ARMOUR:relief_dress(vec2(2.),fract(s.id*7.7),.66),cx,cy,run,foot,.5),near_*.7*(1.-glass));
-		NORMAL=relief_tilt(NORMAL,along_,up_,r.slope);
-	}
-	ALBEDO*=mix(1.,r.ao,.7);
-	AO=r.ao;
-	AO_LIGHT_AFFECT=.5;
-	ROUGHNESS=relief_rough(filtered_roughness(clamp(ROUGHNESS+r.rough,.05,1.),NORMAL),r);
+	vec2 scan_uv=vec2(UV.x,v*UV2.x)*.041;
+	float response=clamp(1.-glass,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
+	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
+	float depth=(.047*rail_edge-.086*lock-.041*lid-.057*small)*(1.-glass);
+	NORMAL=bump_dd(VERTEX,NORMAL,depth,1.);
+	ALBEDO*=1.+response*clamp(variation*4.7,-.57,.56);
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.37);
+	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
+	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.58*micro_r,NORMAL);
 }

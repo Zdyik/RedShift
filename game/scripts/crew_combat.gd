@@ -185,6 +185,7 @@ func _cancel():
 	climb=Vector2.ZERO
 	punch=Vector2.ZERO
 	punch_v=Vector2.ZERO
+	trauma=0.
 	streak=0.
 	ramp=0.
 	beam_on=false
@@ -204,6 +205,7 @@ func _cancel():
 		p.optic=0.
 		p.recoil_view=Vector2.ZERO
 		p.shake=Vector3.ZERO
+		p.fov_kick=0.
 		p.shove=Vector3.ZERO
 		p.step_back=0.
 		p.armed=false

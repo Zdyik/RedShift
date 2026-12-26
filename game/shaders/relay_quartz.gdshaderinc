@@ -28,19 +28,25 @@ Mineral stone_face(vec2 p,vec2 slab,vec3 body,float strength){
 	float fold=q.y*.41+cloud*.67+(bend-.5)*.47+.021*fine;
 	float v=abs(fract(fold+.076)-.5);
 	float pressure=smoothstep(.24,.67,fbm2(q*.95+7.,2));
-	float vein=(1.-smoothstep(.003,.017+pitch*.54,v))*near_*pressure;
-	float seam=(1.-smoothstep(.001,.004+pitch*.36,abs(v-.043+.043*fine)))*near_*pressure;
+	// Cap line energy where a sloping cut crosses a grazing pixel. The
+	// hairline dissolves before the host band, without hot white contours.
+	float aa=max(pitch*.37,min(.088,fwidth(fold)*.57));
+	float vein=(1.-smoothstep(.003,.017+aa,v))*near_*pressure*.024/(.024+aa);
+	float seam=(1.-smoothstep(.001,.004+aa,abs(v-.043+.043*fine)))*near_*pressure*.009/(.009+aa);
 	float wide=(1.-smoothstep(.016,.169,v))*pressure;
-	float pepper=(vnoise2(p*143.)-.5)*near_;
+	float pepper=(vnoise2(p*143.)-.5)*(1.-smoothstep(.002,.012,pitch));
 	float grey=dot(body,vec3(.2126,.7152,.0722));
 	vec3 inclusion=(grey>.18)?vec3(.062,.078,.082):vec3(.21,.232,.238);
-	vec3 rock=mix(body*body_var,inclusion,clamp(strength*(wide*.248+vein*.48+seam*.59)*(.48+.8*bend),0.,.72));
+	vec3 rock=mix(body*body_var,inclusion,clamp(strength*(wide*.195+vein*.39+seam*.41)*(.48+.8*bend),0.,.59));
 	rock+=body*pepper*.097;
 	rock=mix(rock,vec3(.018,.026,.032),joint*.84);
 	Mineral m;
 	m.base=rock;
-	m.relief=.00018*pepper-.0028*joint-.00023*vein;
-	m.polish=clamp(.211+.084*bend+.044*pepper+.22*joint,.14,.56);
-	m.metal=.066;
+	// Honing leaves a satin surface. Calcite and worn high spots catch a
+	// tighter highlight, and recessed joints keep their rough surface.
+	float crystal=clamp(.52*wide+vein+.6*seam,0.,1.);
+	m.relief=.00031*pepper-.0028*joint-.00029*vein+.00067*cloud;
+	m.polish=clamp(.49+.12*(seed-.5)+.29*(bend-.5)+.106*pepper-.13*crystal+.34*joint,.29,.91);
+	m.metal=0.;
 	return m;
 }

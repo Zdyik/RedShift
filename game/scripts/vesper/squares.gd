@@ -1,0 +1,195 @@
+extends RefCounted
+const Plan = preload("res://scripts/vesper/plan.gd")
+const BASE := Plan.CENTRE
+const ALLOY := Color("919dad")
+const INK := Color("293648")
+const UP := Vector3.UP
+const X := Vector3.RIGHT
+const Z := Vector3.BACK
+const BRASS := Color("c59357")
+var sphere := SphereMesh.new()
+var globe := ShaderMaterial.new()
+var concourse := preload("res://scripts/vesper/concourse.gd").new()
+
+func _init() -> void:
+	sphere.radius = 7.
+	sphere.height = 14.
+	globe.shader = preload("res://shaders/vesper/orb.gdshader")
+
+func build(b, cell: Vector2i, district: int, lod: int) -> void:
+	concourse.build(b,cell,district,lod)
+	var tint: Color = Plan.INK[district]
+	var main: bool = cell == Plan.STOPS[district]+Vector2i(0,-1)
+	if not main:
+		_local_court(b,cell,tint,lod)
+		return
+	b.box(BASE+UP*1.2, Vector3(22.,2.4,22.),INK)
+	b.box(BASE+UP*2.16, Vector3(22.2,.13,22.2),tint,b.glow)
+	if lod == 0: b.solid(BASE+UP*1.2,Vector3(22.,2.4,22.))
+	if lod == 0:
+		for i in 4:
+			var turn := Basis(UP,i*PI*.5)
+			for j in 17:
+				var p := BASE+turn*Vector3((j-8)*1.25,1.14,11.)
+				b.box(p,Vector3(1.12,1.55,.24),BRASS if district == 5 else ALLOY,null,i*PI*.5)
+				b.box(p+turn.z*.14,Vector3(.68,.082,.08),tint,b.glow,i*PI*.5)
+	match district:
+		0: _orrery(b,tint,lod)
+		1: _furnace(b,tint,lod)
+		2: _spire(b,tint,lod)
+		3: _pulse(b,tint,lod)
+		4: _grove(b,tint,lod)
+		5: _gate(b,tint,lod)
+
+func _local_court(b, cell: Vector2i, tint: Color, lod: int) -> void:
+	# Neighbourhood courts leave both cross-alley axes open. The six
+	# monumental sculptures only appear at express stops.
+	if lod == 2: return
+	var code := hash(Vector2i(cell.y,cell.x))
+	var span := 12. if code%2 else 16.
+	var height := 7.+(code>>6)%15
+	for i in 4:
+		var axis := Basis(UP,PI*.5*i)
+		var corner := BASE+axis*Vector3(span,0.,span)
+		var rise := height+((code>>(i*3))%5)*1.8
+		b.box(corner+UP*rise*.5,Vector3(3.,rise,3.),INK)
+		b.box(corner+UP*.76,Vector3(4.,1.52,4.),ALLOY)
+		if lod == 0:
+			b.solid(corner+UP*.76,Vector3(4.,1.52,4.))
+			b.solid(corner+UP*rise*.5,Vector3(3.,rise,3.))
+			for j in 4:
+				var p := corner+X.rotated(UP,PI*.5*j)*1.52
+				b.box(p+UP*rise*.5,Vector3(.18,rise,.18),tint,b.glow)
+			for j in 3:
+				b.box(corner+UP*(rise-j*1.2),Vector3(3.2,.16,3.2),tint,b.glow)
+		match code%3:
+			0:
+				b.box(corner+UP*5.,Vector3(14.,.55,14.),ALLOY)
+				b.box(corner+UP*4.72,Vector3(13.8,.08,13.8),tint,b.glow)
+				for j in 4:
+					var p := X.rotated(UP,PI*.5*j)
+					b.beam(corner+UP*2.4,corner+p*6.+UP*4.83,.53,.7,INK)
+			1:
+				var p := corner+UP*height
+				var q := p-axis.x*span*2.
+				b.beam(p,q,2.5,2.8,ALLOY)
+				b.beam(p-UP*1.48,q-UP*1.48,.2,.2,tint,b.glow)
+				b.beam(p-UP*5.,p-axis.x*6.,.85,1.1,INK)
+			2:
+				for j in 3:
+					_ring(b,corner+UP*(rise-2.*j),3.+j*1.35,.22,tint,16)
+
+func _orrery(b, tint: Color, lod: int) -> void:
+	var centre := BASE + UP*36.
+	if lod < 2:
+		Kit.mi(b.root,sphere,globe,centre,Vector3(14.,8.,-24.),Vector3.ONE,false)
+	for i in 4:
+		var arm := Basis(UP,PI*.5*i)*Vector3(8.,0.,8.)
+		b.beam(BASE+arm,centre+arm*.42-UP*(16.),2.7,3.,ALLOY)
+		b.beam(BASE+arm*1.1,centre+arm*.62-UP*(16.),.32,.4,tint,b.glow)
+	for j in 3:
+		var axis := Basis(UP,PI*.33+j*PI*.25) * Basis(Vector3.RIGHT,.48*j-.37)
+		var r := (24.-j*4.)
+		var count := 64 if lod == 0 else 28
+		for i in count:
+			var a := TAU*i/count
+			var t := TAU*(i+1)/count
+			var v := axis*Vector3(cos(a),sin(a),0.)
+			var u := axis*Vector3(cos(t),sin(t),0.)
+			b.beam(centre+v*r,centre+u*r,1.1,1.1,ALLOY)
+			b.beam(centre+v*(r-.84),centre+u*(r-.84),.42,.42,tint,b.glow)
+
+func _ring(b, at: Vector3, r: float, width: float, tint: Color, n: int, axis := Basis.IDENTITY) -> void:
+	for i in n:
+		var a := axis*X.rotated(UP,TAU*i/n)
+		var v := axis*X.rotated(UP,TAU*(i+1)/n)
+		b.beam(at+a*r,at+v*r,width,width,tint,b.glow)
+
+func _furnace(b, tint: Color, lod: int) -> void:
+	# Nine induction stacks inside a gantry and service galleries.
+	for i in 9:
+		var p := BASE+Vector3(i%3-1,0.,floori(i/3.)-1)*6.
+		var top := 3.+(47.+(i*17)%37)
+		b.box(p+UP*top*.5,Vector3(4.,top,4.),BRASS)
+		b.box(p+UP*top,Vector3(4.4,2.,4.4),INK)
+		b.box(p+UP*(top+1.),Vector3(3.8,.45,3.8),tint,b.glow)
+		if lod == 0:
+			for k in 5:
+				b.box(p+UP*(top-1.7-k*1.35),Vector3(4.1,.35,4.1),tint,b.glow)
+			for j in [-1.,1.]:
+				b.box(p+Vector3(1.44*j,top*.46,2.1),Vector3(.32,top*.9,.32),ALLOY)
+	for i in 3:
+		var floor_at := BASE+UP*(10.+14.*i)
+		b.box(floor_at,Vector3(21.,1.4,21.),INK)
+		b.box(floor_at+UP*.69,Vector3(21.2,.16,21.2),tint,b.glow)
+		for s in [-1.,1.]:
+			b.beam(floor_at+Vector3(-9.,0.,9.8*s),floor_at+Vector3(9.,14.,9.8*s),.63,.77,ALLOY)
+			b.beam(floor_at+Vector3(9.8*s,0.,9.),floor_at+Vector3(9.8*s,14.,-9.),.63,.77,ALLOY)
+	_ring(b,BASE+UP*42.,15.,.35,tint,36)
+
+func _spire(b, tint: Color, lod: int) -> void:
+	b.box(BASE+UP*84.,Vector3(3.,168.,3.),ALLOY)
+	for i in 8:
+		var angle := i*TAU/8.
+		var axis := Basis(UP,angle)
+		var top := (110.+21.*cos(angle*2.))
+		var p := BASE+axis.z*7.7
+		b.beam(p,p+UP*top-axis.z*4.1,3.8,2.9,ALLOY)
+		b.beam(p+axis.z*2.,p+UP*top-axis.z*2.1,.42,.4,tint,b.glow)
+		if lod < 2:
+			for j in 12:
+				var h := top*(.12+.07*j)
+				b.box(p+UP*h-axis.z*4.1*h/top,Vector3(4.,.58,4.),INK,null,angle)
+	for h in [29.,31.,96.,102.,140.]:
+		_ring(b,BASE+UP*h,(18. if h<100. else 9.),.48,tint,36)
+
+func _pulse(b, tint: Color, lod: int) -> void:
+	var stages := 52 if lod == 0 else 24
+	for j in 3:
+		var angle := j*TAU/3.
+		var p := BASE+X.rotated(UP,angle)*7.+UP*2.
+		for i in range(1,stages+1):
+			var t := i/float(stages)
+			var axis := X.rotated(UP,angle+t*TAU*1.3)
+			var q := BASE+axis*(7.+sin(t*PI)*14.)+UP*(2.+64.*t)
+			b.beam(p,q,1.75,1.82,INK)
+			b.beam(p+UP,q+UP,.62,.62,tint if j != 2 else Color("6234ff"),b.glow)
+			p = q
+	_ring(b,BASE+UP*66.,7.,.84,tint,32)
+	_ring(b,BASE+UP*34.,22.,.48,Color("39dfff"),48)
+
+func _grove(b, tint: Color, lod: int) -> void:
+	# Cantilevered rain collectors, with each funnel fed by its own light pipe.
+	for i in 7:
+		var direction := X.rotated(UP,TAU*i/6.) if i < 6 else Vector3.ZERO
+		var h := (31.+i%3*10. if i < 6 else 65.)
+		var p := BASE+direction*7.
+		var q := BASE+direction*15.+UP*h
+		b.beam(p,q,1.8,1.8,ALLOY)
+		b.beam(p+direction,q+direction,.35,.35,tint,b.glow)
+		var n := 20 if lod == 0 else 10
+		for j in n:
+			var arm := X.rotated(UP,j*TAU/n)
+			var end := q+(UP*4.+arm*9.)
+			b.beam(q,end,.59,.47,Color("3a9e89"))
+			if lod == 0:
+				b.beam(end,end-UP*(1.5+j%5),.09,.09,tint,b.glow)
+		_ring(b,q+UP*4.,9.,.38,tint,n)
+
+func _gate(b, tint: Color, lod: int) -> void:
+	var axes := Basis(UP,-PI*.25)
+	var center := BASE+UP*26.
+	for sign_v: float in [-1.,1.]:
+		var p := BASE+axes.x*sign_v*9.
+		b.box(p+UP*10.,Vector3(4.,20.,6.),BRASS,null,-PI*.25)
+		for h in [5.,10.,15.]:
+			b.box(p+UP*h,Vector3(4.5,.32,6.6),tint,b.glow,-PI*.25)
+	var plane := axes*Basis(X,PI*.5)
+	for i in 4:
+		_ring(b,center,(12.+i*1.7),.72,tint,60,plane)
+	for i in 36:
+		var radial := plane*X.rotated(UP,TAU*i/36.)
+		var extent := (23. if i%3 == 0 else 19.)
+		b.beam(center+radial*12.,center+radial*extent,.84,1.25,BRASS)
+		if lod == 0:
+			b.beam(center+radial*extent,center+radial*(extent+1.),.46,.46,tint,b.glow)

@@ -2,6 +2,7 @@ extends Node3D
 ## Street addresses, real interiors and vertical travel on both inhabited decks.
 ## An address owns its state independently of the local visual/physics cache.
 const Storey = preload("res://scripts/relay_block_kit.gd")
+const Task=preload("res://scripts/task_lighting.gd")
 const D = preload("res://scripts/relay_district.gd")
 const G = preload("res://scripts/relay_garden.gd")
 const Forge = preload("res://scripts/relay_forge.gd")
@@ -48,7 +49,6 @@ var travel:Dictionary={}
 var elapsed:=0.
 var parcel:Dictionary={}
 const Works=preload("res://scripts/relay_workshops.gd")
-const Town=preload("res://scripts/town.gd")
 var workshops:=Works.new()
 var action_text:=""
 var facades:Dictionary={}
@@ -124,34 +124,6 @@ func build(ring:RingCity, loading = null) -> void:
 	if loading: await loading.step(0.53)
 	await streetscape.build(self, loading)
 	if loading: await loading.step(0.54)
-	await _storefronts(loading)
-
-## The shops in the street are walk-in rooms with a building round and over each (art/town/shops.py). The room
-## itself is only there within a few metres; from across the street a lit model of it stands in its place.
-func _storefronts(loading = null) -> void:
-	var kinds:=D.PLAN.keys()
-	for d in plots:
-		if d.style>=0:continue
-		if loading: await loading.step()
-		var kind:String=kinds[d.theme]
-		var host:Node3D=city.districts.hosts[d.deck]
-		Town.stand(host,kind,d.frame)
-		d.front=Town.stand(host,kind+"_in",d.frame,320.)
-		# The corner piers and the plant along the side walls stand a little outside the room's own walls.
-		var body:=StaticBody3D.new()
-		body.transform=d.frame
-		host.add_child(body)
-		for side in [-1.,1.]:
-			_solid(body,Vector3(side*(d.size.x*.5+.12),1.7,-.07),Vector3(.30,3.4,.46))
-			_solid(body,Vector3(side*(d.size.x*.5+.10),1.7,-(d.size.y+5.)*.5),Vector3(.30,3.4,d.size.y-5.))
-		_solid(body,Vector3(0,1.7,-d.size.y-.10),Vector3(d.size.x,3.4,.20))
-
-func _solid(body:StaticBody3D,p:Vector3,size:Vector3) -> void:
-	var shape:=CollisionShape3D.new()
-	shape.shape=BoxShape3D.new()
-	shape.shape.size=size
-	shape.position=p
-	body.add_child(shape)
 
 func _skywalks(loading = null) -> void:
 	# Bridges stay inside one gravity facet. Portals use local left/right
@@ -300,7 +272,6 @@ func _batch(key:Vector3i,row:Array) -> void:
 	neighbourhoods.silhouette(key,row,inst)
 
 func _far(d:Dictionary,i:int) -> Transform3D:
-	if d.style<0:return d.frame.scaled_local(Vector3.ONE*.0001)
 	return d.frame.translated_local(Vector3.UP*i*H).scaled_local(Vector3(d.size.x/FULL.x,1.,d.size.y/FULL.y))
 
 func _courts(loading = null) -> void:
@@ -372,7 +343,6 @@ func _stream(lp:Vector3,force:=false) -> void:
 		if keep.has(id):continue
 		var r:Dictionary=live[id]
 		r.d.mm.set_instance_transform(r.d.offset+r.i,_far(r.d,r.i))
-		if r.d.has("front"):r.d.front.show()
 		if shore and shore.cargo:
 			shore.cargo.unmount("unit/%d/%d"%[id.x,id.y])
 			if r.has("suites"):
@@ -419,6 +389,7 @@ func _extend(r:Dictionary):
 	r.suites={}
 	var node:StaticBody3D=r.node
 	_collisions(node,p.shapes)
+	p.install_contacts(node)
 	Kit.mi(node,p.mesh,p.material)
 	Kit.mi(node,p.finish_mesh,cladding[r.d.deck])
 	for detail in p.details:
@@ -453,21 +424,21 @@ func _wash(unit:Node3D,deck:int):
 	if city.st.detail<.6:return
 	var tint:Color=Storey.IVORY.lerp(L.HUE[deck],.22) if deck!=3 else Color("ffdcaa")
 	var lamp:=SpotLight3D.new()
-	lamp.position=Vector3(.72,3.27,-.27)
-	lamp.basis=Basis.looking_at(Vector3(-.24,-1.,-.19).normalized(),Vector3.BACK)
+	lamp.position=Vector3(1.29,3.31,-.27)
+	lamp.basis=Basis.looking_at(Vector3(-.44,-1.,-.26).normalized(),Vector3.BACK)
 	lamp.light_color=tint
-	lamp.light_energy=4.3
-	lamp.light_specular=.62
+	lamp.light_energy=4.08
+	lamp.light_specular=.41
 	lamp.light_volumetric_fog_energy=0.
 	lamp.light_cull_mask=RingCity.MASK
-	lamp.spot_angle=61.
-	lamp.spot_angle_attenuation=.71
-	lamp.spot_range=5.1
+	lamp.spot_angle=51.
+	lamp.spot_angle_attenuation=.89
+	lamp.spot_range=5.45
 	lamp.spot_attenuation=.95
 	lamp.shadow_enabled=city.st.detail>.9
 	lamp.shadow_bias=.018
 	lamp.shadow_normal_bias=.45
-	lamp.shadow_blur=2.18
+	lamp.shadow_blur=1.48
 	lamp.distance_fade_enabled=true
 	lamp.distance_fade_begin=4.36
 	lamp.distance_fade_shadow=3.85
@@ -497,8 +468,8 @@ func _furnish(r:Dictionary,pt:Vector3):
 		_wash(unit,r.d.deck)
 		r.suites[j]=unit
 		_collisions(unit,deco.shapes)
-		Kit.mi(unit,deco.mesh,deco.material)
-		Kit.mi(unit,deco.finish_mesh,cladding[r.d.deck])
+		Kit.mi(unit,deco.mesh,deco.material).lod_bias=.60
+		Kit.mi(unit,deco.finish_mesh,null).lod_bias=.60
 		deco.install(unit)
 		Kit.label(unit,"%02d   /   "%(j+1)+deco.title.to_upper(),Vector3(0,3.18,rooms[j][1].y*.5+.101),37,Storey.IVORY,1.,Vector3.ZERO,Ui.head)
 		if shore and shore.cargo:shore.cargo.mount(unit,str(unit.name),deco.loose)
@@ -512,7 +483,6 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	node.transform=d.frame.translated_local(Vector3.UP*i*H)
 	city.districts.hosts[d.deck].add_child(node)
 	d.mm.set_instance_transform(d.offset+i,node.transform.scaled_local(Vector3.ONE*.0001))
-	if d.has("front"):d.front.hide()
 	_collisions(node,kit.shapes)
 	if i==d.n-1 and d.n>=2:Quarters.roof_collision(node,d)
 	architecture.attach(node,d,i)
@@ -589,13 +559,30 @@ func _leaf(parent:Node3D,type:String,style:=-1,deck:=3) -> AnimatableBody3D:
 		var f:=Forge.new()
 		if type=="glass":
 			size=Vector3(2.19,2.78,.061)
-			f.paint(INK)
-			for x in [-1.046,1.046]: f.box(Vector3(x,0,0),Vector3(.088,2.76,.095))
-			for y in [-1.36,1.36]: f.box(Vector3(0,y,0),Vector3(2.18,.071,.12))
-			f.paint(GOLD,.36,.19,.53)
-			f.bevel(Vector3(-.85,-.55,-.06),Vector3(.26,.095,.096))
-			f.paint(SILVER,.23,.74)
-			f.pipe([Vector3(-.932,-.55,-.083),Vector3(-.932,-.55,-.133),Vector3(-.764,-.55,-.133),Vector3(-.764,-.55,-.083)],.012,10)
+			for s in [-1.,1.]:
+				f.paint(INK,.42,.36)
+				f.bevel(Vector3(s*1.046,0,0),Vector3(.088,2.76,.095),Basis.IDENTITY,.008)
+				f.bevel(Vector3(0,s*1.36,0),Vector3(2.18,.071,.12),Basis.IDENTITY,.007)
+				f.paint(Color("101414"),.78)
+				f.box(Vector3(s*.996,0,0),Vector3(.019,2.69,.076))
+				f.box(Vector3(0,s*1.319,0),Vector3(2.01,.017,.08))
+				f.paint(SILVER,.39,.68)
+				f.box(Vector3(s*1.061,0,0),Vector3(.012,2.69,.1))
+				for y in [-1.233,1.233]:
+					var pin:=Vector3(s*1.041,y,0)
+					f.rod(pin-Vector3.BACK*.053,pin+Vector3.BACK*.053,.014,-1.,9)
+			f.paint(INK,.42,.38)
+			f.bevel(Vector3(-.932,-.55,-.056),Vector3(.254,.106,.057))
+			f.paint(GOLD,.36,.19,.41)
+			f.box(Vector3(-.921,-.55,-.085),Vector3(.202,.007,.004))
+			f.paint(SILVER,.31,.74)
+			for x in [-1.013,-.851]:
+				var stud:=Vector3(x,-.55,-.083)
+				f.rod(stud,stud-Vector3.BACK*.021,.024,.018,10)
+				f.rod(stud,stud-Vector3.BACK*.058,.012,-1.,9)
+			f.rod(Vector3(-1.029,-.55,-.139),Vector3(-.836,-.55,-.139),.016,-1.,12)
+			f.paint(Storey.TRIM,.55,.07)
+			f.rod(Vector3(-.99,-.55,-.139),Vector3(-.874,-.55,-.139),.019,-1.,12)
 		else:
 			if type=="gate":size.x=2.2
 			f.paint(INK)
@@ -613,7 +600,24 @@ func _leaf(parent:Node3D,type:String,style:=-1,deck:=3) -> AnimatableBody3D:
 					f.box(Vector3(-.26,.36,.064*side),Vector3(1.,.28,.02))
 					f.paint(ICE if type=="gate" else GOLD,.32,.26,.81)
 					f.box(Vector3(-.3,.37,.078*side),Vector3(.72,.03,.017))
-					f.box(Vector3(.79,.07,.068*side),Vector3(.085,.44,.023))
+					f.box(Vector3(.79,.138,.068*side),Vector3(.085,.183,.023))
+			for side in [-1.,1.]:
+				# A 90 mm pocket from the centre line. Keep the outermost
+				# key under the wall finish when the leaf is parked.
+				var axis:=Basis(Vector3.UP,0. if side>0. else PI)*Basis.from_scale(Vector3(1,1,.66))
+				var lock_pos:=Vector3(.794,-.198,.062*side)
+				f.paint(INK,.41,.31)
+				f.box(Vector3(.794,-.198,.057*side),Vector3(.165,.348,.012))
+				Storey.Furniture.reader(f,lock_pos,axis,ICE if type=="gate" else GOLD,type=="gate")
+				if style>=0:continue
+				f.paint(Storey.TRIM,.42,.53)
+				f.bevel(Vector3(0,-1.16,.072*side),Vector3(size.x-.176,.241,.021),Basis.IDENTITY,.004)
+				f.paint(SILVER,.38,.69)
+				for j in 3:
+					f.box(Vector3(0,-1.236+.074*j,.083*side),Vector3(size.x-.271,.021,.006))
+				for x in [-.878,.878]:
+					var bolt:=Vector3(x,-1.158,.082*side)
+					f.rod(bolt,bolt+axis.z*.009,.014,-1.,8)
 		var shape:=BoxShape3D.new()
 		shape.size=size
 		leaves[key]=[shape,f.mesh(),Mats.sm("relay_prop")]
@@ -656,6 +660,13 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 			r.lamp.light_cull_mask=RingCity.MASK
 			r.work=Kit.omni(r.node,r.kit.desk+Vector3.UP*1.45,GOLD,.4,3.78)
 			r.work.light_cull_mask=RingCity.MASK
+			# The existing omni follows the mechanism when it starts.
+			# Place the key below the diffuser, clear of its opaque housing.
+			var counter:Vector3=r.kit.desk
+			var tint:=Color("ffd5a3") if r.d.home else Color("d8eeff")
+			var surface:=Color("bc8354") if r.d.home else Color("9cb1bc")
+			Task.mount(r.node,r.kit.material,counter+Vector3(-.739,1.39,.121),
+				counter+Vector3(.106,.012,-.051),tint,1.87,3.7,52.,.058,surface,1.68)
 		if r.lamp:
 			r.lamp.visible=near
 			r.work.visible=near

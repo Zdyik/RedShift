@@ -21,13 +21,16 @@ void fragment(){
 	float trim = max(1.-smoothstep(.02,.045,side),strip(side-.68,.016));
 	trim = max(trim,strip(abs(s-.75)-.046,.005));
 	trim = max(trim,strip(s-.95,.007));
-	vec3 pearl = mix(vec3(.79,.79,.76),vec3(.53,.67,.87),rim);
+	// Preserve the shell finish as the individual ribs unfold. A rib's
+	// tone follows its UV strip through the full hinge motion.
+	float rib = fract(floor(phase+.5)*.618034)-.5;
+	vec3 pearl = mix(vec3(.708,.709,.683),vec3(.618,.69,.779),rim)*(1.+.064*rib);
 	ALBEDO = mix(mix(pearl,vec3(.023,.042,.077),dark),vec3(.52,.48,.43),trim);
 	ALBEDO *= 1.-.77*seam;
-	METALLIC = mix(.17,.83,max(trim,dark*.58));
-	ROUGHNESS = .26+.04*dark+.13*seam;
-	CLEARCOAT = .52;
-	CLEARCOAT_ROUGHNESS = .16;
+	METALLIC = mix(.018+.14*dark,.945,trim);
+	ROUGHNESS = mix(.379+.114*dark+.066*rib,.327,trim)+.18*seam;
+	CLEARCOAT = .263*(1.-max(max(trim,dark),seam));
+	CLEARCOAT_ROUGHNESS = .264;
 	vec3 reflection = mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL);
 	float glint = exp(-abs(reflection.y-.09)*22.);
 	float sky = smoothstep(-.15,.75,reflection.y);
@@ -39,5 +42,5 @@ void fragment(){
 	float rail = max(strip(u-.39,.026),strip(u-.076,.012));
 	float contacts = max(strip(s-.98,.014),strip(s-.028,.012));
 	float pulse = (rail*(.27+2.8*active+4.1*flux)+contacts*active*1.7+seam*flux*1.9+active*strip(u-.492,.022)*1.8);
-	EMISSION = (.10+.27*rim+.32*trim)*sheen + .028*ALBEDO + vec3(.14,.73,1.)*pulse;
+	EMISSION = (.059+.17*rim+.29*trim)*sheen + .018*ALBEDO + vec3(.14,.73,1.)*pulse;
 }

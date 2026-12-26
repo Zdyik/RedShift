@@ -2,9 +2,12 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 // Shared topcoat for the swept planes, shell and drive housings.
-// 0 nacre, 1 smoked canopy, 2 titanium, 3 recessed trim.
+// 0 nacre, 1 smoked canopy, 2 titanium, 3 recessed trim, 4 graphite undertray.
+#include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-#include "res://shaders/relief.gdshaderinc"
+uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
 uniform int finish = 0;
 uniform bool hull = false;
 uniform bool foil = false;
@@ -17,23 +20,16 @@ uniform bool bay_coat = false;
 varying vec3 object_axis;
 varying vec3 local_pos;
 varying vec3 bay_pos;
-varying vec3 ax;
-varying vec3 ay;
-varying vec3 az;
 
 void vertex() {
 	local_pos = VERTEX;
 	object_axis = NORMAL;
 	bay_pos = (world_to_bay * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	mat4 mv = VIEW_MATRIX * MODEL_MATRIX;
-	ax = normalize(mv[0].xyz);
-	ay = normalize(mv[1].xyz);
-	az = normalize(mv[2].xyz);
 }
 
 float inlay(float d, float width) {
 	float aa = max(fwidth(d), 0.001);
-	return 1.0 - smoothstep(width - 0.5*aa, width + 0.5*aa, abs(d));
+	return (1.0 - smoothstep(width - 0.5*aa, width + 0.5*aa, abs(d)))*min(1.,2.*width/aa);
 }
 
 // Analytic highlights from the gantries, ceiling panels and pad markings.
@@ -67,6 +63,20 @@ vec3 bay_light(vec3 p, vec3 r, float blur) {
 
 void fragment() {
 	vec3 n = normalize(NORMAL);
+	float recess = 0.;
+	float detail = 1.-smoothstep(.14,.51,length(fwidth(local_pos)));
+	// The same grain scatters the engine specular and the analytic gallery
+	// return. Use only part of the slope for the already blurred light sources.
+	float patina=0.;
+	float scatter=0.;
+	if(finish!=1){
+		vec2 chart=local_chart(local_pos,object_axis)*(finish==2 ? vec2(.19,.87) : vec2(.149,.183));
+		float response=1.-smoothstep(.022,.147,length(fwidth(chart)));
+		patina=response*clamp((texture(metal_plate_02_d,chart).g-.067)*6.7,-.32,.33);
+		scatter=response*clamp(texture(metal_plate_02_r,chart).r-.659,-.25,.3);
+		NORMAL=relief_normal(VERTEX,n,chart,texture(metal_plate_02_n,chart).rg,response*(finish==0 ? .26 : .58));
+		n=normalize(mix(n,NORMAL,.36));
+	}
 	vec3 r = normalize(mat3(INV_VIEW_MATRIX) * reflect(-VIEW, n));
 	float rim = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.5);
 	// Broad reflected skylight and a narrow horizon below the clearcoat.
@@ -80,12 +90,13 @@ void fragment() {
 	if (relay && bay_pos.z < 910. && bay_pos.z > 200. && abs(bay_pos.x) < 160. && abs(bay_pos.y + 140.) < 80.) {
 		float inside = 1. - smoothstep(824., 908., bay_pos.z);
 		vec3 ray = mat3(world_to_bay) * r;
-		vec3 reflected = bay_light(bay_pos, ray, finish == 1 ? .08 : .72);
+		// One ray for both layers, including the sharper coated panels.
+		float blur=finish==1 ? .08 : (finish==0 && bay_coat ? .41 : .71)+scatter*.78;
+		vec3 reflected = bay_light(bay_pos,ray,blur);
 		ambient = mix(ambient, reflected, inside);
 		if (bay_coat && finish == 0) {
-			// A sharper layer over the broad pearl lobe. Keep the original glass response.
 			coat = inside * smoothstep(205.,245.,bay_pos.z);
-			varnish = bay_light(bay_pos,ray,.21);
+			varnish = reflected;
 			vec3 deck = bay_pos + ray * ((bay_pos.y+204.8)/max(-ray.y,.05));
 			float radial = length(deck.xz-vec2(88.,410.));
 			float gap = min(abs(radial-16.),abs(radial-24.));
@@ -93,35 +104,42 @@ void fragment() {
 		}
 	}
 	if (finish == 0) {
-		ALBEDO = mix(vec3(0.79,0.787,0.741), vec3(0.62,0.731,0.865), rim);
-		METALLIC = 0.16;
-		ROUGHNESS = 0.275;
-		CLEARCOAT = 0.52;
-		CLEARCOAT_ROUGHNESS = 0.19;
-		EMISSION = vec3(0.019,0.022,0.029) + ambient * (0.073 + 0.22*rim);
+		// Opaque enamel masks the conductive backing. Reduce varnish on the
+		// underside and along service joints where residue accumulates.
+		float lower=smoothstep(.08,.92,-object_axis.y);
+		float residue=lower*(.64+scatter);
+		ALBEDO=mix(vec3(.708,.709,.683),vec3(.618,.69,.779),rim);
+		ALBEDO*=(1.+patina*.72)*(1.-.118*residue);
+		METALLIC=.018;
+		ROUGHNESS=.38+.4*scatter+.094*residue;
+		CLEARCOAT=(.234+.083*coat)*(1.-.48*residue);
+		CLEARCOAT_ROUGHNESS=.264+.19*scatter;
+		EMISSION=vec3(.009,.011,.014)+ambient*(.047+.154*rim);
 		float grazing = pow(1.-clamp(dot(n,VIEW),0.,1.),2.);
 		ALBEDO *= mix(vec3(1.),mix(vec3(.93,.915,.89),vec3(.75,.88,1.0),grazing),coat);
-		ROUGHNESS -= .036*coat;
-		CLEARCOAT += .20*coat;
-		CLEARCOAT_ROUGHNESS -= .048*coat;
-		EMISSION += varnish*coat*(.104+.27*grazing);
+		EMISSION += varnish*coat*(.059+.172*grazing)*(1.-.62*scatter-.55*residue);
 	} else if (finish == 1) {
 		ALBEDO = vec3(0.006,0.023,0.034);
-		METALLIC = 0.39;
-		ROUGHNESS = 0.115;
-		CLEARCOAT = 0.83;
-		CLEARCOAT_ROUGHNESS = 0.1;
-		EMISSION = ambient * vec3(0.56,0.82,1.) * (0.194 + 0.63*rim);
+		METALLIC = .035;
+		ROUGHNESS = .138;
+		CLEARCOAT = .56;
+		CLEARCOAT_ROUGHNESS = .12;
+		EMISSION = ambient * vec3(.56,.82,1.) * (.139 + .58*rim);
 	} else if (finish == 2) {
-		ALBEDO = vec3(0.49,0.448,0.388);
-		METALLIC = 0.83;
-		ROUGHNESS = 0.245;
-		EMISSION = ambient * vec3(1.0,0.94,0.81) * (0.38+0.24*rim);
+		ALBEDO = vec3(.54,.508,.464)*(1.+.84*patina);
+		METALLIC = .945;
+		ROUGHNESS = .327+.45*scatter;
+		EMISSION = ambient * vec3(1.,.94,.85) * (.286+.229*rim)*(1.-.62*scatter);
+	} else if (finish==4) {
+		ALBEDO=vec3(.028,.036,.049)*(1.+patina);
+		METALLIC=.41;
+		ROUGHNESS=.462+.57*scatter;
+		EMISSION=ambient*(.082+.27*rim);
 	} else {
-		ALBEDO = vec3(0.044,0.058,0.078);
-		METALLIC = 0.47;
-		ROUGHNESS = 0.33;
-		EMISSION = ambient * (0.075+0.24*rim);
+		ALBEDO = vec3(.046,.06,.079)*(1.+patina);
+		METALLIC = .16;
+		ROUGHNESS = .493+.48*scatter;
+		EMISSION = ambient * (.042+.16*rim);
 	}
 	if (hull) {
 		float z = local_pos.z;
@@ -131,23 +149,110 @@ void fragment() {
 			// Flush service joints, a slender swept spine and a projected maker's mark.
 			float station = z + 0.54*(y-8.0);
 			float joints = min(abs(station+21.8), min(abs(station-3.4),abs(station-12.6)));
+			joints=min(joints,min(abs(station-30.6),abs(station-39.7)));
 			float edge = x - 3.85*smoothstep(-33.0, -3.0, z);
 			float ridge = smoothstep(-29., -19., z)*(1.0-smoothstep(15., 23., z))*step(9.,y);
-			float seam = max(inlay(joints, 0.021),inlay(edge,0.026)*ridge);
-			float line = inlay(edge-0.19,0.038)*ridge;
+			float seam = max(inlay(joints, 0.042),inlay(edge,0.036)*ridge);
+			float line = inlay(edge-0.19,0.054)*ridge;
+			// The spine is assembled from left and right skin courses. The
+			// curved shoulder has its own longitudinal lap and bolt pitch.
+			float shoulder=y-10.43+.018*z;
+			float side=smoothstep(4.2,7.4,x)*smoothstep(-23.,-16.,z)*(1.-smoothstep(36.,47.,z));
+			float lap=inlay(shoulder,.034)*side;
+			float flange=inlay(shoulder-.137,.074)*side;
+			float fix=abs(fract((station+.21)/.81)-.5)*.81;
+			float flush_pin=inlay(length(vec2(fix,shoulder-.137)),.042)*side;
+			float lug=inlay(length(vec2(joints-.164,abs(fract(y/.725)-.5)*.725)),.061);
+			lug*=smoothstep(.17,.78,abs(object_axis.x));
+			float pin=max(lug,flush_pin)*(1.-smoothstep(.05,.18,fwidth(station)));
+			seam=max(seam,max(lap,pin*.89));
+			float skin=hash12(vec2(floor((station-3.4)/9.2),floor((y-10.43+.018*z)/3.26)));
+			ALBEDO*=1.+(.102*skin-.082)*side-.123*flange;
+			ROUGHNESS+=.046*flange+.067*pin;
+			// Service hatch just aft of the lettering. Two rows of flush locks
+			// and a small rescue release sit in the same local frame as the skin.
+			vec2 access=vec2(z+1.42+.36*(y-8.45),y-8.45);
+			vec2 perimeter=abs(access)-vec2(1.44,.87);
+			float door=max(max(perimeter.x,perimeter.y),dot(perimeter,vec2(.7071))+.172);
+			float panel=1.-smoothstep(-.055,.055,door);
+			float gasket=inlay(door,.054);
+			float lip=inlay(door+.122,.022);
+			float lock=inlay(length(abs(access)-vec2(1.14,.612)),.077);
+			float lever=inlay(access.x-.97,.188)*inlay(access.y,.072);
+			// Recessed heat exchangers on the shoulders. Slats merge into a
+			// single dark aperture when their pitch drops below one pixel.
+			float u=z+.7*(y-8.66);
+			float intake=min(abs(u-7.42),abs(u-34.52));
+			float vent=inlay(intake,1.68)*inlay(y-8.66,.42);
+			float slat=1.-smoothstep(.06,.31,fwidth(u));
+			float blades=mix(.36,smoothstep(.30,.79,fract(u/.334)),slat);
+			float trim_line=inlay(y-7.24+.025*z,.052)*smoothstep(-10.,-6.,z)*(1.-smoothstep(35.,38.,z));
+			line=max(line,trim_line);
+			// Lower nose carries a fine titanium belt and contrasting service tags.
+			float sill=inlay(y-2.81+.014*z,.055)*smoothstep(-46.,-39.,z)*(1.-smoothstep(4.,11.,z));
+			float index=abs(station-12.);
+			float tag=max(inlay(index,.205),inlay(index-.445,.052))*inlay(y-8.31,1.36);
+			line=max(line,sill);
 			vec2 logo = vec2(0.5 - sign(local_pos.x)*(z+11.0)/12.4, 0.5-(y-9.14)/1.53);
 			float ink = smoothstep(.045,.60,texture(insignia,logo).a)*step(6.,x);
-			ALBEDO *= 1.0 - 0.50*seam;
-			ALBEDO = mix(ALBEDO, vec3(.33,.31,.28),line);
+			float joint=max(gasket,max(seam,lip*.47))*detail;
+			float inset=clamp(max(vent,lock*detail),0.,1.);
+			float service=max(tag,lever)*detail;
+			float seam_dust=max(exp(-joints*3.6),.74*side*exp(-abs(shoulder)*3.6))*detail;
+			float section=step(3.4,station)-step(12.6,station)+step(30.6,station)-step(39.7,station);
+			ALBEDO*=vec3(1.)-vec3(.12,.091,.057)*section;
+			ALBEDO*=(1.-.2*panel)*(1.-.81*joint)*(1.-.21*seam_dust);
+			ALBEDO=mix(ALBEDO,vec3(.187,.14,.087),line);
+			ALBEDO=mix(ALBEDO,vec3(.035,.046,.057)+vec3(.115,.138,.145)*blades,inset);
+			ALBEDO=mix(ALBEDO,vec3(.58,.25,.063),service);
 			ALBEDO = mix(ALBEDO,vec3(.028,.057,.078),ink);
-			EMISSION *= 1.0-ink;
-			ROUGHNESS += 0.17*seam;
-			METALLIC += .49*line;
+			EMISSION *= (1.-ink)*(1.-.84*max(joint,inset))*(1.-.54*max(line,service));
+			ROUGHNESS += .18*joint+.085*panel+.19*inset+.11*seam_dust+.043*section;
+			METALLIC = mix(METALLIC,.86,max(line,inset));
+			CLEARCOAT *= (1.-.96*max(inset,max(line,joint)))*(1.-.56*seam_dust);
+			recess=.011*joint+.03*vent+.009*lock*detail-.004*flange;
 		} else if (finish == 1) {
 			float stile = inlay(min(abs(z+32.8-0.45*(y-6.0)),abs(z+23.0-0.53*(y-6.0))),0.066);
 			EMISSION *= 1.0-0.49*stile;
 			ROUGHNESS += .1*stile;
+		} else if(finish>=3) {
+			// Replaceable heat shields under the pressure vessel. Stagger the
+			// two courses, retaining a narrow exposed titanium edge.
+			vec2 lower=vec2(z-.39*y,y+.13*x);
+			lower.x+=1.85*floor(lower.y/1.44);
+			vec2 w=vec2(3.7,1.44);
+			vec2 cell=lower/w;
+			vec2 dist=(.5-abs(fract(cell)-.5))*w;
+			float joint=min(dist.x,dist.y);
+			float shade=hash12(floor(cell));
+			float line=inlay(joint,.031)*detail;
+			float rimline=inlay(joint-.088,.023)*detail;
+			ALBEDO*=.74+.42*shade-.44*line+.26*rimline;
+			ROUGHNESS+=.099*(shade-.5)+.132*line-.071*rimline;
+			EMISSION*=1.-.66*line;
+			recess=.012*line-.0028*rimline;
 		}
+	} else if (!foil && finish==0) {
+		// The halo's twenty shell segments curve around the drive axis.
+		// Barrel collars farther aft use distance along the nozzle instead.
+		float sleeve=smoothstep(28.58,29.11,local_pos.z);
+		float band=abs(local_pos.z-43.66);
+		float collar=inlay(band,.315)*sleeve;
+		float ring=max(inlay(band-.49,.047),inlay(local_pos.z-37.51,.053))*sleeve;
+		ALBEDO=mix(ALBEDO,vec3(.065,.095,.13),max(collar,ring));
+		EMISSION*=1.-.68*collar;
+		ROUGHNESS+=.099*ring;
+		float arc=atan(local_pos.y-5.31,max(.001,abs(local_pos.x)*.805))*3.1831;
+		float split=abs(fract(arc+.5)-.5)*3.28;
+		float key=local_pos.z-.412*local_pos.y-20.06;
+		float seal=inlay(split,.038)*(1.-sleeve)*detail;
+		float pair=inlay(length(vec2(split-.218,abs(key)-1.36)),.066)*(1.-sleeve)*detail;
+		float vent=inlay(key+.61,.21)*inlay(split-.52,.084)*(1.-sleeve)*detail;
+		float gasket=max(seal,max(pair,vent));
+		ALBEDO*=(1.-.76*gasket)*(1.-.086*step(.5,fract((arc+.5)*.5))*(1.-sleeve));
+		ROUGHNESS+=.137*gasket;
+		EMISSION*=1.-.76*gasket;
+		recess=.018*ring*detail+.013*gasket;
 	}
 	if (foil && finish == 0) {
 		float u = min(UV.y,1.0-UV.y);
@@ -156,25 +261,9 @@ void fragment() {
 		float cut = max(inlay(joint,.014),inlay(edge,.0017));
 		ALBEDO *= 1.0 - 0.45*cut;
 		ROUGHNESS += 0.12*cut;
+		recess=.005*cut*detail;
 	}
 
-	// Flush panels under the lacquer: hairline joints and countersunk screws on the shell, bare plate on the metal.
-	Relief rl = relief_flat();
-	if (finish != 1 && relief_detail > 0.5) {
-		vec2 chart, cx, cy;
-		vec3 along, up;
-		relief_project(local_pos, object_axis, mat3(ax, ay, az), NORMAL, VERTEX, chart, cx, cy, along, up);
-		float px = max(length(cx), length(cy));
-		Module m = relief_plating(chart, finish == 0 ? 3.4 : 1.7, 0.21);
-		float wide = min(m.size.x, m.size.y);
-		float show = 1.0 - smoothstep(0.05, 0.10, px / wide);
-		if (show > 0.0) relief_add(rl, relief_show(m, PLATE, cx, cy, vec2(0.0), px, 0.0), show * (finish == 0 ? 0.34 : 0.8));
-		if (px < 0.012) relief_add(rl, relief_grain(finish == 0 ? PEEL : (finish == 2 ? BRUSHED : PEEL), chart, false, 0.7, cx, cy), (finish == 0 ? 0.22 : 0.7) * (1.0 - smoothstep(0.005, 0.012, px)));
-		NORMAL = relief_tilt(NORMAL, along, up, rl.slope);
-		ALBEDO *= mix(1.0, rl.ao, 0.6);
-		EMISSION *= rl.ao;
-		AO = rl.ao;
-		AO_LIGHT_AFFECT = 0.5;
-	}
-	ROUGHNESS = relief_rough(filtered_roughness(clamp(ROUGHNESS + rl.rough * 0.6, 0.05, 1.0), NORMAL), rl);
+	if(finish==0 || finish>=3) NORMAL=bump_dd(VERTEX,NORMAL,-recess,1.);
+	ROUGHNESS=filtered_roughness(ROUGHNESS,NORMAL);
 }
