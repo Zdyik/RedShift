@@ -35,7 +35,35 @@ func _click(at: Vector2) -> void:
 		e.pressed = pressed
 		root.push_input(e,true)
 
+# The flight board loads dependencies on a background thread. Fixed-FPS
+# headless runs can simulate thousands of frames while that thread is
+# still reading textures. Judge IO by elapsed time, and keep the original
+# frame budget for playability once the requested scene is active.
+func _wait_for_scene(path: String) -> bool:
+	var start := Time.get_ticks_msec()
+	var headless := DisplayServer.get_name()=="headless"
+	var limit := 90000 if headless else 240000
+	var report := 5000
+	while not current_scene or current_scene.scene_file_path != path:
+		var elapsed := Time.get_ticks_msec()-start
+		if elapsed > report:
+			var board := root.find_child("PlanetRoutes",true,false)
+			var status := "between scenes"
+			if board and board.get_script() == Routes:
+				if board.error: return _check(false,"asset load failed: "+path)
+				status = "waiting for input"
+				if board.departing:
+					status = "loading resources" if board.loader and board.loader.is_alive() else "switching scenes"
+			print("Transfer ",path," +",elapsed," ms, ",status)
+			report = elapsed+15000
+		if elapsed > limit: return _check(false,"scene transfer timed out: "+path)
+		if headless: OS.delay_msec(10)
+		await process_frame
+	print("Scene entered ",path," +",Time.get_ticks_msec()-start," ms")
+	return true
+
 func _landed(i: int) -> bool:
+	if not await _wait_for_scene(Routes.SCENES[i]): return false
 	for frame in 1200:
 		await process_frame
 		if not current_scene or current_scene.scene_file_path != Routes.SCENES[i]: continue
@@ -47,7 +75,7 @@ func _landed(i: int) -> bool:
 		var player: PlayerTP = world.player if i == 0 else world.walker
 		if not _check(is_instance_valid(player),"player created on "+Routes.WORLDS[i]): return false
 		print("Landed on ",Routes.WORLDS[i]," at ",player.position)
-		return _check(player.cam.current and player.is_physics_processing() and player.can_process(),"active landing camera and player")
+		return _check(not root.disable_3d and player.cam.current and player.is_physics_processing() and player.can_process(),"active landing camera and player")
 	return _check(false,"failed to arrive on "+Routes.WORLDS[i])
 
 func _picture(label: String) -> void:

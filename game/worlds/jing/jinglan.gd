@@ -318,7 +318,8 @@ func _toggle_map() -> void:
 func _input(e: InputEvent) -> void:
 	if arriving: return
 	if e is InputEventKey and e.pressed and not e.echo:
-		if overlay.show_map and e.keycode == KEY_P:
+		if e.keycode == KEY_P:
+			if not overlay.show_map: _toggle_map()
 			overlay.add_child(preload("res://scripts/planet_routes.gd").new())
 			return
 		match e.keycode:

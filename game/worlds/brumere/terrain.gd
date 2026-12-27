@@ -13,7 +13,7 @@ var wanted := {}
 var pending: Array[Vector3i] = []
 var surface := ShaderMaterial.new()
 var high_detail := true
-var lake := MeshInstance3D.new()
+var lake := preload("res://scripts/planet_water.gd").new()
 var flora := preload("woodland.gd").new()
 const Cover = preload("crown_cover.gd")
 var crowns: Cover
@@ -53,26 +53,14 @@ func _ready() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("estuary.gdshader")
 	mat.set_shader_parameter("jetty",Atlas.PIER)
-	var sea := PlaneMesh.new()
-	sea.size = Vector2.ONE*11000
-	sea.material = mat
-	lake.mesh = sea
-	lake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(lake)
-	var body := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
-	shape.position.y = -.91
-	body.add_child(shape)
-	add_child(body)
+	lake.install(self, mat, 11000., 0, .91)
 	preload("ground_scans.gd").bind(surface)
 
 func rebase(to: Vector2) -> void:
-	lake.position += Vector3(origin.x-to.x,0,origin.y-to.y)
 	origin = to
 	surface.set_shader_parameter("origin",origin)
 	sward.material.set_shader_parameter("origin",origin)
-	lake.mesh.material.set_shader_parameter("origin",origin)
+	lake.rebase(origin)
 	for k: Vector3i in tiles: tiles[k].position = Vector3(k.x-origin.x,0,k.y-origin.y)
 
 func plan(p: Vector2) -> void:
@@ -91,7 +79,7 @@ func plan(p: Vector2) -> void:
 				if atlas.occupied(q,city): slabs |= 1<<(j*5+i)
 	surface.set_shader_parameter("street_origin",centre+Vector2(home*80))
 	surface.set_shader_parameter("street_slabs",slabs)
-	lake.position = Vector3(p.x-origin.x,0,p.y-origin.y)
+	lake.centre_on(p)
 	wanted.clear()
 	pending.clear()
 	var tile_centre := Vector2i((p/ROOT).floor())

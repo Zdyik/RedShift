@@ -228,12 +228,12 @@ func _fixtures():
 	# Four sides of the existing orrery can be reached without climbing onto the base.
 	for j in 4:
 		var loc:=Vector3(0,-204.2,158)+Basis(Y,j*PI*.5)*Z*4.17
-		shore.ch.add_use(to_global(loc),func():return "Planet projection  /  controls",_orrery,2.67)
+		shore.ch.add_use(to_global(loc),func():return "Planet projection  /  travel & controls",_orrery,2.67)
 
 func _orrery():
 	var model:Node3D=shore.ri.holo
 	var spin:float=model.get_meta("spin",.15)
-	var names:=["Pause rotation" if spin!=0. else "Resume rotation","Enlarge projection" if model.scale.x<1.25 else "Restore projection","Locate the shuttle","Relay directory","Close"]
+	var names:=["Pause rotation" if spin!=0. else "Resume rotation","Enlarge projection" if model.scale.x<1.25 else "Restore projection","Locate the shuttle","Relay directory","Planet travel","Close"]
 	var steps:=[]
 	steps.append([{"call":func():model.set_meta("spin",0. if spin!=0. else .15)}])
 	steps.append([{"call":func():
@@ -243,11 +243,13 @@ func _orrery():
 		tween.tween_property(model,"scale",Vector3.ONE*size,.8)
 		tween.tween_property(model,"position:y",-205.+7.*size,.8)}])
 	steps.append([{"call":mark_shuttle}])
-	var route:=[false]
-	steps.append([{"call":func():route[0]=true}])
+	var route:=[0]
+	steps.append([{"call":func():route[0]=1}])
+	steps.append([{"call":func():route[0]=2}])
 	steps.append([])
 	shore._say([{"choice":names,"then":steps}],func():
-		if route[0]: shore._directory())
+		if route[0]==1: shore._directory()
+		elif route[0]==2: game.open_planets.call_deferred())
 
 func nearby(local:Vector3):
 	if not seen.has("bay") and local.distance_to(Vector3(88.,-205.,448.))<9. and local.y< -203.:
@@ -255,7 +257,7 @@ func nearby(local:Vector3):
 		hud.show_hint("F   /   Board Pipit or link to a courier at Flight Ops.",7.)
 	if not seen.has("plaza") and local.distance_to(Vector3(0,-205,158))<12.:
 		seen.plaza=true
-		hud.show_hint("Approach the projection base and press F to operate the display.",5.)
+		hud.show_hint("F   /   Planet travel and projection controls at the base.",5.)
 
 func _phase(next:String,seconds:float):
 	phase=next

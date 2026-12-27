@@ -92,6 +92,9 @@ static func art_mat(lamps: Array, more := {}) -> ShaderMaterial:
 static func sign_(f: Forge, cell: int, at: Vector3, size: Vector2, turn := Basis.IDENTITY, glow := 1.3):
 	f.paint(DARK,.45,.5)
 	f.box(at-turn.z*.065,Vector3(size.x+.14,size.y+.14,.13),turn)
+	_sign_face(f,cell,at,size,turn,glow)
+
+static func _sign_face(f: Forge, cell: int, at: Vector3, size: Vector2, turn: Basis, glow: float):
 	# Metal returns seat the diffuser inside the case on both platform faces.
 	if size.x>1. and size.y>.53:
 		f.paint(STEEL,.32,.58)
@@ -105,8 +108,12 @@ static func blade_sign(f: Forge, cell: int, at: Vector3, size: Vector2, glow := 
 	# hangs out over the walk and reads from both ways
 	f.paint(STEEL,.4,.6)
 	for y in [-.35,.35]: f.rod(at+Vector3(0,size.y*y,-size.x*.5-.5),at+Vector3(0,size.y*y,-size.x*.5+.1),.03,.03,6)
-	sign_(f,cell,at+Vector3(.075,0,0),size,Basis(Vector3.UP,PI*.5),glow)
-	sign_(f,cell,at-Vector3(.075,0,0),size,Basis(Vector3.UP,-PI*.5),glow)
+	# One shared case between the two diffusers. Two 130 mm backs in a
+	# 150 mm shell used to overlap along both end caps and the whole rim.
+	f.paint(DARK,.45,.5)
+	f.box(at,Vector3(size.x+.14,size.y+.14,.15),Basis(Vector3.UP,PI*.5))
+	for side: float in [-1.,1.]:
+		_sign_face(f,cell,at+Vector3(.075*side,0,0),size,Basis(Vector3.UP,side*PI*.5),glow)
 
 static func shell(f: Forge, w: float, d: float, h: float, wall: Color, deck := Color(.22,.21,.20)):
 	f.paint(deck,.45,.1)
@@ -1144,7 +1151,8 @@ func _roof_frame(f: Forge, front: Transform3D, width: float, angle: float) -> Tr
 	f.paint(Color(.38,.405,.426),.37,.64)
 	for side in [-1.,1.]:
 		f.box(face+Vector3(0,side*(height*.5+.085),-.04),Vector3(width+.38,.114,.19))
-		f.box(face+Vector3(side*(width*.5+.087),0,-.04),Vector3(.115,height+.34,.19))
+		# End the side rails at the inside edge of the top and bottom bars.
+		f.box(face+Vector3(side*(width*.5+.087),0,-.04),Vector3(.115,height+.056,.19))
 		var x:float=side*width*.298
 		f.bevel(Vector3(x,3.91,-.25),Vector3(.85,.25,.79))
 		f.bevel(Vector3(x,3.91,-2.22),Vector3(.85,.25,.79))
@@ -1181,7 +1189,8 @@ func _market_fronts(loading = null):
 			var lip := awning_depth(kind)
 			f.paint(Color(.21,.24,.27),.35,.55)
 			f.box(Vector3(0,3.56,lip*.5-.12),Vector3(w,.18,lip+.3),Basis(Vector3.RIGHT,.12))
-			f.box(Vector3(0,3.36,lip),Vector3(w,.30,.19))
+			# A folded end cap sits outside the sloping roof's side face.
+			f.box(Vector3(0,3.36,lip),Vector3(w+.04,.30,.19))
 			for j in 5:
 				var x := (w-.48)*(j*.25-.5)
 				f.rod(Vector3(x,3.79,-.07),Vector3(x,3.43,lip),.062,.062,6,false)

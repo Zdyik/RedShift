@@ -16,7 +16,7 @@ var border := PackedInt32Array()
 var ground_indices := PackedInt32Array()
 var ledges := Atlas._noise(19293,.083,3)
 var offset := Vector2.ZERO
-var water := MeshInstance3D.new()
+var water := preload("res://scripts/planet_water.gd").new()
 var litter := preload("trail_litter.gd").new()
 var pressure := preload("soil_pressure.gd").new()
 var groundcover := preload("groundcover.gd").new()
@@ -84,25 +84,13 @@ func setup(data: Atlas) -> void:
 		var a: Vector2 = atlas.sites[Atlas.CITIES[0]].pos + Vector2(0.,Atlas.RIVER_Z)
 		var b: Vector2 = atlas.sites[Atlas.CITIES[1]].pos + Vector2(0.,Atlas.RIVER_Z)
 		mat.set_shader_parameter("bridge_anchors",Vector4(a.x,a.y,b.x,b.y))
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(10500, 10500)
-	plane.material = mat
-	water.mesh = plane
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
-	# The deepest stretches can be forded at waist height.
-	var ford := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
-	shape.position.y = -0.83
-	ford.add_child(shape)
-	add_child(ford)
+	water.install(self, mat, 10500., 0, .83)
 
 func rebase(new_offset: Vector2) -> void:
 	offset = new_offset
 	if atlas.photo: pressure.rebase(offset)
 	surface.set_shader_parameter("origin", offset)
-	water.mesh.material.set_shader_parameter("origin", offset)
+	water.rebase(offset)
 	for k: Vector3i in tiles:
 		tiles[k].position = Vector3(k.x - offset.x, 0, k.y - offset.y)
 
@@ -112,7 +100,7 @@ func plan(at: Vector2) -> void:
 		surface.set_shader_parameter("wood_center",at-offset)
 		for layer in [groundcover.tuft,groundcover.midslope]:
 			layer.surface_get_material(0).set_shader_parameter("wood_center",at-offset)
-	water.position = Vector3(at.x - offset.x, 0, at.y - offset.y)
+	water.centre_on(at)
 	wanted.clear()
 	pending.clear()
 	var start := Vector2i(((at - Vector2.ONE * 4352) / ROOT).floor())

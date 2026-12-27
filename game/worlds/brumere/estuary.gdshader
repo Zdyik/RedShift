@@ -1,12 +1,11 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
-#include "res://shaders/common.gdshaderinc"
-uniform vec2 origin;
+#include "res://shaders/planet_water.gdshaderinc"
 uniform vec2 jetty;
 varying vec2 bed;
 
 void vertex() {
-	bed = (MODEL_MATRIX*vec4(VERTEX,1.)).xz+origin;
+	bed = water_position(MODEL_MATRIX,VERTEX);
 }
 
 void fragment() {
@@ -60,8 +59,8 @@ void fragment() {
 	gradient += vec2(.019*swell,.023*(cross_wave-.5))*salt + near_field*ripple*vec2(.049,.081);
 	vec2 slope = vec2(.041,.063)*sea.x+vec2(-.037,.045)*sea.y+vec2(.034,.043)*sea.z;
 	gradient += slope*(.37+.76*wind)*mix(.14,1.,salt);
-	NORMAL = normalize((VIEW_MATRIX*vec4(gradient.x,1.,gradient.y,0.)).xyz);
-	float fresnel = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),4.);
+	NORMAL = water_view_normal(VIEW_MATRIX,gradient);
+	float fresnel = water_fresnel(NORMAL,VIEW,4.);
 	vec3 channel = mix(vec3(.015,.048,.042),vec3(.014,.041,.059),salt);
 	vec3 water = mix(channel,vec3(.058,.098,.119),fresnel)*(.47+.67*long_wave+.32*wind);
 	water *= 1.+salt*(.071*sea.z+.069*sea.x);

@@ -35,6 +35,8 @@ var flow_t := 0.0
 var flow_log := []
 const StarChart = preload("res://scripts/star_chart.gd")
 var chart: StarChart
+const PlanetRoutes = preload("res://scripts/planet_routes.gd")
+var planet_panel: PlanetRoutes
 var directory
 var chart_unlocked := false
 var chart_target := 0
@@ -59,6 +61,11 @@ func _ready() -> void:
 	menu_layer = CanvasLayer.new(); menu_layer.layer = 20; add_child(menu_layer)
 	if targs.has("q"): quality = int(targs["q"])
 	_apply_settings()
+	# These server overrides outlive the scene and its viewport. Release
+	# them on both title departures and parked trips, then reapply only
+	# the shadows when resuming the same chapter.
+	tree_exiting.connect(_restore_project_shadows)
+	tree_entered.connect(_apply_chapter_shadows)
 	if test_mode != "" and targs.has("fromtitle"):
 		# test the real path: title screen first, then the chapter (like pressing New Game)
 		show_title()
@@ -79,10 +86,12 @@ func _inputs() -> void:
 	for a in keys:
 		if not InputMap.has_action(a): InputMap.add_action(a)
 		for k in keys[a]:
-			var e := InputEventKey.new(); e.physical_keycode = k; InputMap.action_add_event(a, e)
+			var e := InputEventKey.new(); e.physical_keycode = k
+			if not InputMap.action_has_event(a, e): InputMap.action_add_event(a, e)
 	for a in [["fire", MOUSE_BUTTON_LEFT], ["aim", MOUSE_BUTTON_RIGHT]]:
 		if not InputMap.has_action(a[0]): InputMap.add_action(a[0])
-		var e := InputEventMouseButton.new(); e.button_index = a[1]; InputMap.action_add_event(a[0], e)
+		var e := InputEventMouseButton.new(); e.button_index = a[1]
+		if not InputMap.action_has_event(a[0], e): InputMap.action_add_event(a[0], e)
 
 func _theme() -> void:
 	theme = Theme.new()
@@ -126,15 +135,29 @@ func _apply_settings() -> void:
 	get_viewport().use_taa = quality >= 2
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 	get_viewport().mesh_lod_threshold = 0.5 if quality >= 2 else 1.0
+	_apply_chapter_shadows()
+
+func _apply_chapter_shadows() -> void:
+	var filter := RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW
 	RenderingServer.directional_shadow_atlas_set_size(8192 if quality >= 2 else (4096 if quality == 1 else 2048), true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.directional_soft_shadow_filter_set_quality(filter)
+	RenderingServer.positional_soft_shadow_filter_set_quality(filter)
+
+func _restore_project_shadows() -> void:
+	const DIR := "rendering/lights_and_shadows/directional_shadow/"
+	const LOCAL := "rendering/lights_and_shadows/positional_shadow/"
+	RenderingServer.directional_shadow_atlas_set_size(
+		ProjectSettings.get_setting_with_override(DIR + "size"),
+		ProjectSettings.get_setting_with_override(DIR + "16_bits"))
+	RenderingServer.directional_soft_shadow_filter_set_quality(ProjectSettings.get_setting_with_override(DIR + "soft_shadow_filter_quality"))
+	RenderingServer.positional_soft_shadow_filter_set_quality(ProjectSettings.get_setting_with_override(LOCAL + "soft_shadow_filter_quality"))
 
 # ------------------------------------------------------------------ input
 func _pack_open()->bool:
 	return chapter and chapter.get("shore") and chapter.shore.cargo and chapter.shore.cargo.menu!=null
 
 func _input(e: InputEvent) -> void:
+	if is_instance_valid(planet_panel): return
 	if loading and transitioning:
 		get_viewport().set_input_as_handled()
 		return
@@ -157,6 +180,11 @@ func _input(e: InputEvent) -> void:
 	if chapter and chapter.get("shore") and chapter.shore.cargo and chapter.shore.cargo.handle(e):
 		get_viewport().set_input_as_handled()
 		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_P and not transitioning:
+		if (menu_root and menu_root.screen in ["pause", "title"]) or (chapter and not paused and not chapter.busy and not hud.dialogue_active() and hud.mode in ["tp","fly"] and not ui_mouse):
+			get_viewport().set_input_as_handled()
+			open_planets()
+			return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_N and not paused and not transitioning and chapter and chapter.get("shore"):
 		if chapter.dock_state=="docked" and chapter.shore.explore and hud.mode=="tp" and not chapter.busy and not hud.dialogue_active() and not ui_mouse and chapter.pl and chapter.pl.control:
 			get_viewport().set_input_as_handled()
@@ -200,6 +228,28 @@ func _open_directory():
 		take_mouse()
 		hud.show()
 		get_tree().paused=false)
+
+func _can_visit() -> bool:
+	if not chapter: return true
+	# During the docking and helm fades the player is being replaced by
+	# scene-tree timers. Wait for control to return before parking the chapter.
+	if chapter.get("dock_state") == "docked" and not chapter.get("on_foot"): return false
+	return not chapter.busy and not hud.dialogue_active() and hud.mode in ["tp","fly"] and hud.fade_target <= 0.0
+
+# A cancelled trip goes back to the menu or gameplay that opened it.
+func open_planets() -> void:
+	if not _can_visit() or transitioning or chart or directory or is_instance_valid(planet_panel): return
+	var from_play := not paused and chapter != null
+	if from_play: _pause()
+	if not menu_root: return
+	menu_root.hide()
+	planet_panel = PlanetRoutes.new()
+	planet_panel.director = self
+	planet_panel.cancelled.connect(func():
+		planet_panel = null
+		if from_play: _resume()
+		else: menu_root.show())
+	menu_layer.add_child(planet_panel)
 
 func open_chart(archive := false, progress := 0, on_close := Callable()) -> void:
 	if chart or transitioning or paused: return
@@ -330,7 +380,7 @@ func _credits() -> void:
 # ------------------------------------------------------------------ per-frame
 func _process(delta: float) -> void:
 	if loading and transitioning: return
-	if chart or directory or _pack_open(): return
+	if chart or directory or is_instance_valid(planet_panel) or _pack_open(): return
 	if test_mode == "shot": _shot(delta)
 	if targs.has("lightdump") and shot_t > 5.0 and not has_meta("ld"):
 		set_meta("ld", true)
@@ -534,6 +584,7 @@ func show_title() -> void:
 	_prepare_chapter()
 	m.set_items([
 		{"label": Loc.t("m_new"), "desc": "Start the voyage from Chapter 1: a courier run to the High Council relay.", "cb": func(): start_chapter(0)},
+		{"label": "Planet travel", "desc": "Land on Vesper, Jinglan or Brumere.  [P]", "cb": open_planets},
 		{"label": Loc.t("m_chapters"), "desc": "Replay any chapter of the vertical slice.", "cb": _chapter_menu},
 		{"label": "Star map", "desc": "Browse the High Council relay and three nearby worlds.  [M]", "cb": open_chart},
 		{"label": Loc.t("m_settings"), "desc": "Controls, graphics quality, audio and display.", "cb": func(): _settings_menu(show_title)},
@@ -591,6 +642,7 @@ func _pause_menu() -> void:
 	var m := _new_menu("pause", true)
 	m.set_items([
 		{"label": Loc.t("m_resume"), "cb": _resume},
+		{"label": "Planet travel", "desc": "Visit a planet and return to this chapter.  [P]" if _can_visit() else "Available when flight or walking controls return.", "cb": open_planets, "enabled": _can_visit()},
 		{"label": Loc.t("m_settings"), "cb": func(): _settings_menu(_pause_menu)},
 		{"label": Loc.t("m_restart"), "cb": func(): _clear_menu(); paused = false; get_tree().paused = false; start_chapter(chapter_idx)},
 		{"label": Loc.t("m_title"), "cb": func(): paused = false; show_title()},
@@ -599,6 +651,14 @@ func _pause_menu() -> void:
 
 func _resume() -> void:
 	_clear_menu()
+	take_mouse()
+	# A held Resume click still reaches the polling weapon controller.
+	if chapter and chapter.get("shore") and chapter.shore.cargo:
+		var bag = chapter.shore.cargo
+		bag.combat.wait_release = true
+		bag.combat.queued_press = false
+		bag.combat.trigger_held = false
+		bag.toss = -1
 	paused = false
 	get_tree().paused = false
 	if not ui_mouse and test_mode == "": Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

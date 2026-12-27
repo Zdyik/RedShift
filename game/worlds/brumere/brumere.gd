@@ -29,9 +29,6 @@ var stop := 0
 var total := 0
 var free_pointer := false
 var headless := DisplayServer.get_name()=="headless"
-var old_taa: bool
-var old_msaa: int
-var old_screen_aa: int
 
 func _ready() -> void:
 	# Rebase after the character's move_and_slide. Physics can then commit
@@ -42,9 +39,6 @@ func _ready() -> void:
 		var e := InputEventKey.new()
 		e.physical_keycode = KEYS[action]
 		if not InputMap.action_has_event(action,e): InputMap.action_add_event(action,e)
-	old_taa = get_viewport().use_taa
-	old_msaa = get_viewport().msaa_3d
-	old_screen_aa = get_viewport().screen_space_aa
 	for arg in OS.get_cmdline_user_args():
 		match arg:
 			"quality=low": sky.quality = 0
@@ -88,9 +82,6 @@ func _ready() -> void:
 	_enter_planet()
 
 func _exit_tree() -> void:
-	get_viewport().use_taa = old_taa
-	get_viewport().msaa_3d = old_msaa as Viewport.MSAA
-	get_viewport().screen_space_aa = old_screen_aa as Viewport.ScreenSpaceAA
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func take_mouse() -> Vector2:
@@ -239,7 +230,8 @@ func _input(e: InputEvent) -> void:
 		if e.keycode in [KEY_ESCAPE,KEY_M]:
 			_toggle_map()
 			return
-		if overlay.show_map and e.keycode == KEY_P:
+		if e.keycode == KEY_P:
+			if not overlay.show_map: _toggle_map()
 			overlay.add_child(preload("res://scripts/planet_routes.gd").new())
 			return
 		if e.keycode>=KEY_1 and e.keycode<=KEY_9:

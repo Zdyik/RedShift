@@ -1,4 +1,4 @@
-extends WorldEnvironment
+extends "res://scripts/planet_environment.gd"
 
 signal period_changed(index: int)
 const TaskLighting = preload("res://scripts/task_lighting.gd")
@@ -34,62 +34,38 @@ func set_period(index: int) -> void:
 	e.sky.sky_material.set_shader_parameter("hour",index)
 
 func _ready() -> void:
-	var e := Environment.new()
-	e.background_mode = Environment.BG_SKY
-	e.sky = Sky.new()
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("sky.gdshader")
 	if photo:
 		sky_mat.shader = preload("photo_sky.gdshader")
 		sky_mat.set_shader_parameter("day",load("res://worlds/jing/materials/kloppenheim_03_puresky_2k.hdr"))
 		sky_mat.set_shader_parameter("evening",load("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))
-	e.sky.sky_material = sky_mat
-	e.sky.process_mode = Sky.PROCESS_MODE_QUALITY
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	var style := Profile.JINGLAN_PHOTO if photo else Profile.JINGLAN
+	var e := build_profile(style, 2, sky_mat, sun)
 	e.ambient_light_sky_contribution = 0.76
 	e.ambient_light_color = Color("a2b0bd")
 	e.ambient_light_energy = 0.54
-	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 0.82
 	e.tonemap_white = 5.5
-	e.fog_enabled = true
 	e.fog_density = 0.00057
 	e.fog_light_color = Color("9bc7d4")
 	e.fog_light_energy = 0.79
 	e.fog_sky_affect = 0.045
 	e.fog_sun_scatter = 0.16
-	e.ssao_enabled = true
 	e.ssao_radius = 1.25
 	e.ssao_intensity = 2.8
 	e.ssao_light_affect = 0.34
-	e.ssr_enabled = true
-	e.ssr_max_steps = 56
-	e.glow_enabled = true
 	e.glow_intensity = 0.21
 	e.glow_hdr_threshold = 1.19
-	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.08
 	e.adjustment_contrast = 1.055
 	environment = e
 	sun.name = "CelestialLight"
 	sun.light_color = Color("ffdfb1")
 	sun.light_energy = 2.81
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 355.0
-	sun.directional_shadow_fade_start = 0.81
-	sun.directional_shadow_split_1 = 0.085
-	sun.directional_shadow_split_2 = 0.22
-	sun.directional_shadow_split_3 = 0.51
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.035
-	sun.shadow_normal_bias = 0.78
 	sun.light_angular_distance = 0.48
 	add_child(sun)
 	set_period(0)
-	if RenderingServer.get_rendering_device():
-		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-		get_viewport().use_taa = true
 
 static func sun_vector(index: int) -> Vector3:
 	var altitude := deg_to_rad([31.5,10.55,33.,10.55][index])
@@ -104,16 +80,9 @@ func _natural_light(index: int) -> void:
 	sun.light_color = Color(["fff2df","ffc28b","b7cef0","ffe6c9"][index])
 	sun.light_energy = [3.47,2.88,.34,1.64][index]
 	sun.light_angular_distance = [.51,.69,.59,1.12][index]
-	sun.shadow_normal_bias = .32
-	sun.shadow_bias = .017
-	sun.directional_shadow_max_distance = 344.
-	sun.directional_shadow_split_1 = .034
-	sun.directional_shadow_split_2 = .121
-	sun.directional_shadow_split_3 = .37
 	sky_mat.set_shader_parameter("hour",index)
 	sky_mat.set_shader_parameter("sunward",from_sun)
 	sky_mat.set_shader_parameter("azimuth",atan2(from_sun.x,-from_sun.z))
-	e.tonemap_mode = Environment.TONE_MAPPER_AGX
 	e.tonemap_white = 7.5
 	e.ambient_light_sky_contribution = [.75,.63,.72,.76][index]
 	e.ambient_light_color = Color(["859fb9","8499bd","50637d","86a5b9"][index])
@@ -134,10 +103,8 @@ func _natural_light(index: int) -> void:
 	e.ssao_intensity = 2.68
 	e.ssao_light_affect = .36
 	e.ssao_sharpness = .87
-	e.ssil_enabled = true
 	e.ssil_radius = 2.4
 	e.ssil_intensity = .79
-	e.ssr_max_steps = 86
 	e.glow_intensity = [.074,.14,.168,.105][index]
 	e.glow_hdr_threshold = [2.18,1.87,1.52,2.03][index]
 	last_eye = Vector3.INF

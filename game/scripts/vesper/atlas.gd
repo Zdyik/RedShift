@@ -78,6 +78,10 @@ func _mark(i: int) -> void:
 func handle(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_P:
+				if not open: show_map(true)
+				add_child(preload("res://scripts/planet_routes.gd").new())
+				return true
 			KEY_M, KEY_N, KEY_ESCAPE:
 				show_map(not open)
 				return true
@@ -92,7 +96,6 @@ func handle(event: InputEvent) -> bool:
 			return true
 		if open:
 			match event.physical_keycode:
-				KEY_P: add_child(preload("res://scripts/planet_routes.gd").new())
 				KEY_UP, KEY_W: selected = posmod(selected-1,6)
 				KEY_DOWN, KEY_S: selected = (selected+1)%6
 				KEY_ENTER, KEY_KP_ENTER:
@@ -150,7 +153,7 @@ func _draw() -> void:
 		if hint_time < 12. or aerial:
 			var x := size.x - 421.
 			draw_rect(Rect2(x,size.y-64.,393.,36.), Color(.01,.04,.07,.77))
-			var hint := "[TAB] DOORS   [M] MAP   [V] VIEW   [B] SKYLINE"
+			var hint := "[TAB] DOORS  [M] MAP  [P] PLANETS  [V] VIEW"
 			if indoor: hint = "[TAB] FLOOR PLAN   [F] LIFT   [V] VIEW   [H] HUD"
 			if aerial: hint = "[B] STREET    WHEEL  ALTITUDE    [H] HIDE HUD"
 			_label(x+14.,size.y-41.,hint,13,SOFT)

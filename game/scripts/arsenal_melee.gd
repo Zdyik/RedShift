@@ -366,6 +366,9 @@ func _scrape():
 			c.voice.at_any("slam",1,g.position,-8.,1.3)
 			c.shake(.35)
 	if h and c.who(h)==null:
+		if c.bag.fragile.impact(h,fwd):
+			c.shake(.13)
+			return
 		c.fx.slice(c.weapon,h.position,h.normal,_along(),c.surface_of(h),1.)
 		c.voice.at_any("clang",2,h.position,-9.)
 		c.shake(.18)
@@ -438,8 +441,9 @@ func _waves(dt:float):
 			c.voice.any("cut",3,-6.,1.2)
 			c.push_back(n,q.v.normalized(),.25)
 		if h and c.who(h)==null:
-			c.fx.slice(c.weapon,h.position,h.normal,q.side,c.surface_of(h),1.2)
-			c.voice.at_any("clang",2,h.position,-8.,1.3)
+			if not c.bag.fragile.impact(h,q.v.normalized()):
+				c.fx.slice(c.weapon,h.position,h.normal,q.side,c.surface_of(h),1.2)
+				c.voice.at_any("clang",2,h.position,-8.,1.3)
 			waves.remove_at(i)
 			continue
 		q.at=b

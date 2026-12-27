@@ -52,7 +52,9 @@ static func apply(ch: Node3D, opts: Dictionary) -> void:
 			var c := ch.get_viewport().get_camera_3d()
 			if c: cs.cam_near = c.near; cs.cam_far = c.far
 		frames.connect(sync_camera)
-		ch.tree_exiting.connect(func(): frames.disconnect(sync_camera), CONNECT_ONE_SHOT)
+		ch.tree_exiting.connect(func(): frames.disconnect(sync_camera))
+		# Reattach the same callback when a surface visit ends.
+		ch.tree_entered.connect(func(): frames.connect(sync_camera))
 	# interior GI + reflections
 	for v in (opts.get("gi", []) if not ch.game.targs.has("novgi") else []):
 		var parent: Node3D = v[0]

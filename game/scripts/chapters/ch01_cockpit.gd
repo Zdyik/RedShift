@@ -71,6 +71,7 @@ var _next_bounce_tick := 0
 # While docked, sample static fixtures at 30 Hz and leave the native
 # per-frame smoothing active. Flight still samples every fresh frame.
 func _schedule_bounce() -> void:
+	if not is_inside_tree(): return
 	var frame := Engine.get_process_frames()
 	var tick := Engine.get_physics_frames()
 	var trace_now := frame != _last_bounce_frame and tick >= _next_bounce_tick

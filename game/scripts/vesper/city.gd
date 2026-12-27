@@ -65,9 +65,6 @@ func _ready() -> void:
 	water.setup(self,quality)
 	street.deck.set_shader_parameter("rain_detail",quality)
 	add_child(weather)
-	get_viewport().msaa_3d = Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_DISABLED
-	get_viewport().use_taa = quality >= 2
-	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 	add_child(transit)
 	# An analytic plane avoids precision loss when a capsule sweeps across
 	# a multi-kilometre box. The perimeter walls still bound the city.
@@ -334,6 +331,7 @@ func _footfalls(dt: float) -> void:
 		water.spray(footprints,Vector2(origin)*Plan.BLOCK,player.position)
 
 func _exit_tree() -> void:
+	water.release()
 	street.discard_pending()
 	for child in sfx.get_children():
 		if child is AudioStreamPlayer or child is AudioStreamPlayer3D: child.stop()

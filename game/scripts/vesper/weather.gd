@@ -1,9 +1,10 @@
 extends Node3D
 ## Blue hour on Vesper. Only the nearby street lights need real light sources.
+const PlanetEnvironment = preload("res://scripts/planet_environment.gd")
 const Plan = preload("res://scripts/vesper/plan.gd")
 const HAZE := [Color("445066"),Color("765342"),Color("4f5b75"),Color("594459"),Color("395355"),Color("69554b")]
 var target := HAZE[0] as Color
-var env := Environment.new()
+var env: Environment
 var lamps: Array[Light3D] = []
 var quality := 2
 var shelter := 0.
@@ -11,65 +12,47 @@ var was_indoors := false
 var plaza := 0.
 var high := 0.
 var rain := MultiMeshInstance3D.new()
-var water := MeshInstance3D.new()
+var water := preload("res://scripts/planet_water.gd").new()
+var tide_origin := Vector2i.ZERO
 var last := Vector2i.MAX
 var key := OmniLight3D.new()
 
 func _ready() -> void:
-	var world := WorldEnvironment.new()
+	var world := PlanetEnvironment.new()
+	var moon := DirectionalLight3D.new()
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = preload("res://shaders/vesper/sky.gdshader")
 	sky_material.set_shader_parameter("night",preload("res://assets/vesper/modern_buildings_night_2k.hdr"))
-	env.sky = Sky.new()
-	env.sky.sky_material = sky_material
-	env.sky.radiance_size = Sky.RADIANCE_SIZE_256 if quality > 0 else Sky.RADIANCE_SIZE_128
-	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env = world.build_profile(PlanetEnvironment.Profile.VESPER, quality, sky_material, moon)
 	env.ambient_light_color = Color("a9bbcc")
 	env.ambient_light_energy = .29
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_white = 7.5
-	env.adjustment_enabled = true
 	env.adjustment_saturation = .96
 	env.adjustment_contrast = 1.065
-	env.glow_enabled = true
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.glow_intensity = .24
 	env.glow_hdr_threshold = 1.18
 	env.glow_bloom = .006
-	env.fog_enabled = true
 	env.fog_density = .00425
 	env.fog_light_color = target
 	env.fog_light_energy = 1.04
 	env.fog_sky_affect = .15
-	env.volumetric_fog_enabled = quality > 0
 	env.volumetric_fog_length = 64.
 	env.volumetric_fog_albedo = Color("a8bcca")
 	env.volumetric_fog_ambient_inject = .11
-	env.ssao_enabled = quality > 0
 	# Contacts which can disappear behind the camera are handled on the
 	# receiver. Keep the screen-space term short; preserve direct highlights.
 	env.ssao_intensity = 2.17
 	env.ssao_light_affect = .29
 	env.ssao_detail = .94
 	env.ssao_sharpness = .85
-	env.ssil_enabled = quality >= 2
 	env.ssil_radius = 1.21
 	env.ssil_intensity = 1.04
-	env.ssr_enabled = quality > 0
-	env.ssr_max_steps = 90
 	world.environment = env
 	add_child(world)
-	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-48.,-32.,0.)
 	moon.light_color = Color("b7d6ed")
 	moon.light_energy = .46
 	moon.light_angular_distance = 1.3
-	moon.shadow_enabled = true
-	moon.shadow_bias = .027
-	moon.shadow_normal_bias = .76
-	moon.directional_shadow_max_distance = 105.
 	add_child(moon)
 	# Downward road luminaires alternate with warm or coloured shop spill.
 	for i in 36:
@@ -118,17 +101,11 @@ func _ready() -> void:
 	rain.multimesh = drops
 	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rain)
-	var sea := PlaneMesh.new()
-	sea.size = Vector2(3300.,3300.)
-	sea.subdivide_width = 240
-	sea.subdivide_depth = 240
 	var ocean := ShaderMaterial.new()
 	ocean.shader = preload("res://shaders/vesper/sea.gdshader")
-	water.mesh = sea
-	water.material_override = ocean
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water.position.y = -3.
 	water.visible = false
-	add_child(water)
+	water.install(self, ocean, 3300., 240)
 
 func follow(where: Vector3, camera: Camera3D, origin: Vector2i, dt: float, indoor: bool) -> void:
 	rain.position = camera.global_position
@@ -153,11 +130,17 @@ func follow(where: Vector3, camera: Camera3D, origin: Vector2i, dt: float, indoo
 	if point == last and indoor == was_indoors: return
 	was_indoors = indoor
 	rain.material_override.set_shader_parameter("courtyard",Plan.square(center))
-	water.visible = maxi(absi(center.x),absi(center.y)) >= Plan.LIMIT-9
+	var at_sea := maxi(absi(center.x),absi(center.y)) >= Plan.LIMIT-9
+	# Match the first coastal view exactly, then preserve wave phase as the
+	# city changes floating origin. The sea is culled on inland streets.
+	if at_sea and not water.visible: tide_origin = origin
+	water.visible = at_sea
 	var world := where + Plan.offset(origin)
 	var inland := Plan.HALF - maxf(absf(world.x),absf(world.z))
 	env.fog_sky_affect = lerpf(.98,.15,smoothstep(120.,950.,inland))
-	if water.visible: water.position = Plan.offset(center-origin) + Plan.CENTRE-Vector3.UP*3.
+	if water.visible:
+		water.rebase(Vector2(origin - tide_origin) * Plan.BLOCK)
+		water.centre_on(Vector2(center - tide_origin) * Plan.BLOCK + Vector2.ONE * Plan.MID)
 	target = HAZE[Plan.district(center)]
 	if last == Vector2i.MAX: env.fog_light_color = target
 	last = point

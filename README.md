@@ -29,7 +29,11 @@ Godot manages the graphics pipeline cache. REDSHIFT keeps a warmup record for ea
 
 ## Explore the three planets
 
-The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
+Start the game with **F5** or `Run_Game.bat`. Choose **Planet travel** on the title screen to explore immediately. Select a destination with the mouse, arrows or **1–3**, then confirm with **Enter** or **Travel**. On the surface, **P** opens the same flight board. Press **R** there to return to the title.
+
+To take an excursion within Chapter 1, use **P** during free flight or walking, **Esc → Planet travel**, or the planet projection controls in the station concourse. The chapter stays in memory during the trip, including onward connections. Open **P → R** on a planet and choose **Resume** to pick up where you left off. The suspended chapter is lost if you quit the application. During a docking handover or scripted dialogue, finish the sequence first.
+
+The following standalone entry points remain available for testing.
 
 | Planet | Windows launcher | Godot scene |
 | --- | --- | --- |
@@ -39,7 +43,7 @@ The three surface scenes share the same Godot project. **F5** and `Run_Game.bat`
 
 The [natural environment guide](WORLD_NATURE.md) covers all four maps, including the [local capture comparison](全地图自然对照.html) and how to reproduce the views.
 
-On a planet, press **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
+On a planet, press **P** directly or use **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
 
 [Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
 
@@ -350,9 +354,15 @@ After leaving Bay 03, hold **Space** for two seconds to engage auto-cruise. Walk
 
 Select a planet with the mouse or **Tab**, zoom in with the wheel or **+**, then press **F** to mark it. Drag with the left button to orbit or the right button to pan. **R** restores the system overview. **L** opens the captain's flight log. Closing the log starts the emergency sequence. Exiting the map before reading the log leaves the terminal available.
 
-**Star Map** on the title screen opens the survey independently. Once the tutorial is complete, **M** reopens the map during free movement. Markers are for reference only. The three planets are visual previews. The story cuts out during the descent to Nereid.
+**Star Map** on the title screen opens the survey independently. Once the tutorial is complete, **M** reopens the map during free movement. Markers are for reference only. Press **P** on the free survey for the separate list of playable destinations. The story survey keeps its original navigation targets. The story cuts out during the descent to Nereid.
 
 For a quick review, start Godot with `--path game -- launch=0` and choose **Begin Journey** to start at the outbound launch. Omit the launch argument for the full station visit.
+
+## Breakable props on the station
+
+At an accessible shop on the M2 deck, aim at the glass in a sliding window. The pane can shatter while its frame stays solid. Check the noodle shop for a clear shot. Exterior pressure windows are protected. Damage remains when you leave the block and return during the same chapter.
+
+Pick up a fragile item with **Q**, or use **I**, select a drink or ceramic item and press **Q** to hold it. With a fragile item in hand and no weapon drawn, **left click** throws it. **G** sets the item down gently and **E** stows it. You can also fire at exposed breakable stock and placed items.
 
 ## Light and surface update
 

@@ -523,6 +523,10 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	r.panel=_leaf(node,"entry",d.style)
 	r.door_z=0. if ground else -5.66
 	r.pane=_leaf(node,"glass",-1,d.deck)
+	if state.get("shattered",false):
+		_clear_glass(r.pane)
+	else:
+		r.pane.set_meta("break_pane",_break_pane.bind(id))
 	if not kit.compact:
 		Kit.label(node,"%02d"%(i+1),Vector3(6.21,2.1,.31 if ground else .347),132 if ground else 100,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.31),53,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
@@ -650,8 +654,33 @@ func _leaf(parent:Node3D,type:String,style:=-1,deck:=3) -> AnimatableBody3D:
 	b.shape_owner_add_shape(b.create_shape_owner(b),data[0])
 	Kit.mi(b,data[1],data[2])
 	if type=="glass":
-		Kit.mi(b,data[3],glass[deck]).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sheet:=Kit.mi(b,data[3],glass[deck])
+		sheet.name="GlassSheet"
+		sheet.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return b
+
+# Only the sliding glass in a streamed street room can fail. The pressure
+# hull, structural glazing, frame, and any coupled vehicle remain intact.
+func _break_pane(at:Vector3,id:Vector2i)->bool:
+	var r:Dictionary=live.get(id,{})
+	if r.is_empty() or r.state.get("shattered",false) or r.state.locked:return false
+	if r.window>.01 or r.state.window or (shore and shore.traffic and shore.traffic.sockets.has(id)):return false
+	var point:Vector3=r.pane.to_local(at)
+	if absf(point.x)>.985 or absf(point.y)>1.31:return false
+	if point.x<-.824 and absf(point.y+.55)<.073:return false
+	r.state.shattered=true
+	memory[id]=r.state
+	_clear_glass(r.pane)
+	return true
+
+func _clear_glass(pane:AnimatableBody3D):
+	pane.get_node("GlassSheet").hide()
+	if pane.has_meta("break_pane"):pane.remove_meta("break_pane")
+	# Do not change the shared BoxShape. Replace only this sash's owner.
+	pane.remove_shape_owner(pane.get_shape_owners()[0])
+	for side in [-1.,1.]:
+		Kit.box_part(pane,Vector3(1.04*side,0,0),Vector3(.11,2.78,.1))
+		Kit.box_part(pane,Vector3(0,1.35*side,0),Vector3(1.97,.08,.12))
 
 func _pose(r:Dictionary) -> void:
 	r.panel.position=Vector3(ENTRY-2.13*smoothstep(0.,1.,r.door),1.4,r.door_z)
@@ -718,7 +747,7 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 		if not near or absf(pt.y)>.92 or not travel.is_empty() or not p.control:continue
 		var targets:=[["door",Vector3(ENTRY,.78,r.door_z),2.08]]
 		if pt.z<-.33:
-			var grab:bool=r.i>0 and r.window>.99 and pt.z>-.96 and absf(pt.x-WINDOW)<.79
+			var grab:bool=r.i>0 and (r.window>.99 or r.state.get("shattered",false)) and pt.z>-.96 and absf(pt.x-WINDOW)<.79
 			targets.append(["ledge" if grab else "window",Vector3(WINDOW,.72,0),1.87])
 		if pt.z<-.35 and pt.z>-5.45:
 			targets.append(["desk",r.kit.desk-Vector3.UP*.23,2.22])
@@ -861,7 +890,9 @@ func _label(r:Dictionary,type:String) -> String:
 			var text:="Close" if r.state.door else "Open"
 			if r.state.locked:text="Request access"
 			return "%s   /   %s   %s · %02d"%[text,r.kit.title,r.d.address,r.i+1]
-		"window":return "Slide window shut" if r.state.window else "Slide window open  /  step out"
+		"window":
+			if r.state.get("shattered",false):return "Slide frame back" if r.state.window else "Slide empty frame aside"
+			return "Slide window shut" if r.state.window else "Slide window open  /  step out"
 		"ledge":return "Grab facade rail   /   step out to drop"
 		"lift":return "Call lift   ·   %02d floors"%r.d.n
 		"rail":return "Climb facade   /   W  S"

@@ -3,6 +3,7 @@ extends Node
 ## shelf, so unloading an interior never resets or duplicates its contents.
 const C=preload("res://scripts/cargo_list.gd")
 const Models=preload("res://scripts/cargo_models.gd")
+const Fragile=preload("res://scripts/cargo_fragile.gd")
 const Screen=preload("res://scripts/cargo_screen.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
@@ -52,6 +53,8 @@ var grasp:=false
 var delay:=0.
 var starting:=true
 var combat
+var fragile:=Fragile.new()
+var toss:=-1
 
 func build(shore):
 	sh=shore
@@ -64,6 +67,8 @@ func build(shore):
 	contact_plane=PlaneMesh.new()
 	contact_plane.size=Vector2(2.,2.)
 	process_mode=Node.PROCESS_MODE_PAUSABLE
+	add_child(fragile)
+	fragile.bag=self
 	# Stock staged by scene builders (bar, stalls, gardens and ship).
 	for node in get_tree().get_nodes_in_group("cargo_stock"):
 		if ch.is_ancestor_of(node):
@@ -136,6 +141,7 @@ func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
 	var casters:=[]
 	for block in cells:
 		casters.append(_mount_cell(host,cells[block],ship))
+	fragile.mount(host,key,slots,models)
 	shadow_tick=0.
 	groups[key]={"node":host,"slots":slots,"centre":center,"radius":radius,"trade":trade,"ship":ship,"casters":casters}
 
@@ -334,6 +340,10 @@ func handle(event:InputEvent)->bool:
 		menu.handle(event)
 		return true
 	if awake() and not game.ui_mouse and delay<=0. and combat.handle(event):return true
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if combat.weapon<0 and Fragile.can_break(hand) and combat.active and awake() and delay<=0. and not combat.ring.open and not game.ui_mouse:
+			toss=hand
+			return true
 	if not event is InputEventKey or not event.pressed or event.echo:return false
 	if not awake() or game.ui_mouse or delay>0.:return false
 	match event.keycode:
@@ -434,6 +444,7 @@ func _process(dt:float):
 		_update_shadows()
 	delay=maxf(delay-dt,0.)
 	if not is_instance_valid(p) or p!=ch.pl:
+		if fragile.is_physics_processing():fragile.clear()
 		p=ch.pl
 		held=null
 		lamp=null
@@ -463,6 +474,7 @@ func _process(dt:float):
 	_feedback(dt)
 	if not free:
 		pending=-1
+		toss=-1
 		pickup=""
 		target={}
 		sample=0.
@@ -480,6 +492,14 @@ func _process(dt:float):
 	if pending>=0:
 		_place(pending)
 		pending=-1
+	if toss>=0:
+		if toss==hand and stock.has(hand) and menu==null and combat.weapon<0 and combat.active and not game.ui_mouse:
+			if fragile.launch(hand):
+				hold(-1)
+				remove(toss)
+				notify("Thrown   /   "+C.title(toss),.8)
+			else:notify("Make room to throw   /   Item kept")
+		toss=-1
 	cycle-=dt
 	fade=maxf(0.,fade-dt)
 	sample-=dt
@@ -563,40 +583,7 @@ func _collect(wield:bool,expected:=""):
 	if not can_fit(id):
 		notify("Load limit reached   /   I  Manage backpack")
 		return
-	if target.has("solid"):
-		target.solid.collision_layer=0
-		target.solid.queue_free()
-	var group:Dictionary=groups[target.group]
-	if target.group.begins_with("drop/"):
-		group.node.hide()
-		group.node.queue_free()
-		drops.erase(target.group)
-		drop_revision+=1
-		groups.erase(target.group)
-	else:
-		consumed[target.token]=true
-		# Move the last visible instance into the gap. The inactive tail
-		# contributes neither depth nor shadows, even at the host origin.
-		var batch:MultiMesh=target.mm
-		var last:=batch.visible_instance_count-1
-		if target.index!=last:
-			for slot in group.slots:
-				if slot.mm==batch and slot.index==last:
-					batch.set_instance_transform(target.index,slot.tr)
-					if batch.use_custom_data:
-						batch.set_instance_custom_data(target.index,batch.get_instance_custom_data(last))
-					slot.index=target.index
-					break
-		batch.visible_instance_count=last
-		if target.has("contact_mm"):
-			target.contact_mm.set_instance_custom_data(target.contact_index,Color(0.,0.,0.,0.))
-		if id==C.TEA and group.has("response"):
-			var at:Vector3=target.tr.origin
-			if absf(at.y-.47)<.002:
-				water_marks[target.group]=Vector3(at.x,room_time,at.z)
-				group.response.leave_ring(at,0.)
-		group.slots.erase(target)
-	shadow_tick=0.
+	take_from_world(target)
 	stock[id]=stock.get(id,0)+1
 	if wield:hold(id)
 	else:notify("+  "+C.title(id)+"     /     %d in pack"%stock[id])
@@ -604,6 +591,50 @@ func _collect(wield:bool,expected:=""):
 	cycle=0.
 	sample=0.
 	target={}
+
+# Picking up and shattering share the same persistent world transaction.
+# Only a pickup credits the backpack.
+func take_from_world(item:Dictionary):
+	if item.has("solid"):
+		item.solid.collision_layer=0
+		item.solid.queue_free()
+	if item.has("fragile_owner"):
+		item.fragile_body.shape_owner_set_disabled(item.fragile_owner,true)
+	var group:Dictionary=groups[item.group]
+	if item.group.begins_with("drop/"):
+		group.node.hide()
+		group.node.queue_free()
+		drops.erase(item.group)
+		drop_revision+=1
+		groups.erase(item.group)
+	else:
+		consumed[item.token]=true
+		# Move the last visible instance into the gap. The inactive tail
+		# contributes neither depth nor shadows, even at the host origin.
+		var batch:MultiMesh=item.mm
+		var last:=batch.visible_instance_count-1
+		if item.index!=last:
+			for slot in group.slots:
+				if slot.mm==batch and slot.index==last:
+					batch.set_instance_transform(item.index,slot.tr)
+					if batch.use_custom_data:
+						batch.set_instance_custom_data(item.index,batch.get_instance_custom_data(last))
+					slot.index=item.index
+					break
+		batch.visible_instance_count=last
+		if item.has("contact_mm"):
+			item.contact_mm.set_instance_custom_data(item.contact_index,Color(0.,0.,0.,0.))
+		if item.id==C.TEA and group.has("response"):
+			var at:Vector3=item.tr.origin
+			if absf(at.y-.47)<.002:
+				water_marks[item.group]=Vector3(at.x,room_time,at.z)
+				group.response.leave_ring(at,0.)
+		group.slots.erase(item)
+	if target.get("token","")==item.token:target={}
+	nearby.erase(item)
+	marks.erase(item)
+	shadow_tick=0.
+	sample=0.
 
 func _unlock(slot:Dictionary):
 	if not stock.has(C.TOOL):
@@ -844,6 +875,8 @@ func _draw():
 		hud.draw_polyline(diamond,Color("021224a1"),3.5,true)
 		hud.draw_polyline(diamond,Color(ice,.86),1.35,true)
 	var active:=hand<0 and not target.is_empty() and is_instance_valid(target.host)
+	# Keep the aiming point clear when a small bottle fills the sights.
+	if active and combat.weapon>=0 and Fragile.can_break(target.id):active=false
 	if active or hand>=0:
 		var id:int=target.id if active else hand
 		var drawer:=active and target.has("locker")
@@ -865,10 +898,16 @@ func _draw():
 			hud.draw_circle(focus,5.,red)
 			hud.draw_circle(focus,11.,Color.WHITE,false,1.4,true)
 			caption=C.code(id)+"    /    %d G    /    %d CR"%[C.weight(id),offer(id)]
+			if Fragile.can_break(id):caption=C.code(id)+"  /  %d G  /  %d CR  /  FRAGILE"%[C.weight(id),offer(id)]
 			if drawer:
 				caption="RECOVERY   /   LOCKED"
 				keys="E   Unlock with torque driver" if stock.has(C.TOOL) else "Requires torque driver"
 			elif not can_fit(id):keys="Pack full      C  Inspect      I  Manage"
+		elif Fragile.can_break(hand):
+			caption="IN HAND   /   "+C.code(id)+"   /   FRAGILE"
+			keys="LMB  Throw      G  Place      E  Stow"
+			hud.draw_circle(size*.5,3.,ink)
+			hud.draw_circle(size*.5,1.7,Color.WHITE)
 		else:keys="E  Stow      G  Place      I  Backpack"
 		var end:=point+Vector2(382,111)
 		hud.draw_colored_polygon([point,point+Vector2.RIGHT*382,end-Vector2.DOWN*13,end-Vector2.RIGHT*13,point+Vector2.DOWN*111],ink)

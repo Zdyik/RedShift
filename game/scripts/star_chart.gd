@@ -5,6 +5,7 @@ const Space = preload("res://scripts/atlas_space.gd")
 const FIELD := Rect2(0,94,1160,638)
 const PIN := Rect2(1180,573,348,55)
 const NEXT := Rect2(1190,764,346,59)
+const TRAVEL := Rect2(897,764,270,59)
 const EXIT := Rect2(1392,36,145,44)
 const RESET := Rect2(52,669,182,45)
 const BODIES := [
@@ -142,8 +143,14 @@ func _exit() -> void:
 	game.sfx.play("blip",-9.)
 	closed.emit(progress,reading)
 
+func _travel() -> void:
+	if archive: return
+	_exit()
+	game.open_planets()
+
 func handle(e:InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_P and not archive: _travel(); return
 		if e.keycode in [KEY_ESCAPE,KEY_M]: _exit(); return
 		if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_L]:
 			if e.keycode!=KEY_L or (archive and not reading): _next()
@@ -179,6 +186,7 @@ func handle(e:InputEvent) -> void:
 			return
 		if e.button_index==MOUSE_BUTTON_LEFT:
 			if EXIT.has_point(pointer): _exit(); return
+			if not archive and TRAVEL.has_point(pointer): _travel(); return
 			if NEXT.has_point(pointer): _next(); return
 			if not reading and PIN.has_point(pointer): _pin(); return
 			if not reading and RESET.has_point(pointer): space.reset(); return
@@ -310,9 +318,10 @@ func _footer() -> void:
 	else:
 		_t(57,789,"LOCAL SYSTEM",23,Ui.TXT,Ui.head_wide)
 		_t(57,825,"01  RELAY    /    03  PLANETS",16,Ui.DATA,Ui.mono)
+		_button(TRAVEL,"P","PLANET TRAVEL",true,true)
 		_button(NEXT,"ENTER","RETURN")
 	var hint := "LMB  Orbit     RMB  Pan     Wheel  Zoom     Tab  Focus     F  Waypoint"
-	_t(57 if archive else 406,869 if archive else 804,hint,16,Ui.TXT2,Ui.mono)
+	_t(57,869,hint,16,Ui.TXT2,Ui.mono)
 
 func _log() -> void:
 	Ui.panel(ui,Rect2(186,160,1228,490),1.,.95)

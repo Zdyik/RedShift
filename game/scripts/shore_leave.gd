@@ -521,7 +521,9 @@ func _city_dressing() -> void:
 	cn.global_transform = st.global_transform * Transform3D(Station.ring_basis(PI), Station.ring_at(PI, Station.R_IN - 2.0, 270.0))
 	Kit.box(cn, Vector3(46.0, 16.0, 26.0), CH, Vector3(0, 8.0, 0), Vector3.ZERO, 0.3)
 	Kit.box(cn, Vector3(46.0, 4.0, 18.0), CH, Vector3(0, 18.0, 0), Vector3.ZERO, 0.3)
-	Kit.box(cn, Vector3(12.0, 34.0, 12.0), CH, Vector3(-17.0, 17.0, 0), Vector3.ZERO, 0.3)
+	# Only the exposed belfry rises above the 20 m nave. The west wall
+	# used to have two layers all the way down to the foundation.
+	Kit.box(cn, Vector3(12.0, 14.0, 12.0), CH, Vector3(-17.0, 27.0, 0), Vector3.ZERO, 0.3)
 	Kit.cyl(cn, 6.0, 30.0, CH, Vector3(-17.0, 49.0, 0), Vector3.ZERO, 8, 0.4)
 	for k in 6:
 		Kit.box(cn, Vector3(3.0, 8.0, 0.4), WIN, Vector3(-8.0 + k * 5.6, 8.0, 13.1), Vector3.ZERO, 0.0, false)

@@ -1,6 +1,5 @@
 extends Control
-## Invoked from an open planet map. The local map keeps its player paused
-## and its cursor visible until this overlay is dismissed or the scene exits.
+## Shared by the relay, the main menu and each planet map.
 const SCENES := ["res://scenes/vesper.tscn", "res://worlds/jing/jinglan.tscn",
 	"res://worlds/brumere/brumere.tscn"]
 const WORLDS := ["VESPER", "JINGLAN", "BRUMERE"]
@@ -11,28 +10,74 @@ const MONO = preload("res://assets/fonts/mono_500.woff2")
 const PAPER := Color("eef8fc")
 const DIM := Color("a4bac7")
 const PANEL := Color("0b1b27")
-const CONFIRM := Rect2(438,408,206,46)
-const CANCEL := Rect2(35,408,168,46)
+const Visit = preload("res://scripts/surface_visit.gd")
+const HOME := "res://scenes/main.tscn"
+const LANDSCAPE := ["Glass towers and elevated streets", "River ports and forest paths", "Coastal railways and old stone bridges"]
+const CONFIRM := Rect2(704,465,256,54)
+const CANCEL := Rect2(32,465,136,54)
+const RETURN := Rect2(192,465,300,54)
+const FRAME := Vector2(992,552)
+signal cancelled
+var director: Node
 var current := -1
-var selected := -1
+var selected := 0
 var departing := false
+var returning := false
 var error := false
+var visit: Node
+var previews: Array[Texture2D] = []
+var hover := Vector2(-1,-1)
+var globes: Array[ColorRect] = []
+var phase := 0.0
+var loader: Thread
+var _previous_3d_disabled := false
 
 func _ready() -> void:
 	name = "PlanetRoutes"
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var scene := get_tree().current_scene
-	if scene:
+	if scene and not director:
 		current = SCENES.find(scene.scene_file_path)
 		if scene.scene_file_path == "res://worlds/jing/jinglan_photo.tscn": current = 1
-	if current < 0:
+	if current < 0 and not director:
 		queue_free()
 		return
+	visit = get_tree().root.get_node_or_null(Visit.SLOT)
+	if current >= 0: selected = current
+	for world in WORLDS:
+		var path: String = "res://assets/ui/travel/transit_" + world.to_lower() + (".jpg" if world == "VESPER" else ".png")
+		previews.append(load(path) if ResourceLoader.exists(path) else null)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	resized.connect(queue_redraw)
-	selected = current
+	for i in SCENES.size():
+		var globe := ColorRect.new()
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/travel_globe.gdshader")
+		mat.set_shader_parameter("destination",i)
+		globe.material = mat
+		globe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(globe)
+		globes.append(globe)
+	resized.connect(_layout)
+	_layout()
+	set_process(false)
+
+func _layout() -> void:
+	var frame := _frame()
+	for i in globes.size():
+		globes[i].position = frame * (_row(i).position+Vector2(47,7))
+		globes[i].size = Vector2.ONE * (84.*frame.x.x)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	phase = fposmod(phase+delta*.7,1.)
+	queue_redraw()
 
 func _row(i: int) -> Rect2:
-	return Rect2(36,117+i*86,608,78)
+	return Rect2(32,113+i*109,376,98)
+
+func _cancel() -> void:
+	cancelled.emit()
+	queue_free()
 
 func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
@@ -40,71 +85,134 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: Key = event.keycode if event.keycode else event.physical_keycode
 		match key:
-			KEY_ESCAPE,KEY_P,KEY_M: queue_free()
+			KEY_ESCAPE,KEY_P,KEY_M: _cancel()
 			KEY_UP,KEY_W: selected = posmod(selected-1,SCENES.size())
 			KEY_DOWN,KEY_S: selected = (selected+1)%SCENES.size()
 			KEY_1,KEY_2,KEY_3: selected = key-KEY_1
 			KEY_ENTER,KEY_KP_ENTER: _travel()
+			KEY_R: if current >= 0: _travel(true)
+		queue_redraw()
+	elif event is InputEventMouseMotion:
+		hover = _frame().affine_inverse()*event.position
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_RIGHT:
-			queue_free()
+		if event.button_index == MOUSE_BUTTON_RIGHT: _cancel()
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			var pos: Vector2 = _frame().affine_inverse()*event.position
 			for i in SCENES.size():
 				if _row(i).has_point(pos): selected = i
-			if CANCEL.has_point(pos): queue_free()
+			if CANCEL.has_point(pos): _cancel()
 			if CONFIRM.has_point(pos): _travel()
+			if current >= 0 and RETURN.has_point(pos): _travel(true)
 			queue_redraw()
 
-func _travel() -> void:
-	if selected < 0 or current == selected or departing: return
+# Only open the resource on the worker. The viewport, scene tree and all
+# Node creation stay on the main thread. Using one joined thread per trip
+# also keeps script dependencies on a single loader during shutdown.
+static func _load_destination(path: String) -> PackedScene:
+	return load(path) as PackedScene
+
+func _exit_tree() -> void:
+	# Closing the window or replacing the scene during a transfer.
+	if loader:
+		if loader.is_started(): loader.wait_to_finish()
+		loader = null
+		get_tree().root.disable_3d = _previous_3d_disabled
+
+func _travel(back := false) -> void:
+	if departing or (not back and selected == current): return
 	departing = true
+	set_process(true)
+	returning = back
 	error = false
 	queue_redraw()
-	# Present the departure notice before Godot opens the other planet.
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if get_tree().change_scene_to_file(SCENES[selected]) != OK:
-		departing = false
-		error = true
-		queue_redraw()
+	var tree := get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if back and visit:
+		visit.resume_chapter()
+		return
+	var path: String = HOME if back else SCENES[selected]
+	# A paused station still renders its geometry, shadows and reflections.
+	# Leave the animated boarding screen running on its own while the loader
+	# uploads textures. Restore the viewport even if a resource cannot load.
+	var viewport := tree.root
+	_previous_3d_disabled = viewport.disable_3d
+	viewport.disable_3d = true
+	loader = Thread.new()
+	var landing: PackedScene
+	if loader.start(_load_destination.bind(path)) == OK:
+		while loader and loader.is_alive(): await tree.process_frame
+		if not loader: return
+		landing = loader.wait_to_finish() as PackedScene
+	else:
+		landing = _load_destination(path)
+	loader = null
+	viewport.disable_3d = _previous_3d_disabled
+	if landing and director and director.chapter:
+		var session := Visit.new()
+		session.name = Visit.SLOT
+		tree.root.add_child(session)
+		if session.depart(director, landing) == OK:
+			director.planet_panel = null
+			queue_free()
+			return
+	elif landing and tree.change_scene_to_packed(landing) == OK:
+		return
+	departing = false
+	set_process(false)
+	error = true
+	queue_redraw()
 
 func _frame() -> Transform2D:
-	var scale_factor := minf(1.15,minf(size.x/720.,size.y/530.))
-	return Transform2D(0.,Vector2.ONE*scale_factor,0.,(size-Vector2(680,490)*scale_factor)*.5)
+	var scale_factor := minf(1.45,minf(size.x/(FRAME.x+72.),size.y/(FRAME.y+72.)))
+	return Transform2D(0.,Vector2.ONE*scale_factor,0.,(size-FRAME*scale_factor)*.5)
 
 func _type(x: float,y: float,line: String,px: int,color: Color,font: Font = MONO) -> void:
 	draw_string(font,Vector2(x,y),line,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
+func _button(r: Rect2,label: String,ink: Color,fill: Color) -> void:
+	draw_rect(r,fill.lightened(.13) if r.has_point(hover) else fill)
+	var extent := MONO.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16)
+	_type(r.get_center().x-extent.x*.5,r.position.y+33,label,16,ink)
+
 func _draw() -> void:
-	if current < 0: return
-	draw_rect(Rect2(Vector2.ZERO,size),Color("020912dc"))
+	draw_rect(Rect2(Vector2.ZERO,size),Color("020912") if departing else Color("020912dc"))
 	draw_set_transform_matrix(_frame())
-	draw_rect(Rect2(0,0,680,490),PANEL)
-	draw_rect(Rect2(0,0,680,3),COLORS[current])
-	_type(36,54,"INTERPLANETARY TRAVEL",34,PAPER,FACE)
-	_type(36,87,"Choose a planet to land at its starting point.",15,DIM)
+	draw_rect(Rect2(Vector2.ZERO,FRAME),PANEL)
+	var accent: Color = COLORS[selected]
+	draw_rect(Rect2(0,0,FRAME.x,3),accent)
+	_type(32,54,"PLANET TRAVEL",36,PAPER,FACE)
+	var origin: String = WORLDS[current] if current >= 0 else ("CHAPTER 01" if director.chapter else "FREE EXPLORATION")
+	var tag := "FROM    /    " + origin if current >= 0 else origin
+	_type(960-MONO.get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x,48,tag,15,accent)
+	var parked: bool = visit != null or (director != null and director.chapter != null)
+	var hint := "Your chapter stays paused. On the surface press P, then R to return." if parked else "Choose a landing site. On the surface press P for return flights."
+	_type(33,85,"Transfer failed. Select a destination to retry." if error else hint,15,Color("ff9b7b") if error else DIM)
 	for i in SCENES.size():
 		var row := _row(i)
 		var color: Color = COLORS[i]
 		var y := row.position.y
-		draw_rect(row,Color(color,.13 if selected == i else .035))
-		if selected == i: draw_rect(row,color,false,1.4)
-		_type(53,y+45,"0%d"%(i+1),15,color)
-		var p := row.position + Vector2(84,39)
-		draw_circle(p,20.,color,true,-1.,true)
-		draw_circle(p+Vector2(6,-4),17.,PANEL,true,-1.,true)
-		draw_arc(p,20.,0.,TAU,40,color,1.,true)
-		_type(155,y+34,WORLDS[i],26,PAPER,FACE)
-		_type(155,y+57,PORTS[i],14,DIM)
-		if current == i: _type(516,y+45,"YOU ARE HERE",14,color)
-		elif selected == i: _type(516,y+45,"DESTINATION",14,color)
+		draw_rect(row,Color(color,.14 if selected==i else (.085 if row.has_point(hover) else .035)))
+		if selected == i:
+			draw_rect(row,color,false,1.2)
+			draw_rect(Rect2(row.position,Vector2(4,row.size.y)),color)
+		_type(50,y+54,"[%d]"%(i+1),15,color)
+		_type(170,y+43,WORLDS[i],25,PAPER,FACE)
+		_type(170,y+68,PORTS[i],14,DIM)
+		if current == i: _type(342,y+39,"HERE",13,color)
+	var preview := Rect2(432,113,528,297)
+	if previews[selected]: draw_texture_rect(previews[selected],preview,false)
+	draw_rect(preview,Color(accent,.35),false,1.)
+	_type(433,436,LANDSCAPE[selected],15,accent)
 	if departing:
-		_type(36,438,"DEPARTING FOR   /   "+WORLDS[selected],18,COLORS[selected])
+		for i in 15:
+			var intensity := .2+.8*pow(maxf(.0,cos(phase*TAU-i*.42)),3.)
+			draw_rect(Rect2(705+i*17,490,13,3),Color(accent,intensity))
+		_type(32,500,("RETURNING TO CHAPTER" if visit else "RETURNING TO TITLE") if returning else "DEPARTING FOR   /   "+WORLDS[selected],18,accent)
 		return
-	_type(36,437,"[ESC]  BACK",15,DIM)
-	if error: _type(204,437,"Transfer failed",15,Color("ff9b7b"))
+	_button(CANCEL,"[ESC] BACK",DIM,Color("182e3d"))
+	if current >= 0:
+		_button(RETURN,"[R] RETURN TO CHAPTER" if visit else "[R] RETURN TO TITLE",PAPER,Color("203c4d"))
 	var enabled := current != selected
-	draw_rect(CONFIRM,COLORS[selected] if enabled else Color("243745"))
-	_type(463,437,"[ENTER]  TRAVEL",16,PANEL if enabled else DIM)
+	_button(CONFIRM,"[ENTER] TRAVEL" if enabled else "CURRENT PLANET",PANEL if enabled else DIM,accent if enabled else Color("243745"))

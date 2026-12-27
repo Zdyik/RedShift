@@ -361,7 +361,8 @@ func _passenger_services() -> void:
 			b.part("travel",panel,Vector3(3.19,4.57,1.),Color(1.,1.,1.,design/8.),
 				"enamel_ad",Basis(Y,PI))
 			for edge: float in BOTH:
-				b.box(panel+X*edge*1.61,Vector3(.038,4.64,.049),COPPER,"brass")
+				# The uprights fit between the two full-width brass rails.
+				b.box(panel+X*edge*1.61,Vector3(.038,4.562,.049),COPPER,"brass")
 				b.box(panel+Y*edge*2.3,Vector3(3.25,.038,.049),COPPER,"brass")
 			for dx: float in BOTH:
 				var q := p+X*dx*2.03-Z*.15
@@ -381,13 +382,15 @@ func _passenger_services() -> void:
 				var u := p+X*(j-1)*.86+Y*.36
 				b.box(u,Vector3(.82,.72,1.17),Color("754327"),"wood")
 				for dz: float in BOTH:
-					b.box(u+Z*dz*.41,Vector3(.84,.72,.048),IRON,"iron")
+					# At the platform the straps wrap over the lid, rather
+					# than sharing its upper face. Keep the feet on the paving.
+					b.box(u+Z*dz*.41+Y*.004,Vector3(.84,.728,.048),IRON,"iron")
 			for j in 2:
 				var u := p+X*(j-.5)*1.26+Y*.995
 				b.box(u,Vector3(1.17,.55,.74),Color("683b26") if j else flag,"leather")
 				b.box(u+Y*.125,Vector3(1.181,.028,.751),COPPER,"brass")
 				for dx: float in BOTH:
-					b.box(u+X*dx*.37,Vector3(.063,.55,.767),Color("39271f"),"leather")
+					b.box(u+X*dx*.37,Vector3(.063,.562,.767),Color("39271f"),"leather")
 			fittings.luggage(b,p,city)
 
 func _portal() -> void:

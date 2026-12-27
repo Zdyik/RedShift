@@ -10,6 +10,7 @@ const Patrol=preload("res://scripts/relay_patrol.gd")
 const Blade=preload("res://scripts/arsenal_melee.gd")
 const Voice=preload("res://scripts/arsenal_voice.gd")
 const Effects=preload("res://scripts/arsenal_fx.gd")
+const Fragile=preload("res://scripts/cargo_fragile.gd")
 const SHELL:=.235           # seconds to thumb one shell into the tube
 const LEAD:=.30
 var bag
@@ -412,7 +413,8 @@ func _load(dt:float,press:bool):
 func ray(a:Vector3,b:Vector3,ignore:Array)->Dictionary:
 	var exclude:Array[RID]=[]
 	exclude.assign(ignore)
-	var query:=PhysicsRayQueryParameters3D.create(a,b,1,exclude)
+	var query:=PhysicsRayQueryParameters3D.create(a,b,Fragile.TRACE_MASK,exclude)
+	query.collide_with_areas=true
 	query.hit_from_inside=true
 	return p.get_world_3d().direct_space_state.intersect_ray(query)
 
@@ -692,7 +694,7 @@ func _shoot():
 				struck[a]=struck.get(a,0)+1
 				if height>-.018 and struck[a]==1:fx.crit(weapon,end)
 				if j<4:fx.strike(weapon,end,-direction,"shield" if warded else "body",i if pellets==1 else j)
-			else:
+			elif not bag.fragile.impact(hit,direction):
 				var body=hit.collider
 				if body and body.is_in_group("city_vehicle"):
 					body.hull.strike(13.+float(stats[1])*.29)
@@ -726,6 +728,7 @@ func _pierce(base:Vector3,dir:Vector3,origin:Vector3,blocked:Dictionary):
 		end=hit.position
 		var a:=who(hit)
 		if a==null or blocked:
+			if bag.fragile.impact(hit,dir):break
 			fx.strike(weapon,end,hit.normal,surface_of(hit),0,1.2)
 			voice.surface(surface_of(hit),end,-3.)
 			if hit.collider and hit.collider.is_in_group("city_vehicle"):hit.collider.hull.strike(70.)
@@ -744,8 +747,9 @@ func _arc():
 	var reach:float=stats[7]
 	var hit:=ray(base,base+focus.dir*reach,[p.get_rid()])
 	var a:=who(hit)
+	var shattered:bool=hit and bag.fragile.impact(hit,focus.dir)
 	if a and a.incapacitated():a=null
-	if a==null:
+	if a==null and not shattered:
 		# Lightning is not picky: anyone close to the line will do.
 		var best:=.992
 		for n:Actor in get_tree().get_nodes_in_group("combatants"):
@@ -759,7 +763,7 @@ func _arc():
 	var pts:=[visuals.muzzle()]
 	if a==null:
 		pts.append(hit.get("position",base+focus.dir*reach*.55))
-		if hit:
+		if hit and not shattered:
 			fx.strike(weapon,hit.position,hit.normal,surface_of(hit),0)
 			voice.at_any("zap",2,hit.position,-6.)
 	else:
@@ -804,6 +808,7 @@ func _lob():
 func _burst_at(id:int,at:Vector3,n:Vector3,hit:Dictionary):
 	if not is_instance_valid(p):return
 	var radius:=3.4
+	bag.fragile.blast(at,n,hit,radius)
 	fx.boom(id,at,n,radius,surface_of(hit) if hit else "metal")
 	voice.at("boom_%d"%(rng.randi()%2),at,3.)
 	var d:=p.global_position.distance_to(at)
@@ -856,7 +861,7 @@ func _beam(dt:float,held:bool):
 			var height:float=(end-a.hit_neck()).dot(a.global_basis.y)
 			damage(a,stats[1]*(1.+1.5*ramp),height>-.018,end,focus.dir)
 			fx.strike(weapon,end,-focus.dir,"body",state.fired,.8+ramp)
-		elif hit:
+		elif hit and not bag.fragile.impact(hit,focus.dir):
 			fx.strike(weapon,end,hit.normal,surface_of(hit),state.fired,.7+ramp*.5)
 			if state.fired%7==0:voice.surface(surface_of(hit),end,-16.)
 	if heat>=1.:
