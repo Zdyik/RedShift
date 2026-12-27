@@ -27,15 +27,28 @@ const ROUND := .04
 var _tag := 0.
 var _made := 0
 var _p := PackedByteArray([128,0,0,0])
+var _slot := ""
+var _cached: ArrayMesh
+var _store
+
+# Skip only the vertex work. The caller still lays out collisions, signs,
+# doors and other live objects using the same transforms on every visit.
+func _init(loading = null, slot := ""):
+	if not loading or slot.is_empty(): return
+	_slot = slot
+	_store = loading.cache.meshes
+	_cached = _store.read(slot).get("mesh")
 
 ## Paint for what follows. Colour as you would pick it on screen; glow in emission units.
 func paint(colour: Color, rough := .5, metal := 0., glow := 0., kind := PLAIN):
+	if _cached: return
 	if glow>0. and kind==PLAIN: kind = LAMP
 	_c = colour
 	_p = PackedByteArray([int(clampf(rough,0,1)*255.),int(clampf(metal,0,1)*255.),int(clampf(glow/GLOW_MAX,0,1)*255.),int(float(kind)/KINDS*255.+.5)])
 
 ## A crane's rope: its top runs with the trolley and its foot with the hook.
 func rope(a: Vector3, b: Vector3, r: float, top := TROLLEY, foot := HOOK):
+	if _cached: return
 	var k := _pos.size()
 	for j in 5:
 		var q := TAU*j/4
@@ -66,6 +79,7 @@ const FACES := [[Vector3(0,0,1),Vector3(1,0,0),Vector3(0,1,0)],[Vector3(0,0,-1),
 const CORNERS := [Vector2(-1.,-1.),Vector2(1.,-1.),Vector2(-1.,1.),Vector2(1.,1.)]
 
 func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
+	if _cached: return
 	var h := size*.5
 	_rectangle()
 	var tint := Color(_c.r,_c.g,_c.b,_tag)
@@ -98,6 +112,7 @@ func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 ## Milled casing. Keep the outer span, pivot and paint of box(). Six flats,
 ## twelve tangent strips and eight corner cuts. Only used on close fittings.
 func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
+	if _cached: return
 	var h:=size*.5
 	var r:=minf(radius,minf(h.x,minf(h.y,h.z))*.42)
 	if r<.0005:
@@ -144,6 +159,7 @@ func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
 
 ## A flat panel facing +z of 'turn'. uv covers a cell of an art sheet when cells is set.
 func panel(centre: Vector3, size: Vector2, turn := Basis.IDENTITY, cell := -1, cells := Vector2.ONE):
+	if _cached: return
 	var k := _pos.size()
 	_rectangle()
 	for c in [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]]:
@@ -154,6 +170,7 @@ func panel(centre: Vector3, size: Vector2, turn := Basis.IDENTITY, cell := -1, c
 	_tag = 0.
 
 func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true):
+	if _cached: return
 	if r1<0.: r1 = r0
 	var d := (b-a).normalized()
 	var s := d.cross(Vector3.UP if absf(d.y)<.95 else Vector3.RIGHT).normalized()
@@ -183,6 +200,7 @@ func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true)
 	_tag = 0.
 
 func pipe(path: Array, r: float, segs := 8):
+	if _cached: return
 	for i in path.size()-1:
 		rod(path[i],path[i+1],r,r,segs,false)
 		if i>0: ball(path[i],Vector3.ONE*r*1.02,segs,4)
@@ -190,6 +208,7 @@ func pipe(path: Array, r: float, segs := 8):
 	ball(path[-1],Vector3.ONE*r,segs,4)
 
 func ball(centre: Vector3, r: Vector3, segs := 14, rings := 8, turn := Basis.IDENTITY):
+	if _cached: return
 	var k := _pos.size()
 	for i in rings+1:
 		var b := PI*i/rings
@@ -203,6 +222,7 @@ func ball(centre: Vector3, r: Vector3, segs := 14, rings := 8, turn := Basis.IDE
 			_idx.append_array(PackedInt32Array([q,q+segs+1,q+1,q+1,q+segs+1,q+segs+2]))
 
 func ring(centre: Vector3, axis: Vector3, big: float, small: float, segs := 28, section := 8, from := 0., to := TAU):
+	if _cached: return
 	var s := axis.cross(Vector3.UP if absf(axis.y)<.95 else Vector3.RIGHT).normalized()
 	var t := axis.cross(s).normalized()
 	var k := _pos.size()
@@ -220,6 +240,7 @@ func ring(centre: Vector3, axis: Vector3, big: float, small: float, segs := 28, 
 
 ## A turned form: points are (radius, height). 'inside' paints the inner face instead, for bowls and dishes.
 func turned(centre: Vector3, profile: Array, segs := 24, turn := Basis.IDENTITY, inside := false):
+	if _cached: return
 	if profile[0].y>profile[-1].y:
 		profile = profile.duplicate()
 		profile.reverse()
@@ -239,6 +260,7 @@ func turned(centre: Vector3, profile: Array, segs := 24, turn := Basis.IDENTITY,
 
 ## A lattice girder from a to b: four chords and a zigzag on each side.
 func truss(a: Vector3, b: Vector3, wide: float, deep: float, r: float, bays := 0, up := Vector3.UP):
+	if _cached: return
 	var d := (b-a).normalized()
 	var s := d.cross(up).normalized()
 	var t := s.cross(d).normalized()
@@ -253,7 +275,8 @@ func truss(a: Vector3, b: Vector3, wide: float, deep: float, r: float, bays := 0
 		var e := p+d*long/bays
 		for j in 4: rod(p+c[j],e+c[(j+1)%4],r*.6,r*.6,5,false) if (i+j)%2 else rod(p+c[(j+1)%4],e+c[j],r*.6,r*.6,5,false)
 
-func empty() -> bool: return _pos.is_empty()
+func is_cached() -> bool: return _cached != null
+func empty() -> bool: return not is_cached() and _pos.is_empty()
 
 const FORM := Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 
@@ -276,6 +299,12 @@ func _source() -> ImporterMesh:
 
 ## A mesh above 2,000 triangles also carries its lower levels of detail.
 func mesh() -> ArrayMesh:
+	if _cached: return _cached
+	var result := _build_mesh()
+	if _store: _store.save(_slot, result)
+	return result
+
+func _build_mesh() -> ArrayMesh:
 	if _idx.size()>6000:
 		var im := _source()
 		im.generate_lods(55.,-1.,[])
@@ -289,8 +318,8 @@ func mesh() -> ArrayMesh:
 func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadows := false, loading = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = title
-	if loading and _idx.size() > 6000:
-		loading.schedule_lods(_source(), mi)
+	if loading and not _cached and _idx.size() > 6000:
+		loading.schedule_lods(_source(), mi, _slot)
 	else:
 		mi.mesh = mesh()
 	mi.material_override = mat

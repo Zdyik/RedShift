@@ -23,7 +23,7 @@ var vista:=preload("res://scripts/relay_vista.gd").new()
 var city:RingCity
 var shore
 var body:=StaticBody3D.new()
-var f:=F.new()
+var f:F
 var lanes:Array=[]
 var pads:Array=[]
 var buttons:Array=[]
@@ -38,6 +38,7 @@ var last_up:=Basis(Vector3.ZERO,Vector3.ZERO,Vector3.ZERO)
 
 func build(ring:RingCity, loading = null):
 	city=ring
+	f=F.new(loading,"transfer_atrium")
 	name="TransferAtrium"
 	belt_shader=load("res://shaders/relay_steps.gdshader")
 	add_child(body)

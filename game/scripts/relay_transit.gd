@@ -32,15 +32,15 @@ var round_time := 0.
 var boards := []                          # [Label3D, way, stop index]
 var shown := -1
 
-func build(architecture, canyon: Node3D):
+func build(architecture, canyon: Node3D, loading = null):
 	arch = architecture
 	root = Node3D.new()
 	root.name = "Line3"
 	canyon.add_child(root)
 	_timetable()
 	_beams()
-	_stations()
-	_trains()
+	await _stations(loading)
+	await _trains(loading)
 
 # ------------------------------------------------------------------ the timetable
 func _timetable():
@@ -127,9 +127,10 @@ func _beams():
 	for j in range(-26,27): at.append(RingCity.Tf(j*1.5,RingCity.TF,430))
 	Forge.many(root,"Crossheads",f.mesh(),District.art_mat([]),at,[],1500.)
 
-static func _car_mesh(lead: int, panes: Forge = null) -> ArrayMesh:
+static func _car_mesh(lead: int, panes: Forge = null, loading = null) -> ArrayMesh:
 	# The station, seats, door leaves and rider share the old local frame.
-	var f := Forge.new()
+	var f := Forge.new(loading,"train_body_%d"%lead)
+	if f.is_cached() and panes and panes.is_cached(): return f.mesh()
 	var hx := CAR*.5-.15
 	var a := -hx+(2.6 if lead<0 else 0.)
 	var b := hx-(2.6 if lead>0 else 0.)
@@ -149,12 +150,13 @@ static func _car_mesh(lead: int, panes: Forge = null) -> ArrayMesh:
 			if rng.randf()<.45: Crowd.still(f,Vector3(x+.5,.02,rng.randf_range(-.5,.2)),rng.randf()*TAU,rng.randi()%4,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)))
 	return f.mesh()
 
-func _trains():
+func _trains(loading = null):
 	var meshes := {}
 	var windows := {}
 	for lead:int in [1,0,-1]:
-		var panel := Forge.new()
-		meshes[lead]=_car_mesh(lead,panel)
+		if loading: await loading.step()
+		var panel := Forge.new(loading,"train_glass_%d"%lead)
+		meshes[lead]=_car_mesh(lead,panel,loading)
 		windows[lead]=panel.mesh()
 	var lamps := []
 	for x in [-6.,-2.,2.,6.]: lamps.append([Vector3(x,2.5,0),5.,Color(1.,.86,.66),2.2])
@@ -238,10 +240,11 @@ static func _line_guide(f:Forge,p:Vector3):
 		f.rod(pin,pin+z*.007,.013,-1.,8)
 	f.at=keep
 
-func _half(side: int) -> ArrayMesh:
+func _half(side: int, loading = null) -> ArrayMesh:
 	# One platform, its canopy and its stair. The other side is the same thing turned round.
 	# x along the platform, z 0 at the platform edge, the street side toward -z.
-	var f := Forge.new()
+	var f := Forge.new(loading,"platform_%d"%side)
+	if f.is_cached(): return f.mesh()
 	var wide := 4.4
 	var steel := Color(.30,.34,.38)
 	f.paint(Color(.34,.36,.38),.38,.1)
@@ -357,7 +360,7 @@ func _half(side: int) -> ArrayMesh:
 		for t in 4: f.box(Vector3(HALF+1.6,y,-wide*.5)+Basis(Vector3.UP,t*PI*.5)*Vector3(0,0,1.1),Vector3(2.2,.10,.08),Basis(Vector3.UP,t*PI*.5))
 	return f.mesh()
 
-func _stations():
+func _stations(loading = null):
 	var lamps := []
 	for x in [-30.,-10.,10.,30.]: lamps.append([Vector3(x,DECK+4.3,-1.8),16.,Color(1.,.88,.70),2.6])
 	lamps.append([Vector3(-HALF-11.,9.5,-2.7),15.,Color(.6,.85,1.),2.2])
@@ -373,7 +376,10 @@ func _stations():
 			_board(f,i,1 if s>0. else -1)
 			for x in [-22.,22.]: _lamp(f*Vector3(x,DECK+3.6,-1.4),Color(1.,.88,.70),13.)
 			_lamp(f*Vector3(0,7.6,-3.),Color(.62,.84,1.),17.)
-	for s in 2: Forge.many(root,["PlatformsA","PlatformsB"][s],_half([District.SIDE_A,District.SIDE_B][s]),District.art_mat(lamps,{"lamp_soft":.03,"wear":.25}),at[s],[],900.)
+	for s in 2:
+		if loading: await loading.step()
+		var platform := _half([District.SIDE_A,District.SIDE_B][s],loading)
+		Forge.many(root,["PlatformsA","PlatformsB"][s],platform,District.art_mat(lamps,{"lamp_soft":.03,"wear":.25}),at[s],[],900.)
 
 func _lamp(at: Vector3, tint: Color, reach: float):
 	var l := OmniLight3D.new()

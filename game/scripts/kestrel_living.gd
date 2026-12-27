@@ -79,7 +79,7 @@ func build(ship: Node3D, loading = null) -> void:
 		if loading: await loading.step(0.88 + 0.045 * rooms.size() / ROOMS.size())
 		var room := Node3D.new(); room.name = String(id).to_pascal_case(); add_child(room)
 		rooms[id] = room
-		var k := Set.new(loading != null)
+		var k := Set.new(loading, "kestrel_" + id)
 		_lining(k, id)
 		if loading: await loading.step()
 		call("_" + id, k, room)
@@ -93,7 +93,7 @@ func build(ship: Node3D, loading = null) -> void:
 		room.visible = false
 	var below := Node3D.new(); below.name = "LowerDeck"; add_child(below)
 	if loading: await loading.step(0.925)
-	var k := Set.new(loading != null)
+	var k := Set.new(loading, "kestrel_lower")
 	_engine_room(k, below)
 	if loading: await loading.step()
 	_hold(k)

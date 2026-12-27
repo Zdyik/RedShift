@@ -62,15 +62,18 @@ static func street(x: float, z: float, yaw := 0., up := 0.) -> Transform3D:
 	var j := roundf(x/FACET)
 	return RingCity.Tf(j*RingCity.STEP,RingCity.TF-RingCity.PAVING,z)*Transform3D(Basis(Vector3.UP,yaw),Vector3(x-j*FACET,up,0))
 
-func build(architecture, canyon: Node3D, detail_ := 1.):
+func build(architecture, canyon: Node3D, detail_ := 1., loading = null):
 	arch = architecture
 	detail = detail_
 	root = Node3D.new()
 	root.name = "District"
 	canyon.add_child(root)
-	_shops()
+	await _shops(loading)
+	if loading: await loading.step()
 	_small()
+	if loading: await loading.step()
 	_cliff_work()
+	if loading: await loading.step()
 	_cloudworks()
 	_mist()
 	_steam()
@@ -1024,11 +1027,14 @@ static func cart_food() -> Array:
 	return [f.mesh(),[[Vector3(0,2.,.3),4.5,WARM,1.04],[Vector3(-.5,1.5,.9),3.,Color(1.,.45,.15),.37]],Vector3(2.5,2.4,1.4),Color(1.,.60,.30),[Vector3(-.4,1.3,0)]]
 
 # ------------------------------------------------------------------ where everything stands
-func _shops():
-	_market_fronts()
-	_evening_market()
+func _shops(loading = null):
+	_market_fronts(loading)
+	if loading: await loading.step()
+	await _evening_market(loading)
+	if loading: await loading.step()
 	# Between the two back roof parapets, clear of the lane at z=410.
-	SkyMarket.new().build(root,arch,street(-10.5,403.,BACK,16.4),art_mat([],{"wear":.21,"grime":.22}))
+	SkyMarket.new().build(root,arch,street(-10.5,403.,BACK,16.4),art_mat([],{"wear":.21,"grime":.22}),loading)
+	if loading: await loading.step()
 	for kind in PLAN:
 		# Occupied shops now use a walk-in shell and moving leaves.
 		if kind!="stalls":continue
@@ -1075,7 +1081,7 @@ static func night_bays() -> Array:
 			bays.append([e[0]+outward*half_w,e[1]+.29+run*(i+.5),outward*PI*.5,run,face,true])
 	return bays
 
-func _evening_market():
+func _evening_market(loading = null):
 	var batches := [[],[],[]]
 	var hoods := []
 	for bay in night_bays():
@@ -1087,9 +1093,11 @@ func _evening_market():
 	for i in 3:
 		var lit:=art_mat(lights,{"wear":.22,"grime":.23,"display_case":i,
 				"shop_print":preload("res://assets/ui/shop_transfer.png")})
-		var f:=Forge.new()
-		NightRow.window(f,i)
-		sign_(f,[BOWLS,HOTCOLD,POURED][i],Vector3(.94,2.39,.265),Vector2(1.03,.515),Basis.IDENTITY,1.05)
+		if loading: await loading.step()
+		var f:=Forge.new(loading,"night_window_%d"%i)
+		if not f.is_cached():
+			NightRow.window(f,i)
+			sign_(f,[BOWLS,HOTCOLD,POURED][i],Vector3(.94,2.39,.265),Vector2(1.03,.515),Basis.IDENTITY,1.05)
 		Forge.many(root,"NightWindow%d"%i,f.mesh(),lit,batches[i],[],170.,true,0.,24.)
 		for pose:Transform3D in batches[i]:
 			# A warm downlight under the eave grazing the merchandise.
@@ -1252,8 +1260,8 @@ static func _cloth_vertex(f: Forge, x: float, u: float, v: float, h: float, tab:
 	var normal := Vector3(-v * slope / .485, (wave + .086 * v) / h, 1.).normalized() * side
 	f._v(point + normal * lift, normal, Vector2(u * .485, -v * h), Exchange.TEXTILE)
 
-func _market_fronts():
-	var f := Forge.new()
+func _market_fronts(loading = null):
+	var f := Forge.new(loading,"market_awnings")
 	var noodle_fronts := []
 	var shop_art := {"noodle":[NOODLE,Color(1.,.43,.17)],"wash":[WASH,Color(.26,.85,1.)],"parts":[PARTS,Color(1.,.68,.25)],
 		"seeds":[SEEDS,Color(.46,1.,.68)],"clinic":[CLINIC,COOL],"arcade":[ARCADE,Color(1.,.34,.53)],
@@ -1294,19 +1302,19 @@ func _market_fronts():
 						lantern(f,Vector3(s*(w*.5-.85-j*.81),2.63,lip-.22),.225,tint,2.)
 			if absf(e[0])<45.:
 				_real_lamp(f.at*Vector3(-1.1,2.86,lip-.45),tint)
-	f.place(root,"MarketAwnings",art_mat([]),248.)
+	f.place(root,"MarketAwnings",art_mat([]),248.,false,loading)
 	var trim := _noodle_canopy(SIZE.noodle.x - .52, awning_depth("noodle"))
 	Forge.many(root, "NoodleEaves", trim, art_mat([], {"wear": .22}), noodle_fronts, [], 56., false, 0., 32.)
 	# Each shop's first address is the flagship on the approach to the
 	# station. Face the two near panels diagonally into the crossing.
-	var frames := Forge.new()
+	var frames := Forge.new(loading,"market_sign_frames")
 	for item in [["noodle",10.45,-.77,0],["parts",12.8,-.95,1],["arcade",11.6,-.28,2],["velvet",10.2,.11,3]]:
 		var address: Array = PLAN[item[0]][0]
 		var front := street(address[0],address[1],address[2])
 		var pose := _roof_frame(frames,front,item[1],item[2])
 		Campaign.billboard(root,pose,item[1],item[1]*.5,item[3])
 	# Keep the mechanical supports present until all four faces have faded.
-	frames.place(root,"MarketSignFrames",art_mat([]),396.)
+	frames.place(root,"MarketSignFrames",art_mat([]),396.,false,loading)
 
 func _solid(f: Transform3D, size: Vector3):
 	arch.frame = f

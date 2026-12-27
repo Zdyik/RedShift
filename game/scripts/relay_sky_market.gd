@@ -13,13 +13,14 @@ const BEAM:=Color("512425")
 const PAPER:=Color("ffcc84")
 const VERMILION:=Color("ff4820")
 const JADE:=Color("64ddca")
-var f:=F.new()
+var f:F
 var lamps:=[]
 var wares:=[[],[],[],[]]
 var frame:Transform3D
 var architecture
 
-func build(host:Node3D,arch,origin:Transform3D,finish:Material):
+func build(host:Node3D,arch,origin:Transform3D,finish:Material,loading = null):
+	f=F.new(loading,"sky_exchange")
 	frame=origin
 	architecture=arch
 	arch.frame=frame
@@ -45,7 +46,7 @@ func build(host:Node3D,arch,origin:Transform3D,finish:Material):
 	f.box(Vector3(8.,7.11,0),Vector3(11.5,.49,4.22))
 	arch.block(Vector3(8.,6.1,0),Vector3(10.6,2.35,3.6))
 	arch.frame=Transform3D.IDENTITY
-	var shell:=f.place(host,"SkyExchange",finish,248.)
+	var shell:=f.place(host,"SkyExchange",finish,248.,false,loading)
 	shell.transform=frame
 	shell.lod_bias=.62
 	var lantern:=F.new()
@@ -186,6 +187,7 @@ func _hang(p:Vector3,scale_:float):
 	lamps.append(frame*Transform3D(Basis.from_scale(Vector3.ONE*scale_),p))
 
 func _curtain(p:Vector3,w:float,style:int,index:int):
+	if f.is_cached():return
 	# Two-sided fabric, a doubled hem and a medallion sewn onto the fold.
 	var cloth:Color=[POST,VERDE,Color("553454")][style]
 	var phase:=index*2.39996
@@ -325,6 +327,7 @@ func _roof(x:float,y:float,w:float,d:float,rise:float):
 					_hang(p-Y*.124,1.42)
 
 func _surface(a:Vector3,b:Vector3,c:Vector3,d:Vector3,colour:Color):
+	if f.is_cached():return
 	var normal:=(b-a).cross(d-a).normalized()
 	var width:=a.distance_to(b)
 	var height:=a.distance_to(d)

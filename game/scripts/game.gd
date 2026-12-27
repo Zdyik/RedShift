@@ -245,6 +245,7 @@ func set_ui_mouse(on: bool) -> void:
 func _prepare_chapter() -> void:
 	if loading or targs.has("view") or DisplayServer.get_name() == "headless": return
 	loading = ChapterLoading.new()
+	loading.quality = quality
 	menu_layer.add_child(loading)
 
 func start_chapter(i: int) -> void:
@@ -258,7 +259,7 @@ func start_chapter(i: int) -> void:
 	_clear_menu()
 	hud.fade_target = 1.0
 	if loading:
-		await loading.begin()
+		await loading.begin(quality)
 	if title_scene:
 		title_scene.queue_free()
 		title_scene = null
@@ -277,7 +278,7 @@ func start_chapter(i: int) -> void:
 	add_child(chapter)
 	_add_bounce_gi(chapter)
 	await chapter.setup()
-	if loading: await loading.step(0.95, "COMPILING SHADERS")
+	if loading: await loading.step(0.95, "PREPARING FLIGHT" if loading.cache.shader_hit else "COMPILING SHADERS")
 	RenderFx.apply(chapter, chapter.render_opts())
 	if loading:
 		await loading.step(0.96)

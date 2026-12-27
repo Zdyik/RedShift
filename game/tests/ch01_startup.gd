@@ -11,6 +11,8 @@ var click := 0
 var feedback := 0
 var progress := 0.0
 var invariant := true
+var cache_report := {}
+var compilation_visible := false
 
 func _initialize():
 	run.call_deferred()
@@ -24,6 +26,8 @@ func pipelines() -> Dictionary:
 func tick():
 	var now := Time.get_ticks_usec()
 	if click and game.get("loading") and game.loading.visible:
+		if game.loading.phase == "COMPILING SHADERS" or game.loading.warm_label:
+			compilation_visible = true
 		if not feedback:
 			feedback = now - click
 			print("LOAD feedback_ms=", feedback / 1000.0, " ", game.loading.phase)
@@ -32,6 +36,11 @@ func tick():
 		if game.loading.progress < progress or (game.chapter and game.chapter.t > 0.0):
 			invariant = false
 		progress = game.loading.progress
+		if progress == 1.0 and cache_report.is_empty():
+			var cache = game.loading.cache
+			cache_report = {"warm":cache.shader_hit, "samples":game.loading.samples_submitted,
+				"hits":cache.meshes.hits, "misses":cache.meshes.misses, "writes":cache.meshes.writes}
+			print("CACHE ", cache_report)
 	worst = maxi(worst, now - last)
 	last = now
 	frames += 1
@@ -85,6 +94,16 @@ func run():
 			quit(1)
 			return
 	mark("chapter")
+	if game.targs.has("expect_cache"):
+		var warm: bool = game.targs.expect_cache == "warm"
+		if cache_report.is_empty() or cache_report.warm != warm or (cache_report.samples == 0) != warm or compilation_visible == warm:
+			printerr("Unexpected shader warmup")
+			quit(1)
+			return
+		if warm and (cache_report.hits == 0 or cache_report.misses != 0 or cache_report.writes != 0):
+			printerr("Expected the persistent mesh cache to be reused")
+			quit(1)
+			return
 	if not feedback or not invariant or progress != 1.0 or not game.chapter.opening or not game.chapter.ext_cam.current:
 		printerr("Loading progress, opening clock or camera failed")
 		quit(1)

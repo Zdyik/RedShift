@@ -131,7 +131,7 @@ func _skywalks(loading = null) -> void:
 	for deck in range(2,7):
 		if loading: await loading.step()
 		var home:=deck>=3
-		var f:=Forge.new()
+		var f:=Forge.new(loading,"walkways_%d"%deck)
 		var host:Node3D=city.districts.hosts[deck]
 		var body:=StaticBody3D.new()
 		body.name="HighWalks"
@@ -280,7 +280,7 @@ func _courts(loading = null) -> void:
 	for deck in range(2,7):
 		if loading: await loading.step()
 		var home:=deck>=3
-		var f:=Forge.new()
+		var f:=Forge.new(loading,"courts_%d"%deck)
 		var span:=23 if home else 26
 		var width:=G.FACET if home else D.FACET
 		for k in range(-span,span+1):

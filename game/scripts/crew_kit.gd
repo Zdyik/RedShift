@@ -92,8 +92,16 @@ var _first := {}
 var _batch := false
 var _parts: Array[Callable] = []
 
-func _init(batch := false) -> void:
-	_batch = batch
+var _store
+var _slot := ""
+var _cached := {}
+
+func _init(loading = null, slot := "") -> void:
+	_batch = loading != null
+	if not _batch or slot.is_empty(): return
+	_store = loading.cache.meshes
+	_slot = slot
+	_cached = _store.read(slot)
 
 # Imported surfaces can require a readback. Preserve the finish, transform
 # and order of each part but let large rooms yield between readbacks.
@@ -113,6 +121,7 @@ func add(name: String, pos := Vector3.ZERO, yaw := 0., tilt := Vector3.ZERO, siz
 	add_xf(name, Transform3D((Basis(Vector3.UP, deg_to_rad(yaw)) * Basis.from_euler(tilt * PI / 180.)).scaled(Vector3.ONE * size), pos))
 
 func add_xf(name: String, xf: Transform3D) -> void:
+	if not _cached.is_empty(): return
 	for part in prop(name):
 		var t := _tool(part[2])
 		_append(t, part[0], part[1], at * xf)
@@ -133,6 +142,7 @@ func _tool(finish: String) -> SurfaceTool:
 
 ## A plain box in one of the finishes, for the parts of a room that are cut to length.
 func box(finish: String, pos: Vector3, size: Vector3, turn := Vector3.ZERO, bevel := .004) -> void:
+	if not _cached.is_empty(): return
 	var xf := at * Transform3D(Basis.from_euler(turn * PI / 180.), pos)
 	_append(_tool(finish), Geo.rbox(size, bevel), 0, xf)
 	if minf(size.x, minf(size.y, size.z)) > .015: _append(_dark(), _cube(), 0, xf * Transform3D(Basis.from_scale(size), Vector3.ZERO))
@@ -145,6 +155,7 @@ static func _cube() -> ArrayMesh:
 ## A notice, tag or label: 'pos' is its middle, 'high' its height in metres. It looks along +z before 'at' and
 ## 'turn' are applied. Paper lifts at one corner; labels do not.
 func paper(name: String, pos: Vector3, high: float, turn := Vector3.ZERO, label := false, curl := .012) -> void:
+	if not _cached.is_empty(): return
 	var r: Array = PAPERS[name]
 	var wide: float = high * r[2] / r[3]
 	var q := PlaneMesh.new()
@@ -174,12 +185,22 @@ func weld() -> ArrayMesh:
 
 ## The same, stood in the scene, with its stand-in for the shadow maps.
 func place(parent: Node, title: String, layers := 1, range_end := 0., shadows := true) -> MeshInstance3D:
-	var dark: SurfaceTool = _shade; _shade = null
-	var mi := MeshInstance3D.new(); mi.name = title; mi.mesh = weld(); mi.layers = layers
+	var mi := MeshInstance3D.new(); mi.name = title; mi.layers = layers
+	var dark: ArrayMesh
+	if not _cached.is_empty():
+		mi.mesh = _cached.mesh
+		for i in _cached.finishes.size(): mi.mesh.surface_set_material(i, coat(_cached.finishes[i]))
+		dark = _cached.shade
+	else:
+		var finishes := _tools.keys()
+		mi.mesh = weld()
+		if shadows and _shade: dark = _shade.commit()
+		_shade = null
+		if _store: _store.save(_slot, mi.mesh, finishes, dark)
 	if range_end > 0.: mi.visibility_range_end = range_end; mi.visibility_range_end_margin = 4.
 	parent.add_child(mi)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if shadows and dark: shade(mi, dark.commit(), range_end)
+	if shadows and dark: shade(mi, dark, range_end)
 	return mi
 
 static func shade(of: MeshInstance3D, mesh: Mesh, range_end := 0.) -> void:

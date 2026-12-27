@@ -21,6 +21,12 @@ godot --headless --path game --import
 godot --path game
 ```
 
+### Chapter 1 startup cache
+
+After the first successful load, the game stores static station and cabin meshes, their levels of detail and a warmup record for each graphics preset in `user://ch01_cache`. Allow roughly 250 MiB for this folder. On Windows it lives under `%APPDATA%\Godot\app_userdata\REDSHIFT CH01`.
+
+On subsequent launches the game skips the extra shader samples when the record matches the renderer, device, driver and shader inputs and Godot's shader and pipeline caches are present. The loading screen still covers live scene setup. Invalid mesh entries rebuild individually. To reset the game-managed cache, close the game and remove only `ch01_cache`. Godot manages its own shader and pipeline files separately.
+
 ## Explore the three planets
 
 The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
@@ -394,6 +400,9 @@ Run these commands from the repository root with Godot 4.8 on PATH. The first co
 
 ```text
 godot --headless --path game --import
+godot --headless --path game --script res://tests/ch01_cache.gd
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2 expect_cache=warm
 godot --headless --path game --max-fps 60 --script res://tests/ch01_sound.gd -- test=sound ch=0 manual_dialog=1
 godot --headless --path game --fixed-fps 60 --script res://tests/player_tp.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/player_safety.gd

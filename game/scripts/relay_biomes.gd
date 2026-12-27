@@ -76,11 +76,11 @@ static func at(deck:int,x:float,z:float,up:=0.)->Transform3D:
 func _street(deck:int,host:Node3D,loading = null):
 	var idx:=deck-4
 	var tint:Color=L.HUE[deck]
-	var ground:=F.new()
-	var under:=F.new()
-	var water:=F.new()
-	var ceiling:=F.new()
-	var finish:=F.new()
+	var ground:=F.new(loading,"habitat_ground_%d"%deck)
+	var under:=F.new(loading,"habitat_under_%d"%deck)
+	var water:=F.new(loading,"habitat_water_%d"%deck)
+	var ceiling:=F.new(loading,"habitat_ceiling_%d"%deck)
+	var finish:=F.new(loading,"habitat_finish_%d"%deck)
 	var body:=StaticBody3D.new()
 	body.name="Street"
 	host.add_child(body)
@@ -276,7 +276,7 @@ func _venues(deck:int,host:Node3D,loading = null):
 		host.add_child(root)
 		root.transform=at(deck,[0.,-93.46,93.46][j],409.)
 		frames.append(root)
-		var f:=F.new()
+		var f:=F.new(loading,"venue_%d_%d"%[deck,j])
 		f.paint(DARK)
 		f.rod(Vector3.ZERO,Y*.19,8.6,8.2,40)
 		Kit.cylinder_part(root,Y*.095,8.35,.19)

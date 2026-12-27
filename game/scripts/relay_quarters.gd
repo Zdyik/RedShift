@@ -599,16 +599,16 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 	street_props[deck]=nearby
 	var colour:Color=LIGHT[deck]
 	var hood:Color=TONES[deck]
-	var street:=F.new()
-	var paving:=F.new()
-	var details:=F.new()
+	var street:=F.new(loading,"boulevard_street_%d"%deck)
+	var paving:=F.new(loading,"boulevard_paving_%d"%deck)
+	var details:=F.new(loading,"boulevard_details_%d"%deck)
 	var body:=StaticBody3D.new()
 	body.name="Promenade"
 	host.add_child(body)
 	var trees:=[]
 	var portals:=[]
 	var beds:=[]
-	var lines:=F.new()
+	var lines:=F.new(loading,"boulevard_lines_%d"%deck)
 	var runs:=[]
 	for s in [-1.,1.]:
 		for x in CAB_STOPS:_bay(lines,Vector3(x,0,s*19.2),colour)
@@ -621,7 +621,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 			lines.box(Vector3(((j+.5)/16.-.5)*w,.039,s*12.52),Vector3(2.46,.014,.098))
 	# Both rows of drains repeat at exactly the same offsets on each facet.
 	# Keep their original local coordinates and share the road transforms.
-	var grates:=F.new()
+	var grates:=F.new(loading,"boulevard_grates_%d"%deck)
 	for side in [-1.,1.]:
 		var edge:float=side*21.75
 		for i in 6:

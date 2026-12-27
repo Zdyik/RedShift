@@ -1,7 +1,9 @@
 extends Control
-## Covers chapter startup until both cameras have rendered. Staging uses
+## Covers chapter startup until the opening view has rendered. Staging uses
 ## the normal game loop so input, window events and the mixer keep running.
 const ART := preload("res://assets/ui/ch01.jpg")
+const Cache = preload("res://scripts/chapter_cache.gd")
+const Kits = preload("res://scripts/crew_kit.gd")
 const SHADERS := [
 	"ch01_orbit", "planet_atmo", "ship", "hull", "glass_oneway", "kestrel_finish",
 	"relay_shell", "relay_port", "relay_arc", "relay_radiator", "relay_windows",
@@ -16,21 +18,25 @@ const MODELS := [
 	"res://assets/models/vessel_int_masks.png",
 ]
 var held: Array[Resource] = []
+var cache := Cache.new()
+var quality := 2
+var samples_submitted := 0
+var warm_label := false
 var prepared := false
 var target := 0.0
 var progress := 0.0
-var phase := "COMPILING SHADERS"
+var phase := "LOADING CHAPTER"
 var started := 0
 var previous := 0
 var presented := false
 var lod_jobs := {}
 var staging_camera: Camera3D
 
-func schedule_lods(source: ImporterMesh, instance: MeshInstance3D) -> void:
+func schedule_lods(source: ImporterMesh, instance: MeshInstance3D, slot: String) -> void:
 	# Only simplify the private CPU mesh on a worker. The scene tree, GPU
 	# upload and all materials stay on the main thread.
 	var id := WorkerThreadPool.add_task(source.generate_lods.bind(55.0, -1.0, []))
-	lod_jobs[id] = [source, instance]
+	lod_jobs[id] = [source, instance, slot]
 
 func _finish_lods() -> void:
 	for id in lod_jobs.keys():
@@ -38,6 +44,7 @@ func _finish_lods() -> void:
 		WorkerThreadPool.wait_for_task_completion(id)
 		var job: Array = lod_jobs[id]
 		job[1].mesh = job[0].get_mesh()
+		cache.meshes.save(job[2], job[1].mesh)
 		lod_jobs.erase(id)
 		# Spread uploads out too when several decks finish together.
 		break
@@ -58,21 +65,32 @@ func _prepare() -> void:
 	# load() calls in the builders reuse them via Godot's resource cache.
 	await RenderingServer.frame_post_draw
 	await get_tree().process_frame
+	cache.configure(Kits.MODELS)
+	await _stage(MODELS + Kits.MODELS)
+	prepared = true
+
+func _stage(models: Array) -> void:
+	cache.select_preset(quality)
+	warm_label = not cache.shader_hit
+	phase = "COMPILING SHADERS" if warm_label else "LOADING CHAPTER"
 	var pending: Array[String] = []
-	var models := MODELS + preload("res://scripts/crew_kit.gd").MODELS
 	# Forward+ queues pipeline preparation as material-bearing surfaces
 	# enter the world. No camera sees these samples, so an early draw
 	# cannot force the driver to finish a cold pipeline synchronously.
-	var samples := Node3D.new()
-	add_child(samples)
-	for i in maxi(models.size(), SHADERS.size()):
+	var samples: Node3D
+	if warm_label:
+		samples = Node3D.new()
+		add_child(samples)
+	var count := maxi(models.size(), SHADERS.size() if samples else 0)
+	for i in count:
 		await get_tree().process_frame
 		while visible and not presented: await get_tree().process_frame
 		# Stagger uploads as well as compilation. Dispatching every GLB
 		# together can stall the first frame on an immediate click.
 		if i < models.size() and ResourceLoader.load_threaded_request(models[i]) == OK:
 			pending.append(models[i])
-		if i >= SHADERS.size(): continue
+		target = maxf(target, 0.08 * (i + 1) / count)
+		if not samples or i >= SHADERS.size(): continue
 		var mat := ShaderMaterial.new()
 		mat.shader = Mats.shader("res://shaders/%s.gdshader" % SHADERS[i])
 		var mesh := BoxMesh.new()
@@ -82,16 +100,19 @@ func _prepare() -> void:
 		sample.layers = 0
 		sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		samples.add_child(sample)
-		target += 0.08 / SHADERS.size()
+		samples_submitted += 1
 	for path in pending:
 		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			await get_tree().process_frame
 		var res := ResourceLoader.load_threaded_get(path)
 		if res: held.append(res)
-	samples.queue_free()
-	prepared = true
+	if samples: samples.queue_free()
 
-func begin() -> void:
+func begin(selected: int) -> void:
+	quality = selected
+	if cache.preset != quality:
+		warm_label = false
+		phase = "LOADING CHAPTER"
 	started = Time.get_ticks_msec()
 	show()
 	# Always present feedback before entering any procedural builder, even
@@ -101,6 +122,8 @@ func begin() -> void:
 	await get_tree().process_frame
 	while not prepared:
 		await get_tree().process_frame
+	# Settings can change while the player browses the title menu.
+	if cache.preset != selected: await _stage([])
 	previous = Time.get_ticks_msec()
 	# Keep the renderer active as meshes join the world so it can prepare
 	# surfaces in small batches. No half-built geometry is drawn.
@@ -125,18 +148,19 @@ func reveal(ch: Chapter) -> void:
 	while not lod_jobs.is_empty():
 		await get_tree().process_frame
 	staging_camera.queue_free()
-	phase = "COMPILING SHADERS"
+	phase = "PREPARING FLIGHT" if cache.shader_hit else "COMPILING SHADERS"
 	target = 0.96
 	# Compile the exact camera, mesh, compositor and shadow combinations
 	# behind an opaque cover before the opening clock or flight input runs.
 	var opening_camera := get_viewport().get_camera_3d()
-	if ch.cam and ch.cam != opening_camera and opening_camera:
+	if not cache.shader_hit and ch.cam and ch.cam != opening_camera and opening_camera:
 		ch.cam.make_current()
 		await get_tree().process_frame
 		opening_camera.make_current()
 	target = 0.99
 	await get_tree().process_frame
 	await get_tree().process_frame
+	cache.complete()
 	phase = "FLIGHT READY"
 	target = 1.0
 	progress = 1.0
@@ -171,7 +195,7 @@ func _draw() -> void:
 	draw_circle(dot, (7.0 + 2.0 * sin(seconds * 4.0)) * k, Color(Ui.ACC, 0.24))
 	draw_circle(dot, 3.5 * k, Ui.ACC_HI)
 	var foot := bar + Vector2(0, 44 * k)
-	# Keep the first caption readable even on a warm start. No extra delay.
-	var caption := "COMPILING SHADERS" if seconds < 1.5 and progress < 1.0 else phase
+	# Only show the compilation caption for a real warmup. No extra delay.
+	var caption := "COMPILING SHADERS" if warm_label and seconds < 1.5 and progress < 1.0 else phase
 	Ui.text(self, foot, caption, 19 * k, Ui.TXT, Ui.head_wide)
 	Ui.text(self, foot, "%d%%" % floori(progress * 100.0), 20 * k, Ui.TXT, Ui.mono, HORIZONTAL_ALIGNMENT_RIGHT, w)

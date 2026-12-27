@@ -54,7 +54,7 @@ static func walls(dk: Node3D, x: float, floor_y: float, z0: float, bays: int, pi
 	var kinds := []
 	for kind in 3:
 		if loading: await loading.step()
-		var kit := CrewKit.new(loading != null)
+		var kit := CrewKit.new(loading, "bay_wall_%d" % kind)
 		for k in 11:
 			var z := (k - 5) * 3.06
 			if kind == 0 and k == 6 or kind == 2 and absi(k - 5) < 2: continue          # a door, a shutter (art/hall.py)
@@ -70,7 +70,7 @@ static func walls(dk: Node3D, x: float, floor_y: float, z0: float, bays: int, pi
 			kit.add("service_point", Vector3(-14.4, .22, .16)); kit.add("service_point", Vector3(-12.7, .22, .16)); kit.add("hose_reel", Vector3(13.4, 1.62, .15))
 			kit.paper("48 v", Vector3(-14.7, 2.36, .42), .13, Vector3.ZERO, true); kit.paper("earth", Vector3(-13.0, 2.36, .42), .13, Vector3.ZERO, true)
 		kinds.append(kit)
-	var foot := CrewKit.new(loading != null)
+	var foot := CrewKit.new(loading, "bay_column")
 	for s in [-1., 1.]:
 		foot.add("column_foot", Vector3(s * 1.5, 0, 0))
 		foot.at = Transform3D(Basis(Vector3.UP, s * PI * .5), Vector3(s * 3., 0, -2.2)); foot.add("column_foot"); foot.at = Transform3D.IDENTITY
