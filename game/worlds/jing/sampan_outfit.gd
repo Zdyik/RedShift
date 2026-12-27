@@ -78,9 +78,23 @@ static func deck(moving: bool) -> ArrayMesh:
 		f.paint(TAR,.64,0.,0.,19)
 		for i in 12:
 			var dir := X.rotated(Y,TAU*i/12.)
-			f.rod(lamp+dir*.196+Y*.102,lamp+dir*.196+Y*.308,.004,.004,4,false)
+			var crown := lamp+dir*.207+Y*.207
+			f.rod(lamp+dir*.196+Y*.102,crown,.004,.004,4,false)
+			f.rod(crown,lamp+dir*.196+Y*.308,.004,.004,4,false)
 		for h in [.102,.308]:
 			f.ring(lamp+Y*h,Y,.195,.006,12,4)
+		# Thread the cane ribs down to the rail, offset from the lashings
+		# holding the two straps. Keep both sides clear of the seating.
+		for seat in [-1.,1.]:
+			for near_z in [.629,1.612]:
+				var heel := Vector3(1.069*seat,.575,-.27+s*near_z)
+				lash(f,heel,Y,.063,.007,4)
+				f.paint(Color("504234"),.57,.48)
+				f.rod(heel-X*seat*.054,heel+X*seat*.079,.019,.014,7)
+			for peg in [1.58,2.46]:
+				var p := Vector3(.773*seat,.514,s*peg)
+				f.paint(CANE.darkened(.36),.72,0.,0.,1)
+				f.rod(p-Y*.009,p+Y*.005,.021,.019,8)
 	if not moving:
 		sweep(f,Vector3(-.46,1.04,-2.16),Vector3(2.13,-.25,-4.42))
 	return finish(f)

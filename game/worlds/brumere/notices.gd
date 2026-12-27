@@ -7,15 +7,31 @@ const EDGE := Color("ab804d")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
+const BILLS := [
+	preload("prints/br_belford.png"), preload("prints/br_cinderwick.png"),
+	preload("prints/br_verdant.png"), preload("prints/br_starminster.png"),
+	preload("prints/br_capehaven.png"), preload("prints/br_junction.png"),
+	preload("prints/br_pines.png"), preload("prints/br_coastal.png")
+]
+const COUNT := 24
 var poster := ShaderMaterial.new()
 
 func _init() -> void:
 	poster.shader = preload("letterpress.gdshader")
-	poster.set_shader_parameter("sheet",preload("broadsides.png"))
+	for i in BILLS.size():
+		poster.set_shader_parameter("sheet%d" % i,BILLS[i])
 	poster.set_shader_parameter("paper",preload("res://assets/surfaces/rough_linen_nor_gl_1k.jpg"))
+	poster.set_shader_parameter("stain",preload("wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
 
-func stand(b: Batch, centre: Vector3, yaw: float, n: int, lit: bool) -> void:
-	b.palette.engraving = poster
+# Every station has exactly six double-sided boards. Seven is coprime to
+# twenty-four, so every bill appears once. Lead with the local destination.
+static func bill(city: int, board: int, slot: int) -> int:
+	return posmod(city*3+(board*4+slot)*7,COUNT)
+
+func stand(b: Batch, centre: Vector3, yaw: float, city: int, board: int, lit: bool) -> void:
+	if not b.palette.has("engraving"):
+		b.palette.engraving = poster
+		b.palette.meshes.print_face = QuadMesh.new()
 	var ax := Basis(Y,yaw)
 	var axis := ax.x
 	var front := ax.z
@@ -33,8 +49,13 @@ func stand(b: Batch, centre: Vector3, yaw: float, n: int, lit: bool) -> void:
 		b.box(rail,Vector3(.069,2.19,.05),EDGE,"brass",yaw)
 		for i in 2:
 			var q := rail+axis*(i-.5)*1.19
-			var id := posmod(n+i+(0 if side>0 else 2),4)
-			b.part("box",q,Vector3(1.097,2.046,.023),Color(1.,1.,1.,id*.25),"engraving",ax)
+			var id := bill(city,board,i+(0 if side>0 else 2))
+			# A backing edge, with one outward-facing print on each side of
+			# the stand. Rotate the rear sheet so lettering reads left to right.
+			b.part("box",q,Vector3(1.097,2.046,.02),Color("736040"),"paper",ax)
+			var frame := Basis(axis*side,Y,front*side)
+			b.part("print_face",q+front*side*.011,Vector3(1.097,2.046,1.),
+				Color(1.,1.,1.,id/32.),"engraving",frame)
 			for c in [-1.,1.]:
 				for y in [-1.,1.]:
 					b.part("sphere",q+axis*.503*c+Y*.97*y+front*.012*side,Vector3.ONE*.034,EDGE,"brass")
@@ -53,14 +74,21 @@ func stand(b: Batch, centre: Vector3, yaw: float, n: int, lit: bool) -> void:
 
 func forecourt(b: Batch, city: int) -> void:
 	for s: float in [-1.,1.]:
-		stand(b,Vector3(9.25*s,.12,61.4),-.38*s,0 if s<0 else 2,true)
-		stand(b,Vector3(15.8*s,.2,10.92),0,city+int(s),true)
-		stand(b,Vector3(7.6*s,.12,106.),PI,1 if s<0 else 3,false)
+		var column := 0 if s<0. else 1
+		# Allow a reading distance between the meridian piers and railings.
+		var front := Vector3(10.52*s,.12,59.18) if city==3 else Vector3(9.25*s,.12,61.4)
+		stand(b,front,-.38*s,city,column,true)
+		# Leave both faces accessible. The enamel panels are across the
+		# tracks, and the foundry and garden fill the last southern bay.
+		stand(b,Vector3(25.2*s,.2,-10.72),0,city,column+2,true)
+		stand(b,Vector3(7.6*s,.12,111.2 if city in [1,2] else 106.),PI,city,column+4,false)
 
-func street(b: Batch, cell: Vector2i) -> void:
+func street(b: Batch, city: int, cell: Vector2i) -> void:
 	var seed_id := hash(cell)
 	if seed_id%3==1:
-		stand(b,Vector3(-32.92,.12,25.2),PI*.5,seed_id%4,false)
+		# Neighbouring blocks, including diagonals, choose disjoint sets.
+		var group := posmod(cell.x+2*cell.y+city,6)
+		stand(b,Vector3(-32.92,.12,25.2),PI*.5,city,group,false)
 	if cell.y==0: return
 	# Two drooping, suspended telegraph lines with porcelain strain insulators.
 	var z := -24. if seed_id%2 else 22.

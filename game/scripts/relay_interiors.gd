@@ -39,17 +39,19 @@ const CY1 := -181.0
 const GZ0 := 192.0
 const GY1 := -142.0
 
-func build(s: Station, H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator) -> void:
+func build(s: Station, H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator, loading = null) -> void:
 	st = s
 	glass_mat = StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.55, 0.7, 0.85, 0.12); glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass_mat.metallic = 0.6; glass_mat.roughness = 0.04; glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	glass_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	_concourse(H, D, LINER, rng)
+	if loading: await loading.step()
 	_gallery(H, D, LINER)
+	if loading: await loading.step()
 	wing=Wing.new()
 	add_child(wing)
-	wing.build(self)
+	await wing.build(self, loading)
 	# (the old rooftop observation deck is gone: the trade canyon floor sits there now)
 	for l in find_children("*", "Light3D", true, false): (l as Light3D).light_cull_mask = MASK
 
@@ -347,6 +349,8 @@ func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
 	var rngb := RandomNumberGenerator.new(); rngb.seed = 77
 	# the back bar: a dark wood wall close behind the bartender, lit shelves of bottles, a mirror strip
 	var BACK := Mats.sm("relay_joinery", {"grain_axis":2,"tint":Color(.226,.122,.079),"rough":.533})
+	for material in [WOOD,plinth,BACK]:
+		material.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_1.png"))
 	Kit.solid(self, Vector3(0.4, 4.2, 31.0), BACK, Vector3(-59.9, CY0 + 2.1, 162.0), Vector3.ZERO, 0.03)
 	Kit.box(self, Vector3(0.05, 0.9, 29.0), Mats.std(Color(0.5, 0.45, 0.4), 0.05, 1.0), Vector3(-59.68, CY0 + 3.55, 162.0), Vector3.ZERO, 0.0)
 	Kit.solid(self, Vector3(0.7, 0.95, 29.0), WOOD, Vector3(-59.35, CY0 + 0.475, 162.0), Vector3.ZERO, 0.03)

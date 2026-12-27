@@ -100,7 +100,8 @@ static func pot(f:F,at:Vector3,h:float,kind:int):
 		f.ball(at+q*h,Vector3(.015,.006,.011)*h,5,3)
 	tuft(f,at+Y*h*.304,h*.68,kind,18,true)
 
-static func tree(f:F,deck:int):
+const Canopy=preload("res://scripts/relay_canopy.gd")
+static func tree(f:F,deck:int,leaves:Canopy):
 	# Banded palm, dry umbrella tree and layered spruce.
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=deck*831
@@ -128,7 +129,9 @@ static func tree(f:F,deck:int):
 				f.rod(start,q,.045*(1.1-u),.03*(1.1-u),4,false)
 				for s in [-1.,1.]:
 					var tip:Vector3=q+a*.45+s*v*(.25+.43*sin(PI*u))-Y*(.27+u*.31)
-					blade(f,Color("246249").lightened(rng.randf()*.14),start,tip,a*.135,Y*.18)
+					var shade:=Color("246249").lightened(rng.randf()*.14)
+					leaves.blade(start,tip-start,a*.15,shade,rng.randf(),Canopy.PALM,true)
+					leaves.blade(start.lerp(q,.55),tip-start+v*s*.11,a*.127,shade.darkened(.21),rng.randf(),Canopy.PALM,m%2==0)
 				start=q
 	elif deck==5:
 		for i in 10:
@@ -145,7 +148,15 @@ static func tree(f:F,deck:int):
 					var v:=Vector3(cos(m*2.4),0,sin(m*2.4))
 					var p:=end+Y*rng.randf_range(-.14,.54)
 					var tone:=Color("904524").lerp(Color("d39c45"),rng.randf())
-					blade(f,tone,end,p+v*rng.randf_range(.55,1.56),Y.cross(v)*.31,Y*.19)
+					var axis:=p+v*rng.randf_range(.55,1.56)-end
+					var phase:=rng.randf()
+					var u:=Y.cross(v)
+					var joint:=end+axis*.42
+					leaves.twig(end,joint,.018,BARK,phase)
+					leaves.spray(joint,axis*.76,u*.44,(v+Y).normalized(),tone,0,phase)
+					for side in [-1.,1.]:
+						var leaf_base:=end+axis*.31
+						leaves.blade(leaf_base,(v*.39+u*.31*side+Y*.07),u*.19,tone,phase,Canopy.LEAF,m%4==0)
 	else:
 		for i in 10:
 			for j in 9:
@@ -159,5 +170,10 @@ static func tree(f:F,deck:int):
 					var w:=.42*(1.37-m*.15)*(1.-i*.054)
 					for s in [-1.,1.]:
 						var tip:Vector3=q+a*.72+Y.cross(a)*w*s-Y*.44
-						blade(f,Color("23483e").lightened(rng.randf()*.068),q+Y*.16,tip,a*w*.63,Y*.04)
-						if j%3!=0:blade(f,Color("b2c4cb"),q+Y*.24,tip+Y*.14,a*w*.59,Y*.044)
+						var phase:=rng.randf()
+						var shade:=Color("23483e").lightened(.083*phase)
+						leaves.blade(q,tip-q,a*w*.75,shade,phase,Canopy.SPRUCE,true)
+						var comb:Vector3=(tip-q).rotated(a,.55*s)
+						leaves.blade(q,comb,a*w*.56,shade.lightened(.036),1.-phase,Canopy.SPRUCE,m%2==0)
+						if j%3!=0:
+							leaves.blade(q+Y*.022,tip-q+Y*.088,a*w*.61,shade,.93*phase,Canopy.FROST,true)

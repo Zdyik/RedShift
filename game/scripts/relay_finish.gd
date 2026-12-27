@@ -7,8 +7,28 @@ static func material(shader:String,deck:int,parameters:={})->ShaderMaterial:
 	var result:=Mats.sm(shader,parameters)
 	if shader=="relay_curtain":
 		result.set_shader_parameter("residential",maxi(0,deck-2))
+	if shader in ["relay_clad","relay_plaza","relay_concourse"]:
+		result.set_shader_parameter("quarry_stock",preload("res://assets/patina/relay_3.png"))
+	if shader=="relay_concourse":
+		result.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_1.png"))
+		result.set_shader_parameter("resilient_floor",preload("res://assets/finishes/relay_2.png"))
+	if shader=="relay_floor":
+		result.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_2.png"))
 	if shader=="relay_clad":
-		result.set_shader_parameter("landscape",preload("res://assets/furniture/autumn_hill_view_2k.hdr"))
+		result.set_shader_parameter("provision_art",preload("res://assets/patina/relay_0.png"))
+		result.set_shader_parameter("woven_art",preload("res://assets/patina/relay_2.png"))
+		result.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_0.png"))
+		result.set_shader_parameter("optical_bench",preload("res://assets/ui/prints/workstations.png"))
+		result.set_shader_parameter("studio_prints",preload("res://assets/ui/prints/atelier.png"))
+		result.set_shader_parameter("shelf_art",preload("res://assets/ui/prints/library.png"))
+		result.set_shader_parameter("worn_oak",preload("res://assets/surfaces/wood_cabinet_worn_long_diff_1k.jpg"))
+		result.set_shader_parameter("worn_oak_n",preload("res://assets/surfaces/wood_cabinet_worn_long_nor_gl_1k.jpg"))
+		result.set_shader_parameter("worn_oak_r",preload("res://assets/surfaces/wood_cabinet_worn_long_rough_1k.jpg"))
+		result.set_shader_parameter("hide_colour",preload("res://assets/surfaces/brown_leather_albedo_1k.jpg"))
+		result.set_shader_parameter("hide_n",preload("res://assets/surfaces/brown_leather_nor_gl_1k.jpg"))
+		result.set_shader_parameter("hide_r",preload("res://assets/surfaces/brown_leather_rough_1k.jpg"))
+		result.set_shader_parameter("hairlines",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
+		result.set_shader_parameter("patina_maps",true)
 		for key in ["red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles"]:
 			result.set_shader_parameter(key,load("res://assets/botanical/"+key+"_diff_1k.jpg"))
 	var path:=PATH%deck

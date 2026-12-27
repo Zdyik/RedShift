@@ -84,10 +84,11 @@ static func courier(interior := "simple") -> Node3D:
 	for side in [-1.0, 1.0]:
 		var nrm := Vector3(side * cos(deg_to_rad(5.8)), sin(deg_to_rad(5.8)), 0).normalized()
 		for spec in [["KESTREL-7", Vector3(side * 2.6, 0.3, -3.6), 1050, Color(0.07, 0.07, 0.075)], ["NO STEP  ·  RCS", Vector3(side * 2.75, 1.12, -0.4), 300, Color(0.08, 0.08, 0.085)], ["CAUTION  ·  THRUSTER WASH", Vector3(side * 2.75, 1.0, -6.5), 260, Color(0.85, 0.42, 0.08)]]:
-			var l := Label3D.new(); l.text = spec[0]; l.font = Ui.head; l.font_size = spec[2]; l.pixel_size = 0.0004
+			var l := Label3D.new(); l.text = spec[0]; l.font = Kit.Type.DIN; l.font_size = 192; l.pixel_size = 0.0004 * spec[2] / 192.
 			l.modulate = spec[3]; l.shaded = true; l.double_sided = false; l.outline_size = 0
 			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			l.basis = Basis.looking_at(-nrm, Vector3.UP)
-			l.position = spec[1] + nrm * 0.03
+			l.position = spec[1] + nrm * 0.005
+			Kit.Type.apply(l,"paint")
 			root.add_child(l)
 	return root

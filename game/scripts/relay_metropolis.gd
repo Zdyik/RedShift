@@ -153,6 +153,13 @@ func _face(c:Vector3,w:float,angle:float,relief:float):
 		if j%3==0:
 			f.paint(ZINC,.3,.57,0.,3)
 			f.box(v+rot.z*(depth+.033),Vector3(.089,1.,.073),rot)
+			# Two exposed folds sit against the solid pilaster. At the
+			# outside edge each return goes 1 mm into the stone. No
+			# hidden back, end caps or interior side walls to submit.
+			for s in [-1.,1.]:
+				var lip:Vector3=v+rot.x*(s*.184)+rot.z*(depth+.0205)
+				for side in [-1.,1.]:
+					f.panel(lip+rot.x*(side*.018),Vector2(.05608,1.),rot*Basis(Y,side*.874))
 
 func _skin(dims:Vector2)->Mesh:
 	if cache.has(dims):return cache[dims]
@@ -266,7 +273,65 @@ func _screen(kind:int):
 			_part(INK,Vector3(0,.36,.692),Vector3(9.96,.71,.963),32,true)
 			_part(BRASS,Vector3(0,.715,1.076),Vector3(9.93,.149,.39))
 			_part(verdigris,Vector3(0,.45,1.186),Vector3(1.19,.87,.153))
+	_connections(kind)
 	screens[kind]=[f.mesh(),shapes]
+
+# Use the host screen's existing four-storey instance. These assemblies
+# sit on the solid piers and shelves, not in front of operable glazing.
+func _connections(kind:int):
+	match kind:
+		0:
+			for i in 4:
+				var plate:=Vector3(-3.89,1.724+3.8*i,1.27)
+				_register(plate,.78,.427,i)
+				_part(ZINC,plate+Y*.293+Z*.141,Vector3(1.14,.094,.47),32,false,Basis(X,.21))
+		1:
+			for s in [-1.,1.]:
+				var p:=Vector3(s*4.616,7.6,1.484)
+				_part(ZINC,p,Vector3(.72,1.636,.122))
+				for i in [-1.,1.]:
+					_part(BRASS,p+Y*(.54*i)+Z*.079,Vector3(.536,.211,.092))
+				for j in [-1.,1.]:
+					_register(Vector3(s*2.83,7.6+.266*j,1.261),1.517,.389,int(j*s))
+		2:
+			for s in [-1.,1.]:
+				for j in [3.65,11.25]:
+					var neck:=Vector3(s*4.16,j,1.587)
+					_part(INK,neck,Vector3(1.134,.27,.407))
+					_part(BRASS,neck+Z*.208,Vector3(1.373,.131,.107))
+		3:
+			for i in 4:
+				var depth:float=[1.01,1.48,1.98,1.48][i]
+				var y:=3.36+3.8*i
+				for s in [-1.,1.]:
+					var end:=Vector3(s*4.18,y-.30,depth-.01)
+					var start:=Vector3(s*4.18,y-.883,.302)
+					_part(ZINC,start+Y*.249,Vector3(.181,.76,.32))
+					f.paint(INK,.39,.6,0.,32)
+					f.rod(start,end,.067,-1.,5,false)
+					_part(ZINC,end,Vector3(.26,.296,.371))
+				_register(Vector3(-.4,y+.17,.49+depth),1.82,.388,i)
+		4:
+			for i in 2:
+				var y:=6.93+i*7.6
+				for s in [-1.,1.]:
+					var x:float=s*3.734
+					_register(Vector3(x,y,1.538),1.52,.78,i+int(s))
+					_part(BRASS,Vector3(x,y+.51,1.69),Vector3(1.753,.103,.498))
+		5:
+			for s in [-1.,1.]:
+				var shoe:=Vector3(s*4.61,7.6,1.489)
+				for i in [-1.,1.]:
+					_part(INK,shoe+X*(i*.218),Vector3(.081,.74,.122))
+					for j in [-1.,1.]:
+						_part(ZINC,shoe+Vector3(i*.218,j*.246,.08),Vector3(.132,.132,.074))
+				_register(Vector3(s*2.02,.336,1.186),1.664,.541,int(s))
+
+func _register(centre:Vector3,width:float,height:float,variant:int):
+	_part(INK,centre,Vector3(width+.093,height+.078,.113))
+	f.paint(STONE if variant%2 else ZINC,.48,.51,0.,15)
+	f.panel(centre+Z*.058,Vector2(width,height))
+	_part(ZINC,centre+Vector3(0.,height*.5+.041,.092),Vector3(width+.12,.073,.209),32,false,Basis(X,.14))
 
 # The centre has the address, retractable window and ladder. On the sides
 # the bridge reaches z=-8.48. Keep both corridors clear to the roof.
@@ -290,6 +355,34 @@ func _wings(d:Dictionary)->Array:
 			out.append(Transform3D(Basis(Y,s*PI*.5).scaled_local(Vector3(run*.1/sides,1.,.56)),p))
 	return out
 
+# Illustrated house labels for grocers, roasters, tea merchants and bakers.
+# Opticians and bookshops retain the existing catalogue on both packages.
+const PROVISIONS:=[[0,1,2,3,4,5,6,7,8],[2,7,1,5,8],[1,0,4,8],[],[5,7,8,2,4],[]]
+
+func _sleeve(p:Vector3,size:float,cell:int,round_can:bool):
+	# Each label uses its own [0,1] chart, even on the curved tins. Keep
+	# the end seam inside the tin's rolled beads and off the carton lids.
+	var tag:=Vector2(982.,cell)
+	var span:=minf(.184,size-.048) if round_can else minf(.149,size-.055)
+	var centre:=p+Y*(size*(.5 if round_can else .455))
+	f.paint(Color.WHITE,.63)
+	if not round_can:
+		f.pivot=tag
+		f.panel(centre+Z*.0714,Vector2(.148,span),Basis.IDENTITY,0)
+		f.pivot=Vector2.INF
+		return
+	var start:=f._pos.size()
+	for i in 13:
+		var u:=float(i)/12.
+		var angle:=(u-.5)*span/.083
+		var axis:=Vector3(sin(angle),0,cos(angle))
+		var mid:=centre+axis*.083
+		f._v(mid-Y*span*.5,axis,Vector2(u,1.),tag)
+		f._v(mid+Y*span*.5,axis,Vector2(u,0.),tag)
+		if i>0:
+			var k:=start+2*i
+			f._idx.append_array(PackedInt32Array([k-2,k-1,k,k,k-1,k+1]))
+
 # Shallow display cases sit within the existing stone reveal. They never
 # occupy the doorway. Use real shelves around a recessed timber back.
 func _display(kind:int,x:float):
@@ -309,6 +402,8 @@ func _display(kind:int,x:float):
 			var size:=.19+.029*((j/2*3+kind+row*2)%5)
 			var p:=level+Vector3((j-4)*.268,.022,.117+.009*sin(j*3.76+row))
 			var tint:Color=[accent,STONE,Color("c29b6d"),Color("324250")][(j/3+row+kind)%4]
+			var range_:Array=PROVISIONS[kind]
+			var cell:int=-1 if range_.is_empty() else range_[(j+3*row+2*kind)%range_.size()]
 			# Recessed closures and a wrapped front at eye level.
 			if (row+kind)%3==1:
 				f.paint(tint,.41,.04,0.,16)
@@ -317,14 +412,16 @@ func _display(kind:int,x:float):
 				f.rod(p+Y*size,p+Y*(size+.018),.085,.084,18)
 				for edge in [.005,size-.007]:
 					f.rod(p+Y*edge,p+Y*(edge+.006),.082,-1.,18,false)
-				Print.wrap(f,8+(kind+j/3+row)%7,p+Y*.023,.083,size-.048,2.31,-1.,12)
+				if cell>=0:_sleeve(p,size,cell,true)
+				else:Print.wrap(f,8+(kind+j/3+row)%7,p+Y*.023,.083,size-.048,2.31,-1.,12)
 			else:
 				f.paint(tint,.58,.0,0.,16)
 				f.bevel(p+Y*size*.5,Vector3(.182,size,.141),Basis.IDENTITY,.007)
 				f.paint(accent.darkened(.38),.56,.0,0.,13)
 				f.box(p+Y*(size-.016),Vector3(.185,.026,.144))
 				f.box(p+Y*.009,Vector3(.185,.009,.144))
-				Print.face(f,15+(kind+j/3+row)%6,p+Vector3(0,size*.452,.0714),.148,size*.717)
+				if cell>=0:_sleeve(p,size,cell,false)
+				else:Print.face(f,15+(kind+j/3+row)%6,p+Vector3(0,size*.452,.0714),.148,size*.717)
 	_part(frame,base+Vector3(0,1.345,.093),Vector3(2.54,.065,.236),23)
 
 # Portrait of a trade in each second window. The campaign print above
@@ -397,6 +494,10 @@ func _shop(kind:int):
 	for s in [-1.,1.]:
 		var x:float=s*1.637
 		_part(INK,Vector3(x,.19,.317),Vector3(3.17,.379,.37))
+		_register(Vector3(x,.178,.51),1.03,.25,kind)
+		for end in [-1.,1.]:
+			f.paint(STONE,.66,.07,0.,4)
+			f.bevel(Vector3(x+end*1.048,.185,.525),Vector3(.932,.274,.064),Basis.IDENTITY,.014)
 		_part(trim,Vector3(x,.38,.49),Vector3(3.16,.071,.104))
 		if s==(-1. if kind%2 else 1.):_display(kind,x)
 		else:_counter(kind,x)
@@ -497,6 +598,30 @@ func _shop(kind:int):
 	shapes.append([box,Transform3D(Basis(X,.274 if loft else .18),Vector3(0,3.236,(front+.39)*.5))])
 	shops[kind]=[f.mesh(),shapes]
 
+# The lower enclosure always occupies the same 22 x 12 m rectangle.
+# A refitted block can keep its street elevation and have a different
+# rooftop plant above it. Reuse the same six meshes and shape sets.
+const REFITS := [[1,4],[0,3],[4,5],[2,4],[5,0],[1,3]]
+func _plant(d:Dictionary)->int:
+	var kind:int=d.style
+	if d.landmark:return kind
+	var batch:=posmod(roundi(d.x*.217)+roundi(d.z*.091)+d.n*7+d.deck*3,17)
+	return kind if batch<9 else REFITS[kind][batch%2]
+
+# Setbacks for the upper floors end on whole slabs. Vary the first bay
+# instead of stretching the trim over a window or changing the shop level.
+func _first_bay(d:Dictionary)->int:
+	if d.landmark or d.n<10 or d.size.x<30.:return 2
+	return 2+posmod(roundi(d.x*.317)+d.n+d.deck,3)
+
+# On tall dual-aspect blocks, leave one unshaded window band on each
+# front wing. Keep a continuous frame at the podium and the crown.
+func _open_band(d:Dictionary,wing:Transform3D,start:int)->int:
+	if d.landmark or d.size.x<30. or wing.origin.z<-.1:return -1
+	var bays:=floori((d.n-start)*.25)
+	if bays<4:return -1
+	return start+4*(1+posmod(d.id+int(wing.origin.x>0.),bays-2))
+
 func _roof(kind:int):
 	if roofs.has(kind):return
 	f=F.new()
@@ -505,6 +630,21 @@ func _roof(kind:int):
 	var material:=3 if kind<2 else (4 if kind in [2,4] else 32)
 	var count:int=[1,1,4,2,2,2][kind]
 	var rise:=3.62 if kind!=2 else 3.91
+	# The two recovery units land on isolation pads beside the 22 m
+	# penthouse. The supply trunk enters its end wall above the plinth.
+	# Dimensions match the service pads in relay_curtain.
+	for s in [-1.,1.]:
+		var base:Vector3=X*(s*12.27)
+		var height:=1.16+.24*posmod(kind+int(s),3)
+		_part(STONE,base+Y*.118,Vector3(2.58,.236,4.94),4,true)
+		_part(INK,base+Y*(.232+height*.5),Vector3(2.24,height,4.58),32,true)
+		_part(ZINC,base+Y*(height+.26),Vector3(2.36,.094,4.68))
+		f.paint(ZINC,.42,.51,0.,15)
+		for end in [-1.,1.]:
+			f.panel(base+Vector3(0,height+.312,end*1.12),Vector2(2.08,2.09),Basis(X,-PI*.5))
+			f.panel(base+Vector3(0,.23+height*.5,end*2.296),Vector2(2.,height*.83),Basis(Y,PI if end<0. else 0.))
+		_part(ZINC,base+Vector3(-s*.983,height+.442,.52),Vector3(1.316,.471,1.144))
+		_part(BRASS,base+Vector3(-s*1.209,height+.49,.52),Vector3(.081,.538,1.217))
 	for j in count:
 		var w:=22.-j*4.1
 		var d:=12.-j*2.42
@@ -540,8 +680,28 @@ func _roof(kind:int):
 			flue.radius=1.14
 			flue.height=rise_flue-3.56
 			shapes.append([flue,Transform3D(Basis.IDENTITY,p+Y*(rise_flue+3.56)*.5)])
+		# A steel inspection bridge ties the three flue bases together.
+		_part(INK,Vector3(-3.05,h+3.64,.87),Vector3(12.66,.24,1.29),32,true)
+		for i in 9:
+			_part(ZINC,Vector3(-9.25+1.55*i,h+4.28,1.47),Vector3(.089,1.22,.089))
+		for dy in [4.19,4.88]:
+			_part(ZINC,Vector3(-3.05,h+dy,1.47),Vector3(12.54,.095,.11))
+		_part(PAINT[3],Vector3(6.48,h+1.08,-.89),Vector3(5.57,2.16,4.27),32,true)
+		for j in 4:
+			_part(INK,Vector3(6.48,h+.41+.469*j,1.28),Vector3(5.2,.21,.28))
 	elif kind==0:
 		# Timber rooftop cisterns and steel saddle frames.
+		# This access bridge bears on the two saddle decks. The outer
+		# railing leaves a clear passage for the regulator on the inside.
+		_part(INK,Vector3(0,h+2.438,1.931),Vector3(7.56,.22,1.063),32,true)
+		for i in 5:
+			_part(ZINC,Vector3((i-2)*1.804,h+3.07,2.382),Vector3(.069,1.19,.073))
+		for high in [2.972,3.601]:
+			_part(ZINC,Vector3(0,h+high,2.382),Vector3(7.36,.061,.071))
+		f.paint(BRASS,.43,.66,0.,32)
+		f.rod(Vector3(-5.79,h+.48,.33),Vector3(5.79,h+.48,.33),.176,-1.,7)
+		for i in [-1.,0.,1.]:
+			_part(INK,Vector3(3.76*i,h+.23,.33),Vector3(.244,.458,.584))
 		for s in [-1.,1.]:
 			var p:=Vector3(s*5.72,h,0)
 			for x in [-1.,1.]:
@@ -550,10 +710,32 @@ func _roof(kind:int):
 					_part(ZINC,p+Vector3(0,1.277,z*1.3),Vector3(.11,3.49,.121),32,false,Basis(Z,x*.844))
 			_part(INK,p+Y*2.423,Vector3(4.33,.26,4.33),32,true)
 			f.paint(Color("855034"),.72,.034,0.,23)
-			f.rod(p+Y*2.53,p+Y*7.29,2.04,-1.,28)
-			f.paint(INK)
-			f.rod(p+Y*7.29,p+Y*8.42,2.32,.07,28)
-			for n in 9:f.ring(p+Y*(2.77+n*.54),Y,2.054,.044,28,4)
+			f.rod(p+Y*2.53,p+Y*7.29,2.04,-1.,18)
+			f.paint(ZINC if s<0. else PAINT[5],.42,.57,0.,32)
+			f.rod(p+Y*7.29,p+Y*8.42,2.32,.07,18)
+			f.paint(INK,.4,.52,0.,32)
+			# Rolled steel straps replace the old toroidal bands. Spend
+			# those vertices on real supply pipes and a vented cap.
+			for n in 6:
+				var low:=p+Y*(2.747+n*.861)
+				f.rod(low,low+Y*.105,2.072,-1.,18,false)
+			for j in [-1.,1.]:
+				var feed:=p+Vector3(j*.39,0,0)
+				f.paint(ZINC,.43,.63)
+				f.rod(feed,feed+Y*2.54,.135,-1.,7,false)
+				f.rod(feed+Y*.48,feed+Vector3(0,.48,.36),.128,-1.,6,false)
+			if s<0.:
+				f.paint(ZINC,.421,.64)
+				f.rod(p+Y*8.11,p+Y*9.58,.47,-1.,10)
+				f.rod(p+Y*9.58,p+Y*9.88,.761,.087,10)
+				_part(BRASS,p+Vector3(0,6.238,2.06),Vector3(1.162,.482,.081))
+			else:
+				# Pressure regulator and feed stand clear of the walkway.
+				_part(PAINT[5],p+Vector3(-1.361,1.036,0),Vector3(.78,2.072,1.33),32,true)
+				f.paint(BRASS,.37,.65)
+				f.rod(p-X*1.56+Y*1.74,p-X*2.48+Y*1.74,.17,-1.,8)
+				f.rod(p-X*2.48+Y*1.58,p-X*2.48+Y*6.4,.158,-1.,8)
+				f.rod(p-X*2.59+Y*6.34,p-X*1.97+Y*6.34,.146,-1.,8)
 			var tank:=CylinderShape3D.new()
 			tank.radius=2.054
 			tank.height=5.39
@@ -565,6 +747,11 @@ func _roof(kind:int):
 			_lit(Vector3(1.46*j,h+y-.32,0),Vector3(.83,.172,1.25))
 		_part(ZINC,Y*(h+12.17),Vector3(.24,5.43,.24),32,true)
 		_lit(Y*(h+14.87),Vector3(.33,.397,.33))
+		for i in 3:
+			var y:=h+10.38+i*1.43
+			_part(INK,Y*y,Vector3(4.65-i,.136,.192))
+			for s in [-1.,1.]:
+				_part(BRASS,Vector3(s*(2.234-i*.5),y,0),Vector3(.15,1.114,.25))
 	elif kind==3:
 		# Paired asymmetric cooling blades above a dark glazed penthouse.
 		_part(INK,Vector3(1.83,h+2.61,0.),Vector3(12.68,5.22,6.27),6,true)
@@ -574,6 +761,10 @@ func _roof(kind:int):
 			_part(Color("b1c5c8"),Vector3(x,h+v*.5,0.),Vector3(.45,v,7.77),32,true)
 			_part(PAINT[3],Vector3(x+.09,h+v-.33,0.),Vector3(.74,.79,8.02))
 			_lit(Vector3(x,h+v+.1,0),Vector3(.57,.12,7.82))
+		for s in [-1.,1.]:
+			_part(INK,Vector3(.39,h+7.96,s*3.74),Vector3(15.12,.327,.39),32,false,Basis(Z,.341))
+			for j in 2:
+				_part(ZINC,Vector3(.39,h+1.42+j*2.64,s*3.201),Vector3(14.235,.246,.331))
 	elif kind==5:
 		# Two tiers of oxidised metal roof, with a lantern at the apex.
 		_part(PAINT[5],Y*(h+2.11),Vector3(11.42,4.22,6.02),32,true)
@@ -583,10 +774,37 @@ func _roof(kind:int):
 		_part(INK,Y*(h+7.2),Vector3(4.55,2.72,2.47),32,true)
 		for j in 6:_lit(Vector3(-1.85+j*.74,h+7.72,1.25),Vector3(.46,1.31,.062))
 		_part(PAINT[5],Y*(h+8.69),Vector3(5.33,.41,3.09),32,true)
+		for s in [-1.,1.]:
+			var slope:=Basis(X,s*.581)
+			for i in 7:
+				_part(ZINC,Vector3((i-3)*2.18,h+5.35,s*2.6)+slope.y*.24,Vector3(.099,.109,6.5),32,false,slope)
+			_part(BRASS,Vector3(s*2.128,h+9.36,0),Vector3(.154,1.21,.177))
 	else:
 		for j in [-1.,1.]:
 			_part(ZINC,Vector3(j*3.8,h+1.56,0.),Vector3(5.72,3.12,3.2),32,true)
 			for i in 11:_part(INK,Vector3(j*3.8,h+.22+i*.24,1.61),Vector3(5.55,.128,.17))
+			var top:=Vector3(j*3.8,h+3.12,0)
+			# A ducted cooler on one cabinet and a braced relay on the
+			# other. Keep all feet on the existing housings, not the deck.
+			if j<0.:
+				for s in [-1.,1.]:
+					var duct:Vector3=top+X*s*1.347
+					f.paint(INK,.386,.57)
+					f.rod(duct,duct+Y*.57,1.173,.953,12)
+					f.paint(ZINC,.353,.65)
+					f.rod(duct+Y*.51,duct+Y*.68,1.011,-1.,12,false)
+					for n in 3:
+						_part(ZINC,duct+Y*.669,Vector3(1.989,.054,.134),32,false,Basis(Y,n*PI/3.))
+			else:
+				var mast:=top-X*.873
+				_part(INK,mast+Y*4.21,Vector3(.242,8.42,.242),32,true)
+				f.paint(ZINC,.414,.63)
+				for s in [-1.,1.]:
+					f.rod(mast+X*s*1.63,mast+Y*5.711,.123,.087,6,false)
+					_part(ZINC,mast+Vector3(s*.79,6.81,0),Vector3(.386,2.089,.434))
+				for dy in [6.21,7.41]:
+					_part(BRASS,mast+Y*dy,Vector3(1.781,.16,.143))
+				f.rod(mast+Y*8.39,mast+Y*11.03,.108,.073,6)
 	roofs[kind]=[f.mesh(),shapes]
 
 # Centre of the image is the origin of the rig. Fix the front clearance
@@ -669,7 +887,7 @@ func _pitches(d:Dictionary)->Array:
 			mounts.append([Transform3D(Basis(Y,end*PI*.5),centre),run,(seed+7)%12])
 	return mounts
 
-func build(b):
+func build(b, loading = null):
 	var rig:=_hoarding()
 	var service_unit:=_compressor()
 	var gardens:=[]
@@ -678,6 +896,7 @@ func build(b):
 		var host:Node3D=b.city.districts.hosts[deck]
 		var nearby:Node3D=b.neighbourhoods.street_props.get(deck,host)
 		var walls:={}
+		if loading: await loading.step()
 		var skyline:={}
 		var retail:={}
 		var balconies:=[[],[]]
@@ -688,6 +907,7 @@ func build(b):
 		var ladders:=[]
 		var cornices:=[]
 		for d in b.plots:
+			if loading and d.id % 128 == 0: await loading.step()
 			if d.deck!=deck or d.style<0:continue
 			var t:Transform3D=d.frame
 			var h:float=d.n*3.8
@@ -696,26 +916,31 @@ func build(b):
 			shade=shade.lightened((d.id%5)*.024)
 			if not walls.has(d.size):walls[d.size]=[[],[]]
 			walls[d.size][0].append(t.scaled_local(Vector3(1.,h,1.)))
-			walls[d.size][1].append(Color(shade.r,shade.g,shade.b,d.n*8+k))
+			walls[d.size][1].append(Color(shade.r,shade.g,shade.b,d.n*32+(d.id%4)*8+k))
 			if d.n>=6 and deck>=2:
 				_screen(k)
 				if not relief.has(k):relief[k]=[]
+				var start:=_first_bay(d)
 				for wing in _wings(d):
 					var face:Transform3D=t*wing
-					for level in range(2,d.n-3,4):
+					var clear_level:=_open_band(d,wing,start)
+					for level in range(start,d.n-3,4):
+						if level==clear_level:continue
 						relief[k].append(face.translated_local(Y*(level*3.8)))
 			if d.size.x<30.:continue
-			_roof(k)
+			var plant:=_plant(d)
+			_roof(plant)
 			if not d.landmark:
 				for s in [-1.,1.]:
 					var edge:=Transform3D(Basis(Y,s*PI*.5),Vector3(s*d.size.x*.5,0.,-2.786))
 					for row in range(2+posmod(d.id+int(s),4),d.n,5):
 						compressors.append(t*edge.translated_local(Y*(3.8*row-.287)))
-			if not skyline.has(k):
-				skyline[k]=[]
+			if not skyline.has(plant):
+				skyline[plant]=[]
 			var z:float=-d.size.y*.638 if not d.landmark else -52.
-			var crown:=Transform3D(Basis.IDENTITY,Vector3(0,h,z))
-			skyline[k].append(t*crown)
+			var reverse:bool=not d.landmark and posmod(d.id+d.n,5)<2
+			var crown:=Transform3D(Basis(Y,PI) if reverse else Basis.IDENTITY,Vector3(0,h,z))
+			skyline[plant].append(t*crown)
 			var side_bays:=[]
 			var dining:=[]
 			if not d.landmark:
@@ -740,7 +965,9 @@ func build(b):
 						if absf(d.x)<223. and d.z>=720.:
 							var panel:Transform3D=t*tr
 							var unit:=posmod(d.id+bay,STORES[tenant].size())
-							var title:=Kit.label(nearby,STORES[tenant][unit],panel*Vector3(0,4.18,.954),119,BULB,1.14,Vector3.ZERO,Ui.head)
+							var face:Font=Kit.Type.SCRIPT if tenant in [1,4] else (Kit.Type.ROMAN if tenant==2 else Kit.Type.DIN)
+							var title:=Kit.label(nearby,STORES[tenant][unit],panel*Vector3(0,4.18,.939),119,BULB,1.,Vector3.ZERO,face,"glass")
+							title.pixel_size=minf(.0036 if face==Kit.Type.SCRIPT else .0042,5.94/maxf(1.,face.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,119).x))
 							title.basis=panel.basis
 							title.visibility_range_end=124.
 						side_bays.append([tr,tenant])
@@ -757,7 +984,7 @@ func build(b):
 				var depth_scale:=1. if pose.basis.z.dot(t.basis.z)>.9 else .79
 				signs.append(pose.scaled_local(Vector3(width*.1,width*.1,depth_scale)))
 				Campaign.billboard(host,pose,width,width*.5,ad[2])
-			modules[d.id]=[crown,side_bays,dining,mounts]
+			modules[d.id]=[crown,side_bays,dining,mounts,plant]
 			if not d.landmark:
 				var length:float=d.size.x*.5-7.64
 				for s in [-1.,1.]:
@@ -773,21 +1000,24 @@ func build(b):
 		_part(ZINC,Vector3(0,-.035,.721),Vector3(1.012,.062,.744))
 		for i in 36:
 			_part(STONE,Vector3((i-17.5)/36.,-.49,.56),Vector3(.009,.254,.324),4)
-		if not cornices.is_empty():F.many(nearby,"StoneCoping",f.mesh(),b.cladding[deck],cornices,[],202.,true,0.,112.)
+		if not cornices.is_empty():F.many(nearby,"StoneCoping",f.mesh(),b.envelope[deck],cornices,[],202.,true,0.,112.)
 		if not ladders.is_empty():
 			_escape()
 			F.many(nearby,"IronGalleries",f.mesh(),b.cladding[deck],ladders,[],153.,true,0.,92.)
-		var wall_mat:=Mats.sm("relay_rainscreen")
+		var wall_mat:=Mats.sm("relay_rainscreen",b.ELEVATIONS)
+		wall_mat.set_shader_parameter("quarry_stock",preload("res://assets/patina/relay_3.png"))
+		wall_mat.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 		for texture in ["red_brick_03","sandstone_blocks_05"]:
 			wall_mat.set_shader_parameter(texture,load("res://assets/botanical/"+texture+"_diff_1k.jpg"))
 		for dims in walls:
+			if loading: await loading.step()
 			F.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
 		for k in relief:
-			F.many(host,"SolarScreen",screens[k][0],b.cladding[deck],relief[k],[],374.,true,0.,184.)
+			F.many(host,"SolarScreen",screens[k][0],b.envelope[deck],relief[k],[],374.,true,0.,184.)
 		for k in skyline:
-			F.many(host,"Setback",roofs[k][0],b.cladding[deck],skyline[k],[],633.,true,0.,242.)
+			F.many(host,"Setback",roofs[k][0],b.envelope[deck],skyline[k],[],633.,true,0.,242.)
 		for k in retail:
-			F.many(nearby,"Storefront",shops[k][0],b.cladding[deck],retail[k],[],152.,true,0.,113.)
+			F.many(nearby,"Storefront",shops[k][0],b.envelope[deck],retail[k],[],152.,true,0.,113.)
 		for k in 2:
 			F.many(nearby,"BalconyGardens",gardens[k],b.neighbourhoods.mat,balconies[k],[],133.,true,0.,99.)
 		var feet:=[]
@@ -828,10 +1058,12 @@ func _escape():
 
 func attach(node:StaticBody3D,d:Dictionary,i:int):
 	# Fit the deep shelves and piers only for the streamed floors.
-	if d.deck>=2 and d.style>=0 and i>=2 and screens.has(d.style):
-		var row:=posmod(i-2,4)
+	if d.deck>=2 and d.style>=0 and i>=_first_bay(d) and screens.has(d.style):
+		var start:=_first_bay(d)
+		var row:=posmod(i-start,4)
 		if i-row+4<=d.n:
 			for wing in _wings(d):
+				if i-row==_open_band(d,wing,start):continue
 				for item in screens[d.style][1]:
 					var shape:BoxShape3D=item[0]
 					var placement:Transform3D=wing*item[1]
@@ -885,7 +1117,9 @@ func attach(node:StaticBody3D,d:Dictionary,i:int):
 			var length:float=d.size.x*.5-7.64
 			for s in [-1.,1.]:Kit.box_part(node,Vector3(s*(7.64+length*.5),3.532,.676),Vector3(length,.448,.696))
 	if i==d.n-1:
-		for item in roofs[d.style][1]:
+		var top:Transform3D=data[0]
+		top.origin.y=3.8
+		for item in roofs[data[4]][1]:
 			var oid:=node.create_shape_owner(node)
-			node.shape_owner_set_transform(oid,Transform3D(Basis.IDENTITY,Y*3.8+data[0].origin*Vector3(1,0,1))*item[1])
+			node.shape_owner_set_transform(oid,top*item[1])
 			node.shape_owner_add_shape(oid,item[0])

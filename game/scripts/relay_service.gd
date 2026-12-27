@@ -32,17 +32,20 @@ var cart_times: Array[float]=[]
 var stacker: AnimatableBody3D
 var stacker_time:=.12
 
-func build(station: Station, parent: Node3D, tunnel: Node3D, detail := 1.):
+func build(station: Station, parent: Node3D, tunnel: Node3D, detail := 1., loading = null):
 	st = station
 	root = Node3D.new()
 	root.name = "Service"
 	parent.add_child(root)
 	_gantry()
 	_cranes()
+	if loading: await loading.step()
 	_freight()
 	_carts()
+	if loading: await loading.step()
 	_air()
 	_pads()
+	if loading: await loading.step()
 	_lock(tunnel)
 	_drones(detail)
 	_steam()

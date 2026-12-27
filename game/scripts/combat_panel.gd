@@ -317,6 +317,7 @@ func _numbers():
 		var u:float=q.t/.95
 		var rise:=46.*(1.-pow(1.-u,2.4))
 		var at:=s+Vector2(q.x*26.*(.4+u),-18.-rise+u*u*22.)
+		if q.id in [C.SMG,C.LMG,C.RIFLE,C.BURST]:at.x+=q.x*54.
 		var tone:=GOLD if q.crit else (RED if q.down else (ICE if q.ward else WHITE))
 		var size_:=roundi((21. if not q.crit else 28.)*(1.+.55*q.bump)+(4. if q.down else 0.))
 		var alpha:=1.-smoothstep(.62,1.,u)
@@ -327,10 +328,12 @@ func _numbers():
 
 ## A crest that opens for a moment when somebody goes down, with one notch for each in a row.
 func _emblem():
-	if c.kill_age>1.35 or c.kills<=0 or c.weapon<0:return
+	if c.kill_age>1.35 or c.kills<=0 or c.feed.is_empty():return
+	var source:int=c.feed.back()[1]
+	if source<0:return
 	var u:float=c.kill_age/1.35
 	var at:=Vector2(mid.x,dim.y-150.)
-	var tone:=hue()
+	var tone:=D.hue(source).lerp(WHITE,.18)
 	var alpha:=1.-smoothstep(.70,1.,u)
 	var pop:=1.-pow(1.-minf(1.,u*5.),3.)
 	var r:=52.*pop
@@ -339,7 +342,7 @@ func _emblem():
 		var a:=PI*j+u*1.2
 		arc(r,a+.35,a+PI-.35,Color(tone,alpha),3.5,at)
 	arc(r+7.+34.*u,0.,TAU,Color(tone,alpha*(1.-minf(1.,u*2.2))),2.,at)
-	icon(c.weapon,at,96.*pop,Color(WHITE,alpha))
+	icon(source,at,96.*pop,Color(WHITE,alpha))
 	var n:=mini(5,c.kills)
 	for i in 5:
 		var q:=at+Vector2((i-2)*17.,r+19.)

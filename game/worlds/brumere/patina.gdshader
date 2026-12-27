@@ -1,7 +1,17 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/task_lighting.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/surface_response.gdshaderinc"
+#include "workshop_sheet.gdshaderinc"
+uniform sampler2D freestone : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D coach_paint : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D saddle : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform vec2 origin;
+uniform sampler2D scraped : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D shop_floor : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D wood_r : repeat_enable, filter_linear_mipmap_anisotropic;
+varying flat vec2 cut;
 
 uniform sampler2D grit : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rust : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -34,22 +44,36 @@ float hash(vec2 q) {
 	return fract((p.x+p.y)*p.z);
 }
 
+#include "wear.gdshaderinc"
+
 void vertex() {
+	vec3 size = max(vec3(.00001),vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz)));
+	finish = INSTANCE_CUSTOM.x;
+	squared = INSTANCE_CUSTOM.y;
+	service = INSTANCE_CUSTOM.w;
+	cut = fract(INSTANCE_CUSTOM.zz * vec2(17.849,73.461)+size.xy*.231);
+	if (squared>=2.) {
+		form_part(VERTEX,NORMAL,size,int(squared),int(finish),cut,int(service));
+		// These normals were evaluated on the metric profile. Remove the
+		// instance scale from the basis before rotating them.
+		normal = mat3(MODEL_MATRIX)*(NORMAL/size);
+	} else {
+		normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	}
 	world = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
-	normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
-	vec3 size = vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
 	model = VERTEX*size;
 	edges = size*.5;
 	local_normal = NORMAL;
 	axis_x = normalize(MODELVIEW_MATRIX[0].xyz);
 	axis_y = normalize(MODELVIEW_MATRIX[1].xyz);
 	axis_z = normalize(MODELVIEW_MATRIX[2].xyz);
-	finish = INSTANCE_CUSTOM.x;
-	squared = INSTANCE_CUSTOM.y;
 }
 
 void fragment() {
 	int id = int(finish+.5);
+	bool painted_sash = id==17;
+	if(painted_sash) id=5;
+	if (squared>=2.) NORMAL = normalize(mat3(VIEW_MATRIX)*normal);
 	vec3 n = abs(normal);
 	vec3 survey = world + vec3(origin.x,0.,origin.y);
 	vec2 p = n.y > max(n.x,n.z) ? survey.xz : vec2(n.x > n.z ? survey.z : survey.x,survey.y);
@@ -67,26 +91,64 @@ void fragment() {
 	vec3 v = end ? axis_z : axis_y;
 	float close = 1.-smoothstep(4.,19.,dist);
 	float edge_glint = 0.;
-	// Roll the normals only along manufactured edges. Hand-polished corners
-	// catch the shop lights without bevel meshes on every plank and buckle.
-	if (squared>.5 && close>0. && id!=8 && id!=10) {
+	// Keep the cheap normal roll on distant or very thin stock.
+	if (squared==1. && close>0. && id!=8 && id!=10) {
 		vec3 recess = max(edges-abs(model),vec3(0.));
-		float width = min(.0065,.25*min(edges.x,min(edges.y,edges.z)));
+		float width = min(.009,.29*min(edges.x,min(edges.y,edges.z)));
 		vec3 bevel = sign(model)*(1.-face)*(1.-smoothstep(vec3(0.),vec3(max(.00001,width)),recess));
 		vec3 rolled = axis_x*bevel.x+axis_y*bevel.y+axis_z*bevel.z;
 		NORMAL = normalize(NORMAL + rolled*.83*close);
 		edge_glint = length(bevel)*close;
 	}
 	if (id >= 9) {
-		vec2 tex = uv*2.2 + edges.xy*.37;
+		vec2 tex = uv*2.2 + edges.xy*.37+cut;
+		if (id==9) tex = uv*1.54 + vec2(.667,cut.y);
 		vec2 fibre = vec2(0.);
 		float tooth = texture(grit,tex*1.41).g;
 		float view_edge = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
-		if (id==9) {
+		if (id==18) {
+			// Gilt or ivory faces with darker brass returns. Model-space
+			// streaks stick to the casting when a locomotive moves.
+			float plane = smoothstep(.66,.97,face.z);
+			vec2 cast_uv = uv*1.61+cut;
+			float scour = texture(scratches,cast_uv*.89).r;
+			float stain = texture(deposits,cast_uv*vec2(.8,.31)).r;
+			float oxidised = smoothstep(.19,.63,stain+.28*scour+.25*(1.-plane));
+			float buffed = smoothstep(.13,.39,scour)*detail;
+			vec3 alloy = vec3(.335,.161,.052)*clamp(.52+tooth*3.1,.56,1.43);
+			c = mix(alloy,c,plane*(1.-.58*buffed));
+			c *= clamp(.91+.95*tooth-.37*oxidised-.18*stain,.57,1.22);
+			c = mix(c,vec3(.063,.099,.068),.36*oxidised);
+			metal = mix(.72,.167,plane)+.16*buffed-.123*oxidised;
+			rough = .304+.23*oxidised+.126*tooth-.073*buffed;
+			fibre = (texture(oxide_n,cast_uv).rg-.5)*(.24+.29*oxidised);
+		} else if (id==19) {
+			// Thin ink shares the card stock response. A little pale fibre
+			// shows through where pigment failed to enter the paper tooth.
+			vec2 nap = texture(linen_n,tex*1.6).rg-.5;
+			float miss = smoothstep(.097,.24,length(nap))*.14;
+			c = mix(c*clamp(.75+1.65*tooth,.66,1.12),vec3(.28,.19,.105),miss);
+			rough = .694+.12*tooth+miss;
+			fibre = nap*.19;
+		} else if (id==9) {
 			// Tanned hides on cases, seats and straps.
-			c *= 1.+clamp((texture(leather_d,tex).r-.214)*4.1,-.53,.65)*close;
+			float hide = texture(leather_d,tex).r;
+			float worn = smoothstep(.14,.28,tooth)*smoothstep(.17,.29,hide);
+			c *= 1.+clamp((hide-.205)*6.4,-.57,.65)*close;
+			c += vec3(.081,.037,.017)*worn*close;
 			rough = .445+.74*(texture(leather_r,tex).r-.64)-.105*edge_glint;
-			fibre = (texture(leather_n,tex).rg-vec2(.442))*.96;
+			fibre = (texture(leather_n,tex).rg-.5)*1.63;
+			fibre += (texture(linen_n,tex*2.8).rg-.5)*.135;
+			// Large folds in the hide and the darker oil in them are
+			// independent of the fine pore normal already on each seat.
+			if(close>.001){
+				vec3 hide_cut=workshop_sheet(saddle,uv*vec2(.91,-.91),cut*68.);
+				float crease=clamp(1.-hide_cut.r,-.62,.84);
+				c*=mix(vec3(1.),hide_cut,.78*close);
+				rough+=.127*close*crease;
+				NORMAL=bump_dd(VERTEX,NORMAL,-crease,.00082*close);
+			}
+			rough += clamp((tooth-.15)*.56,-.1,.13);
 			c += vec3(.068,.043,.024)*edge_glint;
 		} else if (id==12 || id==16) {
 			vec2 weave = tex*(id==16 ? vec2(2.7,1.7) : vec2(.89));
@@ -132,8 +194,10 @@ void fragment() {
 		NORMAL = normalize(NORMAL+(u*fibre.x+v*fibre.y)*close);
 	} else if (id == 8) {
 		float rim = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),2.);
-		float soot = texture(grit,model.xy*1.2).r;
-		light = c * vec3(1.1,.91,.71)*(2.98-rim*2.17) * (.69+.79*soot);
+		float soot = texture(shop_floor,uv*1.32+cut).r;
+		float height = abs(model.y)/max(.001,edges.y);
+		float mantle = mix(1.,.66+exp(-5.*height*height)*1.23,step(.5,edges.y/edges.x));
+		light = c * vec3(1.12,.99,.935)*(3.15-rim*2.37) * (.68+.96*soot)*mantle;
 		rough = .29;
 	} else if (id == 7) {
 		rough = .18;
@@ -144,25 +208,49 @@ void fragment() {
 		// Keep the oxide field in part space so it also sticks to moving rods.
 		vec2 rim = (end ? edges.xz : (side ? edges.zy : edges.xy))-abs(uv);
 		float lip = 1.-smoothstep(.001,.024,min(rim.x,rim.y));
-		vec2 q = uv*.57 + edges.xy*.27;
-		float wear = texture(rust,q).r;
+		vec2 q = uv*.82 + cut;
+		vec3 oxide = texture(rust,q).rgb;
 		float rustiness = texture(oxide_r,q).r;
-		float scuff = texture(grit,uv*vec2(1.8,9.)).r;
-		float tarnish = smoothstep(.135,.44,wear+scuff*.36)*(1.-lip*.6);
-		vec3 verdigris = mix(vec3(.103,.041,.017),vec3(.036,.112,.093),copper);
-		c = mix(c*(.64+.47*wear+scuff*.48),verdigris,tarnish*.56);
-		c += vec3(.084,.069,.044)*(lip*.52+edge_glint)*(.28+scuff)*detail;
-		metal = mix(.54,.72,copper)-.31*tarnish;
-		rough = clamp(.13-.055*copper+rustiness*.36+.28*tarnish-lip*.08,.17,.79);
-		light = c * (.013+copper*.025);
-		vec2 nm = texture(oxide_n,q).rg*2.-1.;
-		NORMAL = normalize(NORMAL+(u*nm.x+v*nm.y)*detail*.46);
+		float scuff = texture(grit,uv*vec2(1.68,7.13)+cut).r;
+		float etched = texture(scraped,uv*.31+cut).r;
+		// The warm/cool difference of the scan separates rust from bare metal.
+		float stain = smoothstep(.085,.29,oxide.r-oxide.b+.22*etched);
+		float tarnish = stain*(1.-lip*.66);
+		float polish = min(1.,(lip*.55+edge_glint)*smoothstep(.04,.24,scuff))*detail;
+		vec3 verdigris = mix(vec3(.151,.052,.016),vec3(.029,.086,.07),copper);
+		c *= clamp(.73+oxide.r*.41+scuff*.74+etched*.81,.65,1.46);
+		c = mix(c,verdigris,tarnish*mix(.33,.39,copper));
+		c += vec3(.058,.046,.032)*polish;
+		// Lacquer on painted engines is dielectric. Exposed rubbed brass
+		// takes the shape of the reflected skyline and lamps.
+		float paint = (1.-copper)*smoothstep(.016,.066,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)));
+		metal = clamp(mix(.46,.74,copper)-.24*tarnish-.31*paint+.18*polish,.07,.94);
+		rough = clamp(.155-.048*copper+rustiness*.315+.31*tarnish+etched*.39-polish*.16,.132,.82);
+		light = c * (.009+copper*.024);
+		NORMAL = relief_normal(VERTEX,NORMAL,q,texture(oxide_n,q).rg,detail*(.58+.69*tarnish));
 	} else {
 		vec2 tex = p*.25;
 		if (id == 5) {
-			tex = (model.xz+model.y*vec2(.35,.26))*.76;
-			c *= .46+texture(wood,tex).rgb*2.56;
-			rough = .4+texture(grit,tex).r*.42-.12*edge_glint;
+			vec2 span = end ? edges.xz : (side ? edges.zy : edges.xy);
+			tex = (span.x>span.y ? uv.yx : uv)*vec2(.83,.485)+cut;
+			vec3 fibre = texture(wood,tex).rgb;
+			float scuffed = texture(shop_floor,uv*.59+cut).r*.58;
+			c *= clamp(.41+fibre.r*5.95+scuffed*1.17,.47,1.69);
+			c += vec3(.184,.111,.054)*edge_glint*clamp(scuffed*7.,.18,1.);
+			rough = .196+texture(wood_r,tex).r*.43+scuffed*.39-.13*edge_glint;
+			NORMAL = relief_normal(VERTEX,NORMAL,tex,texture(wood_n,tex).rg,detail*1.12);
+			if(painted_sash && detail>.001){
+				// Brush marks run the length of the rail. At the exposed
+				// stop the coloured oil paint breaks through to raw oak.
+				vec2 board=(span.x>span.y ? uv.yx : uv)*vec2(.73,-.61);
+				vec3 coat=workshop_sheet(coach_paint,board,cut*79.);
+				float thinning=smoothstep(.95,2.33,coat.r+.38*edge_glint);
+				vec3 enamel=COLOR.rgb*(.2+.89*coat)*(.88+.94*scuffed);
+				vec3 bare=vec3(.132,.067,.027)*(.61+3.2*fibre.r);
+				c=mix(c,mix(enamel,bare,.61*thinning),detail);
+				rough=mix(rough,.26+.19*coat.g+.14*thinning,detail);
+				NORMAL=bump_dd(VERTEX,NORMAL,coat.g,.00074*detail);
+			}
 		}
 		float speck = texture(grit,tex).r;
 		c *= .81 + speck*1.15;
@@ -172,6 +260,16 @@ void fragment() {
 			c *= .56+streak*.91+speck*.46;
 			rough = .54+.39*streak;
 			if (n.y>.69) {
+				if(id==4 && edges.x>9. && edges.z>9.) {
+					vec2 kerb = abs(mod(p,80.)-40.);
+					float from_kerb = min(kerb.x,kerb.y);
+					float wall = smoothstep(7.1,11.,from_kerb+.71*speck);
+					float soot = texture(shop_floor,p*.22).g;
+					float spots = texture(scraped,p*.73).r;
+					c *= mix(.82,.38,wall)*clamp(.32+2.41*soot+.58*spots,.38,1.21);
+					tile.x += .27*hash(vec2(floor(tile.y),8.91));
+					tile += (.068*spots+.031*speck);
+				}
 				float pool = smoothstep(.18,.4,speck+.6*streak);
 				rough = mix(rough,.23,pool);
 				c *= 1.-.39*pool;
@@ -181,14 +279,29 @@ void fragment() {
 			float joint = 1.-smoothstep(.009,.046,min(f.x,f.y*.55));
 			c *= 1.+detail*(hash(floor(tile))-.5)*.39;
 			c = mix(c, id==3 ? vec3(.23,.184,.15) : c*.44, detail*joint*.72);
+			if(id==4 && detail>.001 && (n.y<.69 || min(edges.x,edges.z)<2.)){
+				// Cut the cornice, jamb or voussoir in its own coordinates.
+				// A moulded stone of less than one course has no mortar.
+				vec2 dress=uv*vec2(.51,-.61);
+				vec3 cut_stone=workshop_sheet(freestone,dress,cut*47.);
+				float mass=step(.38,min(edges.y,max(edges.x,edges.z)));
+				vec3 colour=COLOR.rgb*cut_stone*(.56+.92*streak+.83*speck);
+				c=mix(c,colour,detail*(.93-.39*mass));
+				rough+=.118*(cut_stone.g-1.)*detail;
+				NORMAL=bump_dd(VERTEX,NORMAL,cut_stone.g,.0016*detail);
+			}
 		}
 	}
-	if (detail > 0. && id < 7 && id!=1 && id!=2) {
+	if (detail > 0. && id < 7 && id!=1 && id!=2 && id!=5) {
 		vec2 grain = texture(bump,p*.5).rg*2.-1.;
 		if(id==4) grain += (texture(stone_n,p*.28).rg*2.-1.)*.46;
-		if(id==5) grain = texture(wood_n,(model.xz+model.y*vec2(.35,.26))*.76).rg*2.-1.;
 		vec3 perturb = n.y>max(n.x,n.z) ? vec3(grain.x,0.,grain.y) : (n.x>n.z ? vec3(0.,grain.y,grain.x) : vec3(grain,0.));
 		NORMAL = normalize(NORMAL+(VIEW_MATRIX*vec4(perturb,0.)).xyz*detail*.36);
+	}
+	if (close>0. && (id==1 || id==2 || id==5 || id==9 || id==14)) {
+		float lip = exposed_edge(model,edges,squared);
+		float scar = squared==3. ? UV2.x : 0.;
+		contact_wear(id,int(service),model,edges,local_normal,uv,cut,lip,scar,close,VERTEX,NORMAL,c,rough,metal);
 	}
 	if (beam_count>0 && id!=8 && dist<13.) {
 		vec3 wn = mat3(INV_VIEW_MATRIX)*NORMAL;
@@ -198,5 +311,5 @@ void fragment() {
 	ALBEDO = c;
 	EMISSION = light;
 	METALLIC = metal;
-	ROUGHNESS = clamp(rough,.08,1.);
+	ROUGHNESS = filtered_roughness(clamp(rough,.08,1.),NORMAL);
 }

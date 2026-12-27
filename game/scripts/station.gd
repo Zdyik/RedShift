@@ -50,6 +50,7 @@ static func ring_at(phi: float, r: float, z: float) -> Vector3:
 static func ring_basis(phi: float) -> Basis:
 	return Basis(Vector3(0, 0, 1), phi)
 var city: Node3D
+var on_street := false
 var outside: Exterior
 var exterior: Array[Node3D] = []                 # everything out of sight from the sealed decks
 var mouth := Vector3(0, -140.0, 861.0)            # the portal (Dock 3)
@@ -73,7 +74,8 @@ const CH_Z0 := 262.0         # first gate (nearest the bay)
 var corr_entry := Vector3(18.0, -140.0, 1700.0)  # start of the inbound approach lane
 var lanes: Array = []        # moving traffic: [node, axis_origin, length, speed, phase]
 
-func build() -> void:
+func build(loading = null) -> void:
+	if loading: await loading.step(0.13, "ASSEMBLING DOCKING BAY")
 	var rng := RandomNumberGenerator.new(); rng.seed = 11
 	# metallic station plating: large plates with tone variation, no window grid
 	var MET := Mats.sm("hull", {"base_col": Color(0.56, 0.56, 0.57), "alt_col": Color(0.46, 0.46, 0.47), "accent_col": Color(0.85, 0.45, 0.12), "accent": 0.0, "scale": 0.09, "grime": 0.45, "wear": 0.35, "metal": 0.78, "rough": 0.32, "macro_var": 0.3, "lights": 0.012, "light_col": Color(1.0, 0.85, 0.6), "emit_e": 6.0, "world_space": true, "groove": 2.0})
@@ -82,14 +84,23 @@ func build() -> void:
 	var LIT := Mats.std(Color(0.2, 0.18, 0.15), 0.3, 0.0, Color(1.0, 0.86, 0.62), 5.0)
 	var H := MET; var D := DK
 	_mega()
-	_dock(H, D, rng)
+	if loading: await loading.step(0.15)
+	await _dock(H, D, rng, loading)
+	if loading: await loading.step(0.20)
 	_dock_plug(H, D)
-	city = RingCity.new(); city.name = "City"; add_child(city); city.build(self)
-	Architecture.new().assemble(self)
+	if loading: await loading.step(0.21, "ASSEMBLING CITY DECKS")
+	city = RingCity.new(); city.name = "City"; add_child(city)
+	await city.build(self, loading)
+	if loading: await loading.step(0.59, "ASSEMBLING RELAY")
+	await Architecture.new().assemble(self, loading)
+	if loading: await loading.step(0.65)
 	outside = Exterior.new()
-	exterior.append(outside.build(self))
+	exterior.append(await outside.build(self, loading))
+	if loading: await loading.step(0.68)
 	exterior.append(Works.new().build(self, outside, detail))
+	if loading: await loading.step(0.72)
 	exterior.append(Fleet.new().build(self, detail))
+	if loading: await loading.step(0.75)
 	for l in find_children("*", "Light3D", true, false):
 		# These lamps already have a local reflector. A second bounce
 		# from the extension can put a very bright point inside a cup.
@@ -97,8 +108,10 @@ func build() -> void:
 		if (l as Light3D).shadow_enabled or l is SpotLight3D: l.add_to_group("gi_source")
 		(l as Light3D).light_cull_mask = 0xFFFFF & ~4          # never into the ship interior (layer 3)
 	_dressing(H, D, LIT, rng)
-	_weld(hangar, guide_floor)
-	_weld(get_node("Approach"), guide_floor)
+	if loading: await loading.step(0.78)
+	await _weld(hangar, guide_floor, 90.0, loading)
+	await _weld(get_node("Approach"), guide_floor, 90.0, loading)
+	if loading: await loading.step(0.80)
 	preload("res://scripts/relay_outfit.gd").new().build(self)
 
 func _mega() -> void:
@@ -156,7 +169,7 @@ func _trim_ring(mg: Node3D, skip: Material) -> void:
 ## Weld the loose static boxes under a node into one mesh per material and per stretch of the bay. They were
 ## one draw each, several times over once shadows and reflections are counted. Anything somebody holds on to
 ## (named, grouped, tagged, with children, or listed in 'keep') is left alone.
-func _weld(parent: Node3D, keep: Array, stretch := 90.0) -> int:
+func _weld(parent: Node3D, keep: Array, stretch := 90.0, loading = null) -> int:
 	var sets := {}
 	for c in parent.get_children():
 		if c.get_class() != "MeshInstance3D" or c.get_script() or c.get_child_count() > 0 or keep.has(c): continue
@@ -170,6 +183,7 @@ func _weld(parent: Node3D, keep: Array, stretch := 90.0) -> int:
 		sets[key].append(mi)
 	var gone := 0
 	for key in sets:
+		if loading: await loading.step()
 		var list: Array = sets[key]
 		if list.size() < 2: continue
 		var tool := SurfaceTool.new()
@@ -467,11 +481,12 @@ func tick(delta: float) -> void:
 		var eye := to_local(cam.global_position)
 		# Both street decks are enclosed behind the front and back bulkheads.
 		city.visible = eye.z > RING_CZ - 970.0 and eye.z < maxf(RingCity.TZ1, RingCity.LZ1) + 40.
-		# The trade deck has an opaque floor. Leave the dock intact in
-		# the glass lift and all transition spaces, including the atrium.
 		var zone := (city as RingCity).zone_of(eye)
-		interiors.visible = zone != "canyon" and eye.z < PORTAL_Z + 160.0
-		hangar.visible = zone != "canyon" and eye.z < PORTAL_Z + 470.0
+		# The street decks have solid floors. Leave both sides loaded at
+		# the lift, transfer galleries and observation windows.
+		on_street = zone == "canyon" or zone == "terrace"
+		interiors.visible = not on_street and eye.z < PORTAL_Z + 160.0
+		hangar.visible = not on_street and eye.z < PORTAL_Z + 470.0
 		# The rim cannot be seen from any sealed deck: the hall, the concourse and gallery, or the trade canyon.
 		var sealed := zone in ["canyon","transfer","west","terrace"] or (absf(eye.x) < HALL_X and eye.y > HALL_Y0 - 2.0 and eye.y < HALL_Y1 and eye.z > 100.0 and eye.z < HALL_Z1)
 		for part in exterior: part.visible = not sealed
@@ -641,10 +656,11 @@ var sun_lights: Array = []
 var sun_scanned := false
 var sun_e: Array = []
 
-func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
+func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null) -> void:
 	var dk := Node3D.new(); dk.name = "Dock3"; add_child(dk)
 	hangar = dk
 	var FLOOR := Mats.sm("relay_deck", {"origin": Vector3(0, HALL_Y0 - WALL_T * 0.5, (HALL_Z0 + HALL_Z1) * 0.5), "rough": 0.42, "grime": 0.55, "groove": 1.6})
+	FLOOR.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(FLOOR)
 	var LINER := Mats.sm("hull", {"base_col": Color(0.3, 0.31, 0.33), "alt_col": Color(0.25, 0.26, 0.28), "scale": 0.1, "grime": 0.35, "wear": 0.3, "metal": 0.6, "rough": 0.38, "macro_var": 0.2, "lights": 0.006, "light_col": Color(0.7, 0.85, 1.0), "emit_e": 5.0, "world_space": true, "groove": 1.8})
 	var PANEL := Mats.std(Color(0.8, 0.84, 0.9), 0.4, 0.0, Color(0.86, 0.93, 1.0), 3.4)
@@ -688,6 +704,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 			Kit.box(dk, Vector3(0.4, Hh - 24.0, 0.5), CYAN, Vector3(s * (HALL_X - 5.1), hy + 4.0, z), Vector3.ZERO, 0.02, false)
 		Kit.box(dk, Vector3(W, 7.0, 3.5), D, Vector3(0, HALL_Y1 - 3.5, z), Vector3.ZERO, 0.2)
 		col_x.append(z)
+	if loading: await loading.step(0.16)
 	var panels: Array = []
 	for i in nb:
 		var zc := HALL_Z0 + (i + 0.5) * L / nb
@@ -732,14 +749,15 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	for k in 21:
 		Kit.box(dk, Vector3(1.0, GAL_WIN.y + 1.0, 0.8), D, Vector3(-GAL_WIN.x + k * GAL_WIN.x / 10.0, GAL_Y + GAL_WIN.y * 0.5, HALL_Z0 + 0.4), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(GAL_WIN.x * 2 + 12.0, 1.0, 5.0), H, Vector3(0, GAL_Y - 0.5, HALL_Z0 + 2.5), Vector3.ZERO, 0.1)
-	Kit.label(dk, "BAY 3 · DOCK CONTROL", Vector3(0, GAL_Y + GAL_WIN.y + 6.0, HALL_Z0 + 7.1), 1400, Color(0.85, 0.9, 1.0), 2.0)
+	Kit.label(dk, "BAY 3 · DOCK CONTROL", Vector3(0, GAL_Y + GAL_WIN.y + 6.0, HALL_Z0 + 7.039), 1570, Color(0.85, 0.9, 1.0), 1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 	# concourse doorway: heavy frame with lit edges, sign above
 	for e in [[Vector3(2.0, DOOR_H + 2.0, 2.0), Vector3(-DOOR_HW - 1.0, HALL_Y0 + DOOR_H * 0.5 + 1.0, HALL_Z0 + 1.0)], [Vector3(2.0, DOOR_H + 2.0, 2.0), Vector3(DOOR_HW + 1.0, HALL_Y0 + DOOR_H * 0.5 + 1.0, HALL_Z0 + 1.0)],
 			[Vector3(DOOR_HW * 2 + 4.0, 2.0, 2.0), Vector3(0, HALL_Y0 + DOOR_H + 1.0, HALL_Z0 + 1.0)]]:
 		Kit.box(dk, e[0], D, e[1], Vector3.ZERO, 0.2)
 	for s in [-1.0, 1.0]:
 		Kit.box(dk, Vector3(0.3, DOOR_H, 0.3), WARM, Vector3(s * (DOOR_HW + 0.2), HALL_Y0 + DOOR_H * 0.5, HALL_Z0 + 2.05), Vector3.ZERO, 0.02, false)
-	Kit.label(dk, "CONCOURSE  ·  CUSTOMS  ·  CANTINA  ·  LIFTS", Vector3(0, HALL_Y0 + DOOR_H + 5.35, HALL_Z0 + 7.5), 700, Color(1.0, 0.85, 0.6), 2.0)
+	# RelayOutfit adds a deep pressure-lock fascia ahead of the wall.
+	Kit.label(dk, "CONCOURSE  ·  CUSTOMS  ·  CANTINA  ·  LIFTS", Vector3(0, HALL_Y0 + DOOR_H + 5.39, HALL_Z0 + 7.464), 681, Color(1.0, 0.85, 0.6), 1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 	# Recessed wayfinding panels sit between columns. Reserve amber for Bay 3.
 	var boards := ["HIGH COUNCIL RELAY", "WELCOME TO BAY 3", "KEEP RIGHT · INBOUND"]
 	for i in 3:
@@ -749,7 +767,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 			var pos := Vector3(s * (HALL_X - 1.4), HALL_Y0 + 65.0, bz)
 			Kit.box(dk, Vector3(0.65, 9.0, 33.0), D, pos, Vector3.ZERO, 0.16)
 			Kit.box(dk, Vector3(0.16, 0.26, 30.0), AMB if i == 1 else CYAN, pos + Vector3(-s * 0.36, -3.7, 0), Vector3.ZERO, 0.04, false)
-			Kit.label(dk, boards[i], pos + Vector3(-s * 0.5, 0, 0), 606, bc, 1.4, Vector3(0, -90.0 * s, 0))
+			Kit.label(dk, boards[i], pos + Vector3(-s * .334, 0, 0), 688, bc, 1., Vector3(0, -90.0 * s, 0),Kit.Type.DIN,"glass")
 	# the travelling cranes are in relay_service.gd; two draws kept so the parked traffic stays where it was
 	for draw in 2: rng.randf_range(99.0, 115.0)
 	# ---- floor: lanes, pads
@@ -761,6 +779,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	var pad_list := [[Vector3(-88.0, -204.8, 530.0), "1"], [Vector3(-88.0, -204.8, 410.0), "2"], [PAD3, "3"],
 			[Vector3(88.0, -204.8, 530.0), "4"], [Vector3(-88.0, -204.8, 290.0), "5"], [Vector3(88.0, -204.8, 290.0), "6"]]
 	for pd in pad_list:
+		if loading: await loading.step()
 		_pad(dk, pd[0], str(pd[1]), pd[1] == "3", YEL, rng)
 	# guide chevrons on the floor from the tunnel mouth to pad 3 (blink in sequence while a ship is called in)
 	for k in 9:
@@ -770,6 +789,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	# parked ships, crews, ground equipment
 	var keel:=ConvexPolygonShape3D.new()
 	for pi in [0, 1, 4]:
+		if loading: await loading.step()
 		var pc: Vector3 = pad_list[pi][0]
 		var cs := Kit.courier(7 + pi * 5)
 		cs.scale = Vector3.ONE * 2.2
@@ -812,6 +832,8 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	var crate_paint:=Works.lit([],{"wear":.52,"grime":.38})
 	for variant in 2:
 		TugForge.many(dk,"FreightCases%d"%variant,_freight_case(variant),crate_paint,freight[variant],[],560.,true,0.,136.)
+	if loading: await loading.step(0.17)
+	preload("res://scripts/bay_dressing.gd").berth(dk, PAD3, HALL_Y0)
 	# Keep the sightline from the gallery to pad 3 clear. Haze builds at the tunnel mouth.
 	var fv := FogVolume.new(); fv.size = Vector3(W, Hh, L); fv.position = Vector3(0, hy, hz)
 	var fm := FogMaterial.new(); fm.density = 0.0013; fm.albedo = Color(0.68, 0.76, 0.88); fm.edge_fade = 0.2
@@ -825,10 +847,12 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	# The approach stays visible at ranges where the enclosed hall is culled.
 	dk = Node3D.new(); dk.name = "Approach"; add_child(dk)
 	_tunnel(dk, H, D, LINER, CYAN, AMB)
+	if loading: await loading.step(0.18)
 	service = Service.new()
-	service.build(self, hangar, dk, detail)
+	await service.build(self, hangar, dk, detail, loading)
+	if loading: await loading.step(0.19)
 	interiors = RelayInteriors.new(); interiors.name = "Interiors"; add_child(interiors)
-	interiors.build(self, H, D, LINER, rng)
+	await interiors.build(self, H, D, LINER, rng, loading)
 	_portal(dk, H, D, AMB)
 	pass  # the hall now sits inside the ring: no exterior shell needed
 	# guide rings on the approach: holographic hoops that pulse in sequence toward the portal
@@ -1025,6 +1049,7 @@ func _seat_courier(craft:Node3D, deck_y:float, keel:ConvexPolygonShape3D):
 func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng: RandomNumberGenerator) -> void:
 	var p := Node3D.new(); p.position = c; dk.add_child(p)
 	var plate := Mats.sm("relay_deck", {"origin": c + Vector3(0, -0.1, 0), "pad": 1.0, "rough": 0.40, "grime": 0.5, "groove": 2.0})
+	plate.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(plate)
 	Kit.cyl(p, 30.0, 0.2, plate, Vector3(0, -0.1, 0), Vector3.ZERO, 64)
 	var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); var sh := CylinderShape3D.new(); sh.radius = 30.0; sh.height = 0.2
@@ -1066,7 +1091,7 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 	# number painted on the plate, and a hologram of it floating high above
 	var num := Kit.label(p, label, Vector3(0, 0.05, 0), 2600, Color(0.95, 0.8, 0.3), 0.0, Vector3(-90, 0, 0))
 	num.modulate.a = 0.7
-	var hl := Kit.label(p, label, Vector3(0, 42, 0), 3390, Color(0.4, 0.84, 1.0) if not ours else Color(1.0, 0.72, 0.3), 1.15)
+	var hl := Kit.label(p, label, Vector3(0, 42, 0), 3390, Color(0.4, 0.84, 1.0) if not ours else Color(1.0, 0.72, 0.3), 1.15,Vector3.ZERO,null,"marker")
 	if ours: pad_number = hl
 	hl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; hl.outline_size = 0; hl.no_depth_test = false
 	hl.modulate.a=.78 if ours else .24

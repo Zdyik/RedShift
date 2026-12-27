@@ -10,6 +10,7 @@ const COAST := 3
 const SWITCH := 4
 const BLOCK := 80
 var atlas: Atlas
+var traveller_models: Array[PackedScene] = []
 var streets := preload("streets.gd").new()
 var terminal := preload("terminal.gd").new()
 var line := preload("railway.gd").new()
@@ -74,6 +75,28 @@ func plan(p: Vector2) -> void:
 			active.erase(key)
 	pending.sort_custom(func(a: Vector4i,b: Vector4i): return wanted[a][2]>wanted[b][2])
 
+# Capture the actual square only after the surrounding buildings exist.
+# Sector ownership also moves / frees the probe with the station.
+var reflected: Node3D
+
+func settle_plaza(city: int) -> void:
+	if is_instance_valid(reflected) or not RenderingServer.get_rendering_device(): return
+	var square: Node3D = active.get(Vector4i(STATION,city,0,0))
+	if not square or square.get_meta("lod")!=0: return
+	reflected = square
+	var probe := ReflectionProbe.new()
+	probe.name = "StationApproach"
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.size = Vector3(88.,24.,94.)
+	probe.position = Vector3(0.,7.,75.)
+	probe.origin_offset = Vector3(0.,-4.,0.)
+	probe.max_distance = 102.
+	probe.box_projection = true
+	probe.enable_shadows = false
+	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	probe.intensity = .88
+	square.add_child(probe)
+
 func advance() -> void:
 	var key: Vector4i = pending.pop_back()
 	var data: Array = wanted[key]
@@ -86,6 +109,10 @@ func advance() -> void:
 			terminal.build(b,key.y,lod)
 			courts.build(b,key.y,lod)
 			if lod==0:
+				preload("goods.gd").trolley(b,Vector3(-18.2,.12,67.3),key.y)
+				var people := preload("travellers.gd").new()
+				b.root.add_child(people)
+				people.populate(key.y,traveller_models)
 				notices.forecourt(b,key.y)
 				cab.build(b,Vector3(-30,.12,66),0.,false)
 				cab.build(b,Vector3(30,.12,87),PI,true)
@@ -93,7 +120,7 @@ func advance() -> void:
 			var cell := Vector2i(key.z,key.w)
 			streets.build(b,key.y,cell,lod)
 			if lod==0:
-				notices.street(b,cell)
+				notices.street(b,key.y,cell)
 				if hash(cell)%4==1:
 					cab.build(b,Vector3(-35.4,0.,-15.),0.,hash(cell)%3==1)
 		RAIL: line.build(b,Vector2i(key.y,key.z),lod)

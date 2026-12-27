@@ -35,9 +35,10 @@ static func style(id:int,k:int,deck:int,z:float)->int:
 	if z>=720.:return ORDER[posmod(id+row+deck+k*2+floori(k/5.),6)]
 	return ORDER[posmod(id+row*2+deck+4*k,6)]
 
-func build(b):
+func build(b, loading = null):
 	var stock:={}
 	for d in b.plots:
+		if loading and d.id % 64 == 0: await loading.step()
 		if d.style<0:continue
 		for i in d.n:
 			var ground:=int(i==0)
@@ -48,6 +49,7 @@ func build(b):
 		if not stock.has(top):stock[top]=[]
 		stock[top].append(d.frame.translated_local(Y*(S.H*d.n)))
 	for key in stock:
+		if loading: await loading.step()
 		current=[]
 		f=F.new()
 		details=F.new()
@@ -63,8 +65,8 @@ func build(b):
 			var host:Node3D=b.city.districts.hosts[idx]
 			var range_end:=485. if key.z==2 else (164. if key.z==1 else 239.)
 			meshes[key]=f.mesh()
-			F.many(host,"House%d_%d"%[key.y,key.z],meshes[key],b.cladding[idx],stock[key],[],range_end,true,0.,93.)
-			if not details.empty():F.many(host,"Fittings",details.mesh(),b.cladding[idx],stock[key],[],74.,false,0.,45.)
+			F.many(host,"House%d_%d"%[key.y,key.z],meshes[key],b.envelope[idx],stock[key],[],range_end,true,0.,93.)
+			if not details.empty():F.many(host,"Fittings",details.mesh(),b.envelope[idx],stock[key],[],74.,false,0.,45.)
 	details=null
 	f=null
 
@@ -168,6 +170,15 @@ func _bay(kind:int,ground:bool):
 			led(4.,3.314,.367,2.04)
 		elif kind==5:
 			for j in 6:band(wall,-5.05+j*1.846,3.39,.262,.31,.294)
+		# Folded hoods protect the fixed west lights. The ladder at
+		# -6.52 and the entire opening sash at +1.32 remain clear.
+		var reach:float=[.39,.32,.52,.83,.684,.454][kind]
+		var head:=Vector3(-4.036,3.123,.336)
+		var fold:=Basis(X,.144)
+		var return_edge:=head+fold.z*reach
+		piece(sill,head+fold.z*(reach*.5),Vector3(3.594,.118,reach),4 if ornate else 32,false,fold)
+		piece(DARK,return_edge-Y*.065,Vector3(3.621,.177,.082),32)
+		piece(warm if ornate else STEEL,return_edge+Y*.047,Vector3(3.692,.052,.121),32)
 	else:
 		_storefront(kind,wall)
 	# Finer fittings only render within one street.
@@ -175,6 +186,7 @@ func _bay(kind:int,ground:bool):
 	f=details
 	_features(kind,ground,wall)
 	_local_bay(district,kind,ground)
+	_installation(kind,ground)
 	if ground:
 		for j in 6:
 			band(dark,3.04+j*.391,2.84,.045,.485,.115)
@@ -194,6 +206,49 @@ func _bay(kind:int,ground:bool):
 		for x in [-5.93,2.48,5.41]:
 			for j in 3:band(sill,x,2.861+j*.097,width+.066*j,.052,lip+.114)
 	f=base
+
+func _installation(kind:int,ground:bool):
+	var trim:=BRASS if kind in [0,2,4] else STEEL
+	if not ground:
+		# A removable filter behind the punched service opening.
+		f.paint(STEEL,.41,.5,0.,15)
+		f.panel(Vector3(6.222,2.093,.341),Vector2(.56,.292))
+		var reach:float=[.39,.32,.52,.83,.684,.454][kind]
+		for sign_x in [-1.,1.]:
+			var a:=Vector3(-4.036+sign_x*1.531,2.786,.302)
+			var b:=a+Vector3(0.,.253-reach*.134,reach-.067)
+			piece(trim,a+Y*.084,Vector3(.108,.302,.194),32)
+			f.paint(DARK,.34,.62,0.,32)
+			f.rod(a,b,.035,-1.,6)
+			f.paint(trim,.32,.74,0.,32)
+			f.rod(b-X*.067,b+X*.067,.049,-1.,8)
+		return
+	# Insulated frame returns. Shoes, lock seams and the steel backstrap
+	# are all on the solid pier, outside the clear sliding door width.
+	for x in [-2.244,.042]:
+		var to_gap:=1. if x<0. else -1.
+		piece(DARK,Vector3(x+.088*to_gap,1.522,.534),Vector3(.025,2.196,.045),32)
+		piece(trim,Vector3(x-.071*to_gap,1.508,.548),Vector3(.022,2.166,.051),32)
+		f.paint(STEEL,.45,.69,0.,32)
+		f.bevel(Vector3(x,.244,.57),Vector3(.223,.323,.042),Basis.IDENTITY,.011)
+		for y in [.126,.354,.526,1.77,2.572]:
+			for sign_x in [-1.,1.]:
+				var at:=Vector3(x+sign_x*.049,y,.589 if y<.42 else .532)
+				f.paint(trim,.33,.74,0.,32)
+				f.rod(at,at+Z*.012,.011,-1.,6)
+		piece(trim,Vector3(x,2.638,.554),Vector3(.192,.089,.097),32)
+	for bay in [[-4.07,3.47],[3.98,2.57]]:
+		var w:float=bay[1]*.32
+		for i in [-1.,0.,1.]:
+			var c:=Vector3(bay[0]+i*(w+.013),.197,.308)
+			f.paint(DARK,.38,.48,0.,32)
+			f.bevel(c,Vector3(w,.331,.055),Basis.IDENTITY,.009)
+			if i==0.:
+				f.paint(STEEL if kind%2 else trim,.42,.44,0.,15)
+				f.panel(c+Z*.029,Vector2(w-.033,.301))
+			else:
+				f.paint(CREAM,.61,.04,0.,4)
+				f.bevel(c+Z*.025,Vector3(w-.024,.307,.024),Basis.IDENTITY,.008)
 
 # Segmented cast lintels follow a shallow ellipse. Restrict ornament to
 # fixed lights so the retractable glazing never cuts through a mullion.
@@ -356,12 +411,21 @@ static func inlay(b:F,kind:int):
 	var tone:Color=Q.SKINS[kind]
 	for side in [-1.,1.]:
 		var n:Vector3=Z*side
-		b.paint(tone,.34,.27)
+		b.paint(tone,.39,.14,0.,F.TIMBER if kind==0 else F.PLAIN)
 		b.box(n*.052,Vector3(1.93,2.62,.019))
 		b.paint(DARK,.36,.38)
 		match kind:
 			0:
-				for j in 8:b.box(Vector3(-.85+j*.16,0,side*.067),Vector3(.037,2.54,.02))
+				# Tongue and groove panels, cut from the same stock as the
+				# backing board. Keep the key reader on a separate stile.
+				for j in 8:
+					var x:=-.85+j*.16
+					b.paint(DARK,.54,.14)
+					b.box(Vector3(x,0.,side*.065),Vector3(.029,2.48,.014))
+					b.paint(tone.lightened(.031+.037*sin(j*1.92)),.4,.02,0.,F.TIMBER)
+					b.bevel(Vector3(x+.08,0.,side*.069),Vector3(.138,2.48,.017),Basis.IDENTITY,.005)
+				b.paint(BRASS,.32,.62)
+				b.box(X*.432+n*.073,Vector3(.018,2.47,.013))
 			1:
 				for j in 3:
 					b.box(Vector3(-.2,.76-j*.76,side*.067),Vector3(1.27,.54,.019))
@@ -383,6 +447,17 @@ static func inlay(b:F,kind:int):
 		b.paint(CREAM,.29,.32,.75)
 		b.box(X*.803+Y*.125+n*.08,Vector3(.073,.193,.018))
 		b.box(Y*1.196+n*.084,Vector3(1.79,.038,.012))
+		# Stamped wear strip and countersunk screws. The assembled leaf
+		# stays inside the original 90 mm sliding pocket on both sides.
+		var rail:=n*.082-Y*.972
+		b.paint(STEEL,.37,.65)
+		b.bevel(rail,Vector3(1.844,.197,.009),Basis.IDENTITY,.003)
+		b.paint(BRASS if kind in [0,2,4] else BLUE,.29,.78)
+		b.box(rail+Y*.088+n*.004,Vector3(1.818,.009,.004))
+		for x in [-.873,.0,.873]:
+			for y in [-.062,.062]:
+				var screw:=rail+Vector3(x,y,0.)
+				b.rod(screw,screw+n*.007,.012,.009,6)
 
 func _roof(kind:int,deck:int):
 	var wall:Color=Q.SKINS[kind]

@@ -40,12 +40,36 @@ var _stands: Array[Transform3D] = []
 var _liveries: Array[Color] = []
 var _park_center := Vector2i.MAX
 var _park_origin := Vector2i.MAX
+static var _roof_ink: ImageTexture
 
 
 func _init() -> void:
 	_surface.shader = FINISH
 	_surface.set_shader_parameter("patina",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	_surface.set_shader_parameter("brushing",preload("res://assets/surfaces/metal_plate_02_nor_gl_1k.jpg"))
+	if not _roof_ink: _roof_ink = _taxi_mark()
+	_surface.set_shader_parameter("roof_ink",_roof_ink)
+
+
+# One small monochrome print shared by the entire cab fleet. Set the
+# letters directly into the lamp diffuser, including its weathering.
+static func _taxi_mark() -> ImageTexture:
+	var stock: FontFile = preload("res://assets/fonts/world/Rajdhani.ttf")
+	var size := Vector2i(134,0)
+	var rid: RID = stock.get_rids()[0]
+	var server := TextServerManager.get_primary_interface()
+	var sheet := Image.create_empty(512,128,false,Image.FORMAT_LA8)
+	for i in 4:
+		var glyph := server.font_get_glyph_index(rid,size.x,"TAXI".unicode_at(i),0)
+		stock.render_glyph(0,size,glyph)
+		var page := stock.get_glyph_texture_idx(0,size,glyph)
+		var rect := Rect2i(stock.get_glyph_uv_rect(0,size,glyph))
+		var image := stock.get_texture_image(0,size,page).get_region(rect)
+		image.convert(Image.FORMAT_LA8)
+		var mid := Vector2i(127+i*90,64)
+		sheet.blit_rect(image,Rect2i(Vector2i.ZERO,image.get_size()),mid-image.get_size()/2)
+	sheet.generate_mipmaps()
+	return ImageTexture.create_from_image(sheet)
 
 
 func build(batch, cell: Vector2i, district: int, lod: int) -> void:

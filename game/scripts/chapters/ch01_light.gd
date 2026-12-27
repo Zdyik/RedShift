@@ -77,7 +77,29 @@ func _make_mirror(ch):
 	reflected.environment = env
 	mirror.add_child(reflected)
 	reflected.current = true
-	effect.planar = mirror.get_texture()
+
+# Test the virtual hull and pad clamps below the deck. The bounds include
+# deployed wings, landing gear and a margin for roughness and normal offsets.
+func _in_mirror(active: Camera3D, ch, deck: Vector3) -> bool:
+	# The folded model spans 36.1 m. Allow the whole sweep while in motion.
+	var half_span := 24. if ch.dock_state == "docked" else 52.
+	var planes := active.get_frustum()
+	if _reflected_box(planes, deck.y, ch.vessel.global_transform, Vector3(0.,4.5,-2.), Vector3(half_span,15.5,62.)):
+		return true
+	var pad: Transform3D = ch.station.global_transform
+	pad.origin = deck
+	return _reflected_box(planes, deck.y, pad, Vector3(0.,6.,0.), Vector3(24.,9.,42.))
+
+# Project the local half extents onto each plane. A world-aligned box
+# overestimates the width of the long hull when the station is rotated.
+func _reflected_box(planes: Array[Plane], height: float, pose: Transform3D, offset: Vector3, extent: Vector3) -> bool:
+	var center := pose * offset
+	center.y = 2.0 * height - center.y
+	var axes := pose.basis.transposed() * Basis.FLIP_Y
+	for plane in planes:
+		if plane.distance_to(center) > (axes * plane.normal).abs().dot(extent):
+			return false
+	return true
 
 func _reflect(active: Camera3D, height: float):
 	var size := Vector2i(active.get_viewport().get_visible_rect().size)
@@ -145,8 +167,14 @@ func tick(ch):
 			camera.compositor = pass_list
 			effect.reset_history()
 	if mirror:
-		if use_fx: _reflect(active,ch.station.to_global(ch.station.pad).y)
-		else: mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var deck: Vector3 = ch.station.to_global(ch.station.pad)
+		if use_fx and _in_mirror(active,ch,deck):
+			_reflect(active,deck.y)
+			if not effect.planar: effect.planar = mirror.get_texture()
+		elif effect.planar:
+			# The hybrid pass still traces wall lights and nearby props.
+			effect.planar = null
+			mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var shot := String(ch.shots.name) if use_fx else ""
 	if key != shot:
 		key = shot

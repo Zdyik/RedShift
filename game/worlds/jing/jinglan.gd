@@ -143,6 +143,7 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	arriving = true
 	skylife.set_kite(false)
 	mounts.reset()
+	ground.pressure.lift()
 	hero.hide()
 	active_site = key
 	overhead = false
@@ -201,6 +202,7 @@ func _advance(budget: int) -> void:
 		if not ground.pending.is_empty(): ground.advance()
 		elif not district.pending.is_empty(): district.advance()
 		elif arriving and overlay.relief_pending() > 0: overlay.advance_relief()
+		elif district.ridgeline and not district.ridgeline.pending.is_empty(): district.ridgeline.advance()
 		else: break
 	if arriving:
 		var todo := _pending_arrival()
@@ -230,6 +232,11 @@ func _physics_process(dt: float) -> void:
 	if p.distance_squared_to(last_plan) > 24 * 24:
 		_plan(p)
 		_update_region()
+	if photo and not paused_play():
+		var on_foot := mounts.mode=="foot" and walker.mantle_t<0.
+		var planted := on_foot and walker.is_on_floor() and not walker.air
+		ground.pressure.advance(dt,ground,p,walker.position.y,planted,
+			walker.velocity.y if on_foot else 0.,walker.actor.rotation.y)
 
 func _update_region() -> void:
 	var p := at()
@@ -381,6 +388,8 @@ func _input(e: InputEvent) -> void:
 			if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: skylife.reel(-1.)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and walker and not arriving:
+	# Automated captures and travel tests manage their own cameras. A
+	# focus change must not reactivate the walker in the middle of a shot.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not headless and walker and not arriving:
 		free_pointer = true
 		_controls()

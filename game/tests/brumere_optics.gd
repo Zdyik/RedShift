@@ -1,11 +1,20 @@
 extends "res://tests/brumere_views.gd"
 ## Inspect at traveller eye level, in each real streamed sector.
 func run() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_dir))
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	lens.far = 4500.
 	lens.near = .045
 	root.add_child(lens)
+	if audit_forms and "train" in OS.get_cmdline_user_args():
+		await start_fixture(5)
+		lens.near = .12
+		world.traffic.chainage[0] = world.atlas.closest(world.atlas.stops[5]).y
+		await photo("express",Vector3(14,3.7,14),Vector3(0,2.4,2.4),56.)
+		lens.near = .045
+		await footplate()
+		quit()
+		return
 	await start_fixture(0)
 	await photo("booking",Vector3(-22.42,1.79,60.93),Vector3(-23,1.65,59.09),47.)
 	await photo("booking_wide",Vector3(-22.42,1.79,60.93),Vector3(-23,1.755,59.09),51.)
@@ -48,6 +57,10 @@ func run() -> void:
 	await photo("inlet",Vector3(4.5,1.7,32.),Vector3(5.5,-3.9,39.),58.)
 	await photo("tideline",Vector3(8.2,-2.53,32.2),Vector3(4.61,-3.76,36.),54.)
 	await start_fixture(5)
+	await footplate()
+	quit()
+
+func footplate() -> void:
 	world.traffic.chainage[0] = world.atlas.closest(world.atlas.stops[5]).y
 	world.traffic.advance(world.at(),0.)
 	world.set_process(false)
@@ -59,5 +72,4 @@ func run() -> void:
 	lens.fov = 48.
 	lens.current = true
 	world.fixtures.tick_scene(world,lens,.3,world.sky.quality)
-	await grab("footplate")
-	quit()
+	await grab("footplate",lens.position.distance_to(engine*Vector3(1.14,2.5,-3.89)))

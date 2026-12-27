@@ -16,14 +16,17 @@ const LEATHER:=[Color("60352e"),Color("333d4a"),Color("5a5143"),Color("223541"),
 	Color("852e2c"),Color("416769"),Color("865c36"),Color("3b4742")]
 const LOW_ROOF:=[0,6,9]
 const Coach=preload("res://scripts/traffic_coachwork.gd")
+const Headliner=preload("res://scripts/traffic_headliner.gd")
+const Capture=preload("res://scripts/relay_finish.gd")
 # CUSTOM0.w=1 is reserved for luminous trim by Forge.paint().
-enum Surface { PERFORATED=2, GRIP, BELT, INLAY, MESH, MIRROR, FLOOR }
+enum Surface { PERFORATED=2, GRIP, BELT, INLAY, MESH, MIRROR, FLOOR, FELT, COVER, BOLSTER, ARMREST, DOOR }
 var panels:=F.new()
 var body:=F.new()
 var skin:ShaderMaterial
 var display:ShaderMaterial
 var rim:MeshInstance3D
 var model:=-1
+var mirror_deck:=-1
 var look:=Vector2.ZERO
 var turn:=0.
 var travel:=0.
@@ -84,7 +87,11 @@ func build(kind:int):
 	trim=Color("9c8871") if kind in [0,4,7,8] else EDGE
 	body=F.new()
 	panels=F.new()
-	skin=Mats.sm("traffic_trim",{"accent":accent})
+	mirror_deck=-1
+	skin=Mats.sm("traffic_trim",{"accent":accent,"saddle":saddle,
+		"felt_d":preload("res://assets/surfaces/rough_linen_diff_1k.jpg"),
+		"felt_n":preload("res://assets/surfaces/rough_linen_nor_gl_1k.jpg"),
+		"felt_r":preload("res://assets/surfaces/rough_linen_rough_1k.jpg")})
 	display=Mats.sm("traffic_gauges",{"accent":accent})
 	_dashboard()
 	_doors()
@@ -109,7 +116,7 @@ func _screen(index:int,frame:Transform3D,size:Vector2):
 
 func _dashboard():
 	var cluster:=Transform3D(Basis(X,-.208),Vector3(AXIS,.183,-.692))
-	gear=Kit.label(self,"P",cluster*Vector3(-.066,.006,.005),48,accent,1.,Vector3(-12.,0.,0.),Ui.mono)
+	gear=Kit.label(self,"P",cluster*Vector3(-.066,.006,.004),48,accent,1.,Vector3(-12.,0.,0.),Kit.Type.DATA,"led")
 	gear.pixel_size=.000403
 	part(Vector3(0,-.081,-.941),Vector3(1.733,.347,.518),SOFT,.066)
 	part(Vector3(0,.092,-.997),Vector3(1.759,.142,.572),INK,.048)
@@ -175,11 +182,11 @@ func _dashboard():
 	part(centre*Vector3(0.,-.127,.012),Vector3(.304,.046,.01),INK,.004,centre.basis)
 	_screen(2,centre,Vector2(.299,.175))
 	for j in 2:
-		var title:=Kit.label(self,["GUIDANCE","SYSTEM"][j],centre*Vector3(-.079+j*.164,.071,.005),36,WHITE,1.,Vector3.ZERO,Ui.mono)
+		var title:=Kit.label(self,["GUIDANCE","SYSTEM"][j],centre*Vector3(-.079+j*.164,.071,.0036),36,WHITE,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
 		title.basis=centre.basis
 		title.pixel_size=.00025
 	for j in 3:
-		var tag:=Kit.label(self,["HULL","PWR","TURN"][j],centre*Vector3(.048,.04-.042*j,.005),32,WHITE,.9,Vector3.ZERO,Ui.mono)
+		var tag:=Kit.label(self,["HULL","PWR","TURN"][j],centre*Vector3(.048,.04-.042*j,.0036),32,WHITE,.9,Vector3.ZERO,Kit.Type.DATA,"glass")
 		tag.basis=centre.basis
 		tag.pixel_size=.00022
 	for side in [-1.,1.]:
@@ -214,8 +221,8 @@ func _dashboard():
 	strip(Vector3(.578,-.029,-.669),Vector3(.588,-.029,-.669),INK,.0015)
 	strip(Vector3(AXIS,-.034,-.724),Vector3(AXIS,.017,-.457),INK,.046)
 	for index in [0,1,2]:
-		var text_pos:=cluster*Vector3(float(index-1)*.13878,-.036,.005)
-		var label:=Kit.label(self,["PWR","KM/H","HULL"][index],text_pos,36,WHITE,.91,Vector3(-12.,0.,0.),Ui.mono)
+		var text_pos:=cluster*Vector3(float(index-1)*.13878,-.036,.0036)
+		var label:=Kit.label(self,["PWR","KM/H","HULL"][index],text_pos,36,WHITE,.91,Vector3(-12.,0.,0.),Kit.Type.DATA,"glass")
 		label.pixel_size=.000237
 	for side in [-1.,1.]:
 		var lever:Vector3=Vector3(AXIS+side*.06,.037,-.553)
@@ -259,10 +266,10 @@ func _doors():
 		strip(header,Vector3(x*.751,cap-.035,-.692),SOFT,.057)
 		strip(header,Vector3(x*.531,cap-.003,-.694),SOFT,.05)
 		strip(Vector3(x*.726,.168,-1.307),Vector3(x*.648,cap,-.784),trim,.005)
-		part(Vector3(x*.34,cap-.03,-.637),Vector3(.481,.041,.182),SOFT,.018)
 		strip(Vector3(x*.752,cap-.035,-.71),Vector3(x*.769,cap-.036,.415),INK,.046)
 		strip(Vector3(x*.752,cap-.071,-.653),Vector3(x*.769,cap-.072,.415),trim,.0037)
 		strip(Vector3(x*.739,.075,.012),Vector3(x*.725,cap,.097),SOFT,.031)
+	Headliner.fit(body,model,trim)
 	# Roof console and anti-glare inner rear-view mirror.
 	var ht:float=Coach.HEADROOM[model]-.003
 	part(Vector3(0,ht+.076,-.611),Vector3(.157,.044,.202),SOFT,.015)
@@ -287,8 +294,24 @@ func _door_card(s:float):
 	var inward:=-s*X
 	var face:=Basis(Y,-s*PI*.5)
 	part(Vector3(s*.718,-.129,-.209),Vector3(.075,.424,1.721),SOFT,.032)
-	part(Vector3(s*.693,.061,-.16),Vector3(.066,.045,1.16),INK,.012)
-	part(Vector3(s*.682,-.058,-.186),Vector3(.057,.207,1.092),saddle,.029)
+	# The shoulder rolls over a rubber window seal. A strip of brushed
+	# alloy terminates at the lock pin rather than spanning the trim.
+	body.paint(SOFT,.63,.021,0.,int(Surface.DOOR))
+	body.soft_box(Vector3(s*.693,.061,-.16),Vector3(.066,.045,1.16),.018)
+	body.paint(saddle,.661,.022,0.,int(Surface.DOOR))
+	body.soft_box(Vector3(s*.682,-.058,-.186),Vector3(.057,.207,1.092),.022)
+	strip(Vector3(s*.72,.081,-.699),Vector3(s*.72,.081,.333),INK,.0057)
+	strip(Vector3(s*.704,.0837,-.649),Vector3(s*.704,.0837,-.133),trim,.0017)
+	var pin:=Vector3(s*.69,.0835,-.104)
+	body.paint(INK,.34,.26)
+	body.rod(pin-Y*.005,pin+Y*.004,.015,.013,20)
+	body.paint(trim,.24,.79)
+	body.ring(pin+Y*.004,Y,.012,.0016,20,6)
+	body.rod(pin+Y*.004,pin+Y*.019,.0065,-1.,16)
+	body.paint(SOFT,.45,.18)
+	body.rod(pin+Y*.018,pin+Y*.023,.0085,.007,16)
+	body.paint(Color("b1472e"),.32,.13)
+	body.rod(pin+Y*.012,pin+Y*.015,.0068,-1.,16,false)
 	strip(Vector3(s*.652,.019,-.693),Vector3(s*.652,.019,.338),trim,.0033)
 	strip(Vector3(s*.652,.012,-.693),Vector3(s*.652,.012,.338),accent,.0018,.74)
 	for j in 52:
@@ -348,21 +371,28 @@ func _door_card(s:float):
 
 # Upholstery loft. Its normals come from the same fourth-power surface as
 # the silhouette, so shoulder rolls and the head restraint shade smoothly.
-func _pad(p:Vector3,r:Vector3,tone:Color,b:=Basis.IDENTITY,vented:=false):
-	body.paint(tone,.286 if tone==trim else .647,.74 if tone==trim else .012,0.,int(Surface.PERFORATED) if vented else 0)
+func _pad(p:Vector3,r:Vector3,tone:Color,b:=Basis.IDENTITY,vented:=false,cover:=0):
+	body.paint(tone,.286 if tone==trim else .647,.74 if tone==trim else .012,0.,int(Surface.PERFORATED) if vented else cover)
 	var start:=body._pos.size()
-	for i in 11:
-		var a:=PI*i/10.
-		for j in 21:
-			var t:=TAU*j/20.
+	var close_up:=cover==Surface.BOLSTER or cover==Surface.ARMREST
+	var rows:=24 if close_up else 10
+	var cols:=40 if close_up else 20
+	for i in rows+1:
+		var a:=PI*i/rows
+		for j in cols+1:
+			var t:=TAU*j/cols
 			var d:=Vector3(sin(a)*cos(t),cos(a),sin(a)*sin(t))
 			var v:=Vector3(sqrt(absf(d.x)),sqrt(absf(d.y)),sqrt(absf(d.z)))*d.sign()
 			var n:Vector3=(v*v*v/r).normalized()
-			body._v(p+b*(r*v),b*n,Vector2(t*r.x,a*r.y),Vector2(999.,999.))
-	for i in 10:
-		for j in 20:
-			var k:=start+i*21+j
-			body._idx.append_array(PackedInt32Array([k,k+22,k+1,k,k+21,k+22]))
+			var q:=r*v
+			var uv:=Vector2(t*r.x,a*r.y)
+			if cover==Surface.BOLSTER:uv=Vector2(q.z,q.y)
+			if cover==Surface.ARMREST:uv=Vector2(q.x,q.z)
+			body._v(p+b*q,b*n,uv,Vector2(999.,999.))
+	for i in rows:
+		for j in cols:
+			var k:=start+i*(cols+1)+j
+			body._idx.append_array(PackedInt32Array([k,k+cols+2,k+1,k,k+cols+1,k+cols+2]))
 
 func _passenger():
 	# The parked seat remains inside this extra trim. Follow its spine,
@@ -388,7 +418,17 @@ func _passenger():
 			last=point
 	for s in [-1.,1.]:
 		var p:=base+Vector3(.193*s,.197,-.101)
-		_pad(p,Vector3(.061,.312,.113),SOFT,rake*Basis(Y,-s*.202))
+		var facing:=rake*Basis(Y,-s*.202)
+		_pad(p,Vector3(.061,.312,.113),Color("424850"),facing,false,Surface.BOLSTER)
+		# External welt sits on the same fourth-power cross-section.
+		var prev:=Vector3.ZERO
+		for i in 25:
+			var y:float=lerpf(-.284,.284,i/24.)
+			var z:float=-.069+.018*sin(y*8.3)
+			var depth:float=.061*pow(maxf(.001,1.-pow(y/.312,4.)-pow(z/.113,4.)),.25)
+			var at:Vector3=p+facing*Vector3(s*depth,y,z)
+			if i:strip(prev,at,saddle.lightened(.13),.0027)
+			prev=at
 		_pad(base+Vector3(.183*s,-.097,-.227),Vector3(.054,.064,.246),saddle)
 		var welt:Vector3=p-X*s*.025-Z*.108
 		strip(welt-rake.y*.214,welt+rake.y*.225,accent if model in LOW_ROOF else saddle.lightened(.135),.00245)
@@ -505,7 +545,7 @@ func _console():
 	part(Vector3(.004,-.084,.155),Vector3(.187,.144,.369),INK,.027)
 	part(Vector3(.004,-.034,.155),Vector3(.188,.019,.371),trim,.005)
 	part(Vector3(.004,-.025,-.032),Vector3(.071,.017,.013),SOFT,.003)
-	_pad(Vector3(.004,.003,.156),Vector3(.095,.031,.186),saddle)
+	_pad(Vector3(.004,.003,.156),Vector3(.095,.031,.186),saddle,Basis.IDENTITY,false,Surface.ARMREST)
 	for s:float in [-1.,1.]:
 		var p:=Vector3(.004+s*.079,.029,.154)
 		strip(p-Z*.132,p+Z*.132,saddle.lightened(.17),.0018)
@@ -598,9 +638,15 @@ func _wheel():
 	rim.position=Vector3(AXIS,.009,-.47)
 
 func update(dt:float,v,speed:float,steer:float):
+	if mirror_deck!=v.deck:
+		mirror_deck=v.deck
+		var path:=Capture.PATH%mirror_deck
+		var ready:=ResourceLoader.exists(path)
+		skin.set_shader_parameter("has_capture",ready)
+		if ready:skin.set_shader_parameter("skyline_map",load(path))
 	var mode:="P" if speed<.35 else ("R" if v.velocity.dot(v.basis.z)>1. else "D")
 	if gear.text!=mode:
-		gear.text=mode
+		Kit.Type.update(gear,mode)
 		display.set_shader_parameter("drive_mode",0 if mode=="P" else (1 if mode=="R" else 2))
 	turn=lerpf(turn,clampf(steer,-1.,1.)*.86,1.-exp(-dt*9.))
 	rim.basis=Basis(X,-.287)*Basis(Z,turn)

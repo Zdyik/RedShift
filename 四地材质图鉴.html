@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>四地材质图鉴 · REDSHIFT</title>
+<style>
+:root{color-scheme:dark;--paper:#f5eee4;--dim:#a1aaa9;--hair:#34383a;--gold:#ffc37f}
+*{box-sizing:border-box}body{background:#101214;color:var(--paper);margin:0;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(94%,1510px);margin:auto;padding:24px 0 40px}header,nav,.line,footer,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header,footer{border-bottom:1px solid var(--hair);padding-bottom:16px;font-size:13px;color:var(--dim)}a{color:inherit;text-decoration:none}a:hover,button:hover{color:var(--gold)}header b{color:var(--gold);letter-spacing:.24em;font-size:12px}h1{font-size:clamp(23px,2.4vw,34px);margin:.6em 0;font-weight:600}h2{font-size:20px;margin:0}h1 small{font-size:14px;letter-spacing:.03em;font-weight:400;color:var(--dim);margin-left:16px}button,select{border:1px solid var(--hair);background:none;border-radius:4px;padding:6px 12px;color:inherit;font:inherit;cursor:pointer}option{background:#16181a}button[aria-pressed=true]{color:var(--gold);border-color:#b98b55}nav{gap:26px}nav button{padding:9px 0;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:16px}nav small{margin-left:7px;font-size:12px;opacity:.58}#sets{justify-content:flex-start;gap:10px;flex-wrap:wrap;margin:4px 0 22px}#sets button{font-size:14px;padding:5px 15px}article{display:grid;grid-template-columns:minmax(305px,35%) minmax(0,1fr);gap:clamp(18px,2.45vw,40px);align-items:start}.samples{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 13px}.samples button{border:0;padding:0;border-radius:0;text-align:left;font-size:13px;position:relative;color:#c7c9c7}.samples img{display:block;width:100%;aspect-ratio:1;object-fit:cover;margin:0 0 4px}.samples button[aria-pressed=true] img{outline:2px solid var(--gold);outline-offset:2px}.samples small{font:11px monospace;color:#949f9f;margin-right:8px}.samples button[aria-pressed=true] small{color:var(--gold)}figure{position:relative;isolation:isolate;aspect-ratio:16/9;margin:0;background:#08090a;overflow:hidden;--cut:50%}figure img,figure input,#clip{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#clip{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}#cut{position:absolute;left:var(--cut);height:100%;top:0;border-left:2px solid white;box-shadow:0 0 4px #111}#cut b{position:absolute;top:50%;left:-1px;transform:translate(-50%,-50%);font-size:19px;line-height:32px;background:#fff;color:#333;border-radius:50%;width:32px;text-align:center}#wipe{opacity:0;cursor:ew-resize;touch-action:pan-y;margin:0}figure:focus-within{outline:2px solid var(--gold)}.line{margin:14px 0 6px}.actions,.line a,#hint,footer{font-size:13px}#hint{color:var(--dim)}.line a{color:var(--gold)}p{color:#c0c7c6;margin:8px 0 0;max-width:60em}footer{border-top:1px solid var(--hair);border-bottom:0;margin-top:26px;padding-top:12px}#missing{color:#ffab84}.actions{justify-content:start}#shot{max-width:40vw}
+@media(max-width:900px){article{display:flex;flex-direction:column-reverse}article>div{width:100%}.samples{grid-template-columns:repeat(5,1fr)}.samples small{display:none}.line{gap:6px}nav{gap:15px}.line>h1{margin-bottom:0}h1 small{font-size:12px}#sets{margin-top:10px}#sets button{padding:4px 7px}h2{font-size:17px}nav button{font-size:14px}}
+@media(max-width:550px){.samples{grid-template-columns:repeat(3,1fr)}h1 small,nav small{display:none}main{padding-top:10px}.actions{gap:6px}button,select{padding:4px 7px}#sets{gap:6px}.line a{white-space:nowrap}}
+</style></head>
+<body><main>
+<header><b>REDSHIFT　 /　 MATERIAL ARCHIVE</b><a href="qa/patina/REDSHIFT-144.zip" download>下载 144 张贴图与清单 ↓</a><a href="全地图材质对照.html">上一轮实机对照 ↗</a></header>
+<div class="line"><h1>四地材质图鉴<small>144 幅图样　/　16 组</small></h1><nav id="maps" aria-label="地图"></nav></div>
+<nav id="sets" aria-label="材质组"></nav>
+<article><div>
+<div class="samples" id="grid"></div>
+<div class="line"><span id="hint">点击单幅可放大查看</span><a id="atlas" target="_blank" rel="noopener">打开整组图集 ↗</a></div></div>
+<div>
+<figure id="frame">
+<img alt="本轮实机" id="fresh"><div id="comparison"><div id="clip"><img alt="旧版实机" id="old"></div>
+<div id="cut"><b>↔</b></div><input id="wipe" aria-label="左侧旧图比例" type="range" min="0" max="100" step="0.1" value="45"></div>
+</figure>
+<p id="missing" hidden>找不到本机复拍图。请将图鉴放回含 qa 目录的项目根目录。</p>
+<div class="line"><h2 id="title"></h2><a id="original" target="_blank" rel="noopener">打开原图 ↗</a></div>
+<div class="actions"><button id="camera" aria-pressed="true">实机</button><select id="shot" aria-label="实机机位"></select><button id="prev" aria-label="上一项">←</button><button id="next" aria-label="下一项">→</button><span id="explain"></span></div>
+<p id="caption"></p>
+</div></article>
+<footer><span>按 ← → 浏览，按 Esc 返回实机。带白线的机位可拖动对比，天气及其他同期调整也会影响画面。</span><a href="维斯珀街拍对照.html#crossing">维斯珀街拍 ↗</a></footer>
+</main><script>
+const data={
+ "vesper": [
+  "维斯珀",
+  [
+   [
+    "冷凝机组",
+    "盐蚀白漆 黑钢方网 黄铜三辐 橙漆涡轮 白瓷旋叶 横栅双层 深蓝铆钉 旧银护网 八角铜罩",
+    "沿街二层和高层检修平台共用九款机组。圆形风罩保持正方比例，检修条和指示灯独立留在右侧。",
+    "fan0|玻璃市集 fan1|窑港 fan4|雨庭"
+   ],
+   [
+    "夹层工坊",
+    "铜管蒸馏 行李修理 水培育苗 检验台 单车作坊 涡轮维修 成衣裁缝 冷却机柜 夜班烘焙",
+    "每两扇玻璃后是一间工坊。灯具、玻璃压纹和窗框单独着色，视点移动时后墙有轻微视差。",
+    "mezzanine0|玻璃市集 mezzanine4|雨庭 mezzanine1|窑港"
+   ],
+   [
+    "金属卷帘",
+    "铜绿锈斑 镀锌旧银 铁锈红 海军蓝 象牙白 石墨灰 瓶绿 暗紫灰 工业黄",
+    "一樘门使用一整幅磨损图样，手推车留下的磕碰及底边的返锈按门扇位置计算。",
+    "shutter4|雨庭 shutter1|窑港 shutter0|玻璃市集"
+   ],
+   [
+    "垂直绿化",
+    "雨后常春藤 银绿细蕨 垂枝圆叶 深青白脉 红花苔墙 长叶苇草 霜色多肉 湿苔粉蕊 紫藤与蕨",
+    "中远景的花槽按位置选择植被底色，前沿保留独立的叶片轮廓与摆动。近处小花槽使用立体枝叶。",
+    "vine4|雨庭露台 vine0|市集露台 street4|雨庭主街"
+   ]
+  ]
+ ],
+ "relay": [
+  "空间站",
+  [
+   [
+    "商店货品",
+    "甜橙 茶枝 咖啡果 沙丁鱼 紫葡萄 小麦 月下航船 可可荚 蜜蜂与花",
+    "包装纸沿圆罐和纸盒表面铺开。杂货铺能看到全部九款，烘焙铺、茶铺和咖啡馆只陈列与经营品类相关的图样。",
+    "wrappers|货架近景 pantry|沿街杂货铺 stonework|街角外景"
+   ],
+   [
+    "飞船维修牌",
+    "气泵剖面 散热盘管 过滤罐 接线图 高压警示 氧气阀 气闸结构 转舵轴 机体轮廓",
+    "九幅检修图各自安装在飞船舱内的一处实物柜面。每个固定位置都由测试从生成的模型上读取并拍摄。",
+    "manual_00|气泵剖面 manual_01|散热盘管 manual_02|过滤罐 manual_03|接线图 manual_04|高压警示 manual_05|氧气阀 manual_06|气闸结构 manual_07|转舵轴 manual_08|机体轮廓"
+   ],
+   [
+    "纺织与装帧",
+    "象牙粗麻 深青人字纹 旧牛皮 石青缠花 焦糖菱纹 酒红藤叶 绿金云纹 赭蓝波纹 星轨印纸",
+    "床品、靠垫、吧凳、套房地毯和藏书封面沿用各自材质和接触阴影。纹样跟着织物与书本的局部方向走。",
+    "linen|卧室 runner|座下织毯 marbling|书籍装帧 reading|阅读室 hide|吧凳"
+   ],
+   [
+    "站内石材",
+    "砂白 杏色冻石 浅褐洞石 米白云母 蓝灰石英 铜脉大理石 深灰板岩 贝壳磨石 灰色混凝土",
+    "建筑下缘和挑檐、室内板材和台面、广场和林荫街铺地各自使用三种石料。",
+    "stonework|街边石作 paving|地面近景 hall|大厅 street|街景"
+   ]
+  ]
+ ],
+ "jing": [
+  "镜岚",
+  [
+   [
+    "木石与铜雕",
+    "莲瓣瓦当 云雷瓦当 兽面瓦当 梅枝木雕 并蒂莲雕 卷草雕板 狮面铜饰 葵花铜饰 双鱼铜饰",
+    "门环的铜座、瓦当和梁头沿用原有曲面，在各自的正面增加陶纹、雕花和氧化浮雕。",
+    "knocker|门环铜座 tiled_eave|水市檐口 gate|城楼 street|街道"
+   ],
+   [
+    "市集纸包",
+    "松针茶 桂花茶 莲蓉 青梅 山梨 石榴 干鱼 稻谷 竹笋",
+    "木刻套印随纸包的折口与鼓起的侧壁弯折。茶铺、水产摊、蒸点和杂粮摊按食物品类放置。",
+    "drygoods|果铺与蒸笼 teahouse|茶摊 fish|水产摊 bulk|杂粮摊"
+   ],
+   [
+    "织物与编器",
+    "靛染白花 靛染米点 云水蓝布 金牡丹 暗纹山茶 织金云纹 竹编 藤编 麻编",
+    "靛蓝与红褐两组纹样铺在垂布上。蒸笼、鱼篓和粮筐分别呈现竹篾、藤条与麻束的纤维方向。",
+    "teahouse|茶摊垂布 drygoods|竹编蒸笼 fish|藤编鱼篓 bulk|麻编粮筐"
+   ],
+   [
+    "石巷与桥面",
+    "浅色凿石 冷灰花岗石 灰黄砂岩 湿青石 水锈岩 苔灰岩 象牙白云石 银灰大理石 细砾岩",
+    "按朝向和用途划分石料。潮湿的桥墩和水渠、街巷与桥面、栏板与石阶的磨蚀各有差异。",
+    "landing|临水石面 gutter|沟渠 river|桥面与桥墩 steps|石阶 street|街道"
+   ]
+  ]
+ ],
+ "brume": [
+  "布雾星",
+  [
+   [
+    "窗后居室",
+    "书房壁炉 旧皮沙发 测绘书桌 吊灯餐厅 燃煤厨房 裁缝桌 织锦床屏 钟表作坊 绿植暖房",
+    "上层亮灯窗后加入九种室内陈设，部分商铺后墙也使用相应作坊图。保留窗帘、前景货物和吊灯。",
+    "parlour|二层窗景 crossroad|路口立面 wall|沿街铺面"
+   ],
+   [
+    "店铺釉砖",
+    "齿轮 蒸汽车头 茶壶 药草蛇杖 羽毛笔 燕子信封 蜜蜂 海马 三桅帆船",
+    "彩釉图案嵌在拉环两侧的独立铜托里。中心图案提示店铺用途，侧面抽屉轮换使用三种辅助纹饰。",
+    "inserts|茶具柜下沿 skirt|沿街茶柜 teashop|茶具橱窗 apothecary|药房"
+   ],
+   [
+    "街道与站台",
+    "银灰花岗石 化石灰岩 黄褐砂岩 锈染铺石 深灰板岩 砾石混凝土 煤灰花岗石 苔渍砂岩 锤凿石",
+    "人行道与站台有各自的铺石顺序，路缘保留潮湿苔渍，稀少的化石不铺满整条街。",
+    "skirt|路缘近景 wall|沿街铺地 crossroad|十字路口 plaza|站前广场"
+   ],
+   [
+    "篷布与铸件",
+    "绯红帆布 深绿帆布 靛蓝帆布 旧棉麻 赭黄亚麻 酒红提花 黑铸铁 暗红珐琅 氧化黄铜",
+    "篷布和门帘按缝线铺纹，金属磨损跟随路灯、邮筒与铜件表面。部分面料可同时用于门帘和篷布。",
+    "brass|车灯与铜件 avenue|街道与雨篷 cab|车站前街景"
+   ]
+  ]
+ ]
+};
+const $=key=>document.getElementById(key);
+let world='vesper', page=0, cell=-1, current=0, shots=[];
+const keys=Object.keys(data);
+const file=()=>world+'_'+page;
+function source(id){
+ const jpg=id+'.jpg', png=id+'.png';
+ if(world==='vesper'){
+   if(id==='street4')return ['vesper/photo/patina/'+jpg,'vesper/photo/finishes/'+jpg];
+   return ['vesper/photo/patina_close/'+jpg,id.startsWith('vine')?'':'vesper/photo/patina_trial/'+jpg];
+ }
+ if(world==='relay') return ['hall','street'].includes(id)?['evidence/surfaces/patina/'+jpg,'evidence/surfaces/finishes/'+jpg]:['patina/relay/'+jpg,''];
+ if(world==='jing')return ['patina/jing/'+png,id==='drygoods'?'':(['fish','bulk','landing','gutter'].includes(id)?'evidence/jing_photo/'+id+'_photo.png':'finishes/jing/'+png)];
+ return ['patina/brume/'+png,['inserts','parlour'].includes(id)?'':'finishes/brume/'+png];
+}
+function item(node,label,fn,on){
+ const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;
+ b.setAttribute('aria-pressed',String(on));node.append(b);return b;
+}
+function mark(){
+ const label='#'+file()+(cell>=0?'-tile'+cell:'-view'+current);
+ if(location.hash!==label){
+  try{history.replaceState(null,'',label)}catch{location.replace(label)}
+ }
+}
+function display(){
+ const [heading,labels,description]=data[world][1][page], tile=cell>=0;
+ const [id,name]=shots[current];
+ const [newer,prior]=source(id);
+ const slider=!!prior&&!tile;
+ $('comparison').hidden=!slider;
+ $('missing').hidden=true;
+ $('frame').style.aspectRatio=world==='relay'?'5 / 3':'16 / 9';
+ $('fresh').src=$('original').href='qa/'+(tile?'patina/tiles/'+file()+'_'+cell+'.png':newer);
+ $('fresh').alt=tile?labels.split(' ')[cell]:heading+' · '+name;
+ if(slider)$('old').src='qa/'+prior;
+ $('title').textContent=heading+'　/　'+(tile?labels.split(' ')[cell]:name);
+ $('caption').textContent=description;
+ $('explain').textContent=tile?'独立图样　384 × 384':(slider?'左为旧图　右为本轮':'本轮特写');
+ $('camera').setAttribute('aria-pressed',String(!tile));
+ $('shot').value=String(current);
+ Array.from($('grid').children).forEach((el,i)=>el.setAttribute('aria-pressed',String(cell===i)));
+ mark();
+}
+function showMap(code,n=0,index=-1,shot=0){
+ world=code;page=n;cell=index;current=shot;
+ const [title,groups]=data[world], [heading,labels,desc,views]=groups[page];
+ shots=views.split(' ').map(s=>s.split('|'));
+ $('maps').replaceChildren();$('sets').replaceChildren();$('grid').replaceChildren();$('shot').replaceChildren();
+ keys.forEach(k=>{const b=item($('maps'),data[k][0],()=>showMap(k),k===world); const num=document.createElement('small');num.textContent='36';b.append(num)});
+ groups.forEach((a,i)=>item($('sets'),a[0],()=>showMap(code,i),i===page));
+ shots.forEach((a,i)=>$('shot').add(new Option(a[1],String(i))));
+ $('atlas').href='game/assets/patina/'+file()+'.png';
+ labels.split(' ').forEach((name,i)=>{
+   const b=item($('grid'),'',()=>{cell=cell===i?-1:i;if(world==='relay'&&page===1)current=i;display()},false);
+   const im=new Image(),num=document.createElement('small');im.alt='';im.src='qa/patina/tiles/'+file()+'_'+i+'.png';
+   num.textContent=String(keys.indexOf(world)*36+page*9+i+1).padStart(3,'0');
+   b.append(im,num,name);
+ });
+ $('wipe').value=45;$('wipe').oninput();display();
+}
+function move(d){
+ if(cell>=0){cell=(cell+d+9)%9;if(world==='relay'&&page===1)current=cell}
+ else current=(current+d+shots.length)%shots.length;
+ display();
+}
+$('old').onerror=$('fresh').onerror=()=>{$('missing').hidden=false};
+$('camera').onclick=()=>{cell=-1;display()};
+$('wipe').oninput=()=>$('frame').style.setProperty('--cut',$('wipe').value+'%');
+$('shot').onchange=()=>{cell=-1;current=Number($('shot').value);display()};
+$('next').onclick=()=>move(1);$('prev').onclick=()=>move(-1);
+window.addEventListener('keydown',e=>{
+ if(e.key==='Escape')$('camera').onclick();
+ if(e.target.matches('input,select')||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='ArrowLeft')move(-1);
+ if(e.key==='ArrowRight')move(1)
+});
+function route(){
+ const m=location.hash.match(/^#(vesper|relay|jing|brume)_([0-3])(?:-(tile|view)([0-8]))?$/);
+ if(!m){showMap('vesper');return}
+ const n=Number(m[2]),i=Number(m[4]||0);
+ showMap(m[1],n,m[3]==='tile'?i:-1,m[3]==='view'&&i<data[m[1]][1][n][3].split(' ').length?i:0)
+}
+window.addEventListener('hashchange',route);route();
+</script></body></html>

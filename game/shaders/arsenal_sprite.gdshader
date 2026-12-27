@@ -3,6 +3,9 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, skip_vertex_transform;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform sampler2D jet : filter_linear_mipmap, repeat_disable;
+uniform sampler2D branches : filter_linear_mipmap, repeat_disable;
+uniform float optic = 0.;
 varying flat vec4 info;
 varying flat vec3 body;
 varying flat vec3 deep;
@@ -19,7 +22,7 @@ void vertex() {
 	vec3 p;
 	if (info.y > 0.) {                         // faces the camera
 		float a = info.w * 6.2832;
-		if (info.z == 6. || info.z == 10. || info.z == 9.) a = info.z == 10. ? info.w : 0.;
+		if (info.z == 6. || info.z == 10. || info.z == 9. || info.z == 15.) a = info.z == 10. ? info.w : 0.;
 		vec2 q = VERTEX.xy * size;
 		q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
 		p = (VIEW_MATRIX * vec4(o, 1.)).xyz;
@@ -38,6 +41,7 @@ void fragment() {
 	float dark = 0.;
 	float gain = 1.;
 	vec3 tone = body;
+	vec3 shadow_tone = deep;
 	if (kind == 0) {                           // star: uneven points that stretch, then thin out
 		float n = 4. + floor(s * 4.);
 		float w = fract(th / 6.2832 * n + s * 7.);
@@ -48,9 +52,11 @@ void fragment() {
 		k = clamp((edge - r) / edge * 1.35, 0., 1.);
 		k = max(k, spot(r, .30 * (1. - t)));
 	} else if (kind == 1) {                    // ring
-		float R = mix(.20, .97, ease_out(t)), w = .150 * pow(1. - t, 1.3) + .004;
-		float gap = vnoise2(vec2(th * 2.2 + s * 40., t * 3.)) ;
-		k = clamp(1. - abs(r - R) / w, 0., 1.) * step(t * 1.12 - .10, gap) * .8;
+		float R = mix(.20, .97, ease_out(t)), w = .066 * pow(1. - t, 1.3) + .003;
+		float gap = vnoise2(vec2(th * 2.2 + s * 40., t * 3.));
+		float aa = max(fwidth(r), .001);
+		k = (1. - smoothstep(.0, w + aa, abs(r - R))) * smoothstep(t * .92, t * .92 + .18, gap) * .64;
+		gain = (.90 - .55 * t) * min(1., 2. * w / aa);
 	} else if (kind == 2) {                    // soft bloom
 		float g = exp(-r * r * 5.) * (1. - t) * (1. - t) * smoothstep(1., .75, r);
 		ALBEDO = soft(tone, 1.1) * g; ALPHA = 0.;
@@ -92,11 +98,18 @@ void fragment() {
 		k = max(k, clamp(1. - w / max(.026 * (1. - r / reach) * (1. - t), .0005), 0., 1.) * step(r, reach) * step(.18, r) * step(.35, hz) * .8);
 	} else if (kind == 6) {                    // jets from both sides of a brake
 		float x = abs(p.x), L = ease_out(min(1., t * 3. + .4));
-		float half_ = (.055 + .16 * x * (1. - x)) * (1. - t);
-		k = clamp(1. - abs(p.y - x * x * .10) / half_, 0., 1.) * step(x, L) * (1. - x * .35) * 1.15;
+		float y = p.y - x * x * (.08 + .17 * t);
+		vec2 gas_uv = vec2(.5 + .5 * y * sign(p.x), .86 - .84 * x / L);
+		float gas = texture(jet, gas_uv).a;
+		float core = spot(abs(y), .094 * (1. - x) * (1. - t));
+		k = max(core, gas * .84) * (1. - t * .68) * (1. - smoothstep(L - .12, L, x));
+		gain = 1. - smoothstep(.30, 1., t);
 	} else if (kind == 7) {                    // arcs crawling out of a point
 		float f = floor(t * 7.);
-		for (int i = 0; i < 5; i++) {
+		vec2 web_uv = .5 + p * (.60 - .13 * ease_out(t));
+		float web = texture(branches, web_uv).a;
+		k = web * (1. - smoothstep(.66, .99, r)) * (.45 + .35 * sin(r * 16. - t * 12.));
+		for (int i = 0; i < 3; i++) {
 			float a = float(i) * 1.2566 + s * 6. + hash11(float(i) + f * 3. + s) * .9;
 			vec2 d = vec2(cos(a), sin(a));
 			float u = dot(p, d), v = dot(p, vec2(-d.y, d.x));
@@ -113,14 +126,30 @@ void fragment() {
 		dark = t < .32 ? 0. : cut(r, R + wob) * (1. - smoothstep(.45, 1., t)) * .9;
 	} else if (kind == 9) {                    // flame that stands up from the surface
 		vec2 q = vec2(p.x, p.y * .5 + .5);
+		q.x += sin(q.y * 8. - t * 10. + s * 6.) * .16 * q.y;
 		float n = vnoise2(vec2(q.x * 4. + s * 30., q.y * 3.4 - t * 6.)) * .65 + vnoise2(vec2(q.x * 10. + s * 11., q.y * 8. - t * 11.)) * .35;
-		float shape = (1. - q.y) * (1. - abs(q.x) * (1.25 + q.y)) + n * .55 - .28 - t * 1.05;
-		k = clamp(shape * 2.6, 0., 1.);
-	} else if (kind == 10) {                   // a cut
-		float grow = ease_out(min(1., t * 4. + .30));
-		float x = p.x / grow;
-		float half_ = .085 * max(0., 1. - x * x) * (1. - abs(x) * .35) * (1. - t) * (1. - t);
-		k = clamp(1. - abs(p.y) / max(half_, .0004), 0., 1.) * step(abs(x), 1.) * 1.25;
+		float root = smoothstep(.08, .36, q.y);
+		float shape = (1. - q.y) * root * (1. - abs(q.x) * (1.45 + q.y)) + (n - .5) * .66 - t * .68;
+		k = clamp(shape * 1.76, 0., 1.) * root * (1. - smoothstep(.78, 1., r));
+		gain = .78;
+	} else if (kind == 10) {                   // the leading tip outruns the trailing splinters
+		float front = .33 + .65 * ease_out(min(1., t * 3.));
+		float tail = -.78 + 1.72 * t * t;
+		float u = clamp((p.x - tail) / max(.01, front - tail), 0., 1.);
+		float bow = p.y - .083 * p.x * p.x;
+		float width = u * (1. - u) * (.40 - .34 * t);
+		float aa = max(.002, fwidth(bow));
+		float inside = smoothstep(.0, .06, u) * (1. - smoothstep(.92, 1., u));
+		k = (1. - smoothstep(.0, width + aa, abs(bow))) * inside * 1.25;
+		dark = (1. - smoothstep(width, width + .04, abs(bow + .045))) * inside * .58 * (1. - t);
+		for (int i = 0; i < 5; i++) {
+			float h = hash11(float(i) * 3. + 7.);
+			float x = p.x + .6 - h * .83 - t * (.65 + .3 * h);
+			float y = bow - sign(h - .48) * (.105 + (.12 + h * .45) * t + h * .04) - x * (h - .5) * .34;
+			float shard = 1. - abs(x) / (.14 + .17 * h) - abs(y) / (.035 * (1. - t) + aa);
+			k = max(k, max(0., shard) * .84 * (1. - smoothstep(.83, .99, abs(p.x))));
+		}
+		gain = 1. - smoothstep(.22, .98, t);
 	} else if (kind == 11) {                   // four thin points for a critical hit
 		float a = clamp(1. - abs(p.y) / (.050 * (1. - abs(p.x)) * (1. - t) + .001), 0., 1.) * step(abs(p.x), 1.);
 		float b = clamp(1. - abs(p.x) / (.050 * (1. - abs(p.y)) * (1. - t) + .001), 0., 1.) * step(abs(p.y), 1.);
@@ -140,14 +169,69 @@ void fragment() {
 		float arm = pow(abs(cos(q * 1.5)), 10.);
 		k = arm * step(.16, r) * step(r, ease_out(min(1., t * 2.4 + .25))) * (1. - t) * .75;
 		k = max(k, spot(r, .24 * (1. - t)));
-	} else {                                   // 14: gravity well, rings drawn to the middle
+	} else if (kind == 14) {                   // gravity well, rings drawn to the middle
 		float R = fract(r * 2.6 + t * 2.2 + s);
 		k = clamp(1. - abs(R - .5) / .16, 0., 1.) * (1. - r) * (1. - t) * smoothstep(0., .2, r);
 		k = max(k, spot(r, .20 * (1. - t)));
+	} else if (kind == 15) {                   // rail coils: opposed arcs and falling sparks
+		float spin = th - s * (1.8 + 3.5 * s);
+		float band = abs(r - (.63 - .22 * s));
+		float aa = max(fwidth(r), .006);
+		float pair = smoothstep(.32, .95, abs(cos(spin)));
+		float arc = (1. - smoothstep(.008, .034 + aa, band)) * pair;
+		float lane = (th + 3.14159) * 1.90986;
+		float h = hash11(floor(lane) + 11.);
+		float fall = fract(h + s * (1.2 + 1.6 * h));
+		float x = (fract(lane) - .5) * r;
+		float y = r - (.94 - .80 * fall);
+		float spark = max(0., 1. - length(vec2(x * 33., y * 7.))) * sin(fall * 3.14159);
+		k = max(arc * .62, spark * 1.45);
+		k = max(k, spot(r, .055 + s * s * .13));
+		gain = smoothstep(.0, .18, s) * (.58 + .54 * s);
+	} else if (kind == 16) {                   // perfect deflection: two opposed crescents peel apart
+		float open = ease_out(t);
+		float sweep = sin(th - 1.55 * open);
+		float band = abs(r - (.24 + .61 * open) + .11 * abs(sweep));
+		float w = (.02 + .087 * abs(sweep)) * (1. - t);
+		k = (1. - smoothstep(.0, w + fwidth(r), band)) * smoothstep(.20, .80, abs(sweep));
+		if (sweep < 0.) { tone = vec3(.26, 1.86, 2.86); shadow_tone = vec3(.02,.28,.93); }
+		gain = 1. - smoothstep(.4, 1., t);
+	} else if (kind == 17) {                   // a broken pressure front skimming the deck
+		float a = (th + 3.14159) * 2.22817;
+		float h = hash11(floor(a) + floor(s * 71.));
+		float front = ease_out(min(1., t * 1.8)) * (.74 + .23 * h);
+		float edge = front - r - .06 * abs(fract(a) - .5);
+		float aa = max(fwidth(r), .003);
+		float blade = (1. - smoothstep(.0, .014 + aa, abs(edge))) * smoothstep(.05, .38, fract(a));
+		float line = abs(fract(a) - .5 + .25 * sin(r * 6. + h * 5.));
+		float fan = spot(line * r, .029) * smoothstep(.0, .10, edge) * (1. - smoothstep(.10, .53, edge));
+		k = max(blade * .72, fan * .55) * smoothstep(.02,.15,r);
+		gain = 1. - smoothstep(.15, .92, t);
+	} else if (kind == 18) {                   // charge rings locked around the hammer
+		float phase = fract(th / 6.283185 * 3. + s * .33);
+		float aa = max(fwidth(r), .006);
+		float ring = 1. - smoothstep(.012, .041 + aa, abs(r - .84));
+		float trim = 1. - smoothstep(.004, .016 + aa, abs(r - .68));
+		k = max(ring * (.36 + .56 * phase) * step(.16,phase), trim * step(.66,phase) * .52);
+		gain = .80 + .19 * sin(now * 12. + s);
+	} else {                                   // maul jets
+		float y = p.y * .5 + .5;
+		float jet_x = p.x + sin(now * 47. - y * 8.) * .08 * y;
+		float heat = texture(jet, vec2(jet_x * .5 + .5, 1. - y)).a;
+		k = max(heat, spot(abs(jet_x), (1. - y) * .65) * (1. - y)) * smoothstep(.04,.18,y);
+		gain = s;
 	}
 	if (k >= 0.) {
-		float on = smoothstep(.02, .10, k);
-		ALBEDO = soft(hot(tone, deep * max(tone.r, max(tone.g, tone.b)) * .55, k), 2.1) * on * gain;
-		ALPHA = clamp(max(dark, on * .35), 0., 1.);
+		float on = smoothstep(.025, .15, k);
+		float strength = on * gain * mix(.48, 1., smoothstep(.12, .85, k));
+		ALBEDO = soft(hot(tone, shadow_tone * max(tone.r, max(tone.g, tone.b)) * .55, k * .79), 2.1) * strength;
+		ALPHA = clamp(max(dark, strength * .35), 0., 1.);
+	}
+	if (optic > .0) {
+		float radius = length((SCREEN_UV - .5) * VIEWPORT_SIZE) / VIEWPORT_SIZE.y;
+		float lens = smoothstep(.012, .065, radius);
+		float transmission = 1. - optic * (1. - lens) * (-VERTEX.z < 1. ? .94 : .68);
+		ALBEDO *= transmission;
+		ALPHA *= transmission;
 	}
 }

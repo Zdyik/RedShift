@@ -25,6 +25,9 @@ var theme: Theme
 var menu_layer: CanvasLayer
 var menu_root: Control
 var title_scene: Node3D
+const ChapterLoading = preload("res://scripts/chapter_loading.gd")
+const FirstChapter = preload("res://scripts/chapters/ch01_cockpit.gd")
+var loading: ChapterLoading
 var transitioning := false
 var hold_t := 0.0
 var cur_interact = null
@@ -132,6 +135,9 @@ func _pack_open()->bool:
 	return chapter and chapter.get("shore") and chapter.shore.cargo and chapter.shore.cargo.menu!=null
 
 func _input(e: InputEvent) -> void:
+	if loading and transitioning:
+		get_viewport().set_input_as_handled()
+		return
 	if _pack_open():
 		chapter.shore.cargo.handle(e)
 		get_viewport().set_input_as_handled()
@@ -236,27 +242,52 @@ func set_ui_mouse(on: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 # ------------------------------------------------------------------ chapters
+func _prepare_chapter() -> void:
+	if loading or targs.has("view") or DisplayServer.get_name() == "headless": return
+	loading = ChapterLoading.new()
+	loading.quality = quality
+	menu_layer.add_child(loading)
+
 func start_chapter(i: int) -> void:
-	sfx.silence()
+	if transitioning: return
+	transitioning = true
+	if chapter and (test_mode == "" or targs.has("fromtitle")):
+		chapter.process_mode = Node.PROCESS_MODE_DISABLED
+		_prepare_chapter()
+	# The HUD keeps running during a transition. Retire old dialogue callbacks
+	# before the first await so they cannot act on the departing chapter.
+	hud.reset()
 	sfx.drive()
 	_clear_menu()
-	if title_scene: title_scene.queue_free(); title_scene = null
-	transitioning = true
 	hud.fade_target = 1.0
+	if loading:
+		await loading.begin(quality)
+	if title_scene:
+		title_scene.queue_free()
+		title_scene = null
+		if loading: await get_tree().process_frame
 	if chapter:
-		await get_tree().create_timer(0.9, true, false, true).timeout
+		if not loading: await get_tree().create_timer(0.9, true, false, true).timeout
 		chapter.queue_free(); chapter = null
 		await get_tree().process_frame
 	chapter_idx = i
-	hud.reset()
-	var scr: GDScript = load("res://scripts/chapters/%s.gd" % CHAPTERS[i]) if not targs.has("view") else load("res://scripts/viewer.gd")
+	var scr: GDScript = FirstChapter if i == 0 else load("res://scripts/chapters/%s.gd" % CHAPTERS[i])
+	if targs.has("view"): scr = load("res://scripts/viewer.gd")
 	chapter = scr.new()
 	chapter.game = self; chapter.hud = hud
-	chapter.process_mode = Node.PROCESS_MODE_PAUSABLE
+	chapter.process_mode = Node.PROCESS_MODE_DISABLED if loading else Node.PROCESS_MODE_PAUSABLE
 	add_child(chapter)
 	_add_bounce_gi(chapter)
-	chapter.setup()
+	await chapter.setup()
+	if loading: await loading.step(0.95, "PREPARING FLIGHT" if loading.cache.shader_hit else "COMPILING SHADERS")
 	RenderFx.apply(chapter, chapter.render_opts())
+	if loading:
+		await loading.step(0.96)
+		await loading.reveal(chapter)
+		loading.queue_free()
+		loading = null
+		mouse_delta = Vector2.ZERO
+		chapter.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hud.mode = chapter.mode
 	paused = false
 	get_tree().paused = false
@@ -298,6 +329,7 @@ func _credits() -> void:
 
 # ------------------------------------------------------------------ per-frame
 func _process(delta: float) -> void:
+	if loading and transitioning: return
 	if chart or directory or _pack_open(): return
 	if test_mode == "shot": _shot(delta)
 	if targs.has("lightdump") and shot_t > 5.0 and not has_meta("ld"):
@@ -460,7 +492,9 @@ func _flow(delta: float) -> void:
 
 # ------------------------------------------------------------------ menus
 func _clear_menu() -> void:
-	for c in menu_layer.get_children(): c.queue_free()
+	if menu_root: menu_root.hide()
+	for c in menu_layer.get_children():
+		if c != loading: c.queue_free()
 	menu_root = null
 
 func _vbox(parent: Control, sep := 6) -> VBoxContainer:
@@ -497,6 +531,7 @@ func show_title() -> void:
 	sfx.drive()
 	sfx.scene("title", "orbit", "")
 	var m := _new_menu("title")
+	_prepare_chapter()
 	m.set_items([
 		{"label": Loc.t("m_new"), "desc": "Start the voyage from Chapter 1: a courier run to the High Council relay.", "cb": func(): start_chapter(0)},
 		{"label": Loc.t("m_chapters"), "desc": "Replay any chapter of the vertical slice.", "cb": _chapter_menu},
@@ -509,10 +544,8 @@ func _chapter_menu() -> void:
 	var m := _new_menu("chapters", title_scene != null and chapter == null)
 	var list := []
 	for i in CHAPTERS.size():
-		var scr: GDScript = load("res://scripts/chapters/%s.gd" % CHAPTERS[i])
-		var tmp: Chapter = scr.new()
-		var nm := tmp.chapter_name() if tmp.title_key != "" else ""
-		tmp.free()
+		# Opening the menu must not block on the threaded chapter load.
+		var nm := Loc.t("c%d_name" % (i + 1))
 		var idx := i
 		list.append({"label": nm, "cb": func(): start_chapter(idx)})
 	m.set_items(list)

@@ -31,9 +31,19 @@ const SLOPE := 22
 const TAPER := 23
 const FIN := 24
 const VERDURE := 25
+const CLERESTORY := 26
+const CHILLER := 27
 const PODIUM := Plan.LOT - .8
+# Base exposure of each district. The rest comes from the repair cycle
+# of the individual lot, independent of which side is facing the camera.
+const EXPOSURE := [.32,.58,.08,.24,.41,.52]
 const ROUND := 1
 const ANGLED := 2
+const LINKED := 3
+const TURNING := 4
+const X := Vector3.RIGHT
+const Y := Vector3.UP
+const Z := Vector3.BACK
 
 # A single source of truth for elevator stops and the envelope at all LODs.
 # The inclined crown has eight cut floors above its last full-height room.
@@ -52,11 +62,26 @@ class Plot:
 		return 1 + roundi((deck - 9.) / 4.) + stories - (8 if shape == ANGLED else 0)
 
 var _surface := ShaderMaterial.new()
+var _foliage := ShaderMaterial.new()
+const RoofBed = preload("res://scripts/vesper/rain_bed.gd")
+const Forge = preload("res://scripts/relay_forge.gd")
+var _cutting: ArrayMesh
+var _leaves: ShaderMaterial
 var _crowns := preload("res://scripts/vesper/tower_crown.gd").new()
+var _weathering := 0.
 
 func _init() -> void:
 	_surface.shader = FACADE
-	_surface.set_shader_parameter("signs", preload("res://assets/ui/signs/neon_blades.png"))
+	_foliage.shader = preload("res://shaders/vesper/sky_garden.gdshader")
+	_foliage.set_shader_parameter("tufts",preload("res://worlds/jing/trees/bough_atlas.res"))
+	_foliage.set_shader_parameter("mulch",preload("res://worlds/jing/materials/forest/forrest_ground_01_diff_2k.jpg"))
+	_foliage.set_shader_parameter("herbarium",preload("res://assets/patina/vesper_3.png"))
+	preload("res://scripts/vesper/avenue.gd").bind_plinth(_surface)
+	_surface.set_shader_parameter("signs", preload("res://assets/vesper/adverts/blades.png"))
+	_surface.set_shader_parameter("elevations",preload("res://assets/finishes/windows.png"))
+	_surface.set_shader_parameter("compressors",preload("res://assets/patina/vesper_0.png"))
+	_surface.set_shader_parameter("workshops",preload("res://assets/patina/vesper_1.png"))
+	_surface.set_shader_parameter("wash",preload("res://assets/finishes/vesper_1.png"))
 	_surface.set_shader_parameter("scuffs", preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	_surface.set_shader_parameter("rusty_metal_sheet_d", preload("res://assets/surfaces/rusty_metal_sheet_diff_1k.jpg"))
 	_surface.set_shader_parameter("rusty_metal_sheet_n", preload("res://assets/surfaces/rusty_metal_sheet_nor_gl_1k.jpg"))
@@ -66,14 +91,82 @@ func _init() -> void:
 	_surface.set_shader_parameter("cast_r", preload("res://assets/surfaces/concrete_rough_1k.jpg"))
 
 # The box mesh is shared by everything from a whole tower to a conduit.
-# Alpha selects the finish in an opaque shader, keeping one batch per cell.
+# The integer part selects the finish. Leave the fraction below 3/8 so
+# rounding to the nearest finish survives even an 8-bit colour stream.
 func _ink(color: Color, finish: int) -> Color:
-	return Color(color, finish / 32.0)
+	return Color(color, (finish + _weathering * .375) / 32.0)
 
 func _part(batch, at: Vector3, width: float, lo: float, hi: float, depth: float,
 		color: Color, finish := SHELL) -> void:
 	batch.box(at + Vector3.UP * ((lo + hi) * .5), Vector3(width, hi - lo, depth),
-			_ink(color, finish), _surface)
+			_ink(color, finish), _foliage if finish==VERDURE else _surface)
+
+# A single 4.16 m nursery module shared across the elevated planters.
+# Tag the twigs separately so the folded leaves only flex at their tips.
+static func _cuttings() -> ArrayMesh:
+	var f := Forge.new()
+	var bed := RoofBed.new()
+	var rng := bed.rng
+	rng.seed = 73021
+	for i in 10:
+		var stem := Vector3((i-4.5)*.407,-.028,rng.randf_range(-.146,.146))
+		var height := rng.randf_range(.42,.97)
+		var fork := stem+Vector3(rng.randf_range(-.105,.105),height*.42,.04*sin(i))
+		f.paint(Color("836945"))
+		f.pivot = Vector2(RoofBed.WOOD,0.)
+		f.rod(stem,fork,.022,.012,5,false)
+		for k in 4:
+			var ray := X.rotated(Y,(i+k)*RoofBed.STEP)
+			var joint := stem.lerp(fork,.57+.14*k)
+			var tip := fork+ray*(.238-.031*k)+Y*height*(.17+.11*k)
+			f.paint(Color("927843"))
+			f.pivot = Vector2(RoofBed.WOOD,0.)
+			f.rod(joint,tip,.011,.0037,4,false)
+			f.pivot = Vector2.INF
+			for j in 8:
+				var axis := ray.rotated(Y,j*RoofBed.STEP+k*.39)
+				var length_m := rng.randf_range(.122,.252)
+				var reach := (axis+Y*rng.randf_range(-.39,.67))*length_m
+				var start := joint.lerp(tip,.19+.115*j)
+				var tint := Color("a5d9bd").lerp(Color("fff190"),rng.randf()).darkened(.24-.034*j)
+				RoofBed._lamina(f,start,reach,.052,length_m*.36,tint,RoofBed.LEAF,i+j+k,2,sin(j*1.3))
+		for k in 3:
+			var p := stem+Vector3(.131*(k-1),.019,rng.randf_range(-.11,.11))
+			bed._sedge(f,p,rng.randf_range(.14,.33),true)
+			bed._rock(f,p,rng.randf_range(.028,.057))
+		for j in 4:
+			var axis := X.rotated(Y,j*RoofBed.STEP+i)
+			RoofBed._lamina(f,stem+Y*.02,axis*.32+Y*.14,.16,.114,Color("e0f7cd"),RoofBed.FERN,i+j,3,.4)
+	return f.mesh()
+
+func _plant_rails(batch) -> void:
+	if not batch.buffers.has(_foliage): return
+	# Read the same transforms as the facade batch. The much wider, solid
+	# terraces retain their own facade planting rather than filling roofs.
+	var rows: PackedFloat32Array = batch.buffers[_foliage]
+	var poses := []
+	var light := []
+	for i in range(0,rows.size(),16):
+		var span := maxf(rows[i],rows[i+10])
+		var depth := minf(rows[i],rows[i+10])
+		if depth<=0. or depth>2.: continue
+		var base := Vector3(rows[i+3],rows[i+7]+.131-rows[i+5]*.5,rows[i+11])
+		var axis := X if rows[i]>rows[i+10] else Z
+		var count := maxi(1,roundi(span/RoofBed.WIDTH))
+		var step := span/count
+		for j in count:
+			var at := base+axis*((j+.5)*step-span*.5)
+			var factor := fposmod(at.x*.544+at.z*.33+at.y*.458,1.)
+			var along := axis if factor>.5 else -axis
+			var axes := Basis(along,Y,along.cross(Y))
+			var size := Vector3(step/RoofBed.WIDTH,(rows[i+5]-.08)*(.91+.13*factor),depth*1.13)
+			poses.append(Transform3D(axes.scaled_local(size),at))
+			light.append(Color(factor,.68,1.-factor,0. if j%2 else 1.))
+	if poses.is_empty(): return
+	if not _cutting:
+		_cutting = _cuttings()
+		_leaves = RoofBed.finish()
+	Forge.many(batch.root,"Roof shrubs",_cutting,_leaves,poses,light,65.,false,.18,40.)
 
 func _design(cell: Vector2i, district: int, corner: int) -> Plot:
 	var random := RandomNumberGenerator.new()
@@ -89,7 +182,11 @@ func _design(cell: Vector2i, district: int, corner: int) -> Plot:
 	p.side = (Vector3.RIGHT if corner & 1 else Vector3.LEFT) if random.randf() < .5 else (
 			Vector3.BACK if corner & 2 else Vector3.FORWARD)
 	if random.randf() < (.72 if district in [0,3] else .31):
-		p.signboard = random.randi_range(0,11)
+		# Keep the original draw so the lamp, rooms and maintenance decks
+		# remain identical. Across a street the opposing bank always changes.
+		random.randi_range(0,11)
+		var bank := posmod(cell.x+2*cell.y,3)
+		p.signboard = 4*bank + posmod(corner+hash(cell),4)
 	# Small bin-to-bin variation in the phosphor also seeds different
 	# tenants on otherwise identical storeys of two adjacent buildings.
 	p.lamp = p.lamp.darkened(random.randf_range(.0,.079))
@@ -122,6 +219,7 @@ func build(batch, cell: Vector2i, district: int, lod: int, public_batch = null) 
 	for corner in 4:
 		var origin := Access.centre(corner)
 		var p := _design(cell,district,corner)
+		_weathering = EXPOSURE[district] + .42 * float(hash(Vector3i(cell.x,cell.y,231+corner)) & 255)/255.
 		var entered := lod == 0 and Access.is_open(cell,corner)
 		var shell = public_batch if entered and public_batch != null else batch
 		if not entered:
@@ -133,8 +231,23 @@ func build(batch, cell: Vector2i, district: int, lod: int, public_batch = null) 
 				var depth := p.width*.92 if p.shape == ROUND else p.depth
 				batch.solid(origin + Vector3.UP*(p.deck+2.*p.stories),Vector3(p.width,4.*p.stories,depth))
 		_podium(shell,origin,p.side,p.deck,p.kind,p.lamp,p.signboard,lod)
+		if lod == 0:
+			_clerestories(batch,origin,p,district)
 		var landmark := signature == corner and p.shape != ANGLED
-		match p.shape:
+		var outline := p.shape
+		# A lift landing requires the full central span. Give the open
+		# courts only to private roofs, at every viewing distance.
+		if not landmark and p.shape != ANGLED and p.stories >= 10 and not Access.is_open(cell,corner):
+			var address := posmod(hash(Vector3i(cell.y,436+corner,cell.x)),17)
+			if address < 5: outline = LINKED
+			elif address < 8 and district in [0,2,3,4]: outline = TURNING
+			# Anchor the three sides of the market with distinct outlines.
+			if cell == Vector2i.ZERO and corner == 1: outline = TURNING
+			if cell == Vector2i(1,-1) and corner == 0: outline = LINKED
+			if cell == Vector2i(-1,-1) and corner == 1: outline = TURNING
+		match outline:
+			LINKED: _linked(shell,origin,p,district,lod)
+			TURNING: _turning(shell,origin,p,district,lod)
 			ROUND: _rotunda(shell,origin,p.width*.46,p.deck,p.stories,p.lamp,lod,landmark)
 			ANGLED: _wedge(shell,origin,p.width,p.depth,p.deck,p.stories,p.lamp,lod)
 			_: _skyline(shell,origin,p,lod,landmark)
@@ -142,6 +255,10 @@ func build(batch, cell: Vector2i, district: int, lod: int, public_batch = null) 
 			var lift := 7. if p.shape == ROUND else 0.
 			var roof := p.deck + p.stories * 4. + lift
 			_crowns.place(shell.root,origin+Vector3.UP*roof,district,0. if delta == Vector2i.ZERO else p.width)
+
+	if lod == 0:
+		_plant_rails(batch)
+		if public_batch: _plant_rails(public_batch)
 
 	# The owner is always the plot on the positive side of the road.
 	# The first and last 20 cm are seated in the two facing podiums.
@@ -155,6 +272,7 @@ func build(batch, cell: Vector2i, district: int, lod: int, public_batch = null) 
 		# on each facade and the tall neon blades flanking them.
 		var along := Plan.MID + (-10.5 if key & 256 else 10.5)
 		var origin := Vector3(0., 0., along) if across_x else Vector3(along, 0., 0.)
+		_weathering = EXPOSURE[district] + .42 * float(key & 255)/255.
 		_bridge(batch, origin, across_x, LAMPS[district][0], lod)
 
 func _podium(batch, at: Vector3, side: Vector3, deck: float, kind: int, lamp: Color,
@@ -166,10 +284,17 @@ func _podium(batch, at: Vector3, side: Vector3, deck: float, kind: int, lamp: Co
 	_part(batch, at, PODIUM+.7, deck - .95, deck + .12, PODIUM+.7, IRON, GRATE)
 	if signboard >= 0:
 		var panel := at + side * 38.82 + Vector3(-side.z, 0., side.x) * 24.8
-		var size := Vector3(.68, 13., 4.2) if side.x else Vector3(4.2, 13., .68)
-		batch.box(panel + Vector3.UP * 17.2, size, _ink(lamp, BLADE + signboard), _surface)
+		# Local +Z is always the street face. The original 4.2 x 13 m
+		# cabinet has a 4.06 x 12.18 m glazed opening and two service rails.
+		var yaw := atan2(side.x,side.z)
+		batch.box(panel + Y * 17.2,Vector3(4.2,13.,.68),_ink(lamp,BLADE+signboard),_surface,yaw)
 		for y in [11.6, 21.8]:
-			batch.box(panel - side * .58 + Vector3.UP * y, Vector3(1.1, .45, 1.1), _ink(IRON, SHELL), _surface)
+			batch.box(panel-side*.58+Y*y,Vector3(1.1,.45,.76),_ink(IRON,SHELL),_surface,yaw)
+		if lod == 0:
+			# Projecting rain hood with a turned lip and a draining sill.
+			batch.box(panel+side*.085+Y*23.72,Vector3(4.37,.116,.89),_ink(ALLOY,SHELL),_surface,yaw)
+			batch.box(panel+side*.494+Y*23.635,Vector3(4.33,.102,.064),_ink(IRON,SHELL),_surface,yaw)
+			batch.box(panel+side*.054+Y*10.703,Vector3(4.29,.132,.82),_ink(ALLOY,SHELL),_surface,yaw)
 	if lod != 0:
 		return
 	# Inset louvres, cable trays and the corner spines enclosing the sky lobby.
@@ -187,6 +312,9 @@ func _podium(batch, at: Vector3, side: Vector3, deck: float, kind: int, lamp: Co
 	# protruding sign. The service alleys keep their open sky.
 	var front := Vector3(0., 0., signf(at.z - Plan.MID)) if side.x else Vector3(signf(at.x - Plan.MID), 0., 0.)
 	_front(batch, at + front * 38.65, front, deck, kind, lamp)
+	_service_rack(batch,at,side,deck,kind,lamp)
+	if floori(lamp.v*1000.)%4==0 or kind==1:
+		_cradle(batch,at,side,deck,kind,lamp)
 	# The avenue-facing line of steel fins stands clear of the illuminated
 	# sign and frames a recessed maintenance gallery on the opposite flank.
 	var tangent := Vector3(-side.z,0.,side.x)
@@ -221,6 +349,176 @@ func _podium(batch, at: Vector3, side: Vector3, deck: float, kind: int, lamp: Co
 			batch.beam(edge+Vector3.UP*(deck-1.), edge-outer*5.+Vector3.UP*(deck+2.2),
 					.72,.72,_ink(metal,SHELL),_surface)
 
+# A suspended service cradle fits between the poster and projecting blade.
+# The davits sit on the parapet, not on the variable-width tower above.
+func _cradle(b, at: Vector3, normal: Vector3, deck: float, kind: int, lamp: Color) -> void:
+	var axle := Vector3(-normal.z,0.,normal.x)
+	var x := axle.abs()
+	var z := normal.abs()
+	var alloy := _ink(ALLOY,SHELL)
+	var cable := _ink(IRON,SHELL)
+	var paint := _ink(BRASS if kind==1 else Color("bf592b"),SHELL)
+	var length := 7.2
+	var y := 16.4+4.*(floori(lamp.v*416.)%3)
+	var platform := at+normal*41.2+axle*16.65+Y*y
+	b.box(platform,x*length+Y*.31+z*1.74,cable,_surface)
+	b.box(platform-Y*.22,x*(length-.3)+Y*.14+z*1.41,alloy,_surface)
+	b.box(platform+Y*.57+normal*.84,x*length+Y*.94+z*.15,paint,_surface)
+	b.box(platform+Y*.56+normal*.95,x*4.83+Y*.51+z*.09,_ink(IRON,GRATE),_surface)
+	for s: float in [-1.,1.]:
+		var edge := platform+axle*(length*.5-.47)*s
+		var pivot := edge+Y*(deck+2.12-y)
+		b.box(pivot-normal*2.63,x*.64+z*6.62+Y*.36,alloy,_surface)
+		b.box(pivot-normal*4.21-Y*.88,x*.92+z*1.32+Y*2.71,cable,_surface)
+		b.beam(pivot-normal*.36,pivot-normal*3.89-Y*1.41,.41,.44,alloy,_surface)
+		b.box(edge+Y*.68,x*.73+z*1.68+Y*1.19,alloy,_surface)
+		b.box(edge+normal*.96+Y*.56,x*.39+z*.14+Y*.18,_ink(Color("ffe2a6"),LIGHT),_surface)
+		for k: float in [-1.,1.]:
+			var winch := pivot+normal*k*.47
+			b.box(winch,x*.82+z*.44+Y*.62,paint,_surface)
+			b.beam(edge+normal*k*.47+Y*1.04,winch,.047,.047,cable,_surface)
+		var bar := platform+normal*.8*s
+		b.box(bar+Y*1.37,x*length+z*.093+Y*.094,alloy,_surface)
+		for k in 4:
+			b.box(bar+axle*(k-1.5)*2.32+Y*.76,x*.106+z*.105+Y*1.31,alloy,_surface)
+
+# Insert shallow backlit clerestories between the shop awnings and the two
+# existing service pipes. The central 9.6 m is clear for the portal assembly.
+func _clerestories(batch, at: Vector3, p: Plot, district: int) -> void:
+	var material := _ink(COPPER if district in [1,5] else ALLOY,SHELL)
+	for normal: Vector3 in [Vector3.RIGHT*signf(at.x-Plan.MID),Vector3.BACK*signf(at.z-Plan.MID)]:
+		var along := Vector3(-normal.z,0.,normal.x)
+		var x := along.abs()
+		var z := normal.abs()
+		var wall := at+normal*Access.DEPTH
+		for s: float in [-1.,1.]:
+			var mid := wall + along*s*21.
+			var key := floori(p.depth*33.+p.width*9.+s*7.+normal.x*3.)
+			var height := 1.22 if district in [1,5] else 1.65
+			var tint := p.lamp.lerp(Color("ffd69c"),.22+.14*(key%4))
+			batch.box(mid+normal*.047+Vector3.UP*(7.26-height*.5),
+				x*32.4+z*.12+Vector3.UP*height,_ink(tint,CLERESTORY),_surface)
+			batch.box(mid+normal*.16+Vector3.UP*(7.23-height),
+				x*32.67+z*.38+Vector3.UP*.132,material,_surface)
+			# Paired concrete uprights divide the stained glass by lease.
+			for i in 5:
+				var rib := mid+along*(i-2)*8.1+normal*.113
+				batch.box(rib+Vector3.UP*6.49,x*.26+z*.28+Vector3.UP*1.86,material,_surface)
+			var tray := mid+normal*.21+Vector3.UP*8.43
+			var brise := district in [1,5] or key%3==0
+			if brise:
+				batch.box(tray,x*32.26+z*.52+Vector3.UP*.82,_ink(IRON,GRATE),_surface)
+				batch.box(tray+Vector3.UP*.42,x*32.41+z*.72+Vector3.UP*.065,material,_surface)
+			var count := 2+key%3
+			# Support the machines on the outside of the louvres. The drain
+			# falls to a common trap, with a real elbow back through the wall.
+			var wall_mount := tray+along*((key%5)-2.)*5.41-normal*.21
+			var rack := wall_mount+normal*(.47 if brise else .03)
+			var drain := wall_mount+normal*.48-Y*.72
+			var length := count*1.33
+			var fall := along*length*.5-Y*.051
+			var iron := _ink(IRON,SHELL)
+			batch.beam(drain-fall,drain+fall,.069,.069,material,_surface)
+			batch.beam(drain+fall,drain+fall-normal*.51-Y*.08,.085,.085,material,_surface)
+			batch.box(drain+fall-normal*.45-Y*.07,x*.27+z*.11+Y*.23,iron,_surface)
+			for i in count:
+				var t := (i+.5)/count-.5
+				var mount := rack+along*length*t-Y*.49
+				var replaced := (key+7*i)%9==0
+				var h := .87 if replaced else .99
+				var paint := CERAMIC if district==2 or replaced else ALLOY
+				batch.box(mount+normal*.42+Y*(h*.5),x*(1.17 if replaced else 1.27)+z*.71+Y*h,
+					_ink(paint,CHILLER),_surface)
+				batch.box(mount+normal*.403-Y*.035,x*1.26+z*.91+Y*.07,material,_surface)
+				batch.beam(wall_mount+along*length*t-Y*.8,mount+normal*.76-Y*.05,.074,.079,iron,_surface)
+				var outlet := drain+fall*(2.*t)+along*.41
+				batch.beam(mount+normal*.43+along*.41,outlet,.058,.058,material,_surface)
+
+# Mechanical balconies at intervals up the tower. Dense plant on the
+# refinery, a planted edge on apartments and deep sunbreaks on offices.
+func _catwalks(batch, at: Vector3, w: float, d: float, lo: float, hi: float, p: Plot) -> void:
+	var key := floori(p.width*18.+p.depth*13.)
+	var cadence := 4.*(4+key%4)
+	var levels := maxi(1,floori((hi-lo)/cadence))
+	var home := p.kind in [4,5]
+	var mill := p.kind==1
+	var material := _ink(COPPER if mill else CERAMIC,SHELL)
+	var dark := _ink(IRON,GRATE)
+	for i in mini(5,levels):
+		var h := lo+8.+i*cadence
+		if h>hi-4.: break
+		var along_x := p.kind==2 or (i+key)%2==0
+		var x := Vector3.RIGHT if along_x else Vector3.BACK
+		var z := Vector3.BACK if along_x else Vector3.RIGHT
+		var width := w if along_x else d
+		var depth := d if along_x else w
+		var length := width*(.31+.12*((key+i)%3))
+		var offset := width*(.13 if (i+key)%3 else -.17)
+		for s: float in [-1.,1.]:
+			var ledge := at+x*offset*s+z*(depth*.5+.84)*s+Vector3.UP*h
+			batch.box(ledge,x*length+z*2.38+Vector3.UP*.42,dark,_surface)
+			var edge := ledge+z*s*1.08
+			batch.box(edge+Vector3.UP*.83,x*length+z*.25+Vector3.UP*1.27,material,_surface)
+			batch.box(edge+Vector3.UP*1.52,x*length+z*.39+Vector3.UP*.16,dark,_surface)
+			if home:
+				batch.box(edge+Vector3.UP*1.93,x*length*.85+z*.78+Vector3.UP*.88,_ink(FERN,VERDURE),_foliage)
+			else:
+				for j in (5 if mill else 2):
+					var unit := ledge+x*(3.*j-length*.36)
+					batch.box(unit+Vector3.UP*1.53,x*2.92+z*1.42+Vector3.UP*2.38,
+							_ink(ALLOY,CHILLER),_surface)
+			for j: float in [-1.,1.]:
+				var end := edge+x*j*(length*.5-.15)
+				batch.beam(end-z*s*2.29-Vector3.UP*1.77,end,.38,.31,material,_surface)
+				batch.box(end+Vector3.UP*.75,x*.38+z*.47+Vector3.UP*1.68,dark,_surface)
+			var guide := edge-Vector3.UP*.22+x*(length*.23)
+			batch.box(guide,x*length*.34+z*.28+Vector3.UP*.103,_ink(p.lamp,LIGHT),_surface)
+
+# A pair of external rain leaders feeds the podium gutter. Their inspection
+# platform and brackets are on the opposite side from the vertical sign.
+# Keep the gap between the discharge stacks and the narrower upper tower.
+func _service_rack(batch, at: Vector3, side: Vector3, deck: float, kind: int, lamp: Color) -> void:
+	var axis := Vector3(-side.z,0.,side.x)
+	var x := axis.abs()
+	var z := side.abs()
+	var alloy := _ink(COPPER if kind in [1,5] else ALLOY,SHELL)
+	var iron := _ink(IRON,GRATE)
+	var riser := at+side*38.87-axis*14.62
+	var height := deck + (4.7 if kind == 1 else 1.4)
+	for s: float in [-1.,1.]:
+		var duct := riser+axis*s*.44
+		batch.box(duct+Vector3.UP*(height+10.)*.5,x*.53+z*.74+Vector3.UP*(height-10.),alloy,_surface)
+		batch.box(duct+Vector3.UP*(height-.5),x*.64+z*.84+Vector3.UP*.91,iron,_surface)
+	for y in range(11,int(deck),4):
+		batch.box(riser-side*.21+Vector3.UP*y,x*2.05+z*1.46+Vector3.UP*.18,iron,_surface)
+	# Lower service galleries connect to a common cable tray. The suspended
+	# ladders finish above the public awning, outside the shop door path.
+	var level := 17. if kind in [0,1,2] else 21.
+	var end := riser + axis*4.9
+	for s: float in [-1.,1.]:
+		batch.box(end+axis*.42*s+side*.39+Vector3.UP*(level-2.),x*.076+z*.12+Vector3.UP*5.86,alloy,_surface)
+	for i in 12:
+		batch.box(end+side*.39+Vector3.UP*(level-4.+i*.35),x*.84+z*.083+Vector3.UP*.073,alloy,_surface)
+	for y: float in [level-4.,level]:
+		var shelf := riser+axis*3.13+Vector3.UP*y
+		batch.box(shelf,x*6.3+z*2.06+Vector3.UP*.19,iron,_surface)
+		batch.box(shelf+side*.91+Vector3.UP*1.13,x*6.3+z*.1+Vector3.UP*.1,alloy,_surface)
+		for j in 4:
+			var rail := shelf+axis*(j-1.5)*2.05+side*.91
+			batch.box(rail+Vector3.UP*.6,x*.096+z*.11+Vector3.UP*1.19,alloy,_surface)
+			batch.beam(rail-side*1.76-Vector3.UP*1.12,rail,.13,.12,iron,_surface)
+		batch.box(shelf-axis*1.24+side*.84-Vector3.UP*.18,x*1.7+z*.21+Vector3.UP*.098,
+				_ink(lamp,LIGHT),_surface)
+	if kind in [0,1,2]:
+		var manifold := at+side*36.31-axis*11.71
+		batch.box(manifold+Vector3.UP*(deck+1.5),x*14.4+z*2.66+Vector3.UP*3.,iron,_surface)
+		for i in 4:
+			var unit := manifold+axis*(i-1.5)*3.49
+			batch.box(unit+Vector3.UP*(deck+3.08),x*2.98+z*2.42+Vector3.UP*.34,alloy,_surface)
+			batch.box(unit+Vector3.UP*(deck+3.46),x*1.93+z*1.84+Vector3.UP*.47,iron,_surface)
+		batch.box(manifold+axis*1.56+side*1.58+Vector3.UP*(deck+.84),
+				x*9.75+z*.61+Vector3.UP*1.06,alloy,_surface)
+
 # Extrude every Nth stone jamb or mullion from the same span as the shader.
 # One pier crosses both facades. Only the pedestrian LOD needs this relief.
 func _jambs(batch, at: Vector3, w: float, d: float, lo: float, hi: float,
@@ -235,6 +533,35 @@ func _jambs(batch, at: Vector3, w: float, d: float, lo: float, hi: float,
 			var offset := size*(float(i)/bays-.5)
 			var point := at + (Vector3.RIGHT if along_x else Vector3.BACK)*offset
 			_part(batch,point,rib if along_x else w+1.04,lo,hi,d+1.04 if along_x else rib,stone)
+		# A tenant can retrofit a sloped rain hood across one structural
+		# bay. Both ends sit between real jambs, away from the corner fins.
+		var spans := floori(float(bays-1)/interval)-1
+		if spans < 1 or hi-lo < 12.: continue
+		var axis := X if along_x else Z
+		var out := Z if along_x else X
+		var length := size*interval/bays-rib-.09
+		var key := floori(_weathering*1817.+size*31.+lo*.5)+(9 if along_x else 0)
+		# Podium jambs start above the cornice. Always reference the
+		# neighbouring 4 m storey, independent of the exposed jamb length.
+		var base := 9.+4.*floorf((lo-9.)/4.)
+		var levels := floori((hi-base)/4.)
+		for i in (2 if levels>9 else 1):
+			if (key+3*i)%5==0: continue
+			var col := 1+(key+7*i)%spans
+			var offset := size*((col+.5)*interval/bays-.5)
+			var level := levels-(key%3) if i==0 else 2+key%4
+			var normal := out*(-1. if (key+i)%2 else 1.)
+			var anchor := at+normal*((d if along_x else w)*.5)+axis*offset+Y*(base+4.*level-.24)
+			var tip := anchor+normal*(.82+.11*((key+i)%4))-Y*.27
+			var paint := _ink(CERAMIC if (key+i)%6==1 else stone,SHELL)
+			var iron := _ink(IRON,SHELL)
+			batch.beam(anchor,tip,length,.082,paint,_surface)
+			batch.box(tip-Y*.049,axis*length+out*.087+Y*.13,iron,_surface)
+			for s: float in [-1.,1.]:
+				var end := axis*(length*.5-.22)*s
+				var bracket := anchor+end-Y*.66
+				batch.box(bracket,axis*.21+Y*.57+out*.15,paint,_surface)
+				batch.beam(bracket-Y*.16,tip+end,.081,.083,iron,_surface)
 
 func _front(batch, at: Vector3, normal: Vector3, deck: float, kind: int, lamp: Color) -> void:
 	var axis := Vector3(-normal.z, 0., normal.x)
@@ -280,7 +607,7 @@ func _front(batch, at: Vector3, normal: Vector3, deck: float, kind: int, lamp: C
 						x * length + z * .2 + Vector3.UP * .11, glow if kind != 4 else metal, _surface)
 				if kind == 4:
 					batch.box(center+normal*1.31+Vector3.UP*1.35,x*(length-1.2)+z*.76+
-							Vector3.UP*.81,_ink(FERN,VERDURE),_surface)
+							Vector3.UP*.81,_ink(FERN,VERDURE),_foliage)
 				for k in 4:
 					var joint := center + axis*((k-1.5)*length*.257)
 					batch.beam(joint-normal*.57-Vector3.UP*1.28,joint+normal*1.14,
@@ -344,7 +671,8 @@ func _wedge(batch, at: Vector3, w: float, d: float, base: float, stories: int, l
 	var fall := 32.
 	var blade := at + Vector3(-w * .48, 0., 0.)
 	_part(batch, at, w, base, end, d * .76, lamp, SLOPE)
-	_part(batch, blade, 3.4, base, end + 9., d * .91, ALLOY, GRATE)
+	_part(batch, blade, 3.4, base, end + 9., d * .91, lamp, 2)
+	_risers(batch,blade-X*1.7,-X,base,end+9.,d*.91,ALLOY,lamp,lod)
 	var step := at + Vector3(.21*w,0.,0.)
 	_part(batch,step,w*.54,base,end-fall-12.,d,lamp,3)
 	if lod == 2: return
@@ -402,6 +730,169 @@ func _rooftop(batch, at: Vector3, roof: float, w: float, lamp: Color, lod: int) 
 		var foot := start + Vector3.BACK.rotated(Vector3.UP, i * PI * .5) * minf(4.,w * .3)
 		batch.beam(foot + Vector3.UP * roof, start + Vector3.UP * (roof + 13.), .17, .16, _ink(ALLOY, SHELL), _surface)
 
+# Keep the glazed mechanical landings visible around a narrower pipe chase.
+# All the rails and the access decks land on the outer face of the core.
+func _risers(b, wall: Vector3, normal: Vector3, lo: float, hi: float, width: float,
+		tone: Color, lamp: Color, lod: int) -> void:
+	if lod==2: return
+	var x := Vector3(-normal.z,0.,normal.x)
+	var along := x.abs()
+	var out := normal.abs()
+	var dark := _ink(IRON,GRATE)
+	var steel := _ink(tone,SHELL)
+	var copper := _ink(COPPER,SHELL)
+	var trim := _ink(lamp,LIGHT)
+	var h := hi-lo
+	var middle := wall+Y*(lo+.5*h)
+	var shaft := middle+x*width*.16
+	b.box(shaft+normal*.43,along*6.8+out*1.42+Y*h,dark,_surface)
+	for s: float in [-1.,1.]:
+		b.box(middle+x*(width*.5-.76)*s,along*1.62+out*1.57+Y*h,steel,_surface)
+		b.box(shaft+x*3.29*s+normal*.92,along*.47+out*1.27+Y*h,steel,_surface)
+	b.box(middle+normal*.18+Y*(.5*h-1.33),along*width+out*2.76+Y*2.66,dark,_surface)
+	if lod==1: return
+	for j in 4:
+		var pipe := shaft+x*(j-1.5)*1.28+normal*1.41
+		b.box(pipe,along*.77+out*.81+Y*h,steel if j%2 else copper,_surface)
+	# V-braces on the first two bays. Avoid a continuous ladder pattern
+	# by carrying a wider inspection deck at every other transfer floor.
+	var span := width*.27
+	var start := wall-x*width*.33+normal*.53
+	var count := clampi(roundi(h/22.),2,14)
+	for i in count:
+		var y := lo+float(i)*h/count
+		var lift := Y*(h/count)
+		var half := x*span*.5
+		var a := start+Y*y
+		var end := a+lift
+		b.beam(a+half,end,.72,.82,steel,_surface)
+		b.beam(a-half,end,.72,.82,steel,_surface)
+		var ledge := wall+Y*y+normal*.57
+		b.box(ledge,along*(width+1.)+Y*.63+out*2.34,dark,_surface)
+		var landing := ledge+x*width*.16+normal*1.12
+		var length := 11.3 if i%2 else 17.7
+		b.box(landing,along*length+Y*.74+out*2.51,steel,_surface)
+		b.box(landing+normal*1.22+Y*.88,along*length+Y*1.14+out*.21,dark,_surface)
+		b.box(landing+normal*1.28+Y*1.52,along*(length+.12)+Y*.15+out*.27,steel,_surface)
+		b.box(landing+normal*1.27-Y*.21,along*(length*.42)+Y*.19+out*.23,trim,_surface)
+
+# Two narrow wings share the podium and a small number of transfer floors.
+# Leave actual air between them so the distant street remains visible.
+func _linked(b, at: Vector3, p: Plot, district: int, lod: int) -> void:
+	var side := X if p.side.z else Z
+	var face := Z if p.side.z else X
+	var key := floori(p.width*37.+p.depth*11.)
+	var gap := 13.+key%6
+	var wing := (p.width-gap)*.5
+	var depth := p.depth*(.66+.045*(key%5))
+	var offset := (wing+gap)*.5
+	var short := maxi(7,roundi(p.stories*(.63+.067*(key%4))))
+	var roof := p.deck+4.*short
+	var tone: Color = [ALLOY,COPPER,CERAMIC,IRON,JADE,BRASS][district]
+	var steel := _ink(tone,SHELL)
+	var dark := _ink(IRON,GRATE)
+	var light := _ink(p.lamp,LIGHT)
+	var tint := p.lamp.lerp(LAMPS[district][(key+1)%3],.36)
+	if key & 32: side = -side
+	for s: float in [-1.,1.]:
+		var tip := p.deck+4.*p.stories if s<0. else roof
+		var hub := at+side*offset*s+face*3.*s
+		var core := hub+side*(wing*.5-1.4)*s
+		b.box(hub+Y*((p.deck+tip)*.5),side.abs()*wing+face*depth+Y*(tip-p.deck),
+				_ink(p.lamp if s<0. else tint,district+1),_surface)
+		b.box(core+Y*((p.deck+tip)*.5+2.),side.abs()*4.9+face*(depth+3.)+Y*(tip-p.deck+4.),_ink(tint,2),_surface)
+		_risers(b,core+side*s*2.45,side*s,p.deck,tip+4.,depth+3.,tone,p.lamp,lod)
+		if district==1:
+			# Displaced exhaust shafts provide an asymmetric foundry roof.
+			for k in 3:
+				var stack := hub+face*(k-1)*depth*.26
+				var end := tip+15.+5.*((k+key)%3)
+				_part(b,stack,6.,tip,end,6.,COPPER,TAPER)
+				if lod<2:
+					_part(b,stack,4.6,end-3.,end,4.6,IRON,GRATE)
+					_part(b,stack,4.7,end-2.4,end-1.9,4.7,p.lamp,LIGHT)
+		elif district==5:
+			_part(b,hub,wing+7.,tip,tip+5.,wing+7.,JADE,TAPER)
+			if lod<2: _eaves(b,hub,wing,wing,tip,p.lamp)
+		else:
+			var cap := 7.+(key%4)*3.2 if s<0. else 5.
+			b.box(hub+Y*(tip+cap*.5),side.abs()*(wing*.77)+face*(depth*.71)+Y*cap,_ink(tone,TAPER),_surface)
+		if lod==2: continue
+		b.box(core+Y*((tip+p.deck)*.5+2.),side.abs()*.56+face*(depth+3.6)+Y*(tip-p.deck+1.),light,_surface)
+		b.box(hub+Y*(tip-.48),side.abs()*(wing+.83)+face*(depth+1.7)+Y*1.37,dark,_surface)
+		_part(b,core,.76,tip+4.,tip+5.,.76,Color("ff3419"),BEACON)
+		if lod==0:
+			for i in range(4,short if s>0. else p.stories,7+key%4):
+				var lip := hub+Y*(p.deck+i*4.)
+				b.box(lip,face*(depth+3.)+side.abs()*(wing+1.4)+Y*.62,steel,_surface)
+				if district==4:
+					b.box(lip+Y*.79,face*(depth+2.67)+side.abs()*(wing+.96)+Y*.95,_ink(FERN,VERDURE),_foliage)
+				elif district==3:
+					b.box(lip-Y*.41,face*(depth+2.8)+side.abs()*(wing+1.28)+Y*.22,light,_surface)
+	var count := clampi(ceili(short/14.),1,4)
+	for k in count:
+		var floor_no := short-4-floori(k*float(short-5)/count)
+		var h := p.deck+floor_no*4.
+		var bridge := at+face*(.13*depth if k%2 else -.12*depth)+Y*h
+		var size := side.abs()*(gap+1.)+face*depth*.45
+		b.box(bridge+Y*4.,size+Y*8.,_ink(tint,3),_surface)
+		if lod==2: continue
+		b.box(bridge,size+face*1.04+Y*1.29,dark,_surface)
+		b.box(bridge+Y*7.9,size+face*1.1+Y*.47,steel,_surface)
+		b.box(bridge-Y*.72,size+face*.77+Y*.17,light,_surface)
+		for s: float in [-1.,1.]:
+			var ledge := bridge+face*(depth*.225+.29)*s
+			for i in 4:
+				b.beam(ledge+side*(i-2)*gap*.25+Y*(i%2)*7.83,
+						ledge+side*(i-1)*gap*.25+Y*((i+1)%2)*7.83,.46,.52,steel,_surface)
+			if lod==0:
+				b.beam(ledge+side*gap*.51-Y*5.1,ledge+side*gap*.18,.84,.95,dark,_surface)
+				b.beam(ledge-side*gap*.51-Y*5.1,ledge-side*gap*.18,.84,.95,dark,_surface)
+
+# Short runs of level floors turn around a common core. Keep every balcony
+# within the plot circle and line the supports up with the actual yaw.
+func _turning(b, at: Vector3, p: Plot, district: int, lod: int) -> void:
+	var groups := clampi(ceili(p.stories/4.),3,14)
+	var key := floori(p.width*57.)
+	var twist := (.56+.11*(key%7))*(-1. if key&32 else 1.)
+	var gardens := district==4
+	var stone := _ink(JADE if gardens else (CERAMIC if district==2 else ALLOY),SHELL)
+	var trim := _ink(IRON,GRATE)
+	var glow := _ink(p.lamp,LIGHT)
+	var width := p.width*.78
+	var depth := p.depth*.64
+	var previous := PackedVector3Array()
+	for i in groups:
+		var a := i/float(groups-1)
+		var lo := p.deck+4.*floorf(p.stories*i/float(groups))
+		var hi := p.deck+4.*floorf(p.stories*(i+1)/float(groups))
+		var yaw := twist*(a-.34)
+		var w := width*(1.-.17*a)
+		var d := depth*(1.-.11*a)
+		var foot := at+Vector3.RIGHT.rotated(Y,yaw)*sin(a*PI)*2.
+		b.box(foot+Y*((lo+hi)*.5),Vector3(w,hi-lo,d),_ink(p.lamp,district+1),_surface,yaw)
+		b.box(foot+Y*(hi-.43),Vector3(w+3.,1.42,d+3.),stone,_surface,yaw)
+		if lod==2: continue
+		b.box(foot+Y*(hi-1.35),Vector3(w+2.61,.62,d+2.61),trim,_surface,yaw)
+		if gardens:
+			b.box(foot+Y*(hi+.86),Vector3(w+2.74,1.34,d+2.74),_ink(FERN,VERDURE),_foliage,yaw)
+		elif district==3 or (i+key)%3==0:
+			b.box(foot+Y*(hi-.73),Vector3(w+3.12,.33,d+3.12),glow,_surface,yaw)
+		# Four helical edge columns carry the cantilever corners.
+		for j in 4:
+			var corner := Vector3((w*.5+1.13)*(-1. if j&1 else 1.),0.,(d*.5+1.13)*(-1. if j&2 else 1.))
+			var tip := foot+corner.rotated(Y,yaw)+Y*hi
+			if i==0: previous.append(tip-Y*(hi-lo))
+			b.beam(previous[j],tip,1.53,1.26,stone,_surface)
+			previous[j] = tip
+		if lod==0:
+			for j in 3:
+				var fin := foot+Vector3.RIGHT.rotated(Y,yaw)*(j-1)*w*.29
+				b.box(fin+Y*((hi+lo)*.5),Vector3(.46,hi-lo,d+1.29),trim,_surface,yaw)
+	var top := p.deck+4.*p.stories
+	_part(b,at,26.,top,top+7.,23.,ALLOY,GRATE)
+	if lod<2: _rooftop(b,at,top+7.,24.,p.lamp,lod)
+
 func _skyline(batch, at: Vector3, p: Plot, lod: int, landmark: bool) -> void:
 	var w := p.width
 	var d := p.depth
@@ -421,6 +912,7 @@ func _skyline(batch, at: Vector3, p: Plot, lod: int, landmark: bool) -> void:
 				var hi := base + 4. * floorf(stories * (i+1) / float(levels))
 				_part(batch, at, w, lo, hi, d, lamp, 1 + kind)
 				if lod == 0:
+					_catwalks(batch,at,w,d,lo,hi,p)
 					_jambs(batch,at,w,d,lo,hi-.7,kind,4 if kind == 0 else 3)
 					if kind == 0:
 						# Cantilevered equipment storey carried on steel knees.
@@ -469,6 +961,7 @@ func _skyline(batch, at: Vector3, p: Plot, lod: int, landmark: bool) -> void:
 		1:
 			_part(batch, at, w, base, top, d, lamp, 2)
 			if lod == 0:
+				_catwalks(batch,at,w,d,base,top,p)
 				_jambs(batch,at,w,d,base,top,kind,3)
 				for sx: float in [-1.,1.]:
 					var column := at+Vector3.RIGHT*sx*w*.36
@@ -484,6 +977,17 @@ func _skyline(batch, at: Vector3, p: Plot, lod: int, landmark: bool) -> void:
 					_part(batch,at,w+2.34,y-.26,y+.05,d+2.31,BRASS)
 			if landmark: return
 			_part(batch,at,w*.87,top,top+7.,d*.82,IRON,TAPER)
+			# Exhaust towers have a service stair core and shared crossfeed.
+			# Offsetting the kiln house leaves the opposite flank exposed.
+			var penthouse := at+Vector3(w*.14*sign_x,0.,-d*.27)
+			var lintel := top+12.+style*3.
+			_part(batch,penthouse,w*.47,top,lintel,d*.19,ALLOY,GRATE)
+			if lod < 2:
+				_part(batch,penthouse,w*.48,lintel-.95,lintel+.2,d*.2,IRON)
+				_part(batch,penthouse,w*.41,lintel-1.4,lintel-.99,d*.201,lamp,LIGHT)
+				for j in 3:
+					var baffle := penthouse+Vector3.RIGHT*(j-1)*w*.128
+					_part(batch,baffle,w*.109,lintel,lintel+2.7,d*.17,COPPER,TAPER)
 			for i in 2+style:
 				var sx := (i/float(style+1)-.5)*sign_x
 				var stack := at + Vector3(w*.51*sx,0.,d*sx*.33)
@@ -495,9 +999,16 @@ func _skyline(batch, at: Vector3, p: Plot, lod: int, landmark: bool) -> void:
 					_part(batch, stack, 5., end - 3., end, 5., IRON)
 					_part(batch, stack, 5.1, end - 2., end - 1.3, 5.1, lamp, LIGHT)
 					_part(batch, stack, .64, end, end + .8, .64, Color("ff311c"), BEACON)
+					if lod == 0:
+						var tip := stack+Vector3.UP*(end-5.)
+						var link := penthouse+Vector3.UP*(lintel-1.8)+Vector3.RIGHT*sx*w*.41
+						batch.beam(link,tip,1.14,1.37,_ink(IRON,GRATE),_surface)
+						_part(batch,stack,6.23,end-5.54,end-4.72,6.23,ALLOY)
 		2:
 			_part(batch, at, w * .67, base, top, d, lamp, 3)
-			if lod == 0: _jambs(batch,at,w*.67,d,base,top,kind,3)
+			if lod == 0:
+				_jambs(batch,at,w*.67,d,base,top,kind,3)
+				_catwalks(batch,at,w*.67,d,base,top-48.,p)
 			for i: float in [-1.,1.]:
 				var flank := at + Vector3(i * w * .42, 0, 0)
 				var end := top - 28. + 20. * i*sign_x
@@ -599,6 +1110,7 @@ func _terraces(batch, at: Vector3, p: Plot, lod: int, style: int, facing: float,
 			_part(batch,porch,8.,lo,hi,d*.72,tint,3)
 			_part(batch,porch,8.31,hi-.85,hi+.21,d*.74,IRON,GRATE)
 		if lod == 0:
+			_catwalks(batch,block,w,d,lo,hi,p)
 			_jambs(batch,block,w,d,lo,hi-.15,4,5)
 			# Plant the exposed edge. The neighbouring floor can project
 			# over the opposite one, so its own recess stays clear.

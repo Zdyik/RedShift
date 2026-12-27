@@ -1,6 +1,368 @@
 # REDSHIFT 第一章画面优化与验收
 
-以正常游玩时的镜头为准。保留玩家设置、走动路线、可进入建筑和 HUD。第三方项目用于研究实现原理，复用项目现有美术资源，店铺广告使用项目原创图集。
+以正常游玩时的镜头为准。保留玩家设置、走动路线、可进入建筑和 HUD。场景沿用现有美术资源与原创广告图集，并引入下文列出的开源工具和 CC0 扫描素材。
+
+## 第十六轮 · 空间站外环、街区与飞船外壳
+
+[29 组同机位实拍](qa/evidence/skins/index.html) · [对照图](qa/evidence/skins/compare.jpg) · [21 秒飞行镜头](qa/evidence/skins/flypast.mp4) · [6 张原图与完整提示词](game/assets/exterior/SOURCES.md)
+
+### 观察位置
+
+- 从轨道向 03 接近，依次看外环工作间、设备架、散热片、船坞引导灯和锁口两侧。近看橙色箍带下的接触暗部，转向后能看到百叶的厚度。
+- 开场从侧舷转到翼根，比较受光与背光面的涂层。先看熄火的喷口，再点火检查瓣片和箍环能否从尾焰中分辨出来。
+- 在空间站沿街看门槛、窗檐和高处玻璃，越过上沿看楼顶的机房、水塔、检修桥和管线。机库内部留作照明与净空对照。
+
+### 实现
+
+1. 沿用镜岚近景的分尺度处理思路。远景靠结构分区和材质明暗，近景叠加板片压边、粗糙度与法线响应。真空外壳以涂层剥落、接缝沉积和热变色为主，站内矿物墙板则保留颗粒和局部污迹。生成图作为表色素材，搭配原有金属扫描法线和粗糙度。六张图均不含文字，使用 BPTC 压缩和多级渐远纹理。
+2. 船坞曲面沿中段弧长展开，设备支座直接贴合放样网格。根据扣件位置与实际米制宽高生成一张 256 × 64 的浮点查找表，供材质估算缝隙遮蔽。切换不同检修盖、板材裁片和朝向，避免完整纹样连续出现。仅外部实例启用大型结构，市内同名材质保持原尺度。
+3. 外环采用分层玻璃、窗后工位、遮挡与原有交通灯。保留左右红绿通行提示和导航编号。机身新增舷窗压条、散热格栅、检修盖和六组可见的喷口瓣片，每组 20 片。发动机使用专门的热蚀材质。新增构件按距离裁剪并复用网格。
+4. 沿街外立面使用石材、合金和局部工位素材。设置挑檐与斜撑、门框和防踢板、检修百叶及塔楼夹具。将重复立柱压条由封闭盒子改为两张折面。屋顶按设备落位加隔振垫、回收机组、排水边和检修带。
+
+### 验证范围
+
+- Godot 4.8 Forward+，RTX 5070 Ti Laptop，画质 2。外环与机库使用 1600 × 900，街区与飞船使用 1600 × 960。对照页给出每个机位的 GPU 时间和绘制调用。飞船基线的站内植物脚本曾报空引用，7 个机位均有完整输出。同期有其他地图、字体和材质工作，不能由这些短测推算整段游玩的帧率变化。
+- 复测入口为 `game/tests/ch01_orbital_skin.gd`、`ch01_hull_skin.gd` 和 `ch01_facade_skin.gd`，将文件头命令示例中的 `tag` 设为 `after`。移动镜头由 `ch01_orbital_flypast.gd` 固定步长逐帧保存，编码为无声 H.264。本轮测试按单调试窗口依次执行。
+- 人物、飞行操控和船坞入口的碰撞范围保持原样。新增屋顶设备配置了对应的碰撞体。窗后工位只提供视觉纵深，无法作为可进入房间。接触遮蔽为局部估算，不模拟逐光源投影。
+
+## 第十五轮 · 跟随光束、脚步和车辆载荷的实时反馈
+
+[分阶段实拍与滑动比较](qa/evidence/live/index.html) · [同机位预览](qa/evidence/live/compare.jpg) · [室内](qa/evidence/live/room.log) · [轮胎](qa/evidence/live/tires.log) · [湿土](qa/evidence/live/jing.log) · [雨街](qa/evidence/live/vesper_after.log)
+
+### 在游戏里检查
+
+- **第一章阅读室**。空手收起武器，从茶几右边靠近沙发，停下，朝目标坐垫按 J。再按一次、移动或跳起离座。复用已有坐姿，站立碰撞体留在原地，镜头和外观向座面过渡。左、右两种受力形状与原扫描坐面共用一套网格和材质，搭毯按同一曲面下陷。中心最大下陷约 74 毫米。加载快、卸载慢，使用临界阻尼弹簧的解析步进。
+- **第一章卧室**。跳到被面，观察脚边褶皱、绿色搭毯和卸重回弹。接触由角色是否着地决定，脚踝位置决定两个着力点，落地前的下降速度提供冲击。碰撞体保持稳定，形变仅影响显示。检查图片为了看清受力区域，部分帧隐藏人物，保留真实移动和碰撞。
+- **第一章手电**。高画质下靠近桌面，再把光束移向远处。手电开启时使用五条碰撞射线，按命中点、距离、法线与大类材质估计漫反射。复用五个不投影、不产生高光的短程灯，跨越轮廓时丢弃旧位置。近距调光利用同一组命中点，靠近时快、移远时慢。实拍中近处输出从 6 降至约 3.03，关闭后恢复原设置。强度由游戏代码自动调节，测试中额外更换色温来确认更新速度。
+- **第一章房间反色**。125 毫秒定时器继续筛选近处房间，近处的灯位、色温和能量每帧检查，输入不变时复用上次结果。手电对同室物件的遮挡复查每间最多八条射线。高画质最多六件物品参与反色，支撑面高度接近、相距不足 80 厘米的物件再交换一次漫反射能量。只读第一遍结果，避免逐帧累加亮度。光线检测依赖简化碰撞形状，二次交换没有逐像素可见性，薄隔板可能漏光。关闭高档光照或使用 nogi 时不启用这组附加灯。
+- **地面车辆**。四轮独立载荷由速度变化、实际转向、刹车输入和落地状态决定。外观有转向、制动俯仰和弯道侧倾。一个跟拍机位的右前轮静止压缩 25.0 毫米，制动 33.6 毫米，外侧 37.1 毫米，内侧 12.7 毫米。以 12 Hz 和 120 Hz 重放相同工况，单轮最大差约 0.18 毫米。数值用于视觉响应，不改变驾驶力学。
+- **镜岚**。比较步行、跑动和跳落。压力记录区分接触、抬脚和释放后的恢复阶段。近处水面接收局部波纹，泥边压实、积水回流和草叶回弹分别衰减，长时鞋印可保留 36 秒。硬地、架空地板与传送不会凭空触发落地冲击。
+- **维斯珀**。雨街落脚时出现水花和波纹，湿鞋带出的痕迹约 5.2 秒消退。排水位置区分流动水层、滞留湿度和沉积。按 24 Hz 更新 8 条各 48 格的共享剖面，水多时冲刷，流速下降时沉淀。来水为程序化脉冲，重复构件共享水路。没有全城流体网格，也不将泥沙和足迹写入存档。
+
+### 验证范围
+
+在 Godot 4.8 Forward+、RTX 5070 Ti Laptop 上串行复测，维斯珀 1600 × 900，其他场景 1600 × 960。相邻阶段来自同一版本，切换原图可以检查同位置的变化。画廊不使用早期存在外部资源加载错误的维斯珀基线。
+
+书页明暗用相同机位的两张实拍 JPEG，横向 901 至 1139，纵向 636 至 743，每两个像素采一次，共 6,480 个采样。按 0.2126 R + 0.7152 G + 0.0722 B 计算显示亮度，阈值为 245/255。终版在固定功率下近白占比约 71.6%，开启近距调光后约 6.7%。这是近白占比，不能直接解释为传感器曝光或全画面性能。
+
+[交互测试](game/tests/ch01_live_feedback.gd)使用实际 J 键、跳跃和灯具，在固定的旁观机位拍摄。[载荷测试](game/tests/ch01_tyre_motion.gd)控制车辆轨迹和轮轴相位。[镜岚测试](game/tests/jing_impact.gd)从实际落地切换到受控的抬脚与恢复时间。[雨街测试](game/tests/vesper_runoff.gd)输入真实行走操作，核对水滴与足印的不同寿命。上一轮的[拾取与水圈](qa/evidence/live/legacy.log)、[背包](qa/evidence/live/pickup.log)、[四车型](qa/evidence/live/wheels.log)及[软土边界](qa/evidence/live/pressure.log)也分别复查。
+
+镜岚当前三个机位从静止到落地的 GPU 帧时差分别为 +0.03、+0.11 和 +0.04 毫秒，积水抬脚峰值样本为 6.14 毫秒，较静止高 0.54 毫秒。15 步交叉踩踏从 6.51 到 6.97 毫秒。维斯珀的高画质水滴使用一个批次和 80 个三角形，脚下已有的深色接触影会挡住一部分湿印。这些是指定机位整帧数据，不能据此推断所有区域的平均帧率。
+
+```text
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_live_feedback.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_tyre_motion.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/jing_impact.gd
+godot --path game --resolution 1600x900 --fixed-fps 30 --disable-vsync --script res://tests/vesper_runoff.gd -- review tag=after
+```
+
+## 第十四轮 · 动态反色、受力形变与使用痕迹
+
+[26 组滑动对照与 9 张交互实拍](qa/evidence/response/index.html) · [并排预览](qa/evidence/response/compare.jpg) · [交互检查](qa/evidence/response/interaction.log) · [背包与拾取](qa/evidence/response/pickup.log)
+
+### 已完成的三项
+
+1. **动态间接光**。顶灯下的杯子、书、餐盘等可移动物件，在本房间的墙面、桌面和陈设上产生一跳漫反射。按网格颜色、非金属比例、包围盒、灯光锥角、距离和接收面法线估算贡献。支撑面以下截断，避免物件穿过桌板照亮地板。高画质每间近景房间最多选六件，约每 125 毫秒复查，取放物件后下一帧更新。保留原有静态光场和屏幕空间细节。借鉴 [GPU Gems 2 的有限面积近似](https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-14-dynamic-ambient-occlusion-and)。没有计算任意几何之间的完整可见性，也不包含多次反弹。
+   - 在画外保留杯子，锁定机位与直射照明，单独关闭这只杯子的反射。桌面取样区平均亮度差约 0.80 级（0–255），变化轻微。另测转身、灯具移动、换色、断电和拾取。修复固定镜头下灯具数据滞留。只为有状态的房间按需复制材质参数，纹理和着色器共享。早期全局实例参数方案会超出 Godot 缓冲容量，已移除。
+2. **接触形变**。阅读室沙发保留原扫描材质，只细分坐面附近的三角形。靠枕与搭毯跟随坐面，椅背、框架和扶手保持原形。枕套用连续包边取代突出的方块。卧室左右枕位独立，床单顶点下陷最多约 26 毫米。拾取时遮蔽先消失，约 1.24 秒后床单恢复，放回时约 0.19 秒压下。原床体碰撞盒保留，拾取瞄准枕面，放回床头时对齐实际承托高度。沙发反映靠枕与长期承重，没有加入人物坐姿或布料解算。
+   - 第一章四款地面车型的近景车轮按前后轴负载压低胎冠、鼓起胎肩。制动、离地和重新着地会改变形状，胎纹随轮子转，接触斑跟随支撑面。参考 [Project Chrono 的轮胎与地面接触模型](https://api.projectchrono.org/development/classchrono_1_1vehicle_1_1_ch_tire.html) 分开处理接触与轮胎响应。这里只模拟外观，驾驶物理保持原样。
+3. **材质留下的痕迹**。阅读室茶杯取走后，直径约 108 毫米的水圈逐渐失去湿润高光，42 秒后留下一圈浅色沉积，同章房间卸载再进入仍按经过时间恢复。餐椅和弯脚椅在实际落脚点附近留下绒毛倒伏和磨痕。维斯珀的锚栓、抱箍和柜脚处，残留沿路缘、孔隙和砖缝断续分布，受现有水膜和遮蔽影响。参考 [Flow and Changes in Appearance](https://graphics.stanford.edu/papers/flow/) 对水流、载污和沉积的区分。椅脚与街区旧痕由模型位置和材质决定，不会逐年累积。
+   - 镜岚按角色落地和行走距离交替记录左右脚。地面、近草、散落物共享压力。近场保存最近 64 个落点，每格最多检索四个候选，36 秒内恢复。三组机位在 28 秒时，取样区差异约为初始的 31%–39%。已测跨地块、重复踩踏、硬铺地、架空地板、离地、传送、容量回收和复位。脚印为视觉效果，不改地形碰撞，不写存档。
+
+### 实测与复核方法
+
+Godot 4.8 Forward+，RTX 5070 Ti Laptop，串行运行。每机位 GPU 中位样本再按各机位等权平均。第一章与镜岚分辨率 1600 × 960，分别采样 40 帧和 31 帧。维斯珀 1600 × 900，采样 20 帧。镜岚为同版踩踏前后，其余为改版前后。维斯珀记录主视口可见绘制次数，其他组记录整帧。固定机位测量受负载和其他同期场景改动影响。
+
+| 场景 | 机位 | GPU 毫秒 | 平均绘制次数 | 测试脚本 |
+| --- | ---: | ---: | ---: | --- |
+| 第一章室内 | 12 | 7.92 → 7.98 | 1018 → 1020 | [室内](game/tests/ch01_response.gd) |
+| 第一章车辆 | 4 | 5.66 → 5.59 | 900 → 900 | [轮胎](game/tests/ch01_tires.gd) |
+| 镜岚 | 3 | 5.39 → 5.70 | 463 → 463 | [脚印](game/tests/jing_pressure.gd) |
+| 维斯珀 | 7 | 5.45 → 5.53 | 178 → 178 | [锈迹](game/tests/vesper_weathering.gd) |
+
+车辆[首轮](qa/evidence/response/tires_after.log)均值 7.76 毫秒，其中厢式车 10.78 毫秒。[同参数复测](qa/evidence/response/tires_repeat.log)厢式车 5.27 毫秒，改前 5.35 毫秒。两轮的四款车型共 16 项载荷断言均通过。表格取最终复测，无法从这些结果单独推断轮胎着色器的耗时。
+
+在仓库根目录用 Godot 4.8 依次运行，各命令结束后再启动下一条。[交互测试](game/tests/ch01_room_pressure.gd)通过真实拾取与放回触发状态，干燥尾帧会快进水圈计时器。对照图和日志存放在本机的 `qa/evidence/response/`。
+
+```text
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_room_pressure.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_response.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1 tag=after
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_tires.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1 tag=after
+godot --path game --resolution 1600x960 --fixed-fps 60 --script res://tests/jing_pressure.gd
+godot --path game --resolution 1600x900 --fixed-fps 30 --disable-vsync --script res://tests/vesper_weathering.gd -- review tag=after
+godot --path game --headless --script res://tests/ch01_task_lighting.gd
+godot --path game --headless --script res://tests/vesper_contacts.gd
+```
+
+## 第十三轮 · 模型接触、承托与邻面光色
+
+[31 组实机滑动对照](qa/evidence/joints/index.html) · [并排预览](qa/evidence/joints/compare.jpg) · [显卡拾取检查](qa/evidence/joints/pickup.log) · [物件底面检查](qa/evidence/joints/profiles_gpu.log)
+
+### 从实物接触处判断问题
+
+先沿着物体重量传递的方向寻找支点，再看接缝。悬挑处可以留空，脚垫、托板或柱座必须能够承托上方部件。物件几何正确后，再分别检查以下四项。
+
+1. **直射光的半影**。以面光源照亮物体，在平行平面近似下，半影宽度约为光源宽度乘以遮挡物到接收面的距离，再除以光源到遮挡物的距离。贴紧处投影收窄，抬起的桌板下出现较宽的明暗过渡。灯位决定偏移。参见 [Fernando 的 PCSS](https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf)。
+2. **环境遮蔽**。凹角看得到的入射方向更少，影响取决于遮挡方向、距离和表面法线。两面之间夹角很大或有空隙时，暗带随之减弱。参见 [GPU Gems 2 第 14 章](https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-14-dynamic-ambient-occlusion-and)。
+3. **邻面反色**。浅色石材与暗色橡胶返回的光量不同。暖木、彩釉和偏冷的环境光都可能影响暗部色相。光源光谱、反射率和几何共同决定结果，阴影没有固定颜色。[Cornell Box](https://bowers.cornell.edu/cornell-box)用实物的材质、几何、灯光测量与相机照片检验光照模拟。[Activision 的近场间接遮蔽研究](https://www.activision.com/cdn/research/PracticalRealtimeStrategiesTRfinal.pdf)讨论了利用反照率近似多次反射。
+4. **材料交界**。桌布被压实，石阶的积尘留在清扫不到的凹角，室外水线还受排水和表面湿度影响。每种接头单独判断。可拾取物移开后，临时遮蔽应立即消失，已有的杯印与磨损才留在原位。
+
+### 游戏与开源技术
+
+- [Bend Studio 的《往日不再》](https://www.bendstudio.com/blog/inside-bend-screen-space-shadows/)用屏幕空间遮挡补充阳光阴影图难以保留的细部。项目沿用自己的短射线流程，减小近端偏差，对深度差过大的点逐渐降低权重。
+- [《神秘海域 4》技术美术分享](https://www.advances.realtimerendering.com/other/2016/naughty_dog/NaughtyDog_TechArt_Final.pdf#page=37)和[《使命召唤 WWII》材质演讲](https://www.activision.com/cdn/research/MaterialAdvancesInWWII.pdf#page=58)展示了材质微遮蔽如何影响直接光。本轮在杯身和书板的实际低边衰减部分漫反射与环境光，避免给整个物体统一压暗。
+- [XeGTAO](https://github.com/GameTechDev/XeGTAO) 说明了单层深度在薄物体与遮挡边缘的局限。借鉴其近场距离衰减和边界控制思路，以 Godot 计算着色器独立实现。沿用项目已有的 Poly Haven CC0 [松根](https://polyhaven.com/a/pine_roots)、[针叶林地](https://polyhaven.com/a/forrest_ground_03)、[落叶](https://polyhaven.com/a/forest_leaves_02)和[苔石](https://polyhaven.com/a/rock_moss_set_01)扫描。没有导入第三方游戏资产或额外运行时插件。
+
+### 接入与验收
+
+| 范围 | 已完成的处理 | 复查位置 |
+| --- | --- | --- |
+| 第一章高画质 | [邻面采样](game/shaders/compute/contact_near.glsl)从不透明场景的颜色与深度估算八个方向、三个尺度的可见性，按世界距离约 6 厘米和屏幕半径 32 像素双重限制。5 至 10 米渐隐。先写独立的 RGBA8 缓冲，再与[原有接触阴影](game/shaders/compute/contact_shadows.glsl)合成。1600 × 960 时该缓冲每视图约 5.86 MiB。 | 书脊、亮色桌面、瓷砖墙角 |
+| 可拾取物 | [模型建立时](game/scripts/cargo_models.gd)读取底部 2.6 毫米轮廓与 14 毫米带内的平均颜色，保留 39 类手工底面，另为 51 类推算底面。套房按顶灯位置、物体朝向和高度调整局部柔影。平放书用背板作为底面。 | 茶杯、罐头、书籍、盘子 |
+| 固定家具 | [公共支撑面计算](game/shaders/contact_receiver.gdshaderinc)将阴影校正到实际支撑面，台面外、地毯落差以外及过远处衰减。区分接触窄带与悬挑柔影，提高毫米级细杆精度。补足桌座垫、螺钉、踢脚线、书架底边与杯碟之间的接触。 | 酒吧桌脚、笔筒、托盘、扶手椅 |
+| 镜岚 | 补足门槛和桥墩承托，修正长排水槽黑边，落叶、湿痕、台阶积尘与系船桩跟随实物边缘。 | 门槛、桥墩、系船桩 |
+| 维斯珀 | 调整长椅横档、钢支架、橡胶垫和锚栓，重做电柜安装底座、炉盘和杯脚附近的遮蔽与反射。 | 长椅、汤锅、工作台 |
+| 布雾星 | 松根按坡面贴合，清理扫描土片。岩脚、树根和土壤共用接触信息。细草与铁路小件按近景范围裁剪。 | 松根、页岩、碎石、倒木 |
+
+### 性能和边界
+
+| 地点 | 机位 | GPU 改前 → 改后 | 绘制次数改前 → 改后 |
+| --- | ---: | ---: | ---: |
+| 第一章室内 | 14 | 6.89 → 7.29 ms | 761 → 761 |
+| 布雾星 | 6 | 7.21 → 7.17 ms | 757 → 757 |
+| 镜岚 | 6 | 5.78 → 5.71 ms | 1730 → 1726 |
+| 维斯珀 | 5 | 5.28 → 5.40 ms | 418 → 420 |
+
+测试用 Godot 4.8 Forward+ 和 RTX 5070 Ti Laptop。固定机位分别取预热后的 GPU 中位样本，再在场景内做等权平均。第一章与布雾星各取 40 帧，镜岚 31 帧，维斯珀 20 帧。维斯珀为 1600 × 900，统计主视口可见绘制次数，其余为 1600 × 960，统计整帧绘制。同期有协作者调整布雾星铁路、植被和镜岚地景与光照，耗时反映整个工作区的变化。未测完整行走帧率、其他显卡与所有昼夜条件。
+
+- 机位脚本为 [第一章](game/tests/ch01_joints.gd)、[布雾星](game/tests/brumere_joints.gd)、[镜岚](game/tests/jing_joints.gd)、[维斯珀](game/tests/vesper_joints.gd)。复拍使用 `tag=after`。前后标签指定输出目录，旧画面需用对应的旧版场景生成。已核对全部 62 张图片可解码和对照页的切换逻辑。
+- 杯底近处的 51 × 5 像素区，从 x=791、y=683 起，按 JPEG 的 0.2126R + 0.7152G + 0.0722B 统计，均值 130.4 → 116.7。同宽远端 y=894 的均值为 188.0 → 188.6。仅用于检查局部变化范围，不代表真实照度。
+- [底面测试](game/tests/ch01_joint_profiles.gd)覆盖偏心支撑、悬挑、悬空、笔杆精度和压暗颜色。无窗口模式的 MultiMesh 回读恒为黑色且透明度为 1，硬件缓冲验收使用 Vulkan。实机拾取时检查遮蔽由可见变为不可见，并验证重新进入场景时已拾取物不再出现。[无窗口物品流程](qa/evidence/joints/cargo.log)、[小件目录](qa/evidence/joints/props.log)、[桌面物品](qa/evidence/joints/desk.log)与[任务照明](qa/evidence/joints/lighting.log)均通过。
+- 屏幕空间方法只看得到当前画面最前层的几何，离屏、贴脸和薄物件仍有误差。邻面色来自受光颜色的有界近似，只减少部分遮蔽，不能模拟完整多次反弹。固定灯的柔影、雨棚反射、桥墩水波和岩脚湿痕也为局部近似。
+
+## 第十二轮 · 林下光影、溪岸与远山
+
+[29 组固定机位滑动对照](qa/evidence/nature/index.html) · [四组预览](qa/evidence/nature/compare.jpg) · [图集与生成提示词](game/assets/botanical/NATURE.md) · [扫描素材与许可](game/worlds/jing/materials/forest/SOURCES.md)
+
+### 从参考画面提取的做法
+
+《Road to Vostok》的[开发记录第 10 期](https://www.patreon.com/roadtovostok/posts/godot-port-10-94873896)介绍了分块合并草地、随距离淡出、单独调整远树替身的光照和着色器。本轮参考了这些做法，并查阅 [GodotGrass](https://github.com/2Retr0/GodotGrass) 的弯曲草叶、法线、根部遮蔽和成簇分布。项目沿用自己的地形、材质和实例系统。外部原图在浏览器中未能完整载入，参考来自公开开发说明及[林地](https://80.lv/articles/this-upcoming-survival-shooter-game-switches-from-unity-to-godot)和[泥路](https://blast.tv/gaming/news/the-10-most-important-things-road-to-vostok-doesnt-tell-you)的图片索引与说明。下列对照全部来自 REDSHIFT 实机。
+
+近看时，树根处应同时出现裸土、落叶、比周围矮的草、枝干遮蔽和透光的叶尖。中景让光斑穿过有孔隙的树冠，使亮草和暗土交错。远景用坡向、沟谷植被带和大气衰减分开山体，控制远树重复轮廓。检查时建议依次看林下空地、根部、草尖、溪岸、土路和山脊，最后转到雨夜人工光。
+
+| 区域 | 已接入的细节 | 观察重点 |
+| --- | --- | --- |
+| 布雾星 | 树干根颈与细枝、林下蕨类和草甸、苔岩、落叶土、林地遮蔽与远雾 | 背光树干应保留纹理。树根与草地之间有深浅过渡。 |
+| 镜岚 | 树下遮蔽、两层地被、随地形三角面贴地的分块草、落叶与碎石车辙、山体沟槽和阴坡植被 | 草丛避开路面，低角度看草根与土层衔接，远山有明暗分面。 |
+| 维斯珀 | 花台湿土、石子、散落叶、曲面蕨叶、树皮和近处暖灯响应 | 路灯下湿土亮暗不一。暖光采用材质近似，不增加独立光源或全局光照。 |
+| 环城花园 | 分叉树根、树皮苔斑、三套透明图集、林下落叶、弯草和短草、溪石与岸边湿度 | 草、树下露土和根部阴影共享分布图。高细节草坪只在近处显示短草层，5.2 至 7.6 米渐隐。 |
+
+新增 Poly Haven 的 [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01) 与 [Stony Dirt Path](https://polyhaven.com/a/stony_dirt_path) 共六张 2K 图，包含颜色、OpenGL 法线及打包的环境遮蔽、粗糙度与金属度。复用 [Forest Leaves 02](https://polyhaven.com/a/forest_leaves_02)、苔石、蕨类与树皮等扫描。三张生成图集共十二个植物区域，开启高质量压缩、透明边缘修正和保留覆盖率的多级纹理。
+
+### 复测结果
+
+| 地点 | 机位 | 平均 GPU 用时改前 → 改后 | 平均绘制次数改前 → 改后 |
+| --- | ---: | ---: | ---: |
+| 布雾星 | 7 | 6.59 → 6.61 ms | 370 → 722 |
+| 镜岚 | 7 | 5.73 → 6.11 ms | 1041 → 1049 |
+| 维斯珀 | 5 | 4.80 → 5.17 ms | 453 → 456 |
+| 环城花园 | 10 | 7.33 → 6.38 ms | 1151 → 1168 |
+
+在 RTX 5070 Ti Laptop、Godot 4.8 Forward+ 下串行运行。每个机位取预热后的 GPU 中位样本，再按场景等权平均。维斯珀 1600 × 900，以主视口可见绘制次数计，其余 1600 × 960，使用整帧绘制次数。样本分别为 20 帧、镜岚 31 帧、布雾星和花园 40 帧。布雾星树木、天气和车站有同期协作变化，镜岚基线有街景材质未导入，维斯珀招牌等也有更新。数字只用于核对场景量级，不能推算单项开销或游玩帧率。布雾星绘制次数上升明显，需要关注 CPU 与流送负担。
+
+四个截图入口在 [game/tests](game/tests/) 下，分别为 `brumere_forest_review.gd`、`jing_nature.gd`、`vesper_nature.gd`、`ch01_nature.gd`。命令参数见脚本首部，复拍用 `tag=after`，前后标签只指定输出位置，旧画面需用相应旧版场景生成。全部 58 张原图已验证可解码。镜岚 2,284 个草根抽样与地面最大垂直差小于 0.000001 米，山谷和布雾星灯光检查各零失败。第一章通行测试检查 110 处设施与 2,520 个视角，零失败。
+
+仍需留意俯视重复树形、极近处交叉草片和少量花台的简化叶片。当前没有覆盖所有天气、昼夜、动态转头时的边缘闪烁或低端显卡表现。
+
+## 第十一轮 · 纸张、陶釉、织物与灯箱的画面替换
+
+[24 组实机对照、14 个补充机位和原图索引](qa/evidence/print/index.html) · [四组并排预览](qa/evidence/print/thumb_compare.jpg) · [31 张母图的提示词与拼版方法](tools/print_sources/PROMPTS.md) · [运行时图集](game/assets/ui/prints/)
+
+本轮使用内置 imagegen 分 31 次生成 120 幅独立画面。每张母图内各自构图的画面分别计数，同一张印刷画面在不同物品或地点复用只计一次。新图仅使用英文、数字或无字画面。未更改角色、交互和任务。保留价格、条码、功能性仪表信息、路线和安全告示。
+
+| 应用位置 | 画面数 | 处理 |
+| --- | ---: | --- |
+| 商品与器具 | 23 | 八款瓶贴、十三款食品、杯身金印、烘焙纸袋。相同品种的手持物和货架使用同一款包装。 |
+| 阅读区 | 16 | 五张书封和配套书脊，五款额外题签，一幅月面图册嵌画。弧面题签和书堆不再连续使用相同款式。 |
+| 市场摊位 | 24 | 种子、花卉和香料。种子袋下部的名称色带同时给抽屉标签使用。 |
+| 釉面与织物 | 22 | 六款陶罐整圈转印、十二幅四联门帘、四块手绘花砖。图案按橱窗切换，保留菜单和价签。 |
+| 酒吧 | 10 | 两侧灯箱各三幅，四种珐琅表盘分配给咖啡机与酒桶。保留立体指针和黄铜表圈。 |
+| 街区与站台 | 20 | 十二款店招、四张交通广告、四张原带汉字的楼体广告。动态幕墙每七秒换画，一轮二十幅。 |
+| 工作室 | 5 | 三张独立装裱照，双屏分别展示镜头和传感器微距照片，保留仪器校准曲线。 |
+
+### 资源与验收
+
+- [基础拼版](game/tests/pack_prints.gd)与[摊位拼版](game/tests/pack_market.gd)从磁盘原图离线构建。22 张只参与拼版的原图放在项目导出目录之外。游戏内共 15 张 PNG，含 9 张直接使用的母图与 6 张合成图集，均启用高质量显存压缩和多级纹理。保留旧图集作为未改动格子的拼版来源。
+- [固定机位测试](game/tests/ch01_prints.gd)在 RTX 5070 Ti Laptop、Godot 4.8 Forward+、1600 × 960、高画质运行。每个机位预热 14 帧，再采样 40 帧。24 个同机位样本的 GPU 耗时中位数从 4.76 ms 到 4.87 ms，绘制调用中位数从 312 到 313。单机位差值中位数为 +0.07 ms，绘制调用最多增加两次。受编译、温度和后台负载影响，调试过程中有波动。这里只记录最终配对结果，不能据此推断持续游玩帧率。[基线](qa/evidence/print/before.log) · [最终](qa/evidence/print/after.log)
+- [物件及橱窗](qa/evidence/print/props.log)、[摊贩交易与交付](qa/evidence/print/vendors.log)、[13 种房间反射重新烘焙](qa/evidence/print/reflections.log)通过。对照页和日志在本地 qa 目录。实拍覆盖第一章，Vesper 与 Brumere 只切换了共用图集引用，未单独走查。保留其他章节未涉及的旧素材。
+
+## 第十轮 · 找出重复色块和缺少细节的长直边
+
+[72 组同机位对照，含逐块定位](qa/evidence/vector/index.html) · [四组预览](qa/evidence/vector/thumb_compare.jpg) · [检测器](tools/surface_audit.py) · [测试](tools/test_surface_audit.py) · [报告生成器](tools/surface_report.py)
+
+### 检测标准
+
+以第一章两条已有摄影路线的 1600 × 960 实机输出为基准。把截图转换到 CIELAB，轻微平滑以抑制 JPEG、抗锯齿和子像素噪声。其他尺寸按像素总数相对 1,536,000 的比值缩放面积，按比值的平方根缩放长度。只在离线验收时运行检测工具。
+
+| 检测内容 | 触发条件 | 判读 |
+| --- | --- | --- |
+| 相邻同色像素 | 11 和 27 像素方窗内，Lab 颜色相对均值的均方根色差分别不超过 1.35 和 2.65。取八连通域，筛出与域中位色 ΔE76 ≤ 4 的像素，再次分区 | 防止沿缓慢渐变从暗到亮串成整块。记录每块的像素数、中心、包围框、内接半径及参考亮度 |
+| 连续平面 | 最少 2,800 像素，内部至少容纳一个直径 24 像素的圆 | 约占单帧 0.18%。L* 低于 8 或高于 96 的整块单独着色，不合入同色占比。漫反射墙面、阴影和失焦背景仍需看原图 |
+| 长直边 | OpenCV LSD 从亮度图提取线段。长至少 192 像素，线段上至少 72% 的样本在两侧各距 3 像素处的 ΔE76 ≥ 6 | 在每侧距边 7、13、21 像素处抽样。任一侧低变化样本达到 60% 标黄，否则标蓝。分别记录单侧和双侧。此处测量的是投影边长 |
+| 等距构件 | 至少四条直线，相对基准线角度偏差 ≤ 2.5°，沿线重叠 ≥ 较长者的 55%，间距 10–180 像素，距等间距位置误差 ≤ 节距的 14% | 标粉色圆点，识别可能机械重复的长条。楼梯、空调格栅和安全线会正常触发 |
+| 工艺复核 | 比较原图中的零件用途、受力、边缘和尺度 | 先修几何和装配，再处理涂层和表面响应。不因命中就扭曲结构、给整屏叠噪声或损坏图表的可读性 |
+
+### 对照结果
+
+| 同一个取景 | 同色候选区占比，改前 → 改后 | 检测后对应改动 |
+| --- | ---: | --- |
+| [光学工作台](qa/evidence/vector/index.html#photo-drawing) | 20.33% → 4.83% | 之前只有深色板和几根线。新屏幕采用[原创光学面板](tools/optical_bench.py)、镜片剖面、读数和校准曲线，加入显示玻璃反光、边框和状态灯。曲线为游戏内示意数据 |
+| [相机近景](qa/evidence/vector/index.html#photo-camera) | 29.46% → 7.16% | 同一块屏幕的另一视角，最大同色区从 292,375 降至 45,686 像素。原本 1 条候选长边变为 8 条，新增的主要是图表边框和分隔线 |
+| [餐厨](qa/evidence/vector/index.html#photo-dining) | 11.75% → 6.09% | 手工釉砖错缝、分段灯具、挂锅、厨房工具、案板、调料、拼接餐桌、釉下彩盘沿 |
+| [咖啡吧台](qa/evidence/vector/index.html#photo-coffee_bar) | 12.63% → 9.68% | 陈列架背板、托架、抽屉、倒挂酒杯、台面登船票及杯垫 |
+| [卧室](qa/evidence/vector/index.html#photo-sleep) | 8.72% → 8.10% | 等距长边组从 7 组降为 1 组。床头按灯位分宽窄木饰与嵌条，床尾抽屉位于原碰撞范围内 |
+| [舱门近景](qa/evidence/vector/index.html#photo-release) | 43.52% → 38.34% | 加入压边、折角铰链、检修销、说明牌、状态灯和擦拭痕迹。左侧深色遮挡和浅色面板仍占较大面积 |
+| [列车车厢](qa/evidence/vector/index.html#vehicles-saloon) | 16.78% → 3.19% | 织物座垫、压线、吊顶回风盒、分段灯罩、扶手和地板防滑处理 |
+| [滑门与站台](qa/evidence/vector/index.html#vehicles-doors) | 10.35% → 4.75% | 检修盒、踢脚板、窗下加强筋、站台铺装和排水。保留安全线与直轨。平行重复组从 1 变为 4，复查了滑轨和拼缝 |
+| [汽车副驾](qa/evidence/vector/index.html#vehicles-passenger) | 28.15% → 18.23% | 最大区域从 193,157 降为 43,796 像素。顶衬、遮阳板、顶梁拉手、门内护板、皮革侧翼与中央扶手做了实体细化。后视镜沿用静态环境反射 |
+
+**全部 72 对画面**包含 34 个场景机位与 38 个交通工具机位，其中有未修改的对照区和同一物体的多个视角。各机位等权，同色候选区合计 10,228,889 → 8,444,480 像素，占比 9.25% → 7.64%，相对减少 17.4%。候选长边 314 → 299 条，总长 100,484 → 93,239 像素，相对减少 7.2%。等距组 21 → 18。两侧均平坦的候选线从 21 增到 25。场景组候选总长从 49,241 增到 52,200 像素，交通组从 51,243 降到 41,039 像素。指标只描述这些机位的像素分布。柜门木纹、大厅伸缩缝、屏幕分栏、窗外高光和 HUD 都可能进入结果，不能按命中数直接给真实感打分。
+
+[场景改前](qa/evidence/vector/photo_before/summary.csv) · [场景改后](qa/evidence/vector/photo_after/summary.csv) · [交通改前](qa/evidence/vector/vehicles_before/summary.csv) · [交通改后](qa/evidence/vector/vehicles_after/summary.csv)
+
+### 重复执行与验收
+
+1. 使用项目的 Godot 4.8，分别以 `--path game --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_photo.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1 capture_set=vector_photo_before` 和 `ch01_vehicles.gd`、`capture_set=vector_vehicles_before` 拍摄。上一窗口退出再开下一个。改动完成后把两个名称末尾换成 `after`。保留前后同名同尺寸截图。
+2. 使用带 NumPy 与 opencv-python-headless 的 Python，在项目根目录运行 `python tools/test_surface_audit.py -v`、`python tools/surface_report.py --scan`。本轮本机依赖装在忽略目录 `qa/evidence/vector/lib`，PowerShell 可先执行 `$env:PYTHONPATH=(Resolve-Path 'qa/evidence/vector/lib').Path`。单独扫描任意目录可用 `python tools/surface_audit.py 输入目录 输出目录`。扫描输出的 `regions.json` 记录全部坐标，页面只列每张图最大的 12 块和最多 10 条优先边。
+3. 打开 `qa/evidence/vector/index.html`，点「检测标注」，选改前或改后的位置，再点编号。按「实机原图」复核。报告和截图保留在本机的 qa 目录，工具代码在 tools 下。
+
+已核对全部 144 张原图和 144 张标注图。5 组检测夹具、[模型几何](qa/evidence/vector/geometry.log)、[小件](qa/evidence/vector/props.log)、[低画质加载](qa/evidence/vector/low.log)、[接触测试](qa/evidence/vector/contact.log)、[房间反射更新](qa/evidence/vector/reflections.log)、[住宅及街景](qa/evidence/vector/photo_after.log)和[列车与驾驶交互](qa/evidence/vector/vehicles_after.log)通过。低画质只验证加载与逻辑。GPU 逐机位用时差中位数为 −0.07 毫秒，最大增加 0.82 毫秒。绘制调用差中位数为 0。后台负载和缓存会影响短测，不能据此保证其他硬件或连续行进的帧率。
+
+## 第九轮 · 制造细节与使用痕迹
+
+[23 组同机位滑动对照](qa/evidence/wear/index.html) · [四张新增特写及采样表](qa/evidence/wear/index.html#timing) · [机位脚本](game/tests/ch01_wear.gd) · [几何回归](game/tests/ch01_fabrication.gd) · [素材出处](game/assets/surfaces/SOURCES.md)
+
+### 从实机画面查到的问题
+
+| 改前能看到的问题 | 这轮实际改动 | 复查机位 |
+| --- | --- | --- |
+| 舱门开关像一整块喷漆塑料，边缘亮度沿一圈几乎相同 | 重建压铸件的截面和压边，补出螺栓和橡胶握片。碰撞侧露出底漆和金属，锁芯附近有局部擦痕，门框与门扇分别处理 | [舱门解锁](qa/evidence/wear/index.html#latch) |
+| 室外长椅像一组相同的直木条 | 木条沿长度分段成形，加入不对称压痕、端部磨耗和嵌入的螺栓。扫描木纹逐条取样，座面、靠背和外露端点的风化程度有区别。补齐旁边单车的辐条、气门及车包束带 | [长椅](qa/evidence/wear/index.html#bench) |
+| 柜门外框与芯板像同一块板，左右把手复制感强 | 横档、门梃和凹芯板独立开料，按纹理走向取样，四边做斜接压线。木框做成变化圆角，握持点附近的清漆抛光，底部留下踢蹭。底板螺钉错开槽口，压环盖住皮套收口 | [柜门](qa/evidence/wear/index.html#veneers) · [五金](qa/evidence/wear/index.html#finger) |
+| 石桌边缘绕一圈完全一致 | 局部缺口同时改变轮廓、粗糙度和露出的骨料。顶面与托圈保持原接触高度，桌面有断续杯印 | [圆桌](qa/evidence/wear/index.html#bullnose) |
+| 书头像矩形色块，书口像九层等厚木板 | 书架上的布脊包转、露纤维，磨耗集中在两端。可拾取的五种装订沿厚度分段，做出书口内凹、纸页深浅、泛黄斑与压弯的封角 | [书脊](qa/evidence/wear/index.html#spines) · [书口](qa/evidence/surfaces/wear_after/cover.jpg) |
+| 杯口、杯把、瓶肩过于理想化 | 用同一套形变处理杯体和图案，保留水平液面和杯底。杯把拇指处略扁，釉层有磕损和茶渍。陈列瓶与拾取瓶共用合模线及底圈擦痕的计算 | [陶杯](qa/evidence/surfaces/wear_after/glaze.jpg) · [玻璃](qa/evidence/surfaces/wear_after/glass.jpg) |
+| 餐桌和卡座从前到后质感相近，吧台金属过于干净 | 桌面与两端封板分别加工。卡座靠背沿缝线压紧，补纽扣和滚边。桌面有杯底沉积和清漆磨损，吧台外沿露出底材，咖啡机增加阀件、接水盘与紧固件 | [卡座](qa/evidence/wear/index.html#booth) · [咖啡机](qa/evidence/surfaces/wear_after/valve.jpg) |
+
+### 借鉴与资源
+
+[MakeItOld](https://github.com/fcasco/makeitold) 将可变倒角、凹陷和积垢分开控制。[Substance Metal Edge Wear](https://experienceleague.adobe.com/en/docs/substance-3d-painter/using/effects/generators/metal-edge-wear) 把曲率、遮挡和破碎纹理结合使用。这里在 Godot 中按零件的实际截面、手指接触点和离地高度计算磨耗，沿用原有批量网格与材质通道。没有引入 Blender 插件或复制其代码。金属、木料、石材和纸张分别控制露底颜色、微表面起伏与粗糙度。
+
+从 Poly Haven 采用 [旧柜木](https://polyhaven.com/a/wood_cabinet_worn_long)、[风化木板](https://polyhaven.com/a/weathered_brown_planks)、[旧桌木](https://polyhaven.com/a/wood_table_worn) 和 [棕皮革](https://polyhaven.com/a/brown_leather) 四套颜色、OpenGL 法线与粗糙度图。另从 ambientCG 的 [Scratches 005](https://ambientcg.com/view?id=Scratches005) 取线性划痕遮罩。共 13 张 CC0 源图，约 6.47 MiB，游戏运行时无下载请求。
+
+### 复查与边界
+
+- Godot 4.8，Forward+，RTX 5070 Ti Laptop，1600 × 960，高画质。每个机位预热 14 帧，随后采 40 帧，各取排序后第 21 个样本。[改前记录](qa/evidence/wear/before.log) 和 [改后记录](qa/evidence/wear/after.log) 共 23 对，另有 4 张改后特写不参与统计。
+- 逐机位计算改后减改前，GPU 时间差的中位数为 +0.21 毫秒，绘制调用差的中位数为 +5，图元差的中位数为 +245,846。增幅最大的是卧室机位的 GPU 时间（+0.65 毫秒）和木柜机位的图元数（+471,668）。长椅、舱内个别机位的 GPU 时间下降较多，短测受到温度、缓存和后台任务影响，不能据此判断整段游玩帧率。
+- [几何检查](qa/evidence/wear/book_check.log)、[108 种物件及橱窗](qa/evidence/wear/book_props.log)、[任务照明](qa/evidence/wear/lighting.log)、[212 组接触采样](qa/evidence/wear/contact.log)和[低画质场景逻辑](qa/evidence/wear/book_low.log)通过。更新了 [13 类房间的静态反射](qa/evidence/wear/reflections.log)，沿用现有间接光烘焙。低画质检查使用无窗口模式，只验证加载和场景逻辑。
+- 覆盖第一章飞船舱内、中继站街区、酒吧、住宅和共用小件。角色、武器与其他星球保持原状。使用痕迹是预设的，手持物件复用网格，同型号的缺口有重复。极近处仍能看出部分曲面分段，暗色金属的反射清晰度也受房间贴图分辨率限制。后续优先检查同款物件并排的镜头与低显存设备上的远景开销。
+
+## 第八轮 · 按真实相机画面复查
+
+[34 组同机位前后对照](qa/evidence/photo/index.html) · [五条行进路线](qa/evidence/photo/index.html#timing) · [实机检查脚本](game/tests/ch01_photo.gd)
+
+本轮集中在第一章中玩家能走近的套房、酒吧、M2 夜市、R3 街道和远处立面。人物模型与其他星球保持原样。以 [Poly Haven 的酒店实拍全景](https://polyhaven.com/a/relax_inn_seaview_suite)为室内参照，检查灯下与背光处的明度差、布料厚度、反光物中的真实环境。夜市重点检查倒影能否随路面起伏断开。
+
+| 顺序 | 从实拍标准看差距 | 本轮已接入游戏 | 近看位置 |
+|---|---|---|---|
+| 1 | 桌底和柜底能收到穿过家具的补光，暖色物体旁缺少反射色 | 13 种房型共用各自的静态三维光照数据。按真实家具网格计算顶灯可见度和一次漫反射，保留实时聚光灯阴影 | [阅读桌](qa/evidence/photo/index.html#notes)及其下方、工作台 |
+| 2 | 室内金属件使用街区反射图，转动视角时环境不对 | 每种房型独立采集六个方向，按房间尺寸校正反射，粗糙度决定模糊程度 | [柜门把手](qa/evidence/photo/index.html#pull)、石材桌边 |
+| 3 | 床和枕头轮廓偏硬，毯面大块单色 | 绗缝、翻折、行李压痕、软包扣和双面枕套采用实际网格。地毯中心和边带分别裁取提花图样 | [床尾](qa/evidence/photo/index.html#sleep)、[行李](qa/evidence/photo/index.html#luggage) |
+| 4 | 盆栽像等间距叶片插在桶里 | 扫描陶盆、枝干、叶缘遮罩、叶背透光与落地暗部。酒吧吊篮共用成批的曲面枝叶 | [阅读室](qa/evidence/photo/index.html#room9)、[酒吧](qa/evidence/photo/index.html#bar) |
+| 5 | 夜市水面像一层连续的镜子，干路面缺少车轮和养护痕迹 | 同一高度图控制水膜与霓虹反射。局部破角、低洼积水、沥青修补、旧线漆和路缘落叶 | [湿地近景](qa/evidence/photo/index.html#kerb)、[高街](qa/evidence/photo/index.html#highstreet) |
+| 6 | 远处玻璃与石材对比度不一致，亮边过锐 | 共用立面距离衰减，28 米以内保留原本对比度。第一章采用更中性的色彩校正和受亮度余量限制的锐化 | [天际线](qa/evidence/photo/index.html#crowns)、[舱内通道](qa/evidence/photo/index.html#cabin) |
+
+### 来源和实现
+
+- [TinyBVH 1.6.8](https://github.com/jbikker/tinybvh/blob/a93b8cea926fecd568fe045aa6f686e56dc543c4/tiny_bvh.h) 直接用于[离线工具](tools/suite_light.cpp)的三角形求交。只在烘焙机使用，游戏加载结果。参考 [RTXGI 探针偏移](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/docs/DDGIVolume.md)与 [Godot 的烘焙光照](https://docs.godotengine.org/en/stable/classes/class_lightmapgi.html)。按房型在局部坐标采样，每格 9 厘米，76 × 40 × 60 个探针，每个探针向顶灯取 9 个样本，另取纸灯样本与 32 条球面方向射线。RGB 保存附近表面的反射色，A 保存灯具可见度与周边开敞度的加权值。实际实现见[室内光照采样](game/shaders/relay_suite_light.gdshaderinc)。
+- [Godot 箱形投影](https://docs.godotengine.org/en/4.4/tutorials/3d/global_illumination/reflection_probes.html)用于有限室内空间的反射校正。[采集脚本](game/tests/ch01_suite_views.gd)关闭画布与玩家显示，按房间局部坐标拍 6 张 256 × 256 画面，合成各房型自己的反射图。每一种房间的朝向和楼层变化无需重新计算。
+- 实际接入 [Potted Plant 01](https://polyhaven.com/a/potted_plant_01)、[Worn Asphalt](https://polyhaven.com/a/worn_asphalt)、[Floral Jacquard](https://polyhaven.com/a/floral_jacquard)，均为 [Poly Haven CC0](https://polyhaven.com/license)。[植被来源](game/assets/botanical/potted_plant_01/SOURCES.md)和[表面材质](game/assets/surfaces/SOURCES.md)记录了作者与通道。参考 [Blender 布料压力](https://docs.blender.org/manual/en/3.0/physics/cloth/settings/physical_properties.html)处理填充体轮廓，使用[缓存网格](game/scripts/relay_bedding.gd)保留枕头拾取。
+- 湿地参考 [Sébastien Lagarde 的积水研究](https://seblagarde.wordpress.com/2013/01/03/water-drop-2b-dynamic-rain-and-its-effects/)。立面采用[透射率与散射光分开处理](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl)的简化形式。镜头参考 [AMD FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) 的局部反差思路，沿用既有采样，限制高反差边缘的锐化增益。未移植完整大气模型或 CAS SDK。
+
+### 实机验收
+
+[最终 34 机位](qa/evidence/photo/photo_verified.log)全部通过。每个机位固定 1600 × 960 高画质，预热 14 帧后记录 40 帧。前 25 组参照第七轮实际终版，另外 9 组参照街道与镜头改造前的原图。[基准数据](qa/evidence/photo/photo_before.log)汇总两次记录。对照页和原始日志位于本机 qa 目录，不随 Git 提交。共享工作区存在并行改动和后台任务，差值包含采样波动。
+
+| 机位 | GPU 时间变化（毫秒） | 绘制调用变化 |
+|---|---:|---:|
+| 睡眠舱 | 8.35 → 8.61 | +19 |
+| 阅读室 | 7.07 → 7.92 | +31 |
+| 阅读桌 | 7.49 → 9.06 | +23 |
+| 柜门拉手 | 8.75 → 8.90 | −2 |
+| 高街 | 8.23 → 7.91 | 0 |
+| 湿地近景 | 4.56 → 4.29 | 0 |
+
+从显卡读回全部 13 份光照体与反射贴图，并核对主材质、摆件和多级纹理绑定。阅读室同一水平位置，桌下的开敞度与灯具可见度混合值为 0.063，桌上方为 0.996。这是着色器辅助值，不能换算为照度。新增的贴图、模型、光照体和反射图合计约 21 MiB，含导入配置，不含本地缓存。
+
+[任务灯](qa/evidence/photo/lighting.log)、[小物件](qa/evidence/photo/small.log)、[低画质街区](qa/evidence/photo/low.log)、[碰撞与拾取](qa/evidence/photo/contact.log)通过。物理检查共 212 个采样，0 异常。
+
+[终版路线记录](qa/evidence/photo/photo_checked_foot.csv)使用 RTX 5070 Ti Laptop，Godot 4.8 Forward+，1080p 高画质，关闭垂直同步。每条路线预热 1.65 秒再采样 5 秒。五条路线的平均帧率在 107.0 至 167.7 FPS 之间。飞船泊位的 1% 低帧由 58.9 降至 32.9 FPS，最慢一帧 43.18 毫秒。[本轮较早一次测试](qa/evidence/photo/photo_perf_foot.csv)的市场电梯口出现 62.17 毫秒长帧，餐饮街均帧 107.7。不同批次之间波动明显，尚不能确认卡顿已消除。
+
+### 维护与复测
+
+运行游戏只需要项目资源。调整固定家具、材质或灯具后，可按以下步骤重建缓存。烘焙脚本只处理静物，采集反射时会隐藏可拾取物、其接触阴影和界面。
+
+1. 在项目根目录用 Godot 4.8 执行 `godot --headless --path game --script res://tests/ch01_bake_suites.gd`，把房型导出到 `qa/evidence/photo`。
+2. 在该目录放入上述固定版本的 `tiny_bvh.h`，SHA-256 为 `68346C8C9D733E2738C6324427C2B37D0C409B982CB6E4E0E18516CC5A1486D2`。按 [C++ 源文件](tools/suite_light.cpp)开头的编译命令构建，再运行 `./suite_light`。本次在 Windows 使用 MinGW，限制为六个线程。
+3. 回到项目根目录，执行 `godot --path game --minimized --resolution 320x240 --script res://tests/ch01_bake_suites.gd -- pack`。打包时需要图形设备来保存三维纹理。
+4. 使用 `godot --path game --windowed --resolution 256x256 --fixed-fps 60 --script res://tests/ch01_suite_views.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1 bake=1`。待其退出后执行 `godot --headless --path game --import`。
+5. 使用 `godot --path game --windowed --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_photo.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1 capture_set=photo_check`。该脚本会在拍照结束后验证 13 份光照体和反射图。
+
+### 限制
+
+- 同一房型按照代表性配色共用数据，9 厘米的采样间隔适合桌子和架板，无法刻画细杆、镜片和书页的全部遮挡。微小物件仍依赖实时阴影与接触暗部。
+- 六面反射图只记录固定环境。动态对象和灯光变化继续使用现有实时效果，遮挡、镜面多次反射、动态间接光仍有近似误差。被褥褶皱随建模生成，枕头能拿取，移动时不会实时挤压被面。
+- 从街区上空仍能看出建筑模数重复，部分室内灯在墙上留下边界明显的大块明暗过渡。人物和远处行人的现有精度也会影响照片感，按约定未改动。
+
+## 第七轮 · 制造细节与生活痕迹
+
+[25 组前后对照及性能表](qa/evidence/craft/index.html) · [原始机位数据](qa/evidence/craft/craft_base.log) · [最终机位数据](qa/evidence/craft/craft_final.log) · [素材清单和作者](game/assets/furniture/SOURCES.md)
+
+以第一章为范围，优先看玩家会走近、会停下来看的表面。旧版的应急锁缺少活动部件之间的间隙，设计台下方的把手只有一根光滑圆杆，阅读桌和卡座也难看出上一位使用者做过什么。第一遍复拍中有两个广角镜头被墙挡住，已固定到阅读室和设计室的对应房间。程序美术、装饰模型和原本的可拾取物各自保留独立用途。
+
+| 差距 | 本轮落实 | 建议复查 |
+| --- | --- | --- |
+| 3　边缘和加工痕迹 | 扳机、安装唇、密封圈与铰链分件。近处外壳、柜门、压板和把手使用圆角，加入皮革绕缝、铜套、凹头和握持磨损。 | 应急锁、武器库门框、柜门把手 |
+| 4　室内生活痕迹 | 阅读桌留有票据、眼镜和手记。床尾巾沿床沿垂下，旅行袋有提手和吊牌。工作台、茶室、听音室、餐厅、光学室和酒吧各有对应活动。 | 阅读桌、床尾、文具近景、咖啡吧台、两桌卡座 |
+| 1　远处楼群重复 | 保留六组楼顶设备的实例批次，改变组合、朝向、立面遮阳架和采光带。机房基座与碰撞沿用同一组安装变换。 | 天际线、幕墙与遮阳架、街区俯视 |
+| 2　遮挡、反射和间接光 | 高光按局部灯具和观察角度变化。桌面上的静物有随距离淡出的接触暗部，透镜单独近似镀膜、镜筒与光圈。 | 相机、望远镜、拉手和杯底 |
+
+### 外部项目与实际使用
+
+- [Three.js 的 RoundedBoxGeometry](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/geometries/RoundedBoxGeometry.js) 与 [Blender 倒角工具](https://docs.blender.org/manual/en/3.0/modeling/meshes/editing/edge/bevel.html) 提供了分段曲面与法线处理的参考。[本地几何生成器](game/scripts/relay_forge.gd) 将截面收缩到圆角中心，再向外延伸真实半径。每件 96 个顶点、108 个三角形，共用 56 个几何位置。保留原来的米制纹理坐标、批次材质与动画轴心。
+- [BOSL2 的圆角与截面偏移](https://github.com/BelfrySCAD/BOSL2/wiki/rounding.scad) 和 [Southco 的压紧式锁具](https://southco.com/en_us_int/c2-33-35) 用作形状和装配参考。[飞船舱内](game/scripts/kestrel_interior.gd) 沿多个截面生成冲压槽与金属返边，一套锁具网格复用于 28 个位置。没有复制第三方工程代码或工业图纸。
+- [Poly Haven 的 CC0 许可](https://polyhaven.com/license) 允许复用素材。实际接入了 [Stationery Supplies](https://polyhaven.com/a/stationery_supplies)、[Camera 01](https://polyhaven.com/a/Camera_01) 和 [Binoculars](https://polyhaven.com/a/binoculars) 的 1K glTF、网格和贴图。[桌面脚本](game/scripts/relay_desk_props.gd) 重新安排九件文具并合批，对整套光学仪器求最低顶点，避免分件贴地破坏背带和转轴的相对位置。新装饰物不会进入背包。三套资源含导入设置共约 6.1 MiB。
+- [多边形光源的开源参考实现](https://github.com/selfshadow/ltc_code) 为观察面光源高光提供了依据。本轮用[短程灯具反射](game/shaders/relay_fixture_reflection.gdshaderinc)近似顶灯发光面和纸灯轮廓，用[光学材质](game/shaders/relay_optics.gdshader)处理镜片与冷暖反射。没有集成 LTC 查询表。高光不会求解任意物件对灯具的遮挡，镜片也没有计算真实透射。现有投影灯仍负责动态阴影。
+- [套房陈设](game/scripts/relay_suite_details.gd) 沿用已有印刷图集和成套家具缓存。[Last Light 服务区](game/scripts/relay_last_orders.gd) 增加了咖啡机、磨豆机、阀牌、托盘、账夹和不同座位的茶点。表面接触按静物落点生成，原有可拾取物继续使用动态接触处理。
+
+### 验收
+
+基准为提交 `e5a58c6` 的独立副本，使用同一份 [25 机位脚本](game/tests/ch01_craft.gd)。最终图来自当前共享工作区，包含同时进行的其他工作，无法将所有性能变化单独归因到本轮。画面为 1600 × 960 高画质，每处预热 14 帧，再取 40 帧的主视口 GPU 中间样本。
+
+| 机位 | GPU 毫秒，改前 → 改后 | 绘制调用变化 |
+| --- | ---: | ---: |
+| 飞船应急锁 | 7.68 → 7.77 | +1 |
+| 阅读桌 | 7.60 → 7.49 | +1 |
+| 咖啡吧台 | 4.00 → 4.15 | +15 |
+| 工作室全景 | 5.93 → 6.07 | +40 |
+| 柜门把手 | 8.27 → 8.75 | +16 |
+| 街区俯视 | 6.36 → 7.04 | −9 |
+
+[行进短测](qa/evidence/craft/index.html#timing)在 RTX 5070 Ti Laptop、Godot 4.8 Forward+、1920 × 1080 高画质下运行，每段预热 1.65 秒再测 5 秒。市场电梯口的 1% 低帧由 33.4 降到 23.2 FPS，改后最长一帧为 114.22 毫秒。
+
+[电梯口复测脚本](game/tests/ch01_craft_perf.gd) 在同一进程中连续走三遍，每遍预热 1.65 秒并采样 5 秒。[改前各遍最慢帧](qa/evidence/craft/lift_base_foot.csv)为 302.70、23.13、12.95 毫秒，[改后](qa/evidence/craft/lift_final_foot.csv)为 63.34、11.01、10.89 毫秒。两版首次经过都有卡顿，回访时更流畅。首遍波动较大，无法单凭这组数据判定改动的净收益。
+
+[圆角与锁具几何](qa/evidence/craft/test_bevel.log)、[桌面模型落点及贴图](qa/evidence/craft/desk.log)、[高档](qa/evidence/craft/surfaces.log)和[低档](qa/evidence/craft/low.log)街区检查、[任务灯](qa/evidence/craft/lighting.log)、[小物件](qa/evidence/craft/small.log)均通过。[碰撞与拾取回归](qa/evidence/craft/contact.log)记录 212 个碰撞采样、零异常。对照页和测试日志在本机 qa 目录，不随 Git 提交。
 
 ## 第六轮 · 从整幅画面检查真实感
 

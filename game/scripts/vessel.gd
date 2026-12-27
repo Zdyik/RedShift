@@ -50,7 +50,8 @@ const Refit = preload("res://scripts/kestrel_refit.gd")
 var wings: Array[Refit.Wing] = []
 var sweep_travel := 0.0
 var sweep_goal := 0.0
-var coupling := preload("res://scripts/kestrel_coupling.gd").new()
+const Coupling = preload("res://scripts/kestrel_coupling.gd")
+var coupling: Coupling
 var stabilization := 0.0
 var sweep: float:
 	get: return smoothstep(0.0, 1.0, sweep_travel)
@@ -75,20 +76,21 @@ var _sfx_t := 0.0
 
 static func make(g: Node, with_pit := true) -> Vessel:
 	var v := Vessel.new()
-	v.game = g
-	v._build(with_pit)
+	v.build(g, with_pit)
 	return v
 
 static func gv(a) -> Vector3:
 	# Blender (x, y, z) -> Godot (x, z, -y)
 	return Vector3(float(a[0]), float(a[2]), -float(a[1]))
 
-func _build(with_pit: bool) -> void:
+func build(g: Node, with_pit: bool, loading = null) -> void:
+	game = g
 	name = "Kestrel"
 	var ps: PackedScene = load("res://assets/models/vessel.glb")
 	model = ps.instantiate()
 	add_child(model)
 	var kit := Refit.parts()
+	if loading: await loading.step()
 	(model.find_child("Hull", true, false) as MeshInstance3D).mesh = kit.Keel
 	var ext_m: Texture2D = load("res://assets/models/vessel_masks.png")
 	var int_m: Texture2D = load("res://assets/models/vessel_int_masks.png")
@@ -112,6 +114,7 @@ func _build(with_pit: bool) -> void:
 	cabin["EMIT_GREEN"] = Mats.std(Color(0.04, 0.22, 0.13), 0.5, 0.0, Color(0.22, 0.95, 0.6), 0.7)
 	cabin["EMIT_AMBER"] = Mats.std(Color(0.24, 0.1, 0.04), 0.5, 0.0, Color(1.0, 0.54, 0.19), 1.1)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if loading: await loading.step()
 		var nm: String = mi.name
 		if nm.begins_with("COLLIDER") or nm.begins_with("HULL_COL"):
 			_make_static(mi)
@@ -211,20 +214,25 @@ func _build(with_pit: bool) -> void:
 		elif nm == "SPAWN_RAMP": spawn_ramp = n.position
 	# exterior hydraulic rams removed: two fixed-length segments drew as loose floating rods once stretched
 	_make_strobes()
+	if loading: await loading.step(0.87)
 	# everything that lights the outside of the ship stays out of the interior
 	for l in find_children("*", "Light3D", true, false):
 		if not interior_lights.has(l): (l as Light3D).light_cull_mask = OUTSIDE_MASK
 	_make_dust()
+	if loading: await loading.step()
 	if with_pit:
 		pit = Cockpit.new(); pit.with_frame = false
 		pit.position = pilot_local
 		add_child(pit)
 		pit.build(Ui.body if Ui.ready else load("res://assets/fonts/ui.ttf"))
+	if loading: await loading.step()
 	wings = Refit.fit(model, kit, coatings)
+	coupling = Coupling.new()
 	model.add_child(coupling)
-	# Keep the refit and its static bodies in the imported deck's frame as
-	# the suspension compresses. The gear and marker scans above are complete.
-	if with_pit: preload("res://scripts/kestrel_interior.gd").new().fit(model)
+	if with_pit:
+		if loading: await loading.step()
+		await preload("res://scripts/kestrel_interior.gd").new().fit(model, loading)
+		if loading: await loading.step(0.93)
 	_apply()
 
 func _make_strobes() -> void:
@@ -392,8 +400,8 @@ func _sign(par: Node3D, p: Vector3, ex: Dictionary) -> void:
 	l.pixel_size = 0.0045 * float(ex.get("size", 1.0))
 	var c := str(ex.get("col", "white"))
 	l.modulate = Color(0.45, 1.0, 0.6) if c == "green" else (Color(1.0, 0.7, 0.3) if c == "amber" else Color(0.9, 0.93, 0.97))
-	l.outline_size = 10; l.outline_modulate = Color(0, 0, 0, 0.75)
-	l.double_sided = false; l.shaded = false
+	l.double_sided = false
+	Kit.Type.apply(l,"glass" if c=="green" or c=="amber" else "paint")
 	l.position = p; l.rotation_degrees.y = float(ex.get("yaw", 0.0))
 	par.add_child(l)
 	if l.text.begins_with("EXIT"):
@@ -401,10 +409,14 @@ func _sign(par: Node3D, p: Vector3, ex: Dictionary) -> void:
 		l.layers = 4
 		# Matte backing keeps the legend readable against the corridor light.
 		var backing := StandardMaterial3D.new()
-		backing.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		backing.albedo_color = Color(0.025, 0.085, 0.10)
+		backing.albedo_color = Color("143a3c")
+		backing.roughness = .31
+		backing.metallic = .18
+		backing.emission_enabled = true
+		backing.emission = Color("0b2526")
+		backing.emission_energy_multiplier = .57
 		var width := l.font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * l.pixel_size
-		var plate := Kit.box(l, Vector3(width + 0.26, 0.4, 0.025), backing, Vector3(0, 0, -0.025), Vector3.ZERO, 0.01, false)
+		var plate := Kit.box(l, Vector3(width + 0.26, 0.4, 0.037), backing, Vector3(0, 0, -0.021), Vector3.ZERO, 0.01, false)
 		plate.layers = 4
 
 func _make_rams(pa: Dictionary, pb: Dictionary) -> void:

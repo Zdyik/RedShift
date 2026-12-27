@@ -35,25 +35,49 @@ var material:=Mats.sm("relay_prop")
 var finishes:={}
 var footprints:={}
 
-# One soft occlusion mask per running-gear family. Project it onto the
-# actual road and kerb rather than painting a floating translucent quad.
-func footprint(air:bool)->Texture2D:
-	if footprints.has(air):return footprints[air]
-	var image:=Image.create(96,128,false,Image.FORMAT_RGBA8)
-	for j in 128:
-		for i in 96:
-			var x:=absf((i-47.5)*.05)
-			var z:=absf((j-63.5)*.05)
+# Static radial deflection at each axle in metres. The van carries more
+# on its rear axle, the low-profile sprint tyres have stiffer sidewalls.
+static func tyre_sag(kind:int)->Vector2:
+	match kind:
+		5:return Vector2(.023,.029)
+		8:return Vector2(.025,.022)
+		9:return Vector2(.014,.016)
+		_:return Vector2(.020,.017)
+
+# Project one cached mask per running-gear profile. The underbody, soft
+# shoulder penumbra and narrow contact core share the existing decal.
+func footprint(air:bool,kind:=4)->Texture2D:
+	var key:=-1 if air else kind
+	if footprints.has(key):return footprints[key]
+	var half:=48 if air else 96
+	var rows:=128 if air else 256
+	var pitch:=6.4/rows
+	var sag:=tyre_sag(kind)
+	var image:=Image.create(half*2,rows,false,Image.FORMAT_RGBA8)
+	for j in rows:
+		var z:=(j+.5-rows*.5)*pitch
+		var drop:=sag.x if z<0. else sag.y
+		var reach:=sqrt(drop*(.842-drop))
+		z=absf(z if air else z-.01)
+		for i in half:
+			var x:=(i+.5)*pitch
 			var d:=Vector2(maxf(x-.529,0.),maxf(z-1.361,0.)).length()
 			var hub:=Vector2(x-(1.025 if air else .967),z-1.372)
 			var body:=1.-smoothstep(.09,1.35 if air else 1.033,d)
 			var pod:=1.-smoothstep(.044,.848,hub.length())
-			var tyre:=1.-smoothstep(.041,.328,Vector2(hub.x,hub.y*.776).length())
-			var shade:=.48*body+.224*pod if air else .636*body+.611*tyre+.174*pod
-			image.set_pixel(i,j,Color(.008,.012,.021,minf(.929,shade)))
+			var shade:=.48*body+.224*pod
+			if not air:
+				var edge:=(hub.abs()-Vector2(.065,reach*.51)).max(Vector2.ZERO).length()
+				var core:=1.-smoothstep(.034,.096,edge)
+				var skirt:=1.-smoothstep(.034,.26,edge)
+				shade=lerpf(.54*body+.13*pod,.865,skirt)
+				shade=lerpf(shade,.97,core)
+			var tint:=Color(.008,.012,.021,shade)
+			image.set_pixel(half+i,j,tint)
+			image.set_pixel(half-1-i,j,tint)
 	image.generate_mipmaps()
-	footprints[air]=ImageTexture.create_from_image(image)
-	return footprints[air]
+	footprints[key]=ImageTexture.create_from_image(image)
+	return footprints[key]
 
 func finish(deck:int)->Array:
 	if not finishes.has(deck):

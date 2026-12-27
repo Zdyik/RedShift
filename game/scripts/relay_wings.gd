@@ -73,13 +73,32 @@ static func wall(parent:Node3D,upper:bool,mat:Material):
 		last=x+2.48
 	Kit.solid(parent,Vector3(width-last,h,depth),mat,Vector3((width+last)*.5,y+h*.5,z-depth*.5))
 
-func _label(parent:Node3D,t:String,at:Vector3,scale_:float,col:Color,yaw:=0.,far:=78.) -> Label3D:
-	var l:=Kit.label(parent,t,at,88,col,1.18,Vector3(0,yaw,0),Ui.head)
-	l.pixel_size=scale_/88.
+func _label(parent:Node3D,t:String,at:Vector3,scale_:float,col:Color,yaw:=0.,far:=78.,
+		finish:="",width:=INF) -> Label3D:
+	if finish.is_empty():finish="glass" if far>=100. else "paint"
+	var face:Font=Kit.Type.DATA if finish=="led" else Kit.Type.DIN
+	var l:=Kit.label(parent,t,at,88,col,1.05,Vector3(0,yaw,0),face,finish)
+	l.pixel_size=minf(scale_/88.,width/maxf(1.,face.get_string_size(t,HORIZONTAL_ALIGNMENT_LEFT,-1.,88).x))
 	l.visibility_range_end=far
 	l.visibility_range_end_margin=far*.14
 	l.visibility_range_fade_mode=GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	return l
+
+# The outer datum is the face of the dark insert. Mounts, gaskets and
+# corner screws share the host's existing geometry and lamp batch.
+func _plate(f:F,face:Vector3,w:float,h:float,c:Color,yaw:=0.):
+	var saved:=f.at
+	f.at=saved*Transform3D(Basis(Y,yaw),face)
+	var r:=minf(.028,h*.047)
+	f.paint(ALLOY,.31,.67)
+	f.bevel(-Z*r*2.61,Vector3(w,h,r*4.7),Basis.IDENTITY,r)
+	f.paint(INK,.37,.21)
+	f.bevel(-Z*r*.5,Vector3(w-2.*r,h-1.8*r,r),Basis.IDENTITY,r*.17)
+	for side:float in [-1.,1.]:
+		Detail.bolt(f,X*side*(w*.5-r*2.48),r*.62)
+		f.paint(c,.36,.15,.58)
+		f.box(Vector3((w*.5-4.17*r)*side,0,.001),Vector3(r*.63,h*.42,.003))
+	f.at=saved
 
 func _light(n:Node3D,at:Vector3,col:Color,amount:float,r:float) -> OmniLight3D:
 	var l:=Kit.omni(n,at,col,amount,r)
@@ -95,10 +114,11 @@ func _node(n:Node3D,t:String,at:=Vector3.ZERO)->Node3D:
 	n.add_child(child)
 	return child
 
-func build(ri):
+func build(ri, loading = null):
 	name="StationAnnexes"
 	rng.seed=10837
 	for i in 6:
+		if loading: await loading.step()
 		var n:=_node(self,NAMES[i],AT[i])
 		rooms.append(n)
 		_portal(ri,i)
@@ -132,7 +152,7 @@ func _portal(ri,i:int):
 			plate.paint(c,.28,.18,1.28)
 			plate.ring(Vector3(0,.18,s*.255),Z,.52,.019,36,5)
 			plate.box(Vector3(0,-.73,s*.253),Vector3(.91,.033,.031))
-		_label(leaf,("D0" if i<2 else "D1") if j==0 else "%02d"%(i+1),Y*.18+Z*.271,.464,c)
+		_label(leaf,("D0" if i<2 else "D1") if j==0 else "%02d"%(i+1),Y*.18+Z*.24445,.464,c)
 		plate.place(leaf,"Lock",W.lit([]),87.)
 	for s in [-1.,1.]:
 		f.paint(INK,.35,.48)
@@ -159,9 +179,11 @@ func _portal(ri,i:int):
 	f.paint(c,.32,.14,1.36)
 	f.box(Vector3(0,6.209,.88),Vector3(6.41,.062,.069))
 	f.box(Vector3(0,4.56,.532),Vector3(4.36,.091,.151))
-	_label(n,NAMES[i],Vector3(0,5.57,.92),.686,c,0,130.)
-	_label(n,TYPES[i],Vector3(0,4.944,.925),.26,BONE,0,100.)
-	_label(n,"EXIT   /   "+("CONCOURSE" if i<2 else "DOCK CONTROL"),Vector3(0,5.,-2.06),.378,c,180.)
+	_label(n,NAMES[i],Vector3(0,5.57,.8866),.686,c,0,130.)
+	_label(n,TYPES[i],Vector3(0,4.944,.8866),.26,BONE,0,100.)
+	var exit_face:=Vector3(0,5.,-2.119 if i<2 else -1.119)
+	_plate(f,exit_face,4.85,.704,c,PI)
+	_label(n,"EXIT   /   "+("CONCOURSE" if i<2 else "DOCK CONTROL"),exit_face-Z*.0005,.378,c,180.,78.,"glass",4.42)
 	f.place(n,"Jamb",W.lit([[Vector3(0,3.,2.),9.,c,2.2]]),132.)
 	_light(n,Vector3(0,3.8,1.37),c,.85,6.)
 
@@ -231,11 +253,22 @@ func _pad(n:Node3D,at:Vector3,title:String,col:Color,action:Callable,custom:=Cal
 	f.bevel(Vector3(0,1.466,0),Vector3(1.827,.864,.19),Basis(X,-.18),.033)
 	f.paint(ALLOY,.33,.63)
 	f.box(Vector3(0,1.09,.25),Vector3(1.724,.072,.512))
-	preload("res://scripts/prop_print.gd").display(f,rooms.find(n),Vector3(0,1.478,.11),1.63,.681,Basis(X,-.18))
+	var screen:=Basis(X,-.18)
+	preload("res://scripts/prop_print.gd").display(f,rooms.find(n),Vector3(0,1.466,0)+screen.z*.0955,1.63,.681,screen)
 	f.paint(col,.29,.19,1.66)
 	for s in [-1.,1.]:
 		f.box(Vector3(s*.384,.625,.223),Vector3(.039,.63,.037))
 	Detail.station(f,col)
+	var room:=rooms.find(n)
+	var legend:=Vector3(0,2.069,-.012)
+	var has_meter:=room==4 or room==5
+	f.paint(NAVY,.39,.54)
+	for side:float in [-1.,1.]:
+		var mount:=Vector3(.622*side,1.83,-.066)
+		f.box(mount+Y*(.338 if has_meter else .114),Vector3(.068,.69 if has_meter else .24,.069))
+	_plate(f,legend,1.872,.328,col)
+	_label(n,title,at+legend+Z*.00038,.232,col,0.,78.,"glass",1.59)
+	if has_meter:_plate(f,Vector3(0,2.512,-.007),1.876 if room==4 else 3.95,.524,col)
 	f.paint(col,.29,.19,1.29)
 	f.ring(Y*.033,Y,1.042,.023,36,5)
 	f.place(n,"Control",W.lit([[Vector3(0,2.,2.),4.,col,1.]])).position=at
@@ -244,7 +277,6 @@ func _pad(n:Node3D,at:Vector3,title:String,col:Color,action:Callable,custom:=Cal
 	Kit.box_part(stand,Vector3(0,.832,-.079),Vector3(.82,1.23,.51))
 	Kit.box_part(stand,Vector3(0,1.09,.25),Vector3(1.724,.085,.512))
 	Kit.box_part(stand,Vector3(0,1.466,0),Vector3(1.827,.864,.23),Basis(X,-.18))
-	_label(n,title,at+Y*2.14,.232,col)
 	actions.append({"node":n,"spot":at+Y*1.28+Z*.33,"label":custom if custom.is_valid() else func():return title.capitalize(),"use":action})
 
 const Equipment=preload("res://scripts/bay_equipment.gd")
@@ -395,10 +427,12 @@ func _workshop(n:Node3D):
 	finishes[0]=model.get_node("DuctedLift").mesh
 	model.position=o+Y*1.47
 	model.scale=Vector3.ONE*.86
+	var bay_face:=o+Y*5.95-Z*5.451
+	_plate(f,bay_face,6.649,1.307,GOLD)
 	f.place(n,"PaintShop",W.lit([[o+Y*6.3,10.,GOLD,3.5]]))
 	Kit.tapered_part(Kit.collision_body(n,o),Vector3.ZERO,4.28,4.01,.426)
 	Equipment.skiff_contacts(model)
-	_label(n,"PIPIT    /    03",o+Y*5.95-Z*5.52,.878,GOLD)
+	_label(n,"PIPIT    /    03",bay_face+Z*.00061,.878,GOLD)
 	_pad(n,-Z*5.36,"LIVERY",GOLD,_paint,func():return "Paint Pipit   /   "+FINISH[(paint+1)%FINISH.size()])
 
 func _reef(n:Node3D):
@@ -618,8 +652,8 @@ func _plant(n:Node3D):
 	for j in 3:
 		var p:=Vector3((j-1)*4.,0,-6.54)
 		_pad(n,p,"BUS   "+["A","B","C"][j],GOLD,_tune.bind(j),_meter.bind(j))
-		meters.append(_label(n,"0  /  "+str(WANTED[j]),p+Y*2.76,.49,GOLD))
-		accent_lights.append(_light(n,p+Y*2.7,GOLD,1.2,5.5))
+		meters.append(_label(n,"0  /  "+str(WANTED[j]),p+Y*2.512-Z*.00662,.391,GOLD,0.,78.,"led",1.544))
+		accent_lights.append(_light(n,p+Vector3(0,2.7,.24),GOLD,1.2,5.5))
 
 func _sky(n:Node3D):
 	var f:=F.new()
@@ -655,7 +689,7 @@ func _sky(n:Node3D):
 		globe.scale=Vector3.ONE*(2.37 if j==3 else 3.08)/Atlas.RADII[j]
 		globe.visible=j==1
 		planets.append(globe)
-	readout=_label(n,"",Vector3(0,3.01,-5.68),.346,ACC[5])
+	readout=_label(n,"",Vector3(0,2.512,-5.67662),.249,ACC[5],0.,78.,"led")
 	_project()
 	_pad(n,-Z*5.67,"SURVEY",ACC[5],_next_planet)
 
@@ -677,7 +711,7 @@ func _promenade():
 			var text:String=(NAMES[j]+"     /     "+NAMES[j+1]) if upper else TYPES[j]
 			for face in [-1.,1.]:
 				var line:String="<    "+text if side*face<0 else text+"    >"
-				_label(n,line,o+Z*face*.212,.49,ACC[j],180. if face<0 else 0.,92.)
+				_label(n,line,o+Z*face*.1906,.49,ACC[j],180. if face<0 else 0.,92.,"glass",10.96)
 		f.place(n,"Rails",W.lit([]),109.)
 
 func _gallery_details():
@@ -740,6 +774,16 @@ func _gallery_details():
 			for k in 3:preload("res://scripts/prop_print.gd").display(f,(13+k+i)%16,Vector3(x+(k-1)*1.86,1.48,12.27),1.75,.72,Basis(Y,PI)*Basis(X,.33))
 		f.place(n,"ControlRack",W.lit([[Vector3(s*16.,5.36,7.),23.,ICE,2.],[Vector3(s*48.,5.36,7.),23.,ICE,2.]]),116.)
 	var chart:=F.new()
+	chart.paint(NAVY,.32,.46)
+	chart.bevel(Y*-.064,Vector3(4.87,.204,1.491),Basis.IDENTITY,.031)
+	chart.paint(INK,.4,.21)
+	chart.bevel(Y*.019,Vector3(4.74,.04,1.402),Basis.IDENTITY,.006)
+	for side:float in [-1.,1.]:
+		chart.paint(ALLOY,.34,.62)
+		chart.bevel(Vector3(side*1.648,-.613,0),Vector3(.192,.994,1.135))
+		chart.box(Vector3(side*1.064,.57,-.639),Vector3(.065,1.19,.077))
+	var chart_title:=Vector3(0,1.255,-.554)
+	_plate(chart,chart_title,2.644,.487,ICE)
 	for j in 2:
 		var z:float=j*.93-.41
 		chart.paint(ICE,.28,.13,.72)
@@ -750,9 +794,13 @@ func _gallery_details():
 			chart.ring(Vector3(x,.087,z),Y,.155,.016,24)
 			chart.rod(Vector3(x,.059,z),Vector3(x,.52,z),.018,.018,6)
 			chart.box(Vector3(x,.566,z),Vector3(.27,.192,.277))
-		_label(n,"D"+str(j),Vector3(-32.13,1.62,5.+z),.219,ICE)
+		var legend:=Vector3(-2.116,.44-j*.242,z)
+		chart.paint(ALLOY,.33,.58)
+		chart.rod(legend-Z*.032-Y*(legend.y-.037),legend-Z*.032,.021,-1.,7)
+		_plate(chart,legend,.48,.247,ICE)
+		_label(n,"D"+str(j),Vector3(-30,1.11,5.)+legend+Z*.00038,.216,ICE)
 	chart.place(n,"Map",W.lit([])).position=Vector3(-30,1.11,5.)
-	_label(n,"DECK CHART",Vector3(-30,2.42,5.),.31,ICE)
+	_label(n,"DECK CHART",Vector3(-30,1.11,5.)+chart_title+Z*.00038,.31,ICE,0.,78.,"glass")
 
 func connect_rooms(s):
 	shore=s
@@ -818,7 +866,7 @@ func _tune(j:int):
 	if linked:return
 	grid[j]=(grid[j]+1)%4
 	var c:Color=MINT if grid[j]==WANTED[j] else GOLD
-	meters[j].text="%d  /  %d"%[grid[j],WANTED[j]]
+	Kit.Type.update(meters[j],"%d  /  %d"%[grid[j],WANTED[j]])
 	meters[j].modulate=c
 	accent_lights[j].light_color=c
 	if grid==WANTED:
@@ -831,7 +879,7 @@ func _tune(j:int):
 func _project():
 	var data:Array=preload("res://scripts/star_chart.gd").BODIES[world+1]
 	for i in 3:planets[i].visible=i==world
-	readout.text=data[0].to_upper()+"    /    "+data[1]
+	Kit.Type.update(readout,data[0].to_upper()+"    /    "+data[1])
 
 func _next_planet():
 	world=(world+1)%3

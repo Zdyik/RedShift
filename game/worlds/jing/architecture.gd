@@ -4,8 +4,8 @@ extends RefCounted
 
 const Finish = preload("res://worlds/jing/architecture.gdshader")
 enum { TILE, RIDGE, TIMBER, POST, PLASTER, GILT, STONE, COPING, PAPER, DOOR, SILK, PAINT, SOFFIT, FASCIA, SEAL,
-	EAVES, IRON, RUBBLE, ASHLAR, CARVED }
-const TRIM := ["454542","3c3934","75756d","969387","8a5b39"]
+	EAVES, IRON, RUBBLE, ASHLAR, CARVED, REED, KNOCKER, BAIL }
+const TRIM := ["454542","3c3934","75756d","969387","8a5b39","947249","aa884f","957045"]
 const Detail = preload("architecture_detail.gd")
 const PALETTES := [
 	["264449","486760","542a1f","922d1e","d9b98e","d9a650","666764","958f81","eebf81","71241b","f12d11","1b514d","442623","62372f","192e35"],
@@ -27,6 +27,7 @@ var _pos := PackedVector3Array()
 var _normal := PackedVector3Array()
 var _color := PackedColorArray()
 var _uv := PackedVector2Array()
+var _beds := PackedVector2Array()
 var _index := PackedInt32Array()
 var _palette := PackedColorArray()
 var _rot := Basis.IDENTITY
@@ -35,6 +36,7 @@ var _lod := 0
 var _style := 0
 var _kind := ""
 var _photo := false
+var _form := 0
 
 func _init() -> void:
 	_material.shader = Finish
@@ -51,6 +53,9 @@ func set_photo(enable: bool) -> void:
 	_material.set_shader_parameter("timber",load("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
 	_material.set_shader_parameter("timber_n",load("res://worlds/jing/materials/weathered_planks_nor_gl_2k.jpg"))
 	_material.set_shader_parameter("timber_r",load("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
+	_material.set_shader_parameter("hardwood",preload("res://assets/surfaces/wood_table_worn_diff_1k.jpg"))
+	_material.set_shader_parameter("dressed",preload("materials/mossy_rock_diff_1k.jpg"))
+	_material.set_shader_parameter("dressed_n",preload("materials/mossy_rock_nor_gl_1k.jpg"))
 	_material.set_shader_parameter("plaster",load("res://assets/surfaces/white_plaster_02_diff_1k.jpg"))
 	_material.set_shader_parameter("plaster_n",load("res://assets/surfaces/white_plaster_02_nor_gl_1k.jpg"))
 	_material.set_shader_parameter("plaster_r",load("res://assets/surfaces/white_plaster_02_rough_1k.jpg"))
@@ -60,6 +65,13 @@ func set_photo(enable: bool) -> void:
 	_material.set_shader_parameter("rubble",load("res://worlds/jing/materials/scans/stone_wall_diff_1k.jpg"))
 	_material.set_shader_parameter("rubble_n",load("res://worlds/jing/materials/scans/stone_wall_nor_gl_1k.jpg"))
 	_material.set_shader_parameter("rubble_arm",load("res://worlds/jing/materials/scans/stone_wall_arm_1k.jpg"))
+	_material.set_shader_parameter("art_paper",preload("materials/artisan/paper.png"))
+	_material.set_shader_parameter("art_lamps",preload("materials/artisan/lamps.png"))
+	_material.set_shader_parameter("art_panels",preload("materials/artisan/panels.png"))
+	_material.set_shader_parameter("art_beams",preload("materials/artisan/beams.png"))
+	preload("workshop.gd").bind(_material,true)
+	preload("workshop.gd").bind_prints(_material,["cut_sheet"])
+	preload("wear.gd").bind(_material)
 
 func set_period(index: int) -> void:
 	_material.set_shader_parameter("lamplight",[.0,.73,1.,.18][index])
@@ -115,9 +127,12 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 	_style = posmod(style,PALETTES.size())
 	_palette.clear()
 	var residential := kind in ["house","shop"]
+	_form = floori(style/3.0) if residential and _photo else 0
 	for hex in (AGED[_style] if _photo else PALETTES[_style]):
 		var paint := Color(hex)
 		var finish := _palette.size()
+		if _form and finish in [POST,DOOR,PAINT,FASCIA]:
+			paint = paint.lerp(Color("483931") if _form==1 else Color("694930"),.71)
 		# The upper bit enables kiln-to-kiln variation only on domestic roofs.
 		var domestic := 128 if residential and finish in [TILE,RIDGE] else 0
 		paint.a = float(finish + 32*_lod + domestic)/255.0
@@ -147,9 +162,16 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 	data[Mesh.ARRAY_NORMAL] = _normal
 	data[Mesh.ARRAY_COLOR] = _color
 	data[Mesh.ARRAY_TEX_UV] = _uv
+	if not _beds.is_empty():
+		for i in range(_beds.size(),_pos.size()): _beds.append(Vector2.ZERO)
+		data[Mesh.ARRAY_TEX_UV2] = _beds
 	data[Mesh.ARRAY_INDEX] = _index
+	var flags := 0
+	if _photo and _lod==0:
+		data[Mesh.ARRAY_CUSTOM0] = preload("wear.gd").cuts(_pos,_normal,_color)
+		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data,[],{},flags)
 	result.surface_set_material(0,_material)
 	result.resource_name = key
 	_cache[key] = result
@@ -157,6 +179,7 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 	_normal.clear()
 	_color.clear()
 	_uv.clear()
+	_beds.clear()
 	_index.clear()
 	return result
 
@@ -256,31 +279,51 @@ func _drip(a: Vector3,b: Vector3,close: bool) -> void:
 		if close:
 			# Last cover tile projects beyond the pan. Normals follow a cylinder
 			# across the half-round ceramic crown, not the flat underlying roof.
-			var ctr := p + Vector3(0,-.025,.105+sin(i*6.7)*.006)
-			var back := Vector3(0,.053,-.41)
-			var r := .069+.002*cos(i*.83)
-			var n := Vector3.RIGHT
-			for j in 4:
-				var angle := PI*(j+1)*.25
-				var m := Vector3(cos(angle),sin(angle),0)
-				var left := ctr+m*r
-				var right := ctr+n*r
-				_quad(left,right,right+back,left+back,RIDGE)
-				_normal[-4] = _rot*m
-				_normal[-3] = _rot*n
-				_normal[-2] = _rot*n
-				_normal[-1] = _rot*m
-				n = m
-			# Octagonal end discs use a radial lotus seal on only the front.
-			for row in 3:
-				var hi := (1.-row*.666667)
-				var lo := hi-.666667
-				var top := .45 if row == 0 else 1.
-				var foot := .45 if row == 2 else 1.
-				var q := [Vector2(-foot,lo),Vector2(foot,lo),Vector2(top,hi),Vector2(-top,hi)]
-				_quad(ctr+Vector3(-foot,lo,0)*r,ctr+Vector3(foot,lo,0)*r,
-					ctr+Vector3(top,hi,0)*r,ctr+Vector3(-top,hi,0)*r,EAVES)
-				for v in 4: _uv[v-4] = q[v]
+			var seed := p.z*16.41+i*5.176+_style*2.41+p.y*8.66
+			var roll := Basis(Vector3.BACK,.084*sin(seed*3.05))
+			var slip := sin(seed*.437)*.019+cos(seed*3.44)*.007
+			var ctr := p+Vector3(.005*cos(seed),-.025+.006*sin(seed*2.19),.105+slip)
+			var back := Vector3(p.x-ctr.x,.053,-.41-slip)
+			var r := .069+.003*cos(seed*.73)
+			# Use the same rim points for the stamped face, long cover and
+			# short return. The clay can lose a chip without opening a gap.
+			var sides := 16 if p.y<8.1 else 12
+			var half := sides>>1
+			var ring := PackedVector3Array()
+			var stamp := PackedVector2Array()
+			var chip := .21 if sin(seed*4.18)>.986 else 0.
+			for j in sides:
+				var rim_angle := TAU*j/sides
+				var cut := chip if j==sides-2 else 0.
+				var q := Vector2(cos(rim_angle),sin(rim_angle))*(1.+.026*sin(3.*rim_angle+seed)-cut)
+				stamp.append(q)
+				ring.append(ctr+roll*Vector3(q.x,q.y,0)*r)
+			var heel := Vector3(0,.012,-.139-slip)
+			for j in sides:
+				var k := (j+1)%sides
+				var d0 := back if j<=half else heel
+				var d1 := back if k<=half else heel
+				_quad(ring[k],ring[j],ring[j]+d0,ring[k]+d1,RIDGE)
+				var n0 := _rot*(ring[j]-ctr).normalized()
+				var n1 := _rot*(ring[k]-ctr).normalized()
+				_normal[-4] = n1
+				_normal[-3] = n0
+				_normal[-2] = n0
+				_normal[-1] = n1
+			# Parallel strips across the face avoid a fan of thin triangles.
+			# One mould per run of tiles. Encode it before instancing so
+			# every strip, including the chipped edge, uses the same stamp.
+			var mould := Vector2(4.*posmod(floori((i+3.)/7.)+_style,3),0.)
+			for j in range(half):
+				var lo := (j+half+(half>>1))%sides
+				var hi := (lo+1)%sides
+				var left := posmod(half-lo,sides)
+				var top := posmod(half-hi,sides)
+				_quad(ring[left],ring[lo],ring[hi],ring[top],EAVES)
+				_uv[-4] = stamp[left]+mould
+				_uv[-3] = stamp[lo]+mould
+				_uv[-2] = stamp[hi]+mould
+				_uv[-1] = stamp[top]+mould
 			continue
 		var lip := p + Vector3(0,-.064,.052)
 		var low := Vector3(.073,0,0)
@@ -385,26 +428,119 @@ func _lantern(x: float,y: float,z: float,s: float) -> void:
 			_ring(TIMBER,top+drop*.39,s*.39,s*.041,s*.022,4)
 		else: _box(SILK,x,y-0.55*s,z,0.54*s,0.62*s,0.54*s,false)
 		return
+	if _photo:
+		var phase := x*6.71+y*2.19+z*3.7+_form
+		# The upper gate gallery carries two long rows. Keep the curved
+		# profile there but group the much smaller threads into thicker tufts.
+		var high := y>7.
+		var rim := 10 if high else 16
+		var shade := 15 if high else 20
+		var knot := 6 if high else 9
+		_ring(TIMBER,top+drop*.268,s*.418,s*.017,s*.012,6)
+		_lamp_turn(top,s,GILT,rim,phase,[
+			Vector2(-.318,.18),Vector2(-.299,.181),Vector2(-.274,.161),Vector2(-.253,.027),Vector2(-.23,.015)])
+		_lamp_turn(top,s,SILK,shade,phase,[
+			Vector2(-.9,.154),Vector2(-.851,.232),Vector2(-.785,.289),Vector2(-.702,.326),
+			Vector2(-.605,.339),Vector2(-.51,.327),Vector2(-.43,.292),Vector2(-.36,.232),Vector2(-.31,.154)])
+		_lamp_turn(top,s,GILT,rim,phase,[
+			Vector2(-.986,.016),Vector2(-.963,.077),Vector2(-.947,.157),Vector2(-.913,.176),Vector2(-.891,.178)])
+		_lamp_turn(top,s,POST,knot,phase,[
+			Vector2(-1.085,0),Vector2(-1.082,.031),Vector2(-1.056,.023),Vector2(-1.032,.047),
+			Vector2(-1.005,.04),Vector2(-.991,.016),Vector2(-.972,.016)])
+		_lamp_turn(top,s,GILT,knot,phase,[Vector2(-1.079,.034),Vector2(-1.056,.031)])
+		_fringe(top,s,phase,9 if high else 18)
+		return
 	_ring(TIMBER,top+drop*0.31,s*0.46,s*0.021,s*0.021,4)
 	_ring(GILT,top+drop*0.32,s*0.11,s*0.17,s*0.14)
-	if _photo:
-		var profile := [.16,.265,.322,.34,.322,.265,.16]
-		for i in 6:
-			_ring(SILK,top+drop*(.90-i*.0983),s*.0983,s*profile[i],s*profile[i+1],16)
-		_ring(GILT,top+drop*.425,s*.024,s*.305,s*.288,16)
-		_ring(GILT,top+drop*.809,s*.024,s*.268,s*.291,16)
-	else:
-		_ring(SILK,top+drop*0.45,s*0.14,s*0.34,s*0.16,10)
-		_ring(SILK,top+drop*0.76,s*0.31,s*0.34,s*0.34,10)
-		_ring(SILK,top+drop*0.90,s*0.14,s*0.16,s*0.34,10)
+	_ring(SILK,top+drop*0.45,s*0.14,s*0.34,s*0.16,10)
+	_ring(SILK,top+drop*0.76,s*0.31,s*0.34,s*0.34,10)
+	_ring(SILK,top+drop*0.90,s*0.14,s*0.16,s*0.34,10)
 	_ring(GILT,top+drop*0.99,s*0.10,s*0.14,s*0.17)
 	_ring(POST,top+drop*1.29,s*0.31,s*0.082,s*0.021,7)
 	_ring(GILT,top+drop*1.07,s*0.11,s*0.046,s*0.14)
 
+# Profile samples are (height from hanger, radius). Share the slope on
+# both sides of a hoop so the canvas reads as a continuous stretched skin.
+func _lamp_turn(top: Vector3,s: float,mat: int,n: int,phase: float,profile: Array[Vector2]) -> void:
+	var last := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var bottom := 0.
+	# An offset outside [0,1] identifies the entire shade, including its
+	# hidden seam. Pairs alternate and the gate galleries cycle all 3 prints.
+	var motif := floori(top.x/3.14) if top.y>7. else (1 if top.x>0. else 0)
+	var strip := 2.*posmod(motif+floori(top.z)+_form,3)
+	for j in profile.size():
+		var point := profile[j]
+		var tangent := profile[mini(profile.size()-1,j+1)]-profile[maxi(0,j-1)]
+		var v := clampf((point.x+.9)/.59,0.,1.)
+		var centre := top+Vector3(.009*sin(phase)*sin(PI*v),point.x,.006*cos(phase)*sin(PI*v))*s
+		var row := PackedVector3Array()
+		var shading := PackedVector3Array()
+		for i in n+1:
+			var a := ((i%n)/float(n)-.5)*TAU
+			var d := Vector3(sin(a),0.,cos(a))
+			var bend := 1.+.012*cos(2.*a+phase)+.006*sin(3.*a+phase+v)
+			row.append(centre+d*(point.y*bend*s))
+			shading.append(_rot*(d*tangent.x-Vector3.UP*tangent.y).normalized())
+			if j==0 or i==0: continue
+			_quad(last[i-1],last[i],row[i],row[i-1],mat)
+			_normal[-4] = normals[i-1]
+			_normal[-3] = normals[i]
+			_normal[-2] = shading[i]
+			_normal[-1] = shading[i-1]
+			if mat==SILK:
+				# Centre front is U=.5. The seam is behind the shade.
+				_uv[-4] = Vector2(strip+(i-1.)/n,bottom)
+				_uv[-3] = Vector2(strip+float(i)/n,bottom)
+				_uv[-2] = Vector2(strip+float(i)/n,v)
+				_uv[-1] = Vector2(strip+(i-1.)/n,v)
+		last = row
+		normals = shading
+		bottom = v
+
+# Small clumps of dyed threads separate below the brass binding. Each
+# strip has a return face, visible through the gaps when seen from below.
+func _fringe(top: Vector3,s: float,phase: float,count: int) -> void:
+	var tie := top-Vector3.UP*(1.063*s)
+	var drift := Vector3(.031*sin(phase),0.,.016*cos(phase))*s
+	for i in count:
+		var a := TAU*i/count
+		var seed := phase+i*11.78
+		var radial := Vector3(sin(a),0.,cos(a))
+		var side := Vector3(cos(a),0.,-sin(a))*(s*18./count)
+		var tint := .87+.13*cos(seed*3.27)
+		var silk := Color(.65*tint,.157*tint,.081*tint,_palette[POST].a)
+		var start := tie+radial*(.021*s)
+		var mid := tie+(radial*(.039+.006*cos(seed))+Vector3.DOWN*.086)*s+drift*.26
+		var end := tie+drift+(radial*(.052+.024*sin(seed*2.21))+Vector3.DOWN*(.246+.031*sin(seed)))*s
+		var width := .006+.0032*sin(seed*2.9)
+		for j in 2:
+			var a0 := start if j==0 else mid
+			var a1 := mid if j==0 else end
+			var b0 := side*(.006 if j==0 else .008)
+			var b1 := side*(.008 if j==0 else width)
+			_quad(a1-b1,a1+b1,a0+b0,a0-b0,POST)
+			_quad(a1+b1,a1-b1,a0-b0,a0+b0,POST)
+			for idx in range(-8,0): _color[idx] = silk
+
 func _seal(y: float,z: float,s: float) -> void:
 	_box(GILT,0,y,z,4.46*s,1.73*s,0.26)
 	_box(TIMBER,0,y,z+0.04,4.36*s,1.63*s,0.24)
-	_panel(TIMBER if _photo and _kind=="shop" else SEAL,0,y,z+0.17,4.28*s,1.55*s)
+	_panel(TIMBER if _kind=="shop" else SEAL,0,y,z+0.17,4.28*s,1.55*s)
+	if _photo and _lod==0 and _kind=="shop":
+		for sign_x: float in [-1.,1.]:
+			Detail.rail(self,TIMBER,Vector3(0,y+sign_x*.723*s,z+.17),Vector3(4.28*s,.053,.042),.008)
+			Detail.rail(self,TIMBER,Vector3(sign_x*2.088*s,y,z+.17),Vector3(.057,1.532*s,.046),.007,true)
+			for sign_y: float in [-1.,1.]:
+				Detail.stud(self,Vector3(sign_x*2.088*s,y+sign_y*.609*s,z+.192),.013,GILT)
+				# Bent brass corner keys stay clear of the calligraphy. Nail
+				# bosses and a stepped return pick up the light of the lamp.
+				var corner := Vector3(sign_x*1.97*s,y+sign_y*.626*s,z+.178)
+				Detail.rail(self,GILT,corner-Vector3.RIGHT*sign_x*.067,Vector3(.18,.029,.015),.005)
+				Detail.rail(self,GILT,corner-Vector3.UP*sign_y*.052,Vector3(.033,.129,.015),.005,true)
+				Detail.stud(self,corner+Vector3.BACK*.008,.022,GILT)
+				Detail.stud(self,corner+Vector3(-sign_x*.135,0,.008),.009,IRON)
+			Detail.rail(self,IRON,Vector3(sign_x*.701,y+.424,z+.083),Vector3(.053,.169,.051),.006,true)
 
 func _bracket(x: float,y: float,z: float,s: float) -> void:
 	if _photo and _lod == 0 and (_kind != "pagoda" or y<7.):
@@ -426,7 +562,11 @@ func _column(x: float,z: float,y: float,h: float,r: float) -> void:
 		_ring(ASHLAR,Vector3(x,y+.28,z),.13,r*1.51,r*1.28,12)
 		_ring(ASHLAR,Vector3(x,y+.41,z),.11,r*1.28,r*.99,12)
 		_ring(CARVED,Vector3(x,y+.52,z),.054,r*1.07,r*1.01,12)
-	_box(COPING,x,y+0.15,z,2.9*r,0.32,2.9*r)
+	if _photo:
+		Detail.rail(self,COPING,Vector3(x,y+.15,z),Vector3(2.9*r,.32,2.9*r),r*.22,true)
+		Detail.rail(self,ASHLAR,Vector3(x,y+.265,z),Vector3(3.05*r,.083,3.05*r),.018)
+	else:
+		_box(COPING,x,y+0.15,z,2.9*r,0.32,2.9*r)
 	_ring(GILT,Vector3(x,y+0.31,z),0.15,r*1.3,r)
 	_ring(GILT,Vector3(x,y+h-0.76,z),0.11,r,r)
 
@@ -453,15 +593,21 @@ func _floor(y: float,w: float,d: float,h: float,bays: int,entry: bool,grand := f
 			var height := y+0.78*h-bottom
 			var width := minf(bay*0.71,3.5)
 			var center := bottom+height*0.5
-			_panel(DOOR if door else PAPER,x,center,z+(.012 if _photo else .054),width,height)
+			if not (_photo and door and _lod==0):
+				_panel(DOOR if door else PAPER,x,center,z+(.012 if _photo else .054),width,height)
 			if _photo and side == 0:
 				if _lod == 0 and door:
 					Detail.threshold(self,x,bottom,z,width,height)
 				elif _lod == 0 and entry and _kind in ["house","shop"]:
 					Detail.shutters(self,x,bottom,z,width,height)
+				if _lod==0 and not door and _form>0 and (not entry or x<0.):
+					Detail.blind(self,x,bottom,z,width,height)
 				if _lod == 0 and not door:
 					# Deep window reveals, a rain ledge and a separate transom.
-					_box(TIMBER,x,bottom-.052,z+.136,width+.38,.088,.34)
+					if entry or _kind=="gate":
+						Detail.rail(self,TIMBER,Vector3(x,bottom-.052,z+.136),Vector3(width+.38,.088,.34),.012,false,.009)
+					else:
+						_box(TIMBER,x,bottom-.052,z+.136,width+.38,.088,.34)
 					_box(TIMBER,x,bottom+height*.78,z+.085,width,.074,.155,false)
 					for dx in [-.265,.265]:
 						_box(TIMBER,x+dx*width,center,z+.077,.063,height,.086,false)
@@ -469,7 +615,10 @@ func _floor(y: float,w: float,d: float,h: float,bays: int,entry: bool,grand := f
 					_panel(TIMBER,x,bottom,z+.045,width+.28,.15)
 					_panel(TIMBER,x,center,z+.055,.112,height)
 			if _lod == 0:
-				_box(POST,post_x,y+0.5*h,z,0.29,h,0.29,false)
+				if _photo and side==0 and (entry or _kind=="gate"):
+					Detail.rail(self,POST,Vector3(post_x,y+h*.5,z),Vector3(.29,h,.29),.02,true,.005*sin(post_x))
+				else:
+					_box(POST,post_x,y+0.5*h,z,0.29,h,0.29,false)
 				for dx in [-1.0,1.0]:
 					_box(TIMBER,x+dx*width*0.5,center,z+0.07,0.11,height+0.12,0.13,false)
 				for py in [bottom,bottom+height]:
@@ -512,8 +661,12 @@ func _house(shop: bool) -> void:
 	_floor(0.4,w,d,3.72,3,true)
 	var eave := 4.12
 	if shop:
-		_roof(eave,w+2.72,d+2.72,1.08,0.52)
-		_floor(eave,w-0.4,d-0.4,3.68,3,false)
+		if _form!=1:
+			_roof(eave,w+2.72,d+2.72,1.08,0.52)
+		else:
+			_box(TIMBER,0,eave,0,w+.24,.38,d+.26)
+			_box(TIMBER,0,eave+.082,4.68,w,.25,1.1)
+		_floor(eave,w-(2.6 if _form==2 else .4),d-.4,3.68,5 if _form==1 else 3,false)
 		eave += 3.68
 		if _lod == 0:
 			# Projecting gallery on the shop front.
@@ -524,11 +677,18 @@ func _house(shop: bool) -> void:
 			for dx in [-1.0,1.0]:
 				_column((w*0.5-0.14)*dx,d*0.5+1.09,0.0,7.84,0.13)
 				_box(TIMBER,(w*0.5-0.14)*dx,7.72,d*0.5+1.09,0.41,0.29,0.48)
-	if _style == 1:
+	if _form == 1:
+		# A straight ridge with enclosed gables, rising above the hipped roofs.
+		_roof(eave,w+.96,d+3.16,3.04,.18,false,true)
+		Detail.gable_ends(self,w,d,eave)
+	elif _form == 2:
+		# Narrow upper storey and pitched hip over a much broader lower skirt.
+		_roof(eave,w+(.74 if shop else 2.55),d+2.91,1.97,.42)
+	elif _style == 1:
 		_roof(eave,w+0.16,d+3.2,2.72,0.43,false,true)
 	else:
 		_roof(eave,w+3.2,d+3.2,2.38,0.78)
-	if _style == 1 and _lod < 2:
+	if _style == 1 and _form == 0 and _lod < 2:
 		# Stepped fire gables give the waterside wards a white and slate outline.
 		for dx in [-1.0,1.0]:
 			var x: float = dx*(w*0.5+0.13)
@@ -540,7 +700,7 @@ func _house(shop: bool) -> void:
 				_box(RIDGE,x,eave+2.05+i*0.98,0,0.64,0.18,depth+0.47)
 			if _lod == 0:
 				_box(STONE,x,0.45,0,0.44,0.92,d+0.61)
-	elif _style == 1:
+	elif _style == 1 and _form == 0:
 		for dx in [-1.0,1.0]:
 			_box(PLASTER,w*0.5*dx,eave+0.85,0,0.28,1.7,d,false)
 	if shop and _lod == 0:

@@ -84,7 +84,7 @@ static func build(deck:int,host:Node3D,body:StaticBody3D):
 	F.many(host,"Banks",shore.mesh(),mat,shores,[],184.,true)
 	for v in 2:
 		var tree:=G.tree([0,2,1][i],3+v)
-		var leaf:=Mats.sm("relay_leaf",{"tint":[Color("8fd8ae"),Color("ffab52"),Color("819db0")][i],"petals":[.08,.56,.4][i],"petal":[Color("f8ecbc"),Color("f48836"),Color("adc5d5")][i]})
+		var leaf:=G.Canopy.material({"tint":[Color("8fd8ae"),Color("ffab52"),Color("819db0")][i],"petals":[.08,.56,.4][i],"petal":[Color("f8ecbc"),Color("f48836"),Color("adc5d5")][i]})
 		F.many(host,"Trunks",tree[0],G.bark_material(),groves[v],[],470.,true)
 		F.many(host,"Canopy",tree[1],leaf,groves[v],[],380.,true,2.)
 	var footbridge:=F.new()

@@ -68,10 +68,25 @@ static func _floor(f:F,a:float,b:float,doors:Array):
 	for j in n:
 		var x:=a+(j+.5)*span/n
 		f.paint(Color("45525a") if j%3 else Color("414e56"),.82,.07)
+		# Static inserts use UV2.y for relay_train_finish's tread and stud
+		# patterns. UV2.x retains the width of the panel before batching.
+		f.pivot=Vector2(span/n*.5-.004,978.)
 		f.panel(Vector3(x,.01,0),Vector2(span/n-.008,1.204),flat)
+		f.pivot=Vector2.INF
+		# Quarter-turn fastener plates just inboard of the two channels.
+		for side:float in [-1.,1.]:
+			var shoe:=Vector3(x-span/n*.5+.059,.011,side*.552)
+			f.paint(SLATE,.65,.25)
+			f.panel(shoe,Vector2(.079,.071),flat)
+			f.paint(ALLOY,.48,.69)
+			f.panel(shoe+Y*.0017,Vector2(.046,.04),flat)
+			f.paint(INK,.56,.19)
+			f.panel(shoe+Y*.0025,Vector2(.025,.005),flat*Basis(Z,j*1.63))
 	for s:float in [-1.,1.]:
 		f.paint(SLATE,.73,.09)
+		f.pivot=Vector2(span*.5,979.)
 		f.panel(Vector3(mid,.008,s*1.038),Vector2(span,.685),flat)
+		f.pivot=Vector2.INF
 		f.paint(ALLOY,.48,.68)
 		f.panel(Vector3(mid,.01,s*.624),Vector2(span,.023),flat)
 		for j in n:
@@ -103,12 +118,17 @@ static func _pad(f:F,x:float,w:float,side:float,profile:Array,cloth:Color,band:C
 		if i>0:run+=p.distance_to(profile[i-1])
 		var colour:=band if (p.x>=.838 and p.x<=.857) or (p.x>=.867 and p.x<=.876) else cloth
 		if i==0 or i==profile.size()-1:colour=colour.darkened(.24)
+		var seat:bool=profile[0].y<1.
+		var stretch:=smoothstep(.89,1.024,p.y)*(1.-smoothstep(1.127,1.23,p.y)) if seat else smoothstep(.434,.623,p.x)*(1.-smoothstep(.707,.81,p.x))
+		var depth:=(.011 if seat else .008)+.0037*sin(17.7*x)
 		for j in columns:
 			var index:=mini(j,columns-1-j)
 			var sign_x:float=-1. if j<sections.size()-1 else 1.
 			var section:Vector3=sections[index]
-			var pos:=Vector3(x+sign_x*section.x,p.x,p.y*side)+normal*section.y
-			var facing:=(normal-X*section.z*sign_x).normalized()
+			var u:=section.x/half_width
+			var hollow:=stretch*depth*(1.-u*u)
+			var pos:=Vector3(x+sign_x*section.x,p.x,p.y*side)+normal*(section.y-hollow)
+			var facing:=(normal-X*(section.z+2.*stretch*depth*u/half_width)*sign_x).normalized()
 			f.paint(colour.darkened(.37 if index==0 else .17) if index==0 or index==3 else colour,.81,.0)
 			f._v(pos,facing,Vector2(section.x*sign_x,run),Vector2(half_width,MOQUETTE))
 			if i and j:
@@ -171,6 +191,19 @@ static func _seats(f:F,a:float,b:float,side:float):
 	for x:float in [a,b]:
 		f.paint(COACH,.47,.17)
 		f.bevel(Vector3(x,.524,side*1.096),Vector3(.049,.239,.549),Basis.IDENTITY,.016)
+		# The exposed end of a seat row takes suitcase impacts. A separate
+		# brushed rub plate tucks under the rolled top of the end cap.
+		var face:=Basis(Y,-PI*.5 if x==a else PI*.5)
+		var guard:=Vector3(x,.509,side*1.096)+face.z*.026
+		f.paint(SEAM,.41,.32)
+		f.bevel(guard,Vector3(.467,.143,.012),face,.002)
+		f.paint(ALLOY,.46,.58)
+		f.bevel(guard+face.z*.006,Vector3(.448,.128,.009),face,.0017)
+		for k:float in [-1.,1.]:
+			f.paint(INK,.46,.38)
+			f.panel(guard+face.z*.012+face.x*k*.188,Vector2(.023,.019),face)
+			f.paint(SLATE,.43,.43)
+			f.panel(guard+face.z*.012+Y*k*.028,Vector2(.294,.009),face)
 		f.paint(COPPER,.35,.69)
 		f.rod(Vector3(x,.651,side*.872),Vector3(x,.651,side*1.346),.021,-1.,7)
 		for z:float in [.883,1.293]:
@@ -275,17 +308,37 @@ static func _ceiling(f:F,a:float,b:float,doors:Array,lead:int):
 	for j in sections:
 		var x:=a+(j+.5)*pitch
 		f.paint(COACH,.57,.13)
+		f.pivot=Vector2(pitch*.5-.0065,980.)
 		f.panel(Vector3(x,2.657,0),Vector2(pitch-.013,1.945),down)
+		f.pivot=Vector2.INF
 		f.paint(INK,.48,.23)
-		f.box(Vector3(x,2.64,0),Vector3(pitch-.18,.046,.369))
+		f.bevel(Vector3(x,2.64,0),Vector3(pitch-.18,.046,.369),Basis.IDENTITY,.009)
 		for s:float in [-1.,1.]:
+			# A replaceable air return cassette. A dark pocket separates
+			# its slotted vanes from the flange above the headrail.
+			var centre:=Vector3(x,2.645,s*.432)
+			f.paint(INK,.48,.29)
+			f.bevel(centre,Vector3(pitch*.785,.028,.161),Basis.IDENTITY,.006)
 			f.paint(SLATE,.41,.31)
-			for n in 3:
-				f.panel(Vector3(x,2.653,s*(.406+n*.033)),Vector2(pitch*.64,.016),down)
+			f.pivot=Vector2(pitch*.36,981.)
+			f.panel(centre-Y*.016,Vector2(pitch*.72,.134),down)
+			f.pivot=Vector2.INF
+			for k:float in [-1.,1.]:
+				f.paint(ALLOY,.38,.67)
+				f.panel(centre-Y*.017+Z*k*.069,Vector2(pitch*.738,.009),down)
+				# Two spring latches and a recessed latch slot per cassette.
+				var lock:=centre+X*(k*pitch*.375)-Y*.018
+				f.panel(lock,Vector2(.028,.093),down)
+				f.paint(INK,.42,.4)
+				f.panel(lock-Y*.0017,Vector2(.009,.039),down)
 		f.paint(ALLOY,.4,.48)
 		f.panel(Vector3(x,2.614,0),Vector2(pitch-.216,.316),down)
-		f.paint(MILK,.45,.02,1.64,F.LAMP)
-		f.panel(Vector3(x,2.611,0),Vector2(pitch-.249,.263),down)
+		# The diffuser is clipped in two halves for replacement in situ.
+		f.paint(MILK,.45,.02,1.15,F.LAMP)
+		for s:float in [-1.,1.]:
+			f.panel(Vector3(x+s*(pitch-.229)*.25,2.611,0),Vector2((pitch-.269)*.5,.263),down)
+		f.paint(SLATE,.37,.63)
+		f.box(Vector3(x,2.608,0),Vector3(.022,.008,.323))
 	for s:float in [-1.,1.]:
 		var tilt:=Basis(X,-s*.55)
 		var rail:=Vector3(0,2.174,s*.718)
@@ -295,11 +348,15 @@ static func _ceiling(f:F,a:float,b:float,doors:Array,lead:int):
 		var mount:=tilt*Basis(Y,PI if s>0. else 0.)
 		for k in sections:
 			var x:=a+(k+.5)*pitch
-			if s<0. and (absf(x-doors[0])<1.403 or absf(x-doors[1])<1.403):continue
+			var over_portal:=s<0. and (absf(x-doors[0])<1.403 or absf(x-doors[1])<1.403)
 			var point:=Vector3(x,2.479,s*1.225)+mount.z*.057-mount.y*.055
-			if k%3==1:
-				f.paint(SLATE,.53,.31)
-				for slot in 4:f.panel(point+mount.y*(slot*.04-.06),Vector2(.819,.019),mount)
+			if over_portal or k%3==1:
+				f.paint(SLATE,.44,.37)
+				f.bevel(point,Vector3(.926,.173,.026),mount,.005)
+				f.paint(ALLOY,.4,.58)
+				f.pivot=Vector2(.431,981.)
+				f.panel(point+mount.z*.015,Vector2(.862,.136),mount)
+				f.pivot=Vector2.INF
 			else:
 				var id:int=[15,16,7,3,27,15,1,20,4,12,29][posmod(k+2*lead+(3 if s>0. else 0),11)]
 				f.paint(INK,.46,.42)
@@ -308,8 +365,12 @@ static func _ceiling(f:F,a:float,b:float,doors:Array,lead:int):
 				f.panel(point+mount.z*.028,Vector2(.565,.2825),mount,id,ATLAS)
 		f.paint(INK,.47,.35)
 		f.box(Vector3(mid,2.602,s*1.011),Vector3(span,.13,.204),tilt)
-		f.paint(ICE,.34,.04,1.27,F.LAMP)
-		f.box(Vector3(mid,2.526,s*.988),Vector3(span,.031,.105),tilt)
+		for j in sections:
+			var x:=a+(j+.5)*pitch
+			f.paint(ICE,.34,.04,1.16,F.LAMP)
+			f.box(Vector3(x,2.526,s*.988),Vector3(pitch-.053,.031,.105),tilt)
+			f.paint(SLATE,.4,.35)
+			f.box(Vector3(x-pitch*.5+.014,2.479,s*1.225),Vector3(.019,.428,.098),tilt)
 		f.paint(COPPER,.36,.67)
 		f.rod(rail+X*(a+.119),rail+X*(b-.119),.022,-1.,8)
 		for j in sections+1:
@@ -338,6 +399,23 @@ static func _portal(f:F,x:float,i:int):
 		f.box(post+Y*1.122,Vector3(.213,2.224,.184))
 		f.paint(SLATE,.47,.26)
 		f.box(post+Y*1.162+Z*.104,Vector3(.134,1.18,.038))
+		# Passenger counter uplights and a covered sensor head in the
+		# fixed jamb, above the grab handle and outside the glass travel.
+		var sensor:=post+Vector3(0,1.97,.101)
+		f.paint(INK,.41,.34)
+		f.bevel(sensor,Vector3(.15,.284,.041),Basis.IDENTITY,.008)
+		f.paint(ALLOY,.36,.62)
+		f.bevel(sensor+Z*.021,Vector3(.129,.255,.019),Basis.IDENTITY,.004)
+		f.paint(SEAM,.29,.23)
+		f.rod(sensor+Z*.032,sensor+Z*.044,.047,.041,14)
+		f.paint(INK,.16,.18)
+		f.rod(sensor+Z*.045,sensor+Z*.052,.031,.026,12)
+		f.paint(ICE,.42,.1,.82,F.LAMP)
+		f.panel(sensor-Y*.091+Z*.034,Vector2(.068,.009))
+		f.paint(SLATE,.38,.58)
+		for sx:float in [-1.,1.]:
+			var cap:=sensor+Vector3(sx*.041,.092,.03)
+			f.rod(cap,cap+Z*.004,.009,-1.,6)
 		var grip:=post+Z*.186
 		f.paint(COPPER,.36,.6)
 		f.rod(grip+Y*.71,grip+Y*1.61,.024,-1.,12,false)

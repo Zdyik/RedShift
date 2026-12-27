@@ -856,10 +856,14 @@ static func _captain(root:Node3D):
 		Print.display(f,11 if s>0. else 7,Vector3(.349*s,1.006,0),1.366,.672,Basis(Y,PI*.5)*Basis(X,-PI*.5))
 	f.place(root,"ChartTable",W.lit([]),22.,true)
 
-static func fit(root:Node3D):
+static func fit(root:Node3D, loading = null):
 	_command_seat(root)
 	_bridge_stations(root)
+	if loading: await loading.step()
 	_mess(root)
+	if loading: await loading.step()
 	_bunks(root)
+	if loading: await loading.step()
 	_medical(root)
+	if loading: await loading.step()
 	_captain(root)

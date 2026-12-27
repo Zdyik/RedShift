@@ -2,6 +2,8 @@ extends "res://scripts/relay_apartments.gd"
 ## The service core and the suites have separate caches. A suite is built once
 ## per design and palette, and repeated without stretching its furniture.
 const S=preload("res://scripts/relay_block_kit.gd")
+const Cabinetry=preload("res://scripts/relay_cabinetry.gd")
+const Bedding=preload("res://scripts/relay_bedding.gd")
 const NAMES:=["Sleeping suite","Supper club","Reading salon","Listening room","Winter garden","Optics lab","Design studio","Tea gallery","Exchange","Sakura","Pelagic","Solstice","Polar"]
 var timber:Color
 var lanterns:Array[Vector4]=[]
@@ -78,12 +80,28 @@ func furnish(deck:int,type:int):
 		6:_office()
 		7:_tea()
 		_:_collection(type-8)
+	preload("res://scripts/relay_suite_details.gd").new().place(k,type,deck)
+	preload("res://scripts/relay_desk_props.gd").place(k,type,deck)
 	k.mesh=f.mesh()
 	k.finish_mesh=shell.mesh()
 	var lamps:=[[Vector3(0,3.27,-.27),5.34,light,1.62]]
 	for pt in lanterns:lamps.append([Vector3(pt.x,pt.y,pt.z),2.75,light,1.36])
 	k.material=S.Works.lit(lamps)
 	var finish=preload("res://scripts/relay_finish.gd").material("relay_clad",deck,{"suite_tint":light,"suite_type":type})
+	for map in ["diff","nor_gl","rough"]:
+		finish.set_shader_parameter("jacquard_"+map,load("res://assets/surfaces/floral_jacquard_"+map+"_1k.jpg"))
+	var path:="res://assets/architecture/suite_light_%02d.res"%type
+	if ResourceLoader.exists(path):
+		var field:Texture3D=load(path)
+		if field and field.get_depth()==60:
+			for surface:ShaderMaterial in [finish,k.material]:
+				surface.set_shader_parameter("suite_field",field)
+				surface.set_shader_parameter("use_suite_field",true)
+	var reflection:="res://assets/architecture/suite_view_%02d.jpg"%type
+	if not "bake=1" in OS.get_cmdline_user_args() and ResourceLoader.exists(reflection):
+		finish.set_shader_parameter("skyline_map",load(reflection))
+		finish.set_shader_parameter("has_capture",true)
+		finish.set_shader_parameter("room_capture",true)
 	if not lanterns.is_empty():finish.set_shader_parameter("pendant_a",lanterns[0])
 	if lanterns.size()>1:finish.set_shader_parameter("pendant_b",lanterns[1])
 	k.finish_mesh.surface_set_material(0,finish)
@@ -126,32 +144,54 @@ func _observatory():
 	shell.paint(IRON,.49,.56,0.,32)
 	shell.rod(p+Y*.199,p+Y*.305,.359,.41,28)
 
-func _panel():
+func _panel(headwall:=false):
 	box(shade,Vector3(0,1.54,-2.54),Vector3(6.16,3.08,.15))
 	k.collider(Vector3(0,1.54,-2.54),Vector3(6.16,3.08,.15))
-	for j in 23:
-		box(timber,Vector3((j-11)*.266,1.52,-2.42),Vector3(.187,2.96,.11),23)
+	if headwall:
+		# Bookmatched timber over the bed. A wider centre leaf, recessed
+		# acoustic strips and brass returns separate the reading-light bays.
+		box(timber,Vector3(0,1.51,-2.417),Vector3(.346,2.972,.112),23,Basis.IDENTITY,.006)
+		for s:float in [-1.,1.]:
+			var start:=.19
+			for j in 12:
+				var span:float=[.185,.282,.247,.141,.272,.08,.341,.268,.08,.276,.314,.211][j]
+				var x:=s*(start+span*.5)
+				start+=span+.011
+				var trim:=j==5 or j==8
+				var width:=span-(.023 if trim else .014)
+				var depth:=.084 if trim else .103+.017*cos(j*2.56)
+				var wood:=timber.lerp(shade,.14+.127*sin(j*1.74))
+				box(wood,Vector3(x,1.51,-2.467+depth*.5),Vector3(width,2.972,depth),23,Basis.IDENTITY,.005)
+				if trim:
+					box(BRASS,Vector3(x,1.51,-2.376),Vector3(.016,2.972,.023),32,Basis.IDENTITY,.003)
+				if span>.24:
+					box(shade,Vector3(x-s*(width*.5-.016),1.51,-2.466+depth),Vector3(.005,2.971,.003),23)
+	else:
+		for j in 23:
+			box(timber,Vector3((j-11)*.266,1.52,-2.42),Vector3(.187,2.96,.11),23)
 	beam(Vector3(0,3.02,-2.37),Vector3(6.03,.04,.053),1.12)
 
 func _pot(p:Vector3,h:=1.87):
-	k.contact(p,Vector2(.47,.47),.219,.61,1.)
-	Plants.pot(f,p,h,region)
+	preload("res://scripts/relay_houseplants.gd").pot(k,p,h,region)
 	k.collider(p+Y*.38,Vector3(.63,.76,.63))
 
 func _cabinet(p:Vector3,w:float,with_sink:=false):
-	k.contact(p,Vector2(w-.074,.577),.24,.63,.2)
+	k.contact(p,Vector2(w-.17,.5),.16,.69,.04)
+	k.contact(p,Vector2(w-.035,.642),.185,.24,.08)
 	box(IRON,p+Y*.435,Vector3(w,.79,.64),32)
 	if with_sink:_sink(p,w+.06)
-	else:box(pale,p+Y*.865,Vector3(w+.06,.07,.73),27)
+	else:box(pale,p+Y*.865,Vector3(w+.06,.07,.73),27,Basis.IDENTITY,.011)
 	k.collider(p+Y*.45,Vector3(w,.9,.69))
 	box(IRON,p+Y*.053,Vector3(w-.17,.092,.5),32)
 	var n:=ceili(w/.61)
 	for j in n:
 		var pt:=p+X*w*((j+.5)/n-.5)
-		var size:=w/n-.014
+		var size:=w/n-.005
 		var door:=pt+Vector3(0,.445,.334)
-		box(timber,door,Vector3(size,.728,.046),23)
-		var grip:=pt+Vector3((size*.5-.104)*(1. if j%2==0 else -1.),.633,.357)
+		var opening:=1. if j%2==0 else -1.
+		var key:=fposmod(pt.x*.724+pt.z*.277+j*.713,1.)
+		Cabinetry.door(shell,door,size,opening,timber,key)
+		var grip:=pt+Vector3((size*.5-.104)*opening,.633,.357)
 		Furniture.pull(shell,grip,.149,BRASS,Basis(Z,PI*.5))
 	beam(p+Vector3(0,.081,.317),Vector3(w-.14,.019,.042),.58)
 
@@ -187,43 +227,94 @@ func _sink(p:Vector3,width:float):
 	shell.rod(nozzle-Y*.064,nozzle-Y*.07,.022,-1.,14)
 
 func _sleep():
-	_panel()
+	_panel(true)
 	for s in [-1.,1.]:
 		var p:=Vector3(s*1.76,0,-1.89)
 		_cabinet(p,.92)
 		lantern(p+Y*1.68,.177)
-		k.loose.append([C.WATCH if s<0. else C.BOOK,p+Y*.9])
+		if s<0.:k.loose.append([C.WATCH,p+Y*.9,.13])
+		else:k.loose.append([C.BOOK,p+Y*.9,-.26,"cover_up"])
 	var bed_at:=Vector3(0,0,-.93)
 	k.contact(bed_at,Vector2(2.266,2.616),.22,.48,.13)
-	box(timber,bed_at+Y*.243,Vector3(2.29,.42,2.62),23)
-	for i in 5:cushion(tone,Vector3((i-2)*.524,.87,-2.199),Vector3(.511,1.37,.21))
-	cushion(MILK,bed_at+Y*.51,Vector3(2.21,.267,2.56))
-	cushion(pale,bed_at+Vector3(0,.682,.33),Vector3(2.25,.136,1.93))
-	cushion(tone,bed_at+Vector3(0,.744,.94),Vector3(2.28,.054,.52))
-	for i in 9:box(MILK,Vector3(0,.773,.09+i*.019),Vector3(2.18,.004,.009),24)
-	for s in [-1.,1.]:k.loose.append([C.PILLOW,Vector3(s*.51,.645,-1.75)])
+	box(timber,bed_at+Y*.243-Z*.018,Vector3(2.29,.42,2.584),23)
+	# Storage under the mattress, entirely inside the existing bed footprint.
+	for side:float in [-1.,1.]:
+		var drawer:=bed_at+Vector3(.555*side,.253,1.277)
+		box(shade,drawer,Vector3(1.089,.298,.01),23)
+		box(timber.darkened(.135),drawer+Z*.01,Vector3(1.073,.282,.017),23,Basis.IDENTITY,.006)
+		var pull:=drawer+Y*.067+Z*.019
+		box(IRON,pull,Vector3(.208,.047,.005),32,Basis.IDENTITY,.002)
+		box(BRASS,pull+Y*.018+Z*.004,Vector3(.215,.012,.014),32,Basis.IDENTITY,.003)
+	for i in 5:
+		var centre:=Vector3((i-2)*.524,.87,-2.224)
+		cushion(tone,centre,Vector3(.511,1.37,.21))
+		Bedding.tuft(shell,centre+Vector3(0,.166,.105),tone,i*1.713)
+	cushion(MILK,bed_at+Y*.491,Vector3(2.21,.229,2.56))
+	Bedding.sheet(shell,MILK)
+	Bedding.duvet(shell,pale,tone)
+	_runner_cloth()
+	for s:float in [-1.,1.]:
+		var rest:=preload("res://scripts/relay_response.gd").rest(s)
+		k.loose.append([C.PILLOW,rest.origin,rest.basis.get_euler().y])
 	k.collider(bed_at+Y*.38,Vector3(2.3,.76,2.61))
 	k.collider(Vector3(0,.784,-2.192),Vector3(2.6,1.57,.22))
 	_pot(Vector3(-2.8,.02,.8))
+
+# Unroll the runner around a rounded mattress edge. Cloth distance, not
+# projected world position, controls the spacing of the two woven bands.
+func _runner_point(u:float,v:float)->Vector3:
+	var a:=absf(u)
+	var roll:=clampf((a-Bedding.SHOULDER)/.116,0.,PI*.5)
+	var drop:=maxf(0.,a-Bedding.SHOULDER-PI*.058)
+	var fold:=sin(v*34.+.71*u)+.53*sin(v*59.-u*2.34)
+	var tension:=.003*sin(12.2*u+v*4.2)+.002*cos(21.6*u-9.*v)+.002*fold
+	var x:=minf(a,Bedding.SHOULDER)+.116*sin(roll)+drop*(.068+.041*fold)
+	var y:=.646+.116*cos(roll)-drop+tension*(1.-.51*sin(roll))
+	var z:=v-.014-.032*u+.009*sin(3.*u+v)
+	return Vector3(signf(u)*x,y,z)
+
+func _runner_cloth():
+	const WIDTH:=54
+	const DEPTH:=16
+	var start:=shell._pos.size()
+	shell.paint(tone,.82,.61,0.,24)
+	for j in DEPTH+1:
+		for i in WIDTH+1:
+			var u:=2.97*i/WIDTH-1.51
+			var v:=.487*j/DEPTH-.2435
+			var pt:=_runner_point(u,v)
+			var du:=_runner_point(u+.003,v)-_runner_point(u-.003,v)
+			var dv:=_runner_point(u,v+.003)-_runner_point(u,v-.003)
+			shell._v(pt,dv.cross(du).normalized(),Vector2(u,v),Vector2(1.51,.2435))
+			if i and j:
+				var b:=start+j*(WIDTH+1)+i
+				var a:=b-WIDTH-2
+				shell._idx.append_array(PackedInt32Array([a,a+1,b,b,b-1,a]))
+	# A few knotted ends gather unevenly where the runner hangs freely.
+	for end in [-1.51,1.46]:
+		for j in 22:
+			var tip:=_runner_point(end,(j-10.5)*.0216)
+			shell.paint(MILK if j%3 else tone,.85,0.,0.,24)
+			shell.rod(tip+Y*.008,tip+Vector3(.004*sin(j),-.034-.008*cos(j*4.),.004),.004,.002,4,false)
 
 func _seat(at:Vector3,turn:float):
 	var rot:=Basis(Y,turn)
 	k.contact(at,Vector2(.44,.402),.279,.26,.67,rot)
 	for i in [-1.,1.]:
 		for j in [-1.,1.]:
-			k.contact(at+rot*Vector3(.256*i,0,.25*j),Vector2(.034,.034),.111,.71,1.)
+			var pad:=at+rot*Vector3((.618*.37+.027)*i,0,(.59*.388+.021)*j)
+			k.contact(pad,Vector2(.036,.036),.092,.77,1.,rot,.0268,IRON)
 	Furniture.chair(shell,at+Y*.026,rot,tone,shade,timber)
 	k.collider(at+Y*.529,Vector3(.64,1.06,.65),rot)
 
 func _dining():
 	_panel()
 	_cabinet(Vector3(0,0,-1.94),5.87,true)
-	box(pale,Vector3(0,1.38,-2.292),Vector3(5.87,.96,.081),26)
+	preload("res://scripts/relay_kitchen.gd").new().fit(k,timber,tone,pale,light)
 	for i in 8:
 		var door:=Vector3((i-3.5)*.73,2.28,-2.13)
 		box(timber,door,Vector3(.717,.82,.436),23)
 		Furniture.pull(shell,door+Vector3(.186 if i%2==0 else -.186,-.309,.218),.188,BRASS)
-	beam(Vector3(0,1.84,-1.962),Vector3(5.76,.045,.061))
 	for j in 2:
 		var stove:=Vector3(1.26+j*.51,.906,-1.96)
 		f.paint(IRON)
@@ -238,7 +329,6 @@ func _dining():
 		shell.rod(knob+Y*.012,knob+Y*.044,.033,-1.,16)
 		box(IRON,knob+Vector3(0,.045,-.018),Vector3(.005,.003,.023),32)
 	var c:=Z*.48
-	box(timber,c+Y*.817,Vector3(2.94,.108,1.14),23)
 	box(timber.darkened(.28),c+Y*.751,Vector3(2.83,.036,1.036),23)
 	box(BRASS,c+Y*.776,Vector3(2.944,.009,1.144),32)
 	k.collider(c+Y*.435,Vector3(2.93,.87,1.13))
@@ -277,7 +367,7 @@ func _stamp(y:float,span:float,size:float,width:float,z:float,back:float):
 # A sewn volume. The paper is inset from both boards and the spine curves
 # over the headband. Author in book space so horizontal folios also show
 # real page edges instead of a second box hidden inside a solid cover.
-func _volume(pt:Vector3,width:float,h:float,depth:float,cloth:Color,foil:Color,mark:float,pair:bool,turn:=Basis.IDENTITY):
+func _volume(pt:Vector3,width:float,h:float,depth:float,cloth:Color,foil:Color,mark:float,pair:bool,turn:=Basis.IDENTITY,edition:=0):
 	var old:=shell.at
 	shell.at=old*Transform3D(turn,pt)
 	var z:=depth*.5
@@ -290,7 +380,8 @@ func _volume(pt:Vector3,width:float,h:float,depth:float,cloth:Color,foil:Color,m
 	for end in [-1.,1.]:
 		shell.panel(Vector3(0,end*(h-.013)*.5,-.002),Vector2(leaves,depth-.012),Basis(X,-end*PI*.5))
 	shell.panel(-Z*(z-.004),Vector2(leaves,h-.013),Basis(Y,PI))
-	shell.paint(cloth,.7,0.,0.,15)
+	var age:=fposmod(h*371.28+width*42.57+mark*31.04,1.)
+	shell.paint(cloth,.7,age,0.,15)
 	for side in [-1.,1.]:
 		shell.box(Vector3(side*(width-board)*.5,0,-back*.5),Vector3(board,h,depth-back))
 	var start:=shell._pos.size()
@@ -298,30 +389,72 @@ func _volume(pt:Vector3,width:float,h:float,depth:float,cloth:Color,foil:Color,m
 		var t:=i*.5-1.
 		var normal:=Vector3(t*back*4./width,0,1).normalized()
 		for s in [-1.,1.]:
-			var v:=Vector3(t*width*.5,s*h*.5,z-t*t*back)
+			var end_wear:=.0019*age*pow(absf(t),3.)*(.64+.35*sin(11.*age+float(s)*t))
+			var v:=Vector3(t*width*.5,s*(h*.5-end_wear),z-t*t*back)
 			shell._v(v,normal,Vector2(v.x,v.y),Vector2(width,h)*.5)
 		if i>0:
 			var a:=start+(i-1)*2
 			shell._idx.append_array(PackedInt32Array([a,a+1,a+2,a+2,a+1,a+3]))
 	# Endpapers and the sewn headband fill the small gap at the shoulders.
 	shell.box(Z*(z-back-.002),Vector3(width-board*2.,h-.002,.006))
+	# Bound cloth rolls over the head and tail. Only a few editions have
+	# raised cords, and each roll follows the curvature of its own spine.
+	if h>.242 and age>.29:
+		for side:float in [-1.,1.]:
+			var y:=side*(h*.5-.0065-age*.002)
+			shell.paint(cloth.lightened(.09*age),.61,age,0.,15)
+			_stamp(y,.94,.0053,width,z+.00037,back)
+			if age>.66:
+				shell.paint(cloth.darkened(.3),.58,age,0.,15)
+				_stamp(side*h*.388,.85,.0044,width,z+.00028,back)
+				shell.paint(foil,.49,.46,0.,32)
+				_stamp(side*h*.388,.79,.0013,width,z+.00068,back)
+	# Only the reachable shelves expose the top of the book at eye level.
+	# The thread is let into the gutter. Inserted slips vary independently
+	# of the spine design and never exceed the shelf above.
+	if turn.y.y>.94 and pt.y>.68 and pt.y<1.5:
+		var head:=h*.5-.0065
+		shell.paint(foil.darkened(.21),.71,0.,0.,13)
+		shell.panel(Vector3(0,head+.00059,z-back-.008),Vector2(leaves,.006),Basis(X,-PI*.5))
+		shell.paint(paper.darkened(.142),.81,0.,0.,13)
+		for leaf in 3:
+			var cut:=Vector3((leaf-.89+mark)*leaves*.269,head+.00051,-.013)
+			shell.panel(cut,Vector2(.00093,depth-.036),Basis(X,-PI*.5))
+		if mark>.116 and h<.356:
+			var slip:=Vector3(leaves*mark,head+.014,.013-depth*.19)
+			shell.paint([pale,Color("bb6142"),Color("dbab4e")][posmod(int(mark*203.),3)],.78,0.,0.,13)
+			shell.box(slip,Vector3(.0016,.033,.041),Basis(X,mark*.84))
 	shell.paint(foil,.42,.73 if foil==BRASS else 0.,0.,13 if foil!=BRASS else 32)
 	if pair:
 		for y in [-.352,-.314]:
 			_stamp(h*y,.76,.004,width,z,back)
 	else:
 		_stamp(h*.31,.77,.008,width,z,back)
+	# A few frequently handled volumes have replacement cloth at the tail.
+	# Curved tape and its shelf code follow the crown of the spine.
+	if mark<-.024 and turn.y.y>.94 and not pair:
+		shell.paint(Color("c9b695"),.79,0.,0.,15)
+		_stamp(-h*.408,.95,.034,width,z,back)
+		shell.paint(IRON,.76,0.,0.,13)
+		for i in 2:
+			_stamp(-h*.408+(i-.5)*.008,.48-.17*i,.003,width,z+.00057,back)
 	# The title follows the crown of the binding rather than a floating tag.
-	var edition:=posmod(int(mark*177.)+int(depth*421.),5)
+	# Leave the folded shoulders visible. Limit the distortion of the
+	# lettering on unusually wide or slim bindings.
+	var label_height:=minf(h*.55,width*3.45)
+	var label_width:=minf(width*.83,label_height*.265)
 	var step:=shell._pos.size()
 	shell.paint(Color.WHITE,.67)
 	for j in 5:
-		var t:=clampf(j*.5-1.,-.72,.72)
+		var t:=clampf(j*.5-1.,-1.,1.)*label_width/width
 		var normal:=Vector3(t*back*4./width,0,1).normalized()
 		for v in [0.,1.]:
 			var fall:=lerpf(back*.25,back,absf(t)*2.-1.) if absf(t)>.5 else absf(t)*back*.5
-			var pos:=Vector3(width*t*.5,h*(.051+.477*(v-.5)),z-fall+.00089)
-			preload("res://scripts/prop_print.gd")._point(shell,pos,normal,29+edition,v,.5-t/1.44)
+			var pos:=Vector3(width*t*.5,h*.015+label_height*(v-.5),z-fall+.00089)
+			if edition<5:
+				preload("res://scripts/prop_print.gd")._point(shell,pos,normal,29+edition,v,1.-j*.25)
+			else:
+				shell._v(pos,normal,Vector2(v,j*.25),Vector2(980.,edition-5))
 		if j:
 			var a:=step+j*2
 			shell._idx.append_array(PackedInt32Array([a-2,a-1,a,a,a-1,a+1]))
@@ -337,33 +470,27 @@ func _chart_collection(slot:Vector3):
 	var height:=.287
 	var thickness:=.069
 	var depth:=.128
-	# Face out the first volume. The cloth inlay, three orbit rings and
-	# publisher's rules are visible from the sofa.
+	# Face out the first volume. Retain the cloth board and the gilt rules.
 	var display:=slot+Vector3(-.038-depth*.5,height*.5,.105)
-	_volume(display,thickness,height,depth,Color("a56239"),BRASS,.093,true,Basis(Y,-PI*.5))
+	_volume(display,thickness,height,depth,Color("a56239"),BRASS,.093,true,Basis(Y,-PI*.5),8)
 	shell.at=old*Transform3D(Basis.IDENTITY,display+Z*(thickness*.5))
 	shell.paint(linen,.66,0.,0.,15)
 	shell.box(Vector3(.005,.025,.001),Vector3(.101,.175,.002))
+	var prev:=shell.pivot
+	shell.pivot=Vector2(980.,5.)
+	shell.paint(Color.WHITE,.63)
+	shell.panel(Vector3(.005,.025,.0025),Vector2(.098,.155),Basis.IDENTITY,0)
+	shell.pivot=prev
 	shell.paint(gold,.32,.8,0.,32)
-	var chart:=Vector3(.005,.034,.003)
-	for i in 3:
-		var r:=.020+.011*i
-		var a:=i*2.32+.66
-		shell.ring(chart,Z,r,.0011,24,4)
-		var orbit:=chart+Vector3(cos(a),sin(a),0)*r
-		shell.rod(orbit,orbit+Z*.002,.003+.0005*i,-1.,8)
-	shell.rod(chart,chart+Z*.002,.009,-1.,14)
-	for y in [-.049,-.042,.098]:
+	for y in [-.058,.108]:
 		shell.box(Vector3(.005,y,.003),Vector3(.083,.0017,.001))
 	shell.at=old
 	# Pivot about the bottom left corner until the top touches its neighbour.
 	var lean:=Basis(Z,asin(.076/height))
 	var centre:=slot+Vector3(.038,0,.075)+lean*Vector3(thickness*.5,height*.5,0)
-	_volume(centre,thickness,height,depth,Color("395779"),BRASS,-.065,true,lean)
+	_volume(centre,thickness,height,depth,Color("395779"),BRASS,-.065,true,lean,6)
 	shell.at=old*Transform3D(lean,centre+Vector3(0,0,depth*.5))
 	shell.paint(gold,.32,.8,0.,32)
-	shell.ring(Y*.058,Z,.018,.0014,18,4)
-	shell.rod(Y*.058,Y*.058+Z*.002,.005,-1.,8)
 	for i in 3:_stamp(.096+i*.007,.58,.0025,thickness,0.,.00828)
 	shell.at=old
 	# The protected wood is darker. A brass II tab sits on the shelf lip.
@@ -450,11 +577,18 @@ func _library_crown(p:Vector3,w:float):
 				box(IRON,folder+Vector3(0,.104,.081),Vector3(.051,.008,.004),13)
 
 func _shelf(p:Vector3,w:float,charts:=false):
-	k.contact(p+Z*.139,Vector2(w,.454),.245,.65,.13)
+	k.contact(p+Z*.139,Vector2(w,.406),.147,.71,.036)
+	k.contact(p+Z*.139,Vector2(w,.468),.249,.23,.044)
+	# Recessed toe moulding follows the actual shelf, including end posts.
+	var rail:=p+Vector3(0,.038,.343)
+	box(timber.darkened(.58),rail,Vector3(w,.039,.016),23,Basis.IDENTITY,.003)
+	box(BRASS,rail+Vector3(0,.016,.008),Vector3(w,.0035,.002),32)
+	k.contact(rail,Vector2(w,.018),.052,.54,.16)
 	box(shade,p+Y*1.38,Vector3(w,2.76,.16),23)
 	for side in [-1.,1.]:
 		var stile:=p+Vector3(side*(w*.5+.024),1.392,.148)
 		box(timber,stile,Vector3(.048,2.784,.492),23)
+		k.contact(stile,Vector2(.052,.501),.071,.67,.13)
 		box(BRASS,stile+Z*.249,Vector3(.019,2.76,.009),32)
 	if charts:_library_crown(p,w)
 	else:box(timber,p+Vector3(0,2.755,.139),Vector3(w+.136,.08,.537),23)
@@ -463,11 +597,15 @@ func _shelf(p:Vector3,w:float,charts:=false):
 	for j in 6:
 		var line:=p+Vector3(0,.24+j*.465,.141)
 		box(timber,line,Vector3(w,.061,.47),23)
-		box(timber.darkened(.27),line+Vector3(0,-.008,.237),Vector3(w,.044,.021),23)
+		box(timber.darkened(.27),line+Vector3(0,-.008,.237),Vector3(w,.044,.021),23,Basis.IDENTITY,.004)
 		box(Color("946337"),line+Vector3(0,.014,.248),Vector3(w-.039,.005,.004),32)
 		beam(line+Vector3(0,-.038,.206),Vector3(w-.15,.012,.025),.81)
 		# Vary the groups, depths and foil marks across each shelf.
 		var cursor:=-w*.5+.06
+		# A full cycle of ten titles before repeating, without advancing
+		# the furniture RNG and changing the positions of the other props.
+		var title:=posmod(roundi(p.x*43.)+j*3,10)
+		var stride:=7 if j%2==0 else 3
 		var lean:=0.
 		var reserve:=charts and j==2
 		var fern:=charts and j in [2,3]
@@ -488,7 +626,9 @@ func _shelf(p:Vector3,w:float,charts:=false):
 				for b in rng.randi_range(2,5):
 					var stack:=line+Vector3(cursor+.21,.059+.057*b,.068)
 					var turn:=Basis(Y,rng.randf_range(-.114,.114))*Basis(Z,PI*.5)
-					_volume(stack,.057,.353,.235,[tone,timber,IRON][b%3],MILK,.096,b%2==0,turn)
+					k.contact(stack,Vector2(.349,.227),.021,.54,.04,Basis(Y,atan2(turn.z.x,turn.z.z)),stack.y-.0279,timber)
+					_volume(stack,.057,.353,.235,[tone,timber,IRON][b%3],MILK,.096,b%2==0,turn,title)
+					title=(title+stride)%10
 				cursor+=.421
 				lean=0.
 				continue
@@ -507,31 +647,64 @@ func _shelf(p:Vector3,w:float,charts:=false):
 			var mark:=rng.randf_range(-.08,.17)
 			pt.x-=sin(lean)*h*.5
 			pt.y+=(h*(cos(lean)-1.)+width*sin(lean))*.5
-			_volume(pt,width,h,.158+h*.16,cloth,foil,mark,pair,Basis(Z,lean))
+			# Shorten the strip to the low corner on a leaning volume.
+			var contact_at:=Vector3(pt.x+sin(lean)*h*.5,line.y+.0312,pt.z)
+			var contact_w:=width
+			if lean>0.:
+				contact_at.x-=width*.33
+				contact_w=width*.34
+			k.contact(contact_at,Vector2(contact_w,.156+h*.16),.013,.53,.12,Basis.IDENTITY,contact_at.y,cloth)
+			_volume(pt,width,h,.158+h*.16,cloth,foil,mark,pair,Basis(Z,lean),title)
+			title=(title+stride)%10
 			lean=0.
 
-# Two cloth faces share a pinched seam. Packing settles towards the lower
-# edge, with a little compression where the pillow rests on the seat.
+# Two sewn faces share their boundary. Gather the corners and let the
+# bottom panel spread against the loaded seat instead of clipping it off.
 func _throw_pillow(pt:Vector3,turn:Basis,half:Vector3,cloth:Color,accent:bool):
-	shell.paint(cloth,.88,.92 if accent else .76,0.,24)
-	for side in [-1.,1.]:
-		var base:=shell._pos.size()
-		for j in 9:
-			var y:=sin((j-4)*PI/8.)
-			for i in 9:
-				var x:float=sin((i-4)*PI/8.)*side
+	const NX:=32
+	const NY:=24
+	for side:float in [1.,-1.]:
+		var points:=PackedVector3Array()
+		var tones:=PackedColorArray()
+		for j in NY+1:
+			var y:=2.*j/NY-1.
+			for i in NX+1:
+				var x:=2.*i/NX-1.
+				var edge:=maxf(absf(x),absf(y))
 				var fill:=sqrt(maxf(0.,(1.-x*x)*(1.-y*y)))
-				var pos:=Vector3(x*(1.-.069*y*y),y*(1.-.063*x*x),0.)
-				pos.z=.052*sin(4.*x+2.*y)+side*fill*(1.-.12*y-.105*cos(x*7.+y))
-				var normal:=Vector3(x*(1.-.8*y*y),y*(1.-.8*x*x),side*fill)/half
-				var uv:=Vector2(x*half.x,y*half.y)
-				shell._v(pt+turn*(pos*half),turn*normal.normalized(),uv,Vector2(half.x,half.y))
-				if i>0 and j>0:
-					var a:=base+j*9+i
-					shell._idx.append_array(PackedInt32Array([a-10,a-1,a-9,a-9,a-1,a]))
+				var crease:=sin(19.*x+4.*y+.8*sin(7.*y))+.63*cos(15.*y-4.*x)
+				var tuck:=smoothstep(.46,.97,edge)
+				var corner:=x*x*y*y
+				var pos:=Vector3(x*(1.-.087*y*y+.024*corner),y*(1.-.095*x*x+.028*corner),0.)
+				pos.z=.083*sin(4.*x+2.*y)+.051*tuck*crease
+				pos.z+=side*fill*(1.-.147*y-.105*cos(x*7.+y)+.16*crease*tuck)
+				# Draw the face back towards the filling at the two pleats.
+				var pleat:=exp(-pow((absf(x+.074*y)-.675)*14.,2.))*smoothstep(.21,.94,absf(y))
+				pos.z-=side*fill*pleat*.28
+				var v:=pt+turn*(pos*half)
+				var seat:=.520+preload("res://scripts/relay_seat.gd").pressure(v.x,v.z+.75).x
+				var push:=maxf(0.,seat-v.y)
+				v.z+=push*(.41+side*.39)
+				v.x+=push*x*.32
+				v.y=maxf(v.y,seat-.003)
+				points.append(v)
+				tones.append(cloth.darkened(.12*pleat+.052*tuck+.16*(1.-smoothstep(.0,.046,v.y-seat))))
+		Bedding._grid(shell,points,tones,NX,NY,Vector2(half.x,half.y),24,side>0.,.92 if accent else .76)
+		# Short lengths of contrasting cord lie on the actual cut, so the
+		# silhouette and the seam keep the same irregular shape in close-up.
+		if side>0.:
+			shell.paint(cloth.lerp(Color("e3c89a"),.35 if accent else .19),.85,.32,0.,24)
+			for j in [0,NY]:
+				for i in range(1,NX+1):
+					var k0:int=j*(NX+1)+i
+					shell.rod(points[k0-1],points[k0],.0024,-1.,5,false)
+			for i in [0,NX]:
+				for j in range(1,NY+1):
+					var k0:int=j*(NX+1)+i
+					shell.rod(points[k0-NX-1],points[k0],.0024,-1.,5,false)
 
 func _sofa(at:Vector3):
-	k.seating(1,at+Y*.027,Vector3(2.448,1.032,.98))
+	k.seating(1,at+Y*.027,Vector3(2.448,1.032,.98),Basis.IDENTITY,true)
 	_throw_pillow(at+Vector3(-.759,.676,-.018),Basis(Y,.22)*Basis(X,-.48)*Basis(Z,-.10),
 		Vector3(.239,.231,.116),tone.lerp(Color("2a5254"),.59),false)
 	_throw_pillow(at+Vector3(.697,.614,.039),Basis(Y,-.13)*Basis(X,-.38)*Basis(Z,.13),
@@ -546,12 +719,13 @@ func _round(at:Vector3,r:float,h:float):
 	var rim:=Color("8b5936")
 	var dark:=Color("352a24")
 	var foot:=r*.72
-	k.contact(at,Vector2.ONE*(foot*1.972),.213,.66,1.)
+	k.contact(at,Vector2.ONE*(foot*1.946),.134,.72,1.)
 	k.contact(at,Vector2.ONE*(r*1.46),.438,.22,1.)
 	var stem:=clampf(r*.165,.071,.153)
 	var sides:=48 if r<.5 else 64
 	shell.paint(Color("1e2020"),.91,0.,0.,13)
-	shell.rod(at+Y*.018,at+Y*.046,foot*.963,foot*.987,sides)
+	shell.rod(at+Y*.017,at+Y*.046,foot*.963,foot*.987,sides)
+	shell.ring(at+Y*.031,Y,foot*.971,.004,sides,4)
 	shell.paint(dark,.48,.74,0.,32)
 	shell.turned(at,[
 		Vector2(foot*.978,.041),Vector2(foot,.045),Vector2(foot,.056),
@@ -576,10 +750,9 @@ func _round(at:Vector3,r:float,h:float):
 	# The bevel terminates at the same height as the flat top and the
 	# loose objects already resting on it. The dark reveal sits below.
 	shell.paint(pale.darkened(.096),.55,.02,0.,27)
-	shell.rod(at+Y*(h-.057),at+Y*h,r-.017,-1.,sides)
-	shell.turned(at,[Vector2(r-.017,h-.057),Vector2(r-.006,h-.053),
-		Vector2(r,h-.044),Vector2(r,h-.014),Vector2(r-.004,h-.006),
-		Vector2(r-.011,h-.001),Vector2(r-.017,h)],sides)
+	var edge_steps:=sides*2
+	shell.rod(at+Y*(h-.057),at+Y*h,r-.017,-1.,edge_steps)
+	Cabinetry.stone_lip(shell,at,r,h,edge_steps)
 	shell.paint(rim,.38,.62,0.,32)
 	shell.ring(at+Y*(h-.049),Y,r-.003,.0035,sides,5)
 	k.collider(at+Y*h*.5,Vector3(r*1.75,h,r*1.75))
@@ -661,7 +834,7 @@ func _lab():
 		_planter(end+X*s*.219,.48,1)
 		for i in 3:
 			_volume(end-X*s*.186+Y*(.032+i*.064),.064,.341,.222,[shade,timber,IRON][i],BRASS,.076,false,
-				Basis(Y,.086*cos(i*3.1))*Basis(Z,PI*.5))
+				Basis(Y,.086*cos(i*3.1))*Basis(Z,PI*.5),i+(5 if s>0 else 0))
 	# Three observing charts. Join the stars on the plate in short
 	# asterisms, leaving the lower margin for the brass index ribbon.
 	for j in 3:
@@ -731,22 +904,25 @@ func _office():
 		_cabinet(v,2.12)
 		box(IRON,v+Y*.919,Vector3(.54,.038,.267),32)
 		box(BRASS,v+Y*.99,Vector3(.129,.137,.068),32)
-		box(IRON,v+Y*1.38,Vector3(1.48,.82,.123),32)
-		box(Color("233846"),v+Y*1.38+Z*.07,Vector3(1.43,.77,.018),13)
-		# Orthographic reference and dimensioning of the optical cells.
-		var drawing:=v+Vector3(-.219,1.38,.084)
-		f.paint(Color("94bec2"),.66,.02,.38)
-		for j in 4:f.ring(drawing,Z,.069+j*.068,.003,30,3)
-		for j in 12:
-			var axis:=Basis(Z,j*PI/6.+s*.31)
-			f.panel(drawing+axis.y*.224,Vector2(.006,.084),axis)
-		for j in 3:
-			var centre:=drawing+Vector3(.548+j*.104,0,0)
-			var height:=.251+.133*cos(j*2.08+s)
-			f.panel(centre,Vector2(.041,height))
-			for y in [-1.,1.]:
-				f.panel(centre+Y*height*.54*y,Vector2(.082,.004))
-		f.panel(drawing+X*.244,Vector2(1.278,.004))
+		box(IRON,v+Y*1.38,Vector3(1.48,.82,.123),32,Basis.IDENTITY,.018)
+		var lcd:=v+Y*1.38+Z*.067
+		shell.paint(Color("0c1418"),.29,.29,0.,32)
+		shell.soft_box(lcd,Vector3(1.446,.785,.018),.007)
+		# Preserve the monitor face in the suite batch. The dedicated UV2
+		# tag excludes paper notes and other type-13 labels in this room.
+		var prior:=shell.pivot
+		shell.pivot=Vector2(981.,1. if s>0. else 0.)
+		shell.paint(Color.WHITE,.22,0.,0.,13)
+		shell.panel(lcd+Z*.0097,Vector2(1.43,.77),Basis.IDENTITY,0)
+		shell.pivot=prior
+		# Die-cast power switch, light pipe and a row of inlet slots.
+		shell.paint(BRASS,.36,.7,0.,32)
+		shell.rod(lcd+Vector3(-.668,-.399,-.005),lcd+Vector3(-.668,-.399,.002),.006,.005,14)
+		f.paint(Color("78dac5"),.3,0.,.74)
+		f.panel(lcd+Vector3(-.641,-.399,.0004),Vector2(.015,.0029))
+		shell.paint(Color("10171a"),.57,.2,0.,32)
+		for j in 18:
+			shell.panel(lcd+Vector3(-.101+j*.012,-.4,-.004),Vector2(.006,.007))
 		k.seating(0,v+Z*1.114+Y*.027,Vector3(.732,.942,.747),Basis(Y,PI))
 		k.loose.append([C.TABLET,v+Vector3(.41,.9,.211)])
 		lantern(v+Y*2.626,.21)
@@ -759,7 +935,8 @@ func _tea():
 		_seat(c-Z*1.132,0.)
 		_seat(c+Z*1.132,PI)
 		lantern(c+Y*2.36,.32)
-		for s in [-1.,1.]:k.loose.append([C.TEA,c+Vector3(.16*s,.763,s*.26)])
+		# The remaining coaster supports the base 6 mm above the table.
+		for s in [-1.,1.]:k.loose.append([C.TEA,c+Vector3(.16*s,.769,s*.26),j*s*.31])
 	_pot(Vector3(2.81,0,-1.79))
 
 func _moon_screen():

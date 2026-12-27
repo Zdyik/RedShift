@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, skip_vertex_transform;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform float optic = 0.;
 varying flat vec4 info;
 varying flat vec3 body;
 varying flat vec3 deep;
@@ -32,8 +33,10 @@ void vertex() {
 		p += (e1 * (vnoise2(vec2(m * 1.1, f)) - .5) + e2 * (vnoise2(vec2(m * 1.1 + 40., f + 9.)) - .5)) * 1.5 * q.y * pin;
 		p += (e1 * (vnoise2(vec2(m * 4.6, f + 3.)) - .5) + e2 * (vnoise2(vec2(m * 4.6 + 40., f + 5.)) - .5)) * .55 * q.y * pin;
 	} else if (kind == 6) {                     // helix
-		float a = m * 5.2 + info.w * 6.2832 - age * 9.;
-		p += (e1 * cos(a) + e2 * sin(a)) * q.y * (.35 + t * 1.1) * smoothstep(0., .12, u);
+		// Limit the turns to what 40 segments can describe. Pin both ends.
+		float a = u * min(L * 5.2, 44.) + info.w * 6.2832 - age * 9.;
+		float pin = smoothstep(0., .11, u) * smoothstep(0., .11, 1. - u);
+		p += (e1 * cos(a) + e2 * sin(a)) * q.y * (.55 + t * .9) * pin;
 	} else if (kind == 3) {                     // smoke veil drifts apart
 		p += (e1 * (vnoise2(vec2(m * .7, info.w * 30. + age)) - .5) + e2 * (vnoise2(vec2(m * .7 + 50., info.w * 30. + age)) - .5)) * q.y * t * 1.6;
 	}
@@ -43,7 +46,9 @@ void vertex() {
 	side = length(side) > .001 ? normalize(side) : e1;
 	float w = q.x * (kind == 3 ? 1. + t * 2.6 : 1.);
 	// A round starts a hand's breadth from the eye in first person, so no ribbon may fill more than a sliver of the view.
-	w = min(w, far * (kind == 4 ? .050 : (kind == 7 ? .030 : .020)));
+	float cap = kind == 4 ? .026 : (kind == 7 ? .018 : .012);
+	if (kind == 8 || kind == 6) cap = .005;
+	w = min(w, far * cap);
 	w = max(w * smoothstep(0., .02 + .5 / L, u + .15), far * .0011);
 	if (age < 0. || age >= info.y) w = 0.;
 	p += side * v * w;
@@ -56,15 +61,23 @@ void fragment() {
 	float head = age / max(span.y, .001);       // where the round has got to
 	float k = 0., a = .25, g = 1.;
 	vec3 tone = body;
-	if (kind == 0) {                            // a slug and its wake
-		float tail = clamp((u - (head - .42)) / .42, 0., 1.) * step(u, head);
-		k = (1. - v) * pow(tail, 1.6) * 1.25;
-		k = max(k, (1. - v) * exp(-pow((u - head) * span.x * 1.1, 2.)) * 1.5);
+	if (kind == 0 || kind == 8) {              // hot slug or a molten pellet
+		// Exposure is measured in seconds at each point, not as a fraction
+		// of the path. Even a 12 ms flight leaves a visible wake at 30 Hz.
+		float elapsed = age - u * span.y;
+		float lit = smoothstep(-.014, -.002, elapsed);
+		float tail = 1. - smoothstep(.0, kind == 8 ? .037 : .049, elapsed);
+		float centre = max(0., 1. - abs(elapsed) * 78.);
+		float profile = max(0., 1. - v / (.45 + .55 * tail));
+		k = profile * lit * (.52 + .82 * centre) * tail;
+		g = (kind == 8 ? mix(.12, .62, smoothstep(.0, .85, m)) : 1.) * (1. - smoothstep(.6, 1., t));
+		if (kind == 8) a *= g;
 	} else if (kind == 1) {                     // ion: line, then beads running along it
 		float lit = step(u, head) * (1. - t) * (1. - t);
 		float bead = pow(.5 + .5 * sin(m * 5.5 - age * 60.), 6.);
 		k = (1. - v) * lit * (.70 + .7 * bead);
-		k = max(k, (1. - v) * exp(-pow((u - head) * span.x * .8, 2.)) * 1.5);
+		float dist = (u - head) * span.x * .8;
+		k = max(k, (1. - v) * exp(-dist * dist) * 1.5);
 	} else if (kind == 2) {                     // dashes that drop out
 		float c = floor(m * 2.6);
 		float on = step(hash11(c + info.w * 91. + floor(t * 5.)), .86 - t * .95) * step(fract(m * 2.6), .74);
@@ -77,24 +90,34 @@ void fragment() {
 		ALBEDO = (deep * .18 * body_ + tone * edge * 1.15) * (1. - t * t);
 		ALPHA = clamp(body_ * .88 * (1. - t), 0., 1.);
 		k = -1.;
-	} else if (kind == 4 || kind == 7) {        // rail and beam: full width, white heart
-		float fade = kind == 4 ? pow(1. - t, 1.7) : 1.;
-		float thin = kind == 4 ? mix(1., .30, t) : 1.;
-		float flick = kind == 7 ? .82 + .18 * sin(m * 7. - age * 90.) * vnoise2(vec2(m * 2., now * 30.)) + .06 * sin(now * 90.) : 1.;
-		k = clamp(1. - v / thin, 0., 1.) * 1.5 * fade * flick;
-		g = 1.25;
+	} else if (kind == 4 || kind == 7) {        // a white filament inside a coloured sheath
+		float fade = kind == 4 ? pow(1. - t, 1.65) : 1.;
+		float radial = v / (kind == 4 ? mix(1., .28, t) : 1.);
+		float pulse = kind == 7 ? pow(.5 + .5 * cos(m * 5. - now * 29.), 5.) : 0.;
+		float core = 1. - smoothstep(.04, .26 + .11 * pulse, radial);
+		float shell = 1. - smoothstep(.12, 1., radial);
+		vec3 light = soft(body, 1.65) * (.58 + .36 * pulse) * shell;
+		light += vec3(1.25) * core;
+		ALBEDO = light * fade;
+		ALPHA = shell * fade * .46;
+		k = -1.;
 	} else if (kind == 5) {                     // lightning
-		k = clamp(1. - v, 0., 1.) * 1.35 * (1. - t * t) * step(u, head + .05);
+		k = clamp(1. - v, 0., 1.) * 1.35 * (1. - t * t) * (span.y <= .0011 ? 1. : step(u, head + .05));
 		g = 1.2;
 	} else if (kind == 6) {
-		k = clamp(1. - v, 0., 1.) * (1. - t) * .62 * step(u, head);
-	} else {                                    // 8: molten pellet, fat at the front
-		float tail = clamp((u - (head - .24)) / .24, 0., 1.) * step(u, head);
-		k = clamp(1. - v / (tail + .02), 0., 1.) * (.35 + tail) * step(.01, tail);
+		k = clamp(1. - v, 0., 1.) * (1. - t) * .62 * (span.y <= .0011 ? 1. : step(u, head));
+		g = .72;
 	}
 	if (k >= 0.) {
 		float on = smoothstep(.02, .12, k);
 		ALBEDO = soft(hot(tone, deep * max(tone.r, max(tone.g, tone.b)) * .5, k), 2.3) * on * g;
 		ALPHA = on * a;
+	}
+	if (optic > .0) {
+		float radius = length((SCREEN_UV - .5) * VIEWPORT_SIZE) / VIEWPORT_SIZE.y;
+		float lens = smoothstep(.012, .065, radius);
+		float transmission = 1. - optic * (1. - lens) * mix(.96, .70, smoothstep(.2, 3., -VERTEX.z));
+		ALBEDO *= transmission;
+		ALPHA *= transmission;
 	}
 }

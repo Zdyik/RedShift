@@ -16,8 +16,10 @@ var _paint := PackedColorArray()
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
 var _colors := PackedColorArray()
+var _joints := PackedVector2Array()
 var _indices := PackedInt32Array()
 var _collision := PackedVector3Array()
+var _photo := false
 
 static func rise(z: float) -> float:
 	return .10 + 2.35*maxf(0.,1.-z*z/4096.)
@@ -25,6 +27,7 @@ static func rise(z: float) -> float:
 var mat := ShaderMaterial.new()
 
 func build(style: int, photo := false) -> void:
+	_photo = photo
 	for i in TONES.size():
 		var c := Color(TONES[i])
 		if style == 1 and i <= TRIM:
@@ -47,14 +50,20 @@ func build(style: int, photo := false) -> void:
 	data[Mesh.ARRAY_VERTEX] = _v
 	data[Mesh.ARRAY_NORMAL] = _n
 	data[Mesh.ARRAY_COLOR] = _colors
+	if photo: data[Mesh.ARRAY_TEX_UV] = _joints
 	data[Mesh.ARRAY_INDEX] = _indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
 	mat.shader = preload("res://worlds/jing/bridge.gdshader")
 	if photo:
 		mat.set_shader_parameter("photo",true)
+		preload("workshop.gd").bind(mat)
+		preload("workshop.gd").bind_prints(mat,["quarry_sheet"])
+		mat.set_shader_parameter("lantern_sheet",preload("materials/artisan/lamps.png"))
 		mat.set_shader_parameter("stone",load("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
 		mat.set_shader_parameter("stone_normal",load("res://assets/surfaces/concrete_floor_nor_gl_1k.jpg"))
+		mat.set_shader_parameter("blocks",preload("materials/scans/stone_wall_diff_1k.jpg"))
+		mat.set_shader_parameter("block_n",preload("materials/scans/stone_wall_nor_gl_1k.jpg"))
 	mesh.surface_set_material(0,mat)
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
@@ -70,6 +79,7 @@ func build(style: int, photo := false) -> void:
 	_v.clear()
 	_n.clear()
 	_colors.clear()
+	_joints.clear()
 	_indices.clear()
 	_collision.clear()
 
@@ -77,11 +87,18 @@ func _solid(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	_collision.append_array(PackedVector3Array([a,c,b,a,d,c]))
 
 # Points wind anticlockwise as seen from outside.
-func _face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, finish: int, solid := false) -> void:
+func _face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, finish: int, solid := false, wedge := false) -> void:
 	var n := (c-a).cross(d-b).normalized()
 	var k := _v.size()
 	_v.append_array(PackedVector3Array([a,b,c,d]))
+	if _photo:
+		if wedge:
+			# Measure joints against the actual wedge, including the keystone.
+			var half := .25*(a.distance_to(b)+d.distance_to(c))
+			_joints.append_array(PackedVector2Array([Vector2(-half,0),Vector2(half,0),
+				Vector2(half,.55),Vector2(-half,.55)]))
 	for i in 4:
+		if _photo and not wedge: _joints.append(Vector2.ZERO)
 		_n.append(n)
 		_colors.append(_paint[finish])
 	_indices.append_array(PackedInt32Array([k,k+2,k+1,k,k+3,k+2]))
@@ -108,6 +125,36 @@ func _ring(at: Vector3, h: float, r0: float, r1: float, finish: int, n := 8) -> 
 		var d := Vector3(cos(a),0,sin(a))
 		_face(at+prev*r0,at+Y*h+prev*r1,at+Y*h+d*r1,at+d*r0,finish)
 		prev = d
+
+# Turn a radius/height profile. Neighbouring rows share vertices, while
+# the closing column duplicates only the UV seam. Keep the stone and silk
+# in the bridge's single mesh and leave the walking collision untouched.
+func _turned(at: Vector3, profile: Array[Vector2], finish: int, sides: int) -> void:
+	var start := _v.size()
+	var step := sides+1
+	var extent := profile[-1].y-profile[0].y
+	for row in profile.size():
+		var section := profile[row]
+		var slope := profile[mini(row+1,profile.size()-1)]-profile[maxi(row-1,0)]
+		var v := (section.y-profile[0].y)/extent
+		for j in step:
+			var a := TAU*(j%sides)/sides
+			var ray := Vector3(cos(a),0,sin(a))
+			var normal := (ray*slope.y-Y*slope.x).normalized()
+			var radius := section.x
+			if finish==SILK:
+				# The paper pulls in slightly between the twelve stays.
+				radius *= 1.-.018*sin(PI*v)*(.5-.5*cos(12.*a))
+				normal = (normal+Y.cross(ray)*(.094*sin(PI*v)*sin(12.*a))).normalized()
+			_v.append(at+ray*radius+Y*section.y)
+			_n.append(normal)
+			_colors.append(_paint[finish])
+			_joints.append(Vector2(float(j)/sides,v) if finish==SILK else Vector2.ZERO)
+			if row==0 or j==0: continue
+			var k := start+(row-1)*step+j-1
+			if section.x>0.:
+				_indices.append_array(PackedInt32Array([k,k+step+1,k+step]))
+			_indices.append_array(PackedInt32Array([k,k+1,k+step+1]))
 
 func _deck() -> void:
 	for z in range(-64,64,2):
@@ -157,7 +204,7 @@ func _arch(z: float, r: float) -> void:
 			var tb := b+offset+lip
 			var oa := outer+offset+lip
 			var ob := rim+offset+lip
-			_face(ta,tb,ob,oa,VOUSSOIR if i%2 else MARBLE)
+			_face(ta,tb,ob,oa,VOUSSOIR if i%2 else MARBLE,false,true)
 			_face(oa,ob,ob-lip,oa-lip,TRIM)
 			_face(ta,tb,tb-lip,ta-lip,TRIM)
 		a = b
@@ -189,6 +236,13 @@ func _pier(z: float, width: float) -> void:
 			_face(r,mid,crest,prow,MARBLE,true)
 			_box(Vector3(side*(EDGE+.07),-1.62,z),Vector3(.26,2.05,1.08),TRIM)
 			_box(Vector3(side*(EDGE+.18),-.63,z),Vector3(.29,.28,1.49),MARBLE)
+			if _photo:
+				# The rectangular pier shaft used to stop above the sloping
+				# cutwater. Two dressed courses seat it on the crest.
+				_box(Vector3(side*(EDGE+.21),-2.79,z),Vector3(.52,.24,1.63),TRIM)
+				_box(Vector3(side*(EDGE+.15),-2.635,z),Vector3(.38,.126,1.36),MARBLE)
+				for s in [-1.,1.]:
+					_box(Vector3(side*(EDGE+.20),-1.615,z+.47*s),Vector3(.091,1.946,.092),TRIM)
 
 func _parapet(side: float) -> void:
 	for z in range(-64,65,4):
@@ -199,6 +253,11 @@ func _parapet(side: float) -> void:
 		_box(o+Y*1.31,Vector3(.46,.095,.46),MARBLE)
 		if abs(z) in [12,36,60]:
 			_lantern(o+Y*1.35,side)
+		elif _photo:
+			_turned(o+Y*1.35,[Vector2(.139,0.),Vector2(.149,.024),
+				Vector2(.122,.053),Vector2(.149,.078),Vector2(.182,.119),
+				Vector2(.192,.163),Vector2(.181,.207),Vector2(.149,.245),
+				Vector2(.081,.286),Vector2(.034,.299),Vector2(0.,.315)],MARBLE,16)
 		else:
 			_ring(o+Y*1.35,.135,.105,.192,MARBLE)
 			_ring(o+Y*1.485,.18,.192,.007,MARBLE)
@@ -231,6 +290,20 @@ func _lantern(base: Vector3, side: float) -> void:
 	_box(base+Y*2.87+inside*1.45,Vector3(.5,.117,.171),BRASS,0.,-side*.61)
 	var p := base+inside*1.13+Y*1.33
 	_ring(p+Y*1.00,.36,.027,.027,BRONZE)
+	if _photo:
+		_turned(p,[Vector2(.283,.845),Vector2(.292,.853),Vector2(.29,.879),
+			Vector2(.263,.896),Vector2(.224,.93),Vector2(.127,.973),
+			Vector2(.069,1.01),Vector2(.024,1.034)],BRONZE,24)
+		_turned(p,[Vector2(.21,.064),Vector2(.264,.09),Vector2(.336,.156),
+			Vector2(.376,.241),Vector2(.393,.358),Vector2(.398,.454),
+			Vector2(.392,.563),Vector2(.374,.674),Vector2(.336,.756),
+			Vector2(.284,.823),Vector2(.205,.866)],SILK,36)
+		_turned(p,[Vector2(.013,-.087),Vector2(.072,-.059),Vector2(.202,-.026),
+			Vector2(.248,-.002),Vector2(.251,.026),Vector2(.241,.076)],BRASS,20)
+		_turned(p,[Vector2(.049,-.376),Vector2(.058,-.33),Vector2(.043,-.21),
+			Vector2(.029,-.151),Vector2(.018,-.076)],FRINGE,12)
+		_ring(p-Y*.165,.064,.053,.053,BRASS,12)
+		return
 	_ring(p+Y*.89,.14,.288,.133,BRONZE,12)
 	_ring(p+Y*.85,.05,.29,.289,BRASS,12)
 	_ring(p+Y*.07,.16,.21,.39,SILK,16)

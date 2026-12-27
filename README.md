@@ -21,6 +21,12 @@ godot --headless --path game --import
 godot --path game
 ```
 
+### Chapter 1 startup
+
+The title screen starts loading the ship, station and Bay 03 equipment in the background. **Begin Journey** shows the current stage while the city is built. The progress bar reaches 100% after the opening view has rendered. The opening sequence and flight controls start after the cover clears.
+
+Godot manages the graphics pipeline cache. REDSHIFT keeps a warmup record for each graphics preset and reusable static station meshes in `user://ch01_cache`. Missing or damaged mesh entries rebuild automatically. Materials, collisions, crew and mission state are created for each visit.
+
 ## Explore the three planets
 
 The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
@@ -31,9 +37,15 @@ The three surface scenes share the same Godot project. **F5** and `Run_Game.bat`
 | [Jinglan](JINGLAN.md) | [Run_Jinglan.bat](Run_Jinglan.bat) | [jinglan.tscn](game/worlds/jing/jinglan.tscn) |
 | [Brumere](BRUMERE.md) | [Run_Brumere.bat](Run_Brumere.bat) | [brumere.tscn](game/worlds/brumere/brumere.tscn) |
 
+The [natural environment guide](WORLD_NATURE.md) covers all four maps, including the [local capture comparison](全地图自然对照.html) and how to reproduce the views.
+
 On a planet, press **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
 
 [Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
+
+## In-world lettering
+
+The [material and type review](WORLD_TYPE.md) covers the ship, the station and all three planets. The [interactive comparison](tools/world_type.html) uses locally captured frames from `qa/evidence`. Typeface sources and their licenses are listed [alongside the font files](game/assets/fonts/world/SOURCES.md).
 
 ## Playing with sound
 
@@ -375,6 +387,9 @@ Run these commands from the repository root with Godot 4.8 on PATH. The first co
 
 ```text
 godot --headless --path game --import
+godot --headless --path game --script res://tests/ch01_cache.gd
+godot --path game --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2 idle=1.5
+godot --path game --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2 idle=1.5 expect_cache=warm
 godot --headless --path game --max-fps 60 --script res://tests/ch01_sound.gd -- test=sound ch=0 manual_dialog=1
 godot --headless --path game --fixed-fps 60 --script res://tests/player_tp.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/player_safety.gd

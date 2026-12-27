@@ -2,6 +2,8 @@ extends RefCounted
 ## All details are authored in metres. Repeated fittings share their geometry
 ## and one material. Deck origin is the WALKING surface, not the pile foot.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Worn = preload("worn_steps.gd")
+const Craft = preload("quay_detail.gd")
 const Goods = preload("street_wares.gd")
 const BAMBOO := Goods.BAMBOO
 const SHADE := Goods.SHADE
@@ -59,6 +61,7 @@ func mesh(kind: String) -> Mesh:
 		"lilies": _lotus()
 		"bollard":
 			_rod(DARK,-Y*5,Y*.73,.143)
+			if _photo: _socket(.143)
 			_rod(METAL,Y*.62,Y*.72,.153)
 			for i in 4: _rope(Y*(.26+i*.05),.155,.028)
 		"coil":
@@ -87,16 +90,22 @@ func mesh(kind: String) -> Mesh:
 		"wares": _wares()
 		"counter": _counter()
 		"tea_goods":
+			Goods.runner(_f,Vector3(-.638,.768,.507),0,.572)
+			Goods.parcels(_f,Vector3(-.624,.768,-.386),0)
 			Goods.tea(_f,Vector3(-.62,.768,.04))
 			Goods.cakes(_f,Vector3(.156,.768,.10))
 			Goods.teapot(_f,Vector3(.86,.768,-.18),2.94,LACQUER)
 			for i in 3: Goods._cup(_f,Vector3(.6+.186*i,.768,.172),Goods.TEAL,i%2==1)
 		"fish_goods":
+			Goods.runner(_f,Vector3(.814,.768,.507),1,.547)
+			Goods.parcels(_f,Vector3(.907,.768,-.319),6)
 			Goods.fish_board(_f,Vector3(-.714,.768,.055))
 			Goods.fish_board(_f,Vector3(.148,.768,-.025))
 			Goods._plate(_f,Vector3(.91,.768,.09),.24,Goods.PORCELAIN)
 			Goods.fish(_f,Vector3(.91,.824,.085),.33,.316,Color("6a6052"))
 		"cakes":
+			Goods.runner(_f,Vector3(.716,.768,.507),3,.624)
+			Goods.parcels(_f,Vector3(.716,.768,-.374),3)
 			Goods.steamer(_f,Vector3(-.77,.768,.02),2)
 			Goods.steamer(_f,Vector3(.0,.768,-.055),1)
 			Goods.cakes(_f,Vector3(.716,.768,.073))
@@ -105,9 +114,10 @@ func mesh(kind: String) -> Mesh:
 		"pigments": _bins()
 		"tackle": _tackle()
 		"kiln": _kiln()
-		"awning": _awning(CLOTH)
-		"madder": _awning(Color("923826"))
-		"ocher": _awning(Color("ae7233"))
+		"awning": _awning(CLOTH,0)
+		"madder": _awning(Color("923826"),1)
+		"ocher": _awning(Color("ae7233"),2)
+		"pine_cloth": _awning(Color("305644"),3)
 		"net": _net()
 		"winch": _winch()
 		"basket": _basket(O)
@@ -134,25 +144,47 @@ func _rope(p: Vector3,r: float,t: float) -> void:
 	_f.paint(ROPE,.84,0.,0.,19 if _photo else 0)
 	_f.ring(p,Y,r,t,14,5)
 
+func _socket(radius: float) -> void:
+	# A tarred oak bedding pad and a forged, tapered shoe spread the
+	# load into the deck. The pad extends below bowed boards.
+	_f.paint(Color("473024"),.91)
+	_f.rod(-Y*.026,Y*.019,radius+.089,radius+.079,12)
+	_f.paint(METAL,.63,.64)
+	_f.rod(Y*.017,Y*.039,radius+.077,radius+.071,12)
+	_f.rod(Y*.039,Y*.116,radius+.028,radius+.008,12)
+	_f.paint(Color("756450"),.49,.47)
+	_f.ring(Y*.113,Y,radius+.009,.008,12,4)
+	for i in 4:
+		var at := X.rotated(Y,PI*(i*.5+.25))*(radius+.05)
+		_f.rod(at+Y*.038,at+Y*.058,.019,.016,6)
+
 func _platform(w: float,d: float,legs: int) -> void:
 	var n := ceili(d/.384)
 	var wide := 2 if w > 7 else 1
+	var seam := -d*.5
 	for i in n:
 		var z := (i+.5)*d/n-d*.5
 		var off := .38 * sin(i*6.77) if wide == 2 else 0.
+		var breadth := d/n
+		if _photo:
+			# Jitter the internal seams while keeping each deck module watertight.
+			var wobble := (.055*sin(i*1.72)+.023*sin(i*8.))*(1. if legs else .49)
+			var joint := ((i+1.)*d/n-d*.5)+(wobble if i<n-1 else 0.)
+			breadth = joint-seam
+			z = (joint+seam)*.5
+			seam = joint
+			if wide==2: off += .86*sin(i*4.22)+.72*cos(i*1.49)
 		for j in wide:
 			var length := w / wide + off*(1 if j == 0 else -1)
 			var c := -w*.5+length*.5 if j == 0 else w*.5-length*.5
 			var oak := WOOD.lerp(PINE,_rng.randf_range(.12,.61))
 			var plank := Vector3(c,-.073,z)
 			if _photo:
-				# Uneven arrises catch a narrow light along each board. The
-				# structural deck and the top of every step stay in place.
 				plank.y += sin(i*4.1+j)*.003
-				_f.paint(oak,.74,0.,0.,1)
-				_f.bevel(plank,Vector3(length-.016,.146,d/n-.014),Basis.IDENTITY,.008)
-			else:
-				_beam(oak,plank,Vector3(length-.012,.146,d/n-.011))
+				var patch := legs>0 and (i+5*j)%13==3
+				Worn.plank(_f,plank,length-.012,breadth-.011,oak,i*wide+j,patch)
+				continue
+			_beam(oak,plank,Vector3(length-.012,.146,d/n-.011))
 			if i % 2 == 0:
 				for s: int in [-1,1]:
 					var p := Vector3(c+s*(length*.5-.16),0,z)
@@ -210,11 +242,45 @@ func _jar(p: Vector3,h: float,c: Color) -> void:
 func _counter() -> void:
 	for s: int in [-1,1]:
 		_beam(DARK,Vector3(s*.962,.354,0),Vector3(.144,.698,.851))
-	for j in 3:
-		_beam(PINE,Vector3(0,.715,(j-1)*.34),Vector3(2.55,.106,.334))
+	if not _photo:
+		for j in 3:
+			_beam(PINE,Vector3(0,.715,(j-1)*.34),Vector3(2.55,.106,.334))
+	else:
+		# A narrow replacement board and two drawbored end caps. Keep the
+		# bearing surface level for the pots, scales and draining boards.
+		var edges := [-.507,-.211,-.037,.242,.507]
+		for j in 4:
+			var front: float = edges[j+1]
+			var back: float = edges[j]
+			var plank := Vector3(0,.715,(front+back)*.5)
+			_f.paint(PINE.lerp(WOOD,.26+.24*cos(4.31*j)),.64,0.,0.,29)
+			_f.bevel(plank,Vector3(2.322,.106,front-back-.003),Basis.IDENTITY,.006+.003*sin(j))
+		for s: float in [-1.,1.]:
+			var cap := Vector3(s*1.219,.715,0.)
+			_f.paint(WOOD.lightened(.038+.021*s),.65,0.,0.,1)
+			_f.soft_box(cap,Vector3(.112,.106,1.012+.005*s),.009+.003*s)
+			for z: float in [-.392,-.117,.083,.394]:
+				var pin := cap+Vector3(.004*sin(z*29.),.053,z)
+				_f.paint(DARK,.54)
+				_f.rod(pin-Y*.005,pin+Y*.00075,.010,.009,8)
+			# The wedge at the front joint is exposed end-grain.
+			var peg := Vector3(s*.961,.713,.506)
+			_f.paint(DARK,.71,0.,0.,1)
+			_f.bevel(peg,Vector3(.068,.041,.011),Basis.IDENTITY,.003)
+			_f.paint(PINE,.58)
+			_f.box(peg+Z*.006,Vector3(.007,.039,.002),Basis(Z,s*.08))
 	if _photo:
 		for s in [-1.,1.]:
-			_beam(WOOD,Vector3(0,.558,.402*s),Vector3(2.234,.173,.052))
+			_f.paint(WOOD,.72,0.,0.,29)
+			_f.bevel(Vector3(0,.558,.402*s),Vector3(2.234,.173,.052),Basis.IDENTITY,.007)
+			# A thin lip catches splashes at the drip edge. Short, differently
+			# worn lengths sit on either side of the mortise at each leg.
+			for side: float in [-1.,1.]:
+				var brace := Vector3(.79*side,.437,s*.412)
+				_f.paint(DARK,.75,0.,0.,1)
+				_f.bevel(brace,Vector3(.231,.054,.067),Basis(Z,.47*side),.007)
+				_f.paint(METAL,.52,.53)
+				_f.rod(brace+Z*(s*.028),brace+Z*(s*.041),.013,.011,8)
 			_beam(DARK,Vector3(0,.136,.34*s),Vector3(2.284,.075,.081))
 			_f.paint(METAL,.5,.59)
 			for i in [-1.,1.]:
@@ -232,6 +298,7 @@ func _wares() -> void:
 	_jar(Vector3(.93,.0,.81),.55,Color("a1603e"))
 
 func _fine_ceramics() -> void:
+	Goods.runner(_f,Vector3(.519,.768,.507),5,.687)
 	for i in 4:
 		var p := Vector3(-1.061+.256*i,.768,.224+.042*cos(i))
 		for j in (i%3)+1: Goods._plate(_f,p+Y*.017*j,.114,Goods.PORCELAIN)
@@ -240,24 +307,34 @@ func _fine_ceramics() -> void:
 	Goods.teapot(_f,Vector3(.766,.768,.21),2.88,Goods.TEAL)
 
 func _bins() -> void:
+	Goods.runner(_f,Vector3(-.316,.768,.507),4,.607)
+	Goods.parcels(_f,Vector3(-.597,.768,-.373),6)
 	for i in 4:
 		var p := Vector3(-.9+.6*i,.768,0)
 		_f.paint(BAMBOO,.81,0.,0.,14)
+		_f.pivot = Vector2(8.,0.)
 		_f.turned(p,[Vector2(.194,0.),Vector2(.242,.248),Vector2(.22,.259),Vector2(.196,.21)],17)
+		_f.pivot = Vector2.INF
 		_rope(p+Y*.24,.233,.012)
 		var c: Color = [Color("d8c580"),Color("e7dfca"),Color("9e3b24"),Color("b18a57")][i]
-		_f.paint(c,.85,0.,0.,17)
-		_f.ball(p+Y*.218,Vector3(.226,.121,.226),13,6)
+		_f.paint(c,.85,0.,0.,31)
+		var first := _f._pos.size()
+		_f.ball(p+Y*.218,Vector3(.226,.121,.226),20,10)
+		for v in range(first,_f._pos.size()):
+			var sample_pt := _f._pos[v]-_f.at*p
+			_f._uv[v] = Vector2(.5,.5)+Vector2(sample_pt.x,sample_pt.z)/.462
+			_f._uv2[v] = Vector2(i,1.)
 		for j in 27:
 			var a := j*2.4
 			var r := .036*sqrt(j)
 			var q := p+Vector3(sin(a)*r,.218+.119*sqrt(1.-r*r/.051),cos(a)*r)
 			_f.paint(c.darkened(.21*absf(sin(j))),.85)
-			_f.ball(q,Vector3(.018,.011,.013),4,2,Basis(Y,a))
+			_f.ball(q,Vector3(.006,.004,.005),5,3,Basis(Y,a))
 		_f.paint(WOOD,.61,0.,0.,1)
 		_f.rod(p+Y*.276,p+Vector3(.13,.446,-.181),.012,.018,6)
 
 func _tackle() -> void:
+	Goods.runner(_f,Vector3(-.634,.768,.507),2,.576)
 	for j in 3:
 		var p := Vector3(-.87+.358*j,.773,.187-.111*j)
 		_f.paint(ROPE,.79,0.,0.,19)
@@ -290,13 +367,17 @@ func _basket(p: Vector3) -> void:
 		_f.paint(Color("4b626a"))
 		_f.rod(centre+X*.153,centre+X*.253,.018,.076,4)
 
-func _awning(cloth: Color) -> void:
+func _awning(cloth: Color, swatch: int) -> void:
 	for side: int in [-1,1]:
 		_rod(WOOD,Vector3(side*3.84,0,1.48),Vector3(side*3.84,3.11,1.48),.073)
 		_rod(DARK,Vector3(side*3.84,2.77,1.48),Vector3(side*3.84,3.49,-1.51),.069)
 	_rod(DARK,Vector3(-4.29,2.8,1.48),Vector3(4.29,2.8,1.48),.074)
+	if _photo: Craft.canopy(_f,swatch)
 	for j in 12:
 		var x := (j-5.5)*.69
+		if _photo:
+			Craft.drop(_f,x,swatch,j)
+			continue
 		var shade := cloth.lightened(.067*(j%2))
 		_f.paint(shade,.79,0.,0.,3)
 		_f.box(Vector3(x,3.136,.0),Vector3(.69,.045,3.43),Basis(X,.237))
@@ -307,7 +388,10 @@ func _awning(cloth: Color) -> void:
 	for x in [-3.58,3.58]:
 		var p := Vector3(x,2.037,1.672)
 		_f.paint(RED,.41,0.,2.1,6 if _photo else 0)
-		_f.ball(p,Vector3(.204,.308,.204),16 if _photo else 12,10 if _photo else 7)
+		if _photo:
+			Craft.lantern(_f,p,(swatch+int(x>0.))%3)
+		else:
+			_f.ball(p,Vector3(.204,.308,.204),12,7)
 		_rod(BRASS,p+Y*.263,p+Y*.663,.026)
 		_rod(RED,p-Y*.278,p-Y*.574,.03)
 		for s: int in [-1,1]:
@@ -334,16 +418,20 @@ func _net() -> void:
 		_f.rod(p-X*width,p+X*width,.011,.011,4,false)
 
 func _winch() -> void:
-	_rod(DARK,-Y*3.6,Y*5.236,.181)
+	var centre := Vector3(.69,1.184,0)
+	if _photo:
+		Craft.winch(_f,centre)
+		_socket(.184)
+	else:
+		_rod(DARK,-Y*3.6,Y*5.236,.181)
+		for i in 6: _rope(Y*(.58+.064*i),.194,.037)
+		_f.paint(PINE)
+		_f.ring(centre,X,.74,.073,24,6)
 	_beam(WOOD,Vector3(0,4.8,1.45),Vector3(.21,.246,4.61),Basis(X,-.108))
 	_beam(WOOD,Vector3(0,3.83,.908),Vector3(.159,.17,2.64),Basis(X,-.814))
-	for i in 6: _rope(Y*(.58+.064*i),.194,.037)
 	_rod(METAL,Vector3(0,1.184,0),Vector3(.823,1.184,0),.06)
-	_f.paint(PINE)
-	var centre := Vector3(.69,1.184,0)
-	_f.ring(centre,X,.74,.073,24,6)
 	for i in 6:
-		_beam(WOOD,centre,Vector3(.063,.084,1.68),Basis(X,i*TAU/12))
+		_beam(WOOD,centre,Vector3(.063,.084,1.46 if _photo else 1.68),Basis(X,i*TAU/12))
 	_rod(ROPE,centre,Vector3(.117,4.76,.0),.022)
 	_rod(ROPE,Vector3(.117,4.76,.0),Vector3(.117,5.046,3.458),.022)
 	_rod(ROPE,Vector3(.117,5.046,3.458),Vector3(.117,2.34,3.458),.027)

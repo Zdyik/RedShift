@@ -73,6 +73,12 @@ func build(f: Font) -> void:
 	M.fascia = Mats.sm("interior", {"kind": 1, "col": Color(0.079,0.115,0.148), "rough": 0.505, "wear": 0.16})
 	M.tick = Mats.std(Color(0.28,0.38,0.46),0.43,0.24,Color(0.47,0.75,0.88),0.8)
 	M.key = Mats.sm("interior", {"kind":0,"col":Color(.121,.124,.137),"rough":.54,"dust":.05})
+	for part in [M.key,M.rubber,M.dark]:
+		part.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_2.png"))
+	for part in [M.brushed,M.titanium]:
+		part.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
+	for part in [M.enamel,M.panel,M.panel_lt,M.fascia,M.recess]:
+		part.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_0.png"))
 	M.warm = Mats.std(Color(0.5, 0.35, 0.2), 0.3, 0.0, Color(1.0, 0.74, 0.42), 5.0)
 	M.white = Mats.std(Color(0.6, 0.65, 0.7), 0.3, 0.0, Color(0.85, 0.92, 1.0), 4.0)
 	M.amber = Mats.std(Color(0.3, 0.15, 0.03), 0.4, 0.0, Color(1.0, 0.55, 0.12), 4.0)

@@ -1,4 +1,6 @@
-# 镜岚 · 环境与实机记录
+# 镜岚 · 第二轮写实存档
+
+这里保留第二轮的画面、判断和测量。当时的成图已另存为 `*_v2.png`。最新画面、复拍命令和逐项验收见[第五轮工艺与使用痕迹](JINGLAN_CRAFT.md)。
 
 [同机位比较与近景原图](镜岚写实对照.html)　[第三人称入口](Run_Jinglan.bat)　[第一人称入口](Run_Jinglan_Photo.bat)　[操作与通行](JINGLAN.md)
 
@@ -6,11 +8,11 @@
 
 | 上轮绛京 | 本轮绛京 |
 | --- | --- |
-| ![上轮绛京长街](qa/evidence/jing_photo/street_first.png) | ![本轮绛京长街](qa/evidence/jing_photo/street_photo.png) |
+| ![上轮绛京长街](qa/evidence/jing_photo/street_first.png) | ![本轮绛京长街](qa/evidence/jing_photo/street_v2.png) |
 
 | 青窑埠日间 | 同机位夜间 |
 | --- | --- |
-| ![日间茶具](qa/evidence/jing_photo/teahouse_photo.png) | ![灯下茶具](qa/evidence/jing_photo/tea_late_photo.png) |
+| ![日间茶具](qa/evidence/jing_photo/teahouse_v2.png) | ![灯下茶具](qa/evidence/jing_photo/tea_late_v2.png) |
 
 ## 近看和远看分别改了什么
 
@@ -43,9 +45,9 @@ Godot 4.8 Forward+，Vulkan，NVIDIA GeForce RTX 5070 Ti Laptop GPU，1600 × 90
 
 普通入口、第一人称入口和旧画面回归测试均通过。测试覆盖城门、台阶、桥梁、地图标记、骑马、登船、船灯、御剑和原点移动。961 个地点均可从绛京沿路网抵达。实际输入抽测了绛京至浮鹤院的 1,589 米步行路线以及到落梅庄的 1,781 米、到澄江府的 22,897 米御剑路线。跨城途中移动原点 39 次，保持角色和场景连续。另测通三颗星球间的六个方向。未逐条穿行全部道路。
 
-### 复现
+### 第二轮采集记录
 
-以下命令从工程根目录运行。对照页使用本机 `qa/evidence/jing_photo` 下的 48 张比较图和 18 张近景图。该目录由 Git 忽略。先前的 `*_first.png` 为本次改动前单独保留的历史实机图，当前脚本不会生成或覆盖这些图。缺少上轮存档时页面默认尝试最初版本。历史 `*_base.png` 和 `*_light.png` 也保留在本机，当前代码中的 `base` 和 `light` 开关仅用于回归，共享代码变化会影响复拍。
+以下为第二轮存档时使用的命令和文件数。对照页使用本机 `qa/evidence/jing_photo` 下的 48 张比较图和 18 张近景图。该目录由 Git 忽略。先前的 `*_first.png` 为本次改动前单独保留的历史实机图，当前脚本不会生成或覆盖这些图。缺少上轮存档时页面默认尝试最初版本。历史 `*_base.png` 和 `*_light.png` 也保留在本机，当前代码中的 `base` 和 `light` 开关仅用于回归，共享代码变化会影响复拍。
 
 ```sh
 godot --headless --path game --import

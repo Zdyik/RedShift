@@ -82,6 +82,7 @@ var vent:=0.
 var ramp:=0.
 var beam_t:=0.
 var beam_on:=false
+var beam_end:=Vector3.INF
 var trio:=[]
 var arc_path:=[]
 var due:=[]
@@ -484,7 +485,7 @@ func harm(amount:float,attacker:Vector3):
 # ------------------------------------------------------------------ hurting
 func _damage(a:Actor,n:float,crit:bool):damage(a,n,crit)
 
-func damage(a:Actor,n:float,crit:bool,at:=Vector3.INF,dir:=Vector3.ZERO):
+func damage(a:Actor,n:float,crit:bool,at:=Vector3.INF,dir:=Vector3.ZERO,source_id:=weapon,edge:=Vector3.ZERO):
 	if a.incapacitated():return
 	var dealt:=n*(1.85 if crit else 1.)
 	var absorb:=minf(a.shield,dealt)
@@ -497,23 +498,34 @@ func damage(a:Actor,n:float,crit:bool,at:=Vector3.INF,dir:=Vector3.ZERO):
 	a.stagger=.18
 	if not at.is_finite():at=a.J.chest.global_position
 	var down:=a.health<=0.
+	if not tally.has("hit"):
+		hit_points=0
+		critical=false
+		finished=false
 	hit_points+=roundi(loss+absorb)
 	critical=critical or crit
 	hit_time=.33
 	tally["hit"]=true
+	if source_id!=C.BEAM:tally["solid"]=true
 	if crit:tally["crit"]=true
 	if absorb>0. and loss<=0.:tally["ward"]=true
-	if had>0. and a.shield<=0.:
-		tally["broke"]=true
-		fx.shield_hit(at,true)
-	_pop(a,roundi(loss+absorb),crit,absorb>loss,down,at)
-	if weapon>=0:fx.touch(a,weapon,at,absorb>0. and loss<=0.,down)
+	if had>0. and absorb>0.:
+		var broken:=a.shield<=0.
+		if broken:tally["broke"]=true
+		fx.shield_hit(at,broken)
+	_pop(a,roundi(loss+absorb),crit,absorb>loss,down,at,source_id)
+	if source_id>=0:
+		fx.touch(a,source_id,at,absorb>0.,down,loss>0.)
+		var force:=clampf(.18+dealt*.013,.22,1.18)
+		if source_id==C.BEAM:force*=.46
+		if absorb>=dealt:force*=.65 if had>0. and a.shield<=0. else .28
+		a.react_to_hit(at,dir if not dir.is_zero_approx() else p.global_position.direction_to(at),edge,force,crit)
 	if down:
 		a.down_time=18.
 		a.hit_body.collision_layer=0
 		finished=true
 		tally["down"]=true
-		_down(a,crit)
+		_down(a,crit,source_id)
 	if not tags.has(a):tags.push_front(a)
 	if not a.guard_unit:
 		patrol.raise_alarm(a)
@@ -527,27 +539,45 @@ func damage(a:Actor,n:float,crit:bool,at:=Vector3.INF,dir:=Vector3.ZERO):
 				if who(h)==witness:witness.duck_time=2.4
 	else:patrol.alarm=15.
 
-## Numbers from one shot on one target add up instead of stacking.
-func _pop(a:Actor,n:int,crit:bool,ward:bool,down:bool,at:Vector3):
+## Count a burst once per target. Keep shield and health totals separate.
+func _pop(a:Actor,n:int,crit:bool,ward:bool,down:bool,at:Vector3,source_id:int):
 	if n<=0:return
+	var automatic:=source_id in [C.SMG,C.LMG,C.RIFLE,C.BURST]
+	var burst_pop:Dictionary={}
 	for q in pops:
-		if q.a==a and q.t<(.045 if weapon!=C.BEAM else .5) and not q.down:
+		if q.a!=a or q.id!=source_id or q.down:continue
+		if q.t<(.045 if source_id!=C.BEAM else .5) or q.last==tick_time:
 			q.n+=n
 			q.crit=q.crit or crit
 			q.down=down
 			q.bump=1.
-			if weapon==C.BEAM:q.t=minf(q.t,.12)
+			q.ward=q.ward and ward
+			if source_id==C.BEAM:q.t=minf(q.t,.12)
 			return
-	pops.append({"a":a,"n":n,"crit":crit,"ward":ward,"down":down,"at":at+p.up_direction*.12,"t":0.,"x":rng.randf_range(-1.,1.),"bump":1.})
+		if automatic and q.ward==ward and tick_time-q.last<.165:burst_pop=q
+	# Keep the shot's random sample even when it joins a previous number.
+	var toss:=rng.randf_range(-1.,1.)
+	var origin:=at+p.up_direction*.12
+	if not burst_pop.is_empty():
+		burst_pop.n+=n
+		burst_pop.crit=burst_pop.crit or crit
+		burst_pop.down=down
+		burst_pop.last=tick_time
+		burst_pop.at=burst_pop.at.lerp(origin,.36)
+		burst_pop.t=minf(burst_pop.t,.18)
+		burst_pop.bump=1. if down else .48
+		return
+	if automatic:toss=-1. if ward else 1.
+	pops.append({"a":a,"id":source_id,"n":n,"crit":crit,"ward":ward,"down":down,"at":origin,"t":0.,"last":tick_time,"x":toss,"bump":1.})
 	if pops.size()>14:pops.pop_front()
 
-func _down(a:Actor,crit:bool):
+func _down(a:Actor,crit:bool,source_id:int):
 	kills=kills+1 if kill_t>0. else 1
 	kill_t=5.
 	kill_age=0.
-	feed.append([panel.name_of(a),weapon,crit,0.])
+	feed.append([panel.name_of(a),source_id,crit,0.])
 	if feed.size()>4:feed.pop_front()
-	if weapon>=0:fx.finish(weapon,a.J.chest.global_position,a.global_position,p.up_direction)
+	if source_id>=0:fx.finish(source_id,a.J.chest.global_position,a.global_position,p.up_direction)
 	if in_sight or not gun():shake(.22)
 
 ## One sound for the frame, whatever landed in it.
@@ -560,7 +590,7 @@ func _report():
 		ward_t=.45
 	elif tally.has("ward"):voice.any("ward",3,-7.)
 	elif not tally.has("down") and not tally.has("crit"):
-		if weapon==C.BEAM:
+		if not tally.has("solid"):
 			if fired%2==0:voice.say("tick",-15.,.9+.5*ramp)
 		else:
 			voice.any("body",3,-6.)
@@ -571,11 +601,13 @@ func _report():
 func push_back(a:Actor,dir:Vector3,amount:float):
 	if not is_instance_valid(a.body):return
 	var away:=(a.global_basis.inverse()*dir.slide(p.up_direction).normalized())*amount
+	if a.shove and a.shove.is_valid():a.shove.kill()
 	var tw:=a.body.create_tween()
+	a.shove=tw
 	tw.tween_property(a.body,"position",away,.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(a.body,"position",Vector3.ZERO,.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 
-func area(at:Vector3,radius:float,n:float,crit:=false,falloff:=.5,skip:=[],push:=.3):
+func area(at:Vector3,radius:float,n:float,crit:=false,falloff:=.5,skip:=[],push:=.3,source_id:=weapon):
 	var up:=p.up_direction
 	for a:Actor in get_tree().get_nodes_in_group("combatants"):
 		if skip.has(a) or not a.is_visible_in_tree() or a.incapacitated():continue
@@ -585,7 +617,7 @@ func area(at:Vector3,radius:float,n:float,crit:=false,falloff:=.5,skip:=[],push:
 		var h:=ray(at+up*.35,to,[p.get_rid()])
 		if h and who(h)==null:continue
 		var dir:=(to-at).normalized()
-		damage(a,n*(1.-falloff*d/radius),crit,to-dir*.18,dir)
+		damage(a,n*(1.-falloff*d/radius),crit,to-dir*.18,dir,source_id)
 		push_back(a,dir,push*(1.-.5*d/radius))
 
 func shake(n:float):trauma=minf(1.7,maxf(trauma,0.)+n)
@@ -600,9 +632,6 @@ func _discharge(i:int):
 	state.shot=0.
 	state.trigger=1.
 	state.look=-1.
-	hit_points=0
-	critical=false
-	finished=false
 	visuals.fire(i)
 	voice.shot(weapon,i,-3. if weapon!=C.LMG else -5.)
 	var s:Dictionary=D.SPEC[weapon]
@@ -656,12 +685,11 @@ func _shoot():
 		if hit:
 			end=hit.position
 			if a and not a.incapacitated():
-				var height:float=(end-a.J.neck.global_position).dot(a.global_basis.y)
+				var height:float=(end-a.hit_neck()).dot(a.global_basis.y)
 				var falloff:=1.-.38*smoothstep(.52,1.,base.distance_to(end)/float(stats[7]))
 				var warded:=a.shield>0.
 				damage(a,stats[1]*falloff,height>-.018,end,direction)
 				struck[a]=struck.get(a,0)+1
-				if warded:fx.shield_hit(end,false)
 				if height>-.018 and struck[a]==1:fx.crit(weapon,end)
 				if j<4:fx.strike(weapon,end,-direction,"shield" if warded else "body",i if pellets==1 else j)
 			else:
@@ -703,7 +731,7 @@ func _pierce(base:Vector3,dir:Vector3,origin:Vector3,blocked:Dictionary):
 			if hit.collider and hit.collider.is_in_group("city_vehicle"):hit.collider.hull.strike(70.)
 			break
 		if not a.incapacitated():
-			damage(a,stats[1],(end-a.J.neck.global_position).dot(a.global_basis.y)>-.018,end,dir)
+			damage(a,stats[1],(end-a.hit_neck()).dot(a.global_basis.y)>-.018,end,dir)
 			fx.strike(weapon,end,-dir,"body",0,.8)
 			push_back(a,dir,.45)
 		skip.append(a.hit_body.get_rid())
@@ -782,7 +810,7 @@ func _burst_at(id:int,at:Vector3,n:Vector3,hit:Dictionary):
 	shake(clampf(1.5-d*.07,.15,1.3))
 	if hit and is_instance_valid(hit.collider) and hit.collider.is_in_group("city_vehicle"):hit.collider.hull.strike(60.)
 	var was:=weapon
-	area(at+n*.25,radius,C.ARMS[id][1],false,.62,[],.55)
+	area(at+n*.25,radius,C.ARMS[id][1],false,.62,[],.55,id)
 	if d<radius and was==weapon:harm(26.*(1.-d/radius)+4.,at)
 
 ## The Helion does not fire rounds, it draws a line and leans on it.
@@ -812,7 +840,7 @@ func _beam(dt:float,held:bool):
 	state.shot=.04
 	state.trigger=1.
 	voice.hum("beam_loop",.72+.2*ramp,.86+.42*ramp)
-	fx.ray(weapon,visuals.muzzle(),end,ramp)
+	beam_end=end
 	heat=minf(1.,heat+dt*.25)
 	beam_t+=dt
 	while beam_t>=float(stats[3]):
@@ -825,10 +853,7 @@ func _beam(dt:float,held:bool):
 		visuals.fire(state.fired)
 		if state.fired%5==0:shake(.10+.10*ramp)
 		if a and not a.incapacitated():
-			var height:float=(end-a.J.neck.global_position).dot(a.global_basis.y)
-			hit_points=0
-			critical=false
-			finished=false
+			var height:float=(end-a.hit_neck()).dot(a.global_basis.y)
 			damage(a,stats[1]*(1.+1.5*ramp),height>-.018,end,focus.dir)
 			fx.strike(weapon,end,-focus.dir,"body",state.fired,.8+ramp)
 		elif hit:
@@ -935,18 +960,33 @@ func _recoil(dt:float):
 	p.shake=Vector3(sin(t)*.8+sin(t*1.7+1.)*.5,sin(t*1.13+2.)*.8+sin(t*2.1)*.4,sin(t*.83+4.)*1.5)*deg_to_rad(q*.75)
 	p.fov_kick=trauma*(2.4 if gun() else 3.4)
 
+## The inventory outlives the walk camera. Keep the first-person rig and
+## its muzzle and smoke pools together until the outbound bridge has a player.
+func leave_player():
+	active=false
+	wait_release=true
+	_cancel()
+	visuals.suspend()
+	visuals.view.attach(null)
+	visuals.body.attach(null)
+	patrol.clear()
+	fx.clear()
+	p=null
+	blade.p=null
+	panel.hide()
+
 func _process(dt:float):
 	tick_time+=dt
 	scare_cooldown=maxf(0.,scare_cooldown-dt)
+	if not is_instance_valid(bag.p) or bag.p.is_queued_for_deletion():
+		panel.hide()
+		return
 	if not is_instance_valid(p) or p!=bag.p:
 		p=bag.p
 		blade.p=p
 		patrol.clear()
 		fx.clear()
 		visuals.rebind()
-	if not is_instance_valid(p):
-		panel.hide()
-		return
 	if recovery>0.:
 		recovery=maxf(0.,recovery-dt)
 		if recovery<=0.:
@@ -1011,6 +1051,7 @@ func _process(dt:float):
 	p.first_person=move_toward(p.first_person,float(gun() and (in_sight or first)),dt*7.7)
 	p.step_back=lerpf(p.step_back,.45 if C.melee(weapon) else 0.,1.-exp(-dt*4.))
 	p.cam.near=.02 if p.first_person>.5 and gun() else .05
+	if visuals.close():visuals.view.prepare(state,p.optic,in_sight)
 	_recoil(dt)
 	focus=_center(float(stats[7]) if gun() else 28.)
 	var aimed:=who(ray(focus.from,focus.at,[p.get_rid()]))
@@ -1022,6 +1063,7 @@ func _process(dt:float):
 		_watch()
 		watch=.107
 	if ring.open:_ring(dt)
+	beam_end=Vector3.INF
 	if weapon>=0 and bag.delay<=0.:_attack(dt)
 	if weapon<0:trauma=minf(trauma,.4)
 	_preview()
@@ -1032,6 +1074,7 @@ func _process(dt:float):
 	p.actor.slash=0.
 	p.actor.guarding=guard
 	visuals.update_pose(dt)
+	if beam_end.is_finite():fx.ray(C.BEAM,visuals.muzzle(),beam_end,ramp)
 	patrol.tick(dt)
 	_report()
 

@@ -13,3 +13,13 @@ vec3 air_tint(float h, float along){
 float air_thick(float dist){
 	return .18*smoothstep(21.,158.,dist)+.53*(1.-exp(-max(dist-61.,0.)/641.));
 }
+
+// Industrial glazing and brickwork must retreat together on the daylight
+// decks. These are effective indoor extinction lengths, not outdoor weather.
+// Leave the foreground, sky, cockpit, signs and playable interiors untouched.
+float terrace_transmission(float metres){
+	return .22+.78*exp2(-max(0.,metres-28.)/224.);
+}
+vec3 terrace_scatter(float transmission){
+	return vec3(.125,.163,.208)*(1.-transmission);
+}

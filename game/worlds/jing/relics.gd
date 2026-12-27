@@ -1,6 +1,7 @@
 extends RefCounted
 ## Objects for the sacred terraces, hanging gardens and lantern festival.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Outcrop = preload("outcrop_mesh.gd")
 const U := Vector3.UP
 const X := Vector3.RIGHT
 const Z := Vector3.BACK
@@ -12,12 +13,15 @@ const FIRE := Color("ff993a")
 const VIOLET := Color("b06aff")
 var mat := ShaderMaterial.new()
 var cache := {}
+var walls := {}
+var wall_material: ShaderMaterial
 var f: Forge
 
 func _init() -> void:
 	mat.shader = preload("relics.gdshader")
 	mat.set_shader_parameter("rock",preload("materials/mossy_rock_diff_1k.jpg"))
 	mat.set_shader_parameter("rock_n",preload("materials/mossy_rock_nor_gl_1k.jpg"))
+	mat.set_shader_parameter("glyphs",ImageTexture.create_from_image(preload("materials/lettering/marks.res")))
 
 func make(kind: String) -> MeshInstance3D:
 	if not cache.has(kind):
@@ -31,6 +35,7 @@ func make(kind: String) -> MeshInstance3D:
 			"chest": _chest()
 			"tablet": _tablet()
 			"island": _isle()
+			"bench0","bench1","bench2": _outcrop(int(kind.right(1)))
 			"court": _court()
 			"wish": _lantern()
 		var mesh := f.mesh()
@@ -38,10 +43,20 @@ func make(kind: String) -> MeshInstance3D:
 		cache[kind] = mesh
 	var obj := MeshInstance3D.new()
 	obj.mesh = cache[kind]
+	if walls.has(kind):
+		var wall := MeshInstance3D.new()
+		wall.name = "IslandStrata"
+		wall.mesh = walls[kind]
+		wall.lod_bias = .48
+		wall.extra_cull_margin = 1.
+		obj.add_child(wall)
 	if kind in ["aura","sigil","halo"]: obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return obj
 
 func _herb(bloom: bool) -> void:
+	if bloom and mat.get_shader_parameter("photo")==true:
+		_orchid()
+		return
 	for j in 5:
 		var b := Basis(U,j*2.4)
 		var base := b.z*(.16 if j else .0)
@@ -62,6 +77,49 @@ func _herb(bloom: bool) -> void:
 		else:
 			f.paint(Color("efc17a"),.49,.19,.61)
 			f.ball(tip,Vector3(.05,.055,.05),6,4)
+
+func _orchid() -> void:
+	for j in 5:
+		var d := Basis(U,j*2.4).z
+		var foot := d*(.09 if j else 0.)-U*.07
+		var bend := foot+U*(.34-.026*j)+d*.053
+		var tip := bend+U*(.26-.029*j)+d*(.093+.044*sin(j*4.))
+		f.paint(Color("4d633a"),.75)
+		f.rod(foot,bend,.009,.006,5,false)
+		f.rod(bend,tip,.006,.004,5,false)
+		for k in 4:
+			var ray := Basis(U,j*2.4+k*2.16).z
+			var length_m := .21+.054*cos(j+k)
+			var stem := foot.lerp(bend,.41+.17*k)
+			_lamina(stem,ray*length_m+U*(.067+.059*sin(k*3.4+j)),.035+.009*cos(k),false)
+		for k in 7:
+			var ray := Basis(U,j*1.79+k*TAU/7.).z
+			var rise := .035+.026*cos(k*2.68+j)
+			_lamina(tip,ray*(.091+.016*sin(k*2.17)) + U*rise,.032+.008*cos(j*2.+k),true)
+		f.paint(Color("d9bc72"),.55,.0,.33)
+		f.ball(tip+U*.017,Vector3(.019,.022,.019),7,4)
+
+# Creased leaves and cupped petals share a central rib. Preserve longitudinal
+# coordinates in UV to shade the thin edges separately from the throat.
+func _lamina(base: Vector3, axis: Vector3, width: float, petal: bool) -> void:
+	var side := U.cross(axis).normalized()
+	var normal := axis.cross(side).normalized()
+	var shade := Color("376883") if petal else Color("394629")
+	var light := Color("a4cfbe") if petal else Color("85904a")
+	for j in 5:
+		var t := j*.25
+		var arc := sin(t*PI)
+		var centre := base+axis*t+U*(.024 if petal else .064)*arc
+		var span := width*(.029+arc*(.65+.93*t if petal else 1.))
+		f.paint(shade.lerp(light,t*t),.52 if petal else .69,0.,.188 if petal else 0.,21 if petal else 20)
+		for k in 3:
+			var x := k-1.
+			var pos := centre+span*(side*x+U*x*x*(.44 if petal else .22))
+			var n := normal-side*x*.48+axis.normalized()*(t-.5)
+			var v := f._pos.size()
+			if j<4 and k<2:
+				f._idx.append_array(PackedInt32Array([v,v+3,v+1,v+1,v+3,v+4]))
+			f._v(pos,n,Vector2(x,t),Vector2.ZERO)
 
 func _crystals() -> void:
 	for i in 8:
@@ -160,15 +218,88 @@ func _chest() -> void:
 	f.ball(U*.52+Z*.49,Vector3(.052,.062,.032))
 
 func _tablet() -> void:
-	f.paint(INK,.57,.28,0.,12)
+	f.paint(INK,.57,.08,0.,13)
 	f.bevel(U*.13,Vector3(1.53,.26,.95),Basis.IDENTITY,.12)
 	f.bevel(U*1.31,Vector3(1.05,2.22,.51),Basis.IDENTITY,.135)
-	f.paint(GOLD,.36,.68)
+	f.paint(GOLD,.36,.68,0.,14)
 	f.bevel(U*2.44,Vector3(1.26,.12,.7))
 	f.bevel(U*.32,Vector3(1.23,.16,.66))
+	f.paint(BRONZE,.46,.58,0.,14)
+	f.bevel(U*2.375,Vector3(1.13,.04,.58),Basis.IDENTITY,.012)
+	f.bevel(U*.414,Vector3(1.11,.035,.57),Basis.IDENTITY,.012)
 	f.paint(JADE,.25,.46,1.7)
 	f.rod(U*2.5,U*3.1,.21,0.,6)
-	for i in [-1,1]: f.rod(X*.44*i+U*.41+Z*.26,X*.44*i+U*2.29+Z*.26,.014,.014,6)
+	# Both bronze keys are bedded into the flat face, inside the chamfer.
+	f.paint(GOLD,.43,.48,0.,14)
+	for i: int in [-1,1]:
+		var v := X*.358*i+Z*.253
+		f.rod(v+U*.43,v+U*2.36,.006,.006,8)
+		for h in [.56,2.23]:
+			f.ball(v+U*h,Vector3(.013,.022,.009),8,4)
+
+func _face(a: Vector3,b: Vector3,c: Vector3) -> void:
+	var normal := (c-a).cross(b-a).normalized()
+	var k := f._pos.size()
+	for v: Vector3 in [a,b,c]:
+		f._v(v,normal,Vector2(v.x,v.z),Vector2.ONE)
+	f._idx.append_array(PackedInt32Array([k,k+1,k+2]))
+
+# Successive ledges retreat along a dipping fault. Only the horizontal
+# crown has to coincide with the walkable radius of the landing cylinder.
+func _outcrop(form: int) -> void:
+	const N := 56
+	var ledges := [Vector2(23.92,0),Vector2(24.16,.39),Vector2(24.,2.4),
+		Vector2(20.7,4.8),Vector2(21.4,5.4),Vector2(19.6,9.1),Vector2(15.7,10.7),
+		Vector2(15.1,13.8),Vector2(11.,16.9),Vector2(11.8,17.4),
+		Vector2(9.1,21.),Vector2(6.2,22.3),Vector2(5.1,25.)]
+	var seed_angle := 1.27+form*2.45
+	var drift := Basis(U,seed_angle).x
+	var rows: Array[PackedVector3Array] = []
+	var height: float = [1.05,.69,1.21][form]
+	for j in ledges.size():
+		var ring: Array[Vector3] = []
+		var level: Vector2 = ledges[j]
+		var depth := level.y*height
+		var exposed := smoothstep(.0,3.,depth)
+		for i in N:
+			var phi := i*TAU/N
+			var d := Vector3(cos(phi),0.,sin(phi))
+			var cleft := sin(phi*3.+seed_angle)+.57*cos(phi*7.-form)+.34*sin(phi*16.+form)
+			var fracture := .62*sin(phi*23.+j*1.24)+.61*cos(phi*11.+depth*.25)
+			var lip := level.x+exposed*(2.23*cleft+fracture)
+			if j==1: lip += maxf(.0,cleft+.37)*1.14
+			var dip := .163*d.dot(drift)+.064*cos(phi*4.+form)
+			var y := -depth*(1.+dip)-exposed*.18*fracture
+			ring.append(d*lip+U*y+drift*depth*.292)
+		rows.append(PackedVector3Array(ring))
+		if j==0:
+			f.paint(Color("687149"),.91,0.,0.,8)
+			for i in N: _face(Vector3.ZERO,ring[i],ring[(i+1)%N])
+	# Share one side mesh per form. Its two end loops coincide with the
+	# undisplaced cap and tip, including after the island is rotated/scaled.
+	var side := Outcrop.new()
+	side.loft(rows,4,.94,true)
+	if not wall_material: wall_material = Outcrop.finish()
+	walls["bench%d"%form] = side.mesh(wall_material)
+	var centre := drift*8.*height-U*25.9*height
+	f.paint(Color("65615a"),.91,0.,0.,12)
+	for i in N: _face(centre,rows[-1][(i+1)%N],rows[-1][i])
+	# Roots emerge on the windward side of each joint in the cap.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 482+form
+	for i in 22:
+		var b := Basis(U,rng.randf_range(0.,TAU))
+		var root := b.z*22.94-U*.14
+		var steps := rng.randi_range(4,10)
+		for n in steps:
+			var v := root+b.z*(1.58 if n==0 else .074)+b.x*rng.randf_range(-.38,.38)-U*rng.randf_range(.51,1.18)
+			var gauge := .17*(1.-float(n)/steps)
+			f.paint(Color("413324"),.94)
+			f.rod(root,v,gauge,gauge*.81,5,false)
+			if n<steps-2 and rng.randf()<.68:
+				f.paint(Color("42502a").lightened(.083*rng.randf()),.94,0.,0.,8)
+				f.ball(v,Vector3(.38,.85,.34)*(.56+rng.randf()*.91),6,4,b)
+			root = v
 
 func _isle() -> void:
 	f.paint(Color("596563"),.85,.06,0.,12)

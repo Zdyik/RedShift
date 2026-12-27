@@ -264,22 +264,92 @@ func reel(i:int):
 
 ## Separate cloth boards with a rounded glued spine. Normalised sizes
 ## also fit the three thinner shop editions.
+# A cut book block curves inward opposite the spine. Irregular folded
+# sections meet on shared vertices. Both ends go just inside the boards.
+static func page_block(f:F,w:float,h:float,depth:float,edition:int):
+	var back:=.012-w*.5
+	var half:=depth*.5+.00016
+	var count:=clampi(ceili(depth/.0017),14,36)
+	var start:=f._pos.size()
+	const N:=12
+	for j in count+1:
+		var phase:=j*7.461+edition*37.11
+		var t:=(j+(.23*sin(phase) if j>0 and j<count else 0.))/count
+		var z:=half*(t*2.-1.)
+		var arc:=4.*t*(1.-t)
+		var tip:=w*.5-.0039-depth*.058*arc+.00053*sin(phase*2.16)
+		var low:=.0057+.00049*cos(phase*5.137)
+		var high:=h-.0058+.00047*sin(phase*2.51)
+		var curl:=.00069*sin(phase*.43)+.00042*sin(phase*3.41)
+		var outline:=[Vector2(back,low),Vector2(tip-.016,low+.00045),
+			Vector2(tip-.0023,low+.00089),Vector2(tip-.0007,low+.002),
+			Vector2(tip+curl,low+.0125),Vector2(tip-.00057,h*.29),
+			Vector2(tip+.00023,h*.66),Vector2(tip+curl*.7,high-.017),
+			Vector2(tip-.00067,high-.002),Vector2(tip-.002,high-.00053),
+			Vector2(tip-.013,high),Vector2(back,high)]
+		surface(f,Color("d4c4a0").darkened(.035+.042*sin(phase*1.84)),PAPER)
+		for k in N:
+			var p:Vector2=outline[k]
+			var tangent:Vector2=outline[(k+1)%N]-outline[(k+N-1)%N]
+			var n:=Vector3(tangent.y,-tangent.x,-.232*(t-.5)*2.*tangent.y).normalized()
+			if k==0 or k==N-1:n=Y*signf(p.y-h*.5)
+			f._v(Vector3(p.x,p.y,z),n,Vector2(p.x+p.y,z),Vector2(984.,half))
+			if j>0:
+				var a:=start+(j-1)*N+k
+				var b:=start+(j-1)*N+(k+1)%N
+				if k!=N-1:f._idx.append_array(PackedInt32Array([a,a+N,b,b,a+N,b+N]))
+
+# The corner closest to the reader has crushed board and a slight curl.
+# A flat centre keeps the printed inset and the two foil rules registered.
+static func binding_board(f:F,w:float,h:float,t:float,centre:float,edition:int):
+	var start:=f._pos.size()
+	var r:=minf(t*.31,.00127)
+	var b:=t*.5
+	var left:=.006-w*.5
+	var right:=w*.5
+	var cut:=[0.,r,.0036,.009,.019,h-.019,h-.009,h-.0036,h-r,h]
+	const N:=10
+	for j in cut.size():
+		var y:float=cut[j]
+		var edge:=minf(y,h-y)
+		var end:=1.-smoothstep(0.,.0046,edge)
+		var crease:=1.-smoothstep(.001,.017,edge)
+		var dent:=crease*(.53+.38*cos(edition*2.61+y*29.3+centre*11.))
+		var tip:=right-.0035*end-.00137*dent
+		var lift:=minf(t*.32,.00135)*dent
+		var thick:=b-.34*r*end
+		var top:=thick+lift
+		var bottom:=-thick+lift
+		var outline:=[Vector2(left,-thick),Vector2(right-.012,-thick),
+			Vector2(tip-r,bottom),Vector2(tip,bottom+r),Vector2(tip,top-r),Vector2(tip-r,top),
+			Vector2(right-.012,thick),Vector2(left,thick),Vector2(left-r,thick-r),Vector2(left-r,r-thick)]
+		for k in N:
+			var p:Vector2=outline[k]
+			var tangent:Vector2=outline[(k+1)%N]-outline[(k+N-1)%N]
+			var n:=Vector3(tangent.y,0.,-tangent.x).normalized()
+			if k==3 or k==4:n=Vector3(1.,0.,-.46 if k==3 else .46).normalized()
+			if end>0.:n=(n+Y*signf(y-h*.5)*end*.72).normalized()
+			f._v(Vector3(p.x,y,p.y+centre),n,Vector2(p.x-.003,y-h*.5),Vector2(.5*w-.003,h*.5))
+			if j>0:
+				var a:=start+(j-1)*N+k
+				var b0:=start+(j-1)*N+(k+1)%N
+				f._idx.append_array(PackedInt32Array([a,b0,a+N,a+N,b0,b0+N]))
+		if j==0 or j==cut.size()-1:
+			# Cap in strips so the triangles follow the curled corner.
+			var mid:=start+j*N
+			for tri in [[0,1,6],[0,6,7],[0,7,8],[0,8,9],[1,2,5],[1,5,6],[2,3,4],[2,4,5]]:
+				f._idx.append(mid+tri[0])
+				f._idx.append(mid+tri[1 if j>0 else 2])
+				f._idx.append(mid+tri[2 if j>0 else 1])
+
 static func binding(f:F,i:int,colour:Color,w:float,h:float,d:float):
 	var head:=h*.5
 	var front:=d*.5
 	var t:=minf(.005,d*.126)
-	var foot:=Vector3(.003,head,0)
-	surface(f,Color("cfbd9c"),PAPER)
-	f.bevel(foot,Vector3(w-.015,h-.012,d-t*2.),Basis.IDENTITY,.0014)
-	# Slight offsets between signatures at the fore-edge.
-	for j in 9:
-		var delta:=(d-2.*t)/9.
-		var z:=(j-4)*delta
-		surface(f,Color("e2d4af").darkened(.046*(j%4)),PAPER)
-		f.box(Vector3(w*.5-.0045,head,z),Vector3(.00072+.00052*sin(j),h-.014,delta*.962))
+	page_block(f,w,h,d-2.*t,i)
 	for side in [-1.,1.]:
 		surface(f,colour,BOOK_BODY)
-		f.bevel(Vector3(.003,head,side*(front-t*.5)),Vector3(w-.006,h,t),Basis.IDENTITY,.001)
+		binding_board(f,w,h,t,side*(front-t*.5),i)
 		f.paint(G,.32,.69)
 		for y in [.039,.961]:
 			f.box(Vector3(.005,h*y,side*front),Vector3(w*.8,.0011,.0006))

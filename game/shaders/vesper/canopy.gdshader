@@ -1,11 +1,15 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 tint : source_color;
+#include "res://shaders/common.gdshaderinc"
 void fragment(){
-	float spine = smoothstep(.46,.495,abs(UV.x-.5));
+	float panel = fract(UV.x*10.);
+	float spine = smoothstep(.467,.49,abs(panel-.5));
 	float hem = smoothstep(.968,.978,UV.y);
-	ALBEDO = mix(tint*.36,vec3(.025),spine);
-	ROUGHNESS = .21;
-	METALLIC = .36;
-	EMISSION = tint*(hem*2.2+.22*spine);
+	float wet = vnoise2(UV*vec2(147.,22.)+vec2(0.,-TIME*.41));
+	float rib = sin(panel*3.1416);
+	ALBEDO = mix(tint*(.16+.23*rib+.12*wet),vec3(.027),spine);
+	ROUGHNESS = .16+.33*wet;
+	METALLIC = .05;
+	EMISSION = tint*(hem*1.56+.06*spine);
 }

@@ -4,7 +4,15 @@ Vesper 和 Nacre 是暂用名。珠母城是供第二章以后使用的独立地
 
 六个城区共用一张 **73.728 × 73.728 公里** 的连续地图。步行跨区、进出大楼和在室内查看地图都保留当前场景。三颗星球的独立场景可以互相往返。在地图中按 **P** 打开[星球选择](qa/vesper/planet_routes.jpg)，用数字键 1–3 或鼠标选择另一颗星球，按 Enter 确认。只有进入另一颗星球才会切换场景。返回时从该星球的初始落点开始，不保留离开前的位置和标记。
 
-## 本轮画面验收
+## 雨夜街拍验收
+
+[打开 37 个机位的实机对照](维斯珀街拍对照.html) · [112 幅广告与六区街拍](维斯珀广告图册.html) · [画质和性能实测](VESPER_PHOTO.md) · [第五轮平色与直边标注](qa/vesper/photo/inspection/index.html) · [资源来源](game/assets/vesper/SOURCES.md)
+
+街拍对照默认比较第八轮和第九轮。建议先看[夹层工坊](四地材质图鉴.html#vesper_1)、[窑港冷凝机组](四地材质图鉴.html#vesper_0-view1)和[雨庭卷帘](四地材质图鉴.html#vesper_2)。在街拍页按 **Z** 放大，拖动白线切换画面。底部保留此前各轮的特写。另有[四地材质图鉴](四地材质图鉴.html)、[本轮素材记录](game/assets/patina/SOURCES.md)和[上轮 18 组实机对照](全地图材质对照.html)。
+
+双击 [Run_Vesper.bat](Run_Vesper.bat) 从玻璃市集进入，按 **V** 切第一人称，按 **H** 隐藏界面。沿北向人行道走到[檐下步道](维斯珀街拍对照.html#alley)，可以看到转角的检修灯、护板和带安全链的立管。按 **B** 可以从上空看[行星仪广场](维斯珀街拍对照.html#skyline)。还可以对照[后巷配电架](维斯珀街拍对照.html#substation)、[餐档工作台](维斯珀街拍对照.html#worktop)和[商铺连廊](维斯珀街拍对照.html#arcade)。画面沿用游戏画质设置，实机对照选用高画质。
+
+## 上轮画面验收
 
 [打开 24 组同机位实机对照](qa/vesper/optics/index.html)，拖动竖线比较两版，也可以直接查看[入城](qa/vesper/optics/after/arrival.jpg)、[餐档](qa/vesper/optics/after/counter.jpg)、[行星仪](qa/vesper/optics/after/square0.jpg)、[大堂](qa/vesper/optics/after/atrium.jpg)和[高层回廊](qa/vesper/optics/after/gallery.jpg)。对照页在本机的 qa 目录中，复现时请保留 before 和 after 两个图像子目录。
 
@@ -92,8 +100,8 @@ godot --headless --path game --fixed-fps 60 --script res://tests/surface_travel.
 
 ## 美术资产
 
-楼体、交通和公共设施由场景代码生成。地面与建筑复用项目已有的 [表面材质](game/assets/surfaces/SOURCES.md)、角色、店铺画报、环境声和脚步声。新增 [中英文店铺招牌字图集](game/assets/vesper/shop_type.png) 与 [四联大屏广告](game/assets/vesper/skyboards.png)。
+楼体、交通和公共设施由场景代码生成。地面与建筑复用项目已有的 [表面材质](game/assets/surfaces/SOURCES.md)、角色、店铺画报、环境声和脚步声。第七轮改用五张[广告图集](game/assets/vesper/adverts/)，由内置 ImageGen 生成，详见[入选画稿提示词](tools/vesper_adverts/PROMPTS.md)。旧版双语字模和四联大屏已从维斯珀的材质引用中移除。
 
-四联广告使用内置 imagegen 工具生成。以下是完整提示词。
+下方留存早期四联广告的历史提示词，供复核旧截图时参考。
 
 > Create one wide landscape 2:1 game texture atlas. Full bleed graphic design artwork divided into exactly FOUR EQUALLY WIDE TALL VERTICAL STRIPS, edge to edge with NO gaps, borders or margins, each strip 25% of image width and full height. Each strip is a different futuristic cyberpunk commercial poster designed to be displayed on gigantic skyscraper video screens in an original offworld metropolis. Crisp photoreal cinematic fashion photography mixed with extremely confident high-end graphic design, brilliant saturated color lighting, rich blacks and high contrast, elegantly typeset large brand marks, sparse tiny technical typography, Japanese editorial influence. Each poster must work independently when sliced. LEFT quarter: vivid vermilion red background, huge striking side profile closeup of an original adult East Asian female android with slick black bob, glossy black ceramic high collar, chrome temple implants and ear, head turned to right, thin white ring behind her head, big white word "MIRAI" near bottom. SECOND quarter: electric cyan background, closeup macro glossy metallic black futuristic energy drink can suspended diagonally in turquoise liquid splash, droplets frozen, acid lime graphic, text "VOLT" on can. THIRD quarter: deep indigo to fuchsia background, huge opalescent white translucent iridescent jellyfish swimming with luminous pink trailing tendrils, big white type "LUCID" near top. RIGHT quarter: warm vivid saffron orange, white and black graphic poster, cropped photoreal astronaut helmet with smoked black visor reflecting tiny pinpoint lights, large brutalist type "ORBIT" near bottom, tiny barcode and warning stripes. All original fictional identities. Flat 2D asset sheet only, straight on, no scene, no city, no mockup, no framing, no watermark.

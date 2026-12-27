@@ -2,6 +2,7 @@
 // The deck and the reflected shop signs must agree where a puddle ends.
 // x = damp stone, y = standing water. The former darkens well before it shines.
 #include "res://shaders/relay_shelter.gdshaderinc"
+uniform sampler2D pool_relief : repeat_enable, filter_linear_mipmap;
 const float STRAINER_RADIUS=.6525;
 vec2 street_water(vec2 q, float pixel){
 	float across=abs(q.y);
@@ -35,6 +36,17 @@ vec2 street_water(vec2 q, float pixel){
 	vec2 b=mod(tile-vec2(.5,.866),vec2(1.,1.732))-vec2(.5,.866);
 	vec2 h=abs(dot(a,a)<dot(b,b)?a:b);
 	float crown=smoothstep(.008,.218,.5-max(h.x,dot(h,vec2(.5,.866))));
+	// Break up the meniscus with the scanned low spots in the aggregate.
+	// Both the deck and its overlaid shop reflections sample the same LOD.
+	// Use an explicit pixel footprint since the mirror pass discards non-road pixels.
+	if(pixel<.17){
+		vec2 uv=.5*q+.13*vec2(bed,chips);
+		float lod=clamp(log2(max(1.,pixel*384.)),0.,8.);
+		float depression=.322-textureLod(pool_relief,uv,lod).r;
+		float pore_fade=1.-smoothstep(.024,.17,pixel);
+		bed+=clamp(1.2*depression,-.145,.132)*pore_fade;
+		bed+=.074*pore_fade*(1.-crown)*smoothstep(-.035,.067,depression);
+	}
 	float lane=1.-smoothstep(.3,2.4,abs(across-10.12));
 	bed-=(.087*crown-.027+.047*lane)*resolved;
 	float aa=min(.097,.22*pixel);

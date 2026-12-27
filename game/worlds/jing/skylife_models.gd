@@ -1,7 +1,7 @@
 extends RefCounted
 ## Local -Z is the birds' forward axis. The kite faces are in the XY plane.
 ## Each design shares a single surface, including its moving parts.
-enum { PLAIN, VANE, FIRE, GOLD, LIGHT, PAPER }
+enum { PLAIN, VANE, FIRE, GOLD, LIGHT, PAPER, PRINT, MASK, BIRD_FACE }
 enum { STILL, WING, FIN, TAIL, SILK, DRAGON, SPARK }
 const X := Vector3.RIGHT
 const Y := Vector3.UP
@@ -13,6 +13,7 @@ const WHITE := Color("fff0cd")
 const SUN := Color("ffc357")
 const RED := Color("e13720")
 const LAKE := Color("66fff1")
+const BAMBOO := Color("b58249")
 var _material := ShaderMaterial.new()
 var _cache := {}
 var _v := PackedVector3Array()
@@ -26,6 +27,8 @@ var _t := 0.
 
 func _init() -> void:
 	_material.shader = preload("skylife_paint.gdshader")
+	_material.set_shader_parameter("kite_paper",preload("materials/artisan/kites.png"))
+	_material.set_shader_parameter("bird_face",preload("materials/artisan/swallows.png"))
 
 func mesh(kind: String) -> Mesh:
 	if _cache.has(kind): return _cache[kind]
@@ -79,12 +82,12 @@ func _point(p: Vector3,n: Vector3,c: Color,finish: int,uv := Vector2.ZERO) -> vo
 func _join(k: int, d: int) -> void:
 	_indices.append_array(PackedInt32Array([k,k+1,k+d,k+d,k+1,k+d+1]))
 
-func _tri(a: Vector3,b: Vector3,c: Vector3,shade: Color,finish := PAPER) -> void:
+func _paper_piece(a: Vector3,b: Vector3,c: Vector3,ua: Vector2,ub: Vector2,uc: Vector2) -> void:
 	var n := (b-a).cross(c-a).normalized()
 	var k := _v.size()
-	_point(a,n,shade,finish)
-	_point(b,n,shade,finish)
-	_point(c,n,shade,finish)
+	_point(a,n,Color.WHITE,PRINT,ua)
+	_point(b,n,Color.WHITE,PRINT,ub)
+	_point(c,n,Color.WHITE,PRINT,uc)
 	_indices.append_array(PackedInt32Array([k,k+2,k+1]))
 
 func _rod(a: Vector3,b: Vector3,r: float,q: float,shade: Color,finish := PLAIN,n := 7) -> void:
@@ -243,15 +246,42 @@ func _ray() -> void:
 		if j in [18,21,24]:
 			_orb(origin,Vector3(.036,.036,.107),LAKE,LIGHT,8)
 
-func _roundel(p: Vector3,r: float,tone: Color) -> void:
-	var prev := p+X*r
-	for i in range(1,21):
-		var q := p+X.rotated(Z,i*TAU/20.)*r
-		_tri(p+Z*.004,prev,q,tone)
-		prev = q
+# A shallow camber on each pasted disc. The face fills its own cell. The
+# train is cut from the patterned paper at a different angle at each joint.
+func _roundel(p: Vector3, radius: float, piece := -1, bird := false) -> void:
+	var face := piece < 0
+	var slices := 40 if face else 20
+	var rows := 5 if face else 2
+	var rise := radius*(.267 if face else .16)
+	# The painted rim is slightly above centre on the paper, with
+	# unprinted corners outside its radius. Hide the cut under the hoop.
+	var cut := Vector2(.5,.484) if face else Vector2(.5,.5)
+	if not face: cut += Vector2(.174,.0).rotated(2.18*piece)
+	var finish := MASK if face else PRINT
+	if bird:
+		cut = Vector2(.5,.5)
+		finish = BIRD_FACE
+	var centre := _v.size()
+	_point(p+Z*rise,Z,Color.WHITE,finish,cut)
+	for row in range(1,rows+1):
+		var u := float(row)/rows
+		for j in slices+1:
+			var a := TAU*j/slices
+			var d := Vector3(cos(a),sin(a),0)
+			var k := _v.size()
+			var st := Vector2(d.x,-d.y)*u
+			st = st*(.49 if bird else .468) if face else st.rotated(piece*.73)*.302
+			_point(p+d*(u*radius)+Z*(rise*(1.-u*u)),Z+d*(2.*u*rise/radius),Color.WHITE,finish,cut+st)
+			if j>=slices: continue
+			if row==1: _indices.append_array(PackedInt32Array([centre,k+1,k]))
+			if row<rows: _join(k,slices+1)
+	if face:
+		for j in slices:
+			_rod(p+X.rotated(Z,TAU*j/slices)*radius,p+X.rotated(Z,TAU*(j+1)/slices)*radius,.013,.013,BAMBOO,PLAIN,5)
 
 func _ribbon(start: Vector3, side: float, shade: Color) -> void:
 	_motion = SILK
+	var knots := []
 	for i in 22:
 		var f := i/21.
 		_t = f
@@ -260,86 +290,88 @@ func _ribbon(start: Vector3, side: float, shade: Color) -> void:
 		if i<21: _join(_v.size(),2)
 		_point(p-X*w,Z,shade,PAPER)
 		_point(p+X*w,Z,shade,PAPER)
-		if i in [5,12,19]:
-			for s: float in [-1.,1.]:
-				var a := p+X*s*.15
-				_tri(p,a-Y*.079,a+Y*.079,SUN,GOLD)
+		if i in [5,12,19]: knots.append([p,f])
+	# The strip's indices require contiguous pairs even at each bow.
+	for knot in knots:
+		var p: Vector3 = knot[0]
+		_t = knot[1]
+		for s: float in [-1.,1.]:
+			var a := p+X*s*.15-Z*.04
+			_paper_piece(p,a-Y*.079,a+Y*.079,Vector2(.13,.42),Vector2(.41,.55),Vector2(.41,.31))
+		_orb(p,Vector3(.044,.021,.026),BAMBOO,PLAIN,6)
 	_motion = STILL
+	_t = 0.
 
 func _swallow() -> void:
-	# Folded leading edges, an ink swallow's forked tail and bamboo spars.
+	# Mirror one print across the spine. Both wing surfaces bow under
+	# pressure but remain attached to the straight leading bamboo spar.
+	const COLS := 12
+	const ROWS := 7
+	var a := Vector3(0,.53,.04)
+	var chest := Vector3(0,-.414,.073)
 	for s: float in [-1.,1.]:
-		var a := Vector3(0,.53,.04)
 		var b := Vector3(s*.23,-.26,.019)
 		var c := Vector3(s*1.36,.68,-.24)
 		var d := Vector3(s*1.05,-.011,-.084)
-		_tri(a,b,c,INK)
-		_tri(b,d,c,RED)
-		_tri(Vector3(.07*s,.38,.07),Vector3(.252*s,-.06,.047),c+Z*.023,JADE)
-		_tri(b,d,c.lerp(d,.28)+Z*.051,SUN)
-		_tri(a,b,Vector3(0,-.47,.08),WHITE)
+		for j in ROWS+1:
+			var v := float(j)/ROWS
+			for i in COLS+1:
+				var u := float(i)/COLS
+				var pull := .072*sin(PI*u)
+				var sag := Y*v+Z*.82*sin(PI*v)
+				var p := a.lerp(c,u).lerp(b.lerp(d,u),v)-sag*pull
+				var du := (c-a).lerp(d-b,v)-sag*(.072*PI*cos(PI*u))
+				var dv := b.lerp(d,u)-a.lerp(c,u)-pull*(Y+Z*.82*PI*cos(PI*v))
+				if i<COLS and j<ROWS: _join(_v.size(),COLS+1)
+				_point(p,dv.cross(du)*s,Color.WHITE,PRINT,Vector2(u,.016+.968*v))
 		var fork := Vector3(.63*s,-.91,-.066)
-		_tri(Vector3(0,-.39,.073),b,fork,INK)
-		_tri(b.lerp(fork,.1)+Z*.019,fork+Z*.01,Vector3(.141*s,-.47,.064),RED)
-		_rod(a,c,.017,.011,SUN,GOLD)
-		_rod(b,fork,.015,.011,SUN,GOLD)
+		_paper_piece(a,b,chest,Vector2(.18,.07),Vector2(.40,.74),Vector2(.18,.95))
+		_paper_piece(chest,b,fork,Vector2(.18,.95),Vector2(.40,.74),Vector2(.87,.93))
+		_rod(a,c,.017,.011,BAMBOO)
+		_rod(b,fork,.015,.011,BAMBOO)
+		var prior := b
+		for i in range(1,COLS+1):
+			var u := float(i)/COLS
+			var edge := b.lerp(d,u)-Y*(.072*sin(PI*u))
+			_rod(prior,edge,.008,.008,BAMBOO,PLAIN,5)
+			prior = edge
 		_rod(a+Z*.14,c.lerp(a,.48),.007,.007,WHITE)
-		var sun := Vector3(.537*s,.239,.035)
-		_roundel(sun,.137,SUN)
-		_roundel(sun+Z*.028,.103,RED)
-		_roundel(sun+Z*.054,.071,WHITE)
-		_roundel(sun+Z*.078,.043,INK)
-		for i in 4:
-			var p := Vector3(s*(.45+.132*i),-.127+.045*i,.017-.02*i)
-			_tri(p-X*.044,p+X*.044,p+Y*.104,SUN)
 		_ribbon(fork,s,RED if s>0 else JADE)
-	_rod(-Y*.46+Z*.101,Y*.73+Z*.101,.019,.012,SUN,GOLD)
-	_roundel(Vector3(0,.514,.112),.219,INK)
-	for s: float in [-1.,1.]:
-		var eye := Vector3(.093*s,.508,.138)
-		_roundel(eye,.069,WHITE)
-		_roundel(eye+Z*.021+X*s*.014,.045,INK)
-	_tri(Vector3(-.062,.432,.159),Vector3(.062,.432,.159),Vector3(0,.337,.206),RED)
-	_roundel(Vector3(0,.12,.09),.179,RED)
-	_roundel(Vector3(0,.12,.118),.114,SUN)
-	for i in 6:
-		var v := X.rotated(Z,TAU*i/6.)
-		_tri(Y*.119+Z*.15+v*.031,Y*.119+Z*.15+v*.158,Y*.119+Z*.15+v.rotated(Z,.32)*.095,WHITE)
+	_rod(chest,Y*.73+Z*.04,.019,.012,BAMBOO)
+	# A bowed paper medallion is bound to the same central spar as the wings.
+	_roundel(Vector3(0,.514,.139),.213,-1,true)
 
 func _dragon() -> void:
-	_roundel(Vector3.ZERO,.61,RED)
-	_roundel(Y*.16+Z*.032,.455,JADE)
+	_roundel(Vector3.ZERO,.61)
+	_rod(-X*.61,X*.61,.018,.018,BAMBOO)
+	_rod(-Y*.61,Y*.61,.014,.014,BAMBOO)
 	for s: float in [-1.,1.]:
 		var d := X*s
-		var eye := d*.27+Y*.19+Z*.061
+		# Narrow folded cheek fins sit behind the painted dragon mask.
 		for j in 5:
-			var a := d*.46+Y*(.41-.162*j)
-			_tri(a,a-Y*.18,a+d*(.51-.05*j)+Y*.23,SUN if j%2 else RED)
-		_roundel(eye,.194,SUN)
-		_roundel(eye+Z*.03,.162,WHITE)
-		_roundel(eye+Z*.06-Y*.018,.106,INK)
-		_roundel(eye+Z*.089+Y*.019,.04,WHITE)
-		_tri(eye+Z*.05+Y*.11,eye+Z*.05+Y*.26-d*.14,eye+Z*.05+Y*.33+d*.44,INK)
-		_rod(eye+Y*.22,eye+Y*.62+d*.27,.075,.015,SUN,GOLD)
-		_rod(eye+Y*.49+d*.17,eye+Y*.662+d*.08,.044,.009,SUN,GOLD)
-		var jaw := d*.17-Y*.183+Z*.131
-		_tri(jaw,jaw+d*.103,jaw-Y*.186,WHITE)
+			var a := d*.46+Y*(.41-.162*j)-Z*.017
+			var v := .1+j*.16
+			_paper_piece(a,a-Y*.18,a+d*(.51-.05*j)+Y*.23-Z*.14,
+					Vector2(.1,v),Vector2(.1,v+.16),Vector2(.92,v-.08))
+		var brow := d*.27+Y*.486
+		_rod(brow,brow+Y*.324+d*.27,.062,.015,BAMBOO)
+		_rod(brow+Y*.205+d*.17,brow+Y*.37+d*.08,.04,.009,BAMBOO)
 		_ribbon(d*.53-Y*.054,s,JADE)
-	_roundel(-Y*.029+Z*.084,.136,SUN)
-	_roundel(-Y*.029+Z*.12,.072,RED)
 	_motion = DRAGON
 	for i in 11:
 		_t = i*.1
-		var p := Vector3(0,-.65-i*.46,-.31*i)
+		var p := Vector3(0,-.65-i*.46,-.065-.31*i)
 		var radius := .256-.012*i
-		_roundel(p,radius,RED)
-		_roundel(p+Z*.034,radius*.73,SUN)
-		_roundel(p+Z*.065,radius*.47,JADE)
+		_roundel(p,radius,i)
 		for s: float in [-1.,1.]:
 			var d := X*s
-			_tri(p+d*radius*.77,p+d*.57+Y*.136,p+d*.43-Y*.134,RED)
-			_tri(p+d*.43-Y*.134,p+d*.57+Y*.136,p+d*.69-Y*.176,SUN)
-		if i<10: _rod(p,p+Vector3(0,-.49,-.32),.024,.024,SUN)
+			var root := p+d*radius*.77
+			var tip := p+d*.57+Y*.136
+			var joint := p+d*.43-Y*.134
+			var v := .15+.051*i
+			_paper_piece(root,tip,joint,Vector2(.1,v),Vector2(.86,v-.11),Vector2(.61,v+.24))
+			_paper_piece(joint,tip,p+d*.69-Y*.176,Vector2(.61,v+.24),Vector2(.86,v-.11),Vector2(.97,v+.29))
+		if i<10: _rod(p,p+Vector3(0,-.46,-.31),.024,.024,BAMBOO)
 
 func _reel() -> void:
 	_rod(-X*.15,X*.15,.013,.013,INK)

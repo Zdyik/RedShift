@@ -4,6 +4,7 @@ extends RefCounted
 const F = preload("res://scripts/relay_forge.gd")
 const Plan = preload("res://scripts/vesper/plan.gd")
 const Atlas = preload("res://scripts/vesper/atlas.gd")
+const Type = preload("res://scripts/vesper/typecase.gd")
 const Avenue = preload("res://scripts/vesper/avenue.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
@@ -14,7 +15,10 @@ const BONE := Color("b1c0b9")
 const BRASS := Color("c78642")
 const WARM := Color("ffd295")
 const BLOOM := [Color("ff7072"),Color("ffb24e"),Color("79baff"),Color("ff71de"),Color("a7ed51"),Color("ff982e")]
-const GREEN := [Color("1d8179"),Color("947338"),Color("3d7890"),Color("715899"),Color("399348"),Color("b26834")]
+const Bed = preload("res://scripts/vesper/rain_bed.gd")
+const Arbor = preload("rain_arbor.gd")
+var canopy := Bed.finish()
+var turf := Bed.finish(true)
 var shades := {}
 var beds := {}
 var trim := {}
@@ -22,19 +26,47 @@ var roof := ShaderMaterial.new()
 
 func _init() -> void:
 	roof.shader = preload("res://shaders/vesper/collector.gdshader")
+	roof.set_shader_parameter("rain_film",preload("res://assets/finishes/canopy.png"))
 
 func build(b,cell: Vector2i,district: int,lod: int,plots: Array) -> void:
 	var main: bool = cell==Plan.STOPS[district]+Vector2i.UP
-	if lod!=0: return
 	var center := Plan.CENTRE+Y*.12
+	var grove := []
+	# Only uncovered terraces receive a tree. The other strip needs
+	# clearance below the overhanging gutter. Keep the axial paths clear.
+	for side in 4:
+		var turn := Basis(Y,side*PI*.5)
+		var sign_x := -1. if (hash(cell)>>side)&1 else 1.
+		for hand: float in [-1.,1.]:
+			if main and hand!=sign_x: continue
+			var spot := center+turn*Vector3(hand*37.+1.78*sign_x,.95,68.)
+			var twist := side*2.31+hand*1.97+district*.71
+			var size := .73+.13*cos(twist)
+			var axes := (turn*Basis(Y,twist)).scaled_local(Vector3(.72*size,size,.61*size))
+			grove.append(Transform3D(axes,spot))
+	Arbor.stand(b.root,district,grove,hash(cell)+1,true,lod!=0)
+	if lod!=0: return
 	var tint: Color = Plan.INK[district]
-	if not beds.has(district): beds[district] = _plants(district)
+	if not beds.has(district): beds[district] = Bed.new().make(district)
 	var plantings := []
+	var climate := []
+	var index := 0
 	for pose: Transform3D in plots:
+		# Each main concourse has four outer rain collectors. The closest
+		# warm strip is 1.33 m towards the plaza, at y=3.90 over the paving.
+		var side := index/9
+		var shelter_x := 37. if (hash(cell)>>side)&1 else -37.
+		var covered := main and absf(pose.basis.x.dot(pose.origin-center)-shelter_x)<.12
 		for j in 3:
-			var rotate := Basis(Y,PI if j==1 else 0.)
-			plantings.append(pose*Transform3D(rotate,X*4.*(j-1)))
-	F.many(b.root,"Terrace beds",beds[district],Avenue.finish,plantings,[],95.,false,0.,58.)
+			var seed_value := hash(Vector3i(cell.x,cell.y,index))
+			var height := (.77+float(seed_value%36)*.01)*(1.13 if district==4 else 1.)
+			var rotate := Basis(Y,PI if seed_value&256 else 0.).scaled_local(Vector3(1.,height,1.))
+			plantings.append(pose*Transform3D(rotate,X*Bed.WIDTH*(j-1)))
+			var cover := (.0 if seed_value&256 else 1.) if covered else .5
+			climate.append(Color((seed_value%67)/66.,((seed_value>>9)%83)/82.,((seed_value>>16)%47)/46.,cover))
+			index += 1
+	F.many(b.root,"Terrace beds",beds[district][0],canopy,plantings,climate,95.,false,.12,44.)
+	F.many(b.root,"Sedge and litter",beds[district][1],turf,plantings,climate,33.,false,.12,14.)
 	if not main: return
 	if not shades.has(district):
 		shades[district] = _petal(district)
@@ -42,29 +74,32 @@ func build(b,cell: Vector2i,district: int,lod: int,plots: Array) -> void:
 	var runners := []
 	for i in 4:
 		var turn := Basis(Y,i*PI*.5)
-		var at := center+turn.z*11.32
-		var station := Kit.label(b.root,Atlas.PLACE[district].to_upper(),at+Y*1.2,196,Color(WARM,1.),1.21,Vector3(0,i*90,0),Atlas.TEXT)
-		station.pixel_size = 10.3/Atlas.TEXT.get_string_size(station.text,HORIZONTAL_ALIGNMENT_CENTER,-1,196).x
-		station.visibility_range_end = 158.
-		station.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var at := center+turn.z*11.275
+		var face := Type.ROMAN if district in [0,4,5] else Type.house(district)
+		Type.raised(b.root,Atlas.PLACE[district].to_upper(),face,at+Y*1.15,
+			i*PI*.5,Vector2(10.38,1.083),.061,WARM,.36,true,158.)
 		for s: float in [-1.,1.]:
 			var seat := center+turn*Vector3(s*10.7,0.,28.4)
-			var pose := Transform3D(turn*Basis(Y,0. if s>0. else PI),seat)
+			var twist := .09*sin(float(i+district)*2.4+s)
+			var pose := Transform3D(turn*Basis(Y,twist+(0. if s>0. else PI)),seat)
 			runners.append(pose)
+			if b.ground: b.ground.disc(seat,1.65)
 			b.solid(seat+Y*.41,Vector3(3.66,.82,3.66))
 			b.solid(seat+Y*3.8,Vector3(.87,7.6,.87))
 			var post := seat+Y*3.78
 			var lamp := Kit.omni(b.root,post,tint.lerp(WARM,.28),9.1,9.7)
-			lamp.light_volumetric_fog_energy = .17
+			lamp.light_volumetric_fog_energy = .26
 			lamp.distance_fade_enabled = true
 			lamp.distance_fade_begin = 47.
 			lamp.distance_fade_length = 12.
 		var wash := Kit.omni(b.root,center+turn.z*13.+Y*3.8,tint,18.,14.)
 		wash.light_volumetric_fog_energy = .14
 	var parts: Array = shades[district]
-	F.many(b.root,"Rain lilies",parts[0],Avenue.finish,runners,[],227.,true)
-	F.many(b.root,"Fluted glass",parts[1],roof,runners,[],201.,false)
-	Kit.mi(b.root,trim[district],Avenue.finish,center).visibility_range_end = 222.
+	# The 218 m overlook is ~257 m from the square centre. Keep the glass
+	# and frame together, including when seen across the intersection.
+	F.many(b.root,"Rain lilies",parts[0],Avenue.finish,runners,[],342.,true)
+	F.many(b.root,"Fluted glass",parts[1],roof,runners,[],342.,false)
+	Kit.mi(b.root,trim[district],Avenue.finish,center).visibility_range_end = 342.
 
 func _dais(id: int) -> ArrayMesh:
 	var f := F.new()
@@ -178,40 +213,3 @@ func _petal(id: int) -> Array:
 			f.paint(WARM,.27,.14,3.,F.PULSE)
 			f.ball(end-Y*1.43,Vector3(.152,.42,.152),10,6)
 	return [f.mesh(),glass.mesh()]
-
-func _plants(id: int) -> ArrayMesh:
-	var f := F.new()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9923+id
-	for j in 20:
-		var base := Vector3(rng.randf_range(-1.86,1.86),0.,rng.randf_range(-.96,.96))
-		var size := rng.randf_range(.36,1.19)
-		for leaf in 8:
-			var angle := rng.randf_range(0,TAU)
-			var dir := X.rotated(Y,angle)
-			var w := dir.cross(Y)
-			var lift := rng.randf_range(.56,1.67)
-			var arch := rng.randf_range(.31,.89)
-			var color: Color = GREEN[id].lerp(Color("96b453"),rng.randf()*.54)
-			f.paint(color,.39,.08,0.,F.SWAY)
-			for k in 5:
-				var t := k*.25
-				var blade := base+(Y*(t*lift+.37*sin(t*PI))+dir*(.067+t*t*arch))*size
-				var normal := (Y*(lift+1.16*cos(t*PI))+dir*2.*arch*t).cross(w).normalized()
-				for e in 3:
-					var across := e-1.
-					var v := blade+(w*across+normal*absf(across)*.34)*(.004+sin(t*PI)*.078)*size
-					f._v(v,(normal-w*across*.32).normalized(),Vector2(across,t),Vector2.ONE)
-					if e>0 and k>0:
-						var a := f._pos.size()-1
-						f._idx.append_array(PackedInt32Array([a-4,a-1,a,a,a-3,a-4,a-4,a-3,a,a,a-1,a-4]))
-		var p := base+Y*(size*1.64)
-		f.paint(GREEN[id],.37,.21)
-		f.rod(base,p,.014,.009,5,false)
-		f.paint(BLOOM[id],.4,.1,1.02,F.PULSE)
-		for j2 in 5:
-			var turn := Basis(Y,j2*TAU*.2)*Basis(X,-.57)
-			f.ball(p+turn.z*.107,Vector3(.044,.039,.136),5,3,turn)
-		f.paint(WARM,.28,.12,2.16)
-		f.ball(p+Y*.062,Vector3.ONE*.05,6,4)
-	return f.mesh()

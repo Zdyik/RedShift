@@ -21,6 +21,10 @@ static func bottle(f:F,p:Vector3,i:int,r:float,h:float,display:=false,yaw:=0.):
 	var taper:=lip-shoulder
 	var glass:Color=TONES[i]
 	var tag:=F.GLASS if display else GLASS
+	# Preserve local bottle radius in millimetres through the static batch.
+	# Forge.turned writes angle * .2 and height in its first UV channel.
+	var previous:=f.pivot
+	f.pivot=Vector2(982.,r*1000.)
 	f.paint(glass.darkened(.43),.18,0.,0.,tag)
 	f.turned(Vector3.ZERO,[Vector2(0.,r*.096),Vector2(r*.68,r*.017),Vector2(r*.845,0.),
 		Vector2(r*.929,r*.025),Vector2(r*.99,r*.105),Vector2(r,r*.217)],steps)
@@ -29,6 +33,7 @@ static func bottle(f:F,p:Vector3,i:int,r:float,h:float,display:=false,yaw:=0.):
 		Vector2(r*.926,shoulder+taper*.143),Vector2(lerpf(r,neck,.39),shoulder+taper*.307),
 		Vector2(lerpf(r,neck,.82),shoulder+taper*.478),Vector2(neck+r*.025,shoulder+taper*.597),
 		Vector2(neck,shoulder+taper*.698),Vector2(neck,lip)],steps)
+	f.pivot=previous
 	# Recessed fill line and a raised glass bead under the tamper ring.
 	f.paint(glass.lightened(.165),.153,0.,0.,tag)
 	f.rod(Y*(lip-r*.15),Y*(lip-r*.12),neck+r*.039,-1.,steps,false)

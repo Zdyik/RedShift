@@ -4,6 +4,7 @@ extends RefCounted
 const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Hardware=preload("res://scripts/service_hardware.gd")
+const Print=preload("res://scripts/prop_print.gd")
 const INK:=Color("0d1922")
 const CARBON:=Color("263543")
 const ALLOY:=Color("8595a2")
@@ -18,16 +19,20 @@ const Z:=Vector3.BACK
 const X:=Vector3.RIGHT
 const BAY:=4
 
-func fit(model:Node3D):
+func fit(model:Node3D, loading = null):
 	var root:=Node3D.new()
 	root.name="KestrelSystems"
 	model.add_child(root)
 	_bridge(root)
+	if loading: await loading.step()
 	_passage(root)
 	_galley(root)
+	if loading: await loading.step()
 	_lockers(root)
-	preload("res://scripts/cabin_fittings.gd").fit(root)
+	await preload("res://scripts/cabin_fittings.gd").fit(root, loading)
+	if loading: await loading.step()
 	_hold(root)
+	if loading: await loading.step()
 	_ramp(model.find_child("RAMP",true,false))
 	_machinery(root)
 	for mi in root.find_children("*","GeometryInstance3D",true,false): mi.layers=BAY
@@ -91,7 +96,10 @@ func _galley(root:Node3D):
 	f.paint(ENAMEL,.21,.0)
 	f.turned(cup,[Vector2(.039,0),Vector2(.044,.005),Vector2(.058,.026),Vector2(.064,.064),
 		Vector2(.065,.095),Vector2(.063,.097),Vector2(.059,.096),Vector2(.058,.08)],32)
-	f.pipe([cup+Vector3(.058,.077,0),cup+Vector3(.096,.073,0),cup+Vector3(.097,.046,0),cup+Vector3(.054,.025,0)],.009,10)
+	# A thrown loop with flared roots. Both stems meet the arc tangentially.
+	f.rod(cup+Vector3(.058,.077,0),cup+Vector3(.070,.077,0),.012,.009,12,false)
+	f.ring(cup+Vector3(.070,.051,0),Z,.026,.009,22,12,PI*.5,PI*1.5)
+	f.rod(cup+Vector3(.052,.025,0),cup+Vector3(.070,.025,0),.012,.009,12,false)
 	f.paint(Color("884425"),.24)
 	f.rod(cup+UP*.076,cup+UP*.083,.059,-1.,32)
 	f.paint(Color("dfbb86"),.39)
@@ -323,8 +331,345 @@ func _pipe_finish(f, circuit: int, painted_return := false):
 			else: f.paint(COPPER,.351,.928)
 		_: f.paint(CARBON,.667,.028)
 
+# Offset sweep around the four corners of the pressed latch cup. Each pair
+# gives the corner radius and height above the enamel, both in metres. The
+# inner return, bright rolled lip and compressible gasket share a centreline.
+func _press(f:F,profile:Array[Vector2]):
+	const STEPS:=6
+	const STRIDE:=4*(STEPS+1)+1
+	var corners:=[Vector2(.044,.143),Vector2(-.044,.143),Vector2(-.044,-.143),Vector2(.044,-.143)]
+	var across:=0.
+	for layer in profile.size():
+		var p:=profile[layer]
+		var prev:=profile[maxi(layer-1,0)]
+		var next:=profile[mini(layer+1,profile.size()-1)]
+		var tangent:=((p-prev).normalized()+(next-p).normalized()).normalized()
+		across+=p.distance_to(prev)
+		var along:=0.
+		var last:=Vector2.ZERO
+		for i in STRIDE:
+			var corner:=floori(float(i)/(STEPS+1))%4
+			var angle:=PI*.5*(corner+float(i%(STEPS+1))/STEPS)
+			var radial:=Vector2.from_angle(angle)
+			var point:Vector2=corners[corner]+radial*p.x
+			# Use a common neutral radius so brushing aligns across the rolled lip.
+			var neutral:Vector2=corners[corner]+radial*.024
+			if i:along+=last.distance_to(neutral)
+			last=neutral
+			var n:=Vector3(radial.x*tangent.y,radial.y*tangent.y,-tangent.x)
+			var k:=f._pos.size()
+			f._v(Vector3(point.x,point.y,p.y),n,Vector2(along,across),Vector2(999.,999.))
+			if i and layer:
+				var a:=k-STRIDE-1
+				f._idx.append_array(PackedInt32Array([a,k-1,a+1,a+1,k-1,k]))
+
+# The cast lever has draft, rolled shoulders, a deeper thumb stop and a
+# shallow waist. The profile is a series of sections along the hinge axis'
+# perpendicular, given as y, half width, front face and rear face in mm.
+func _cast_trigger(f:F):
+	const STEPS:=5
+	const SIDES:=4*(STEPS+1)
+	var sections:=[
+		Vector4(-184,22,8,-7),Vector4(-182,27,12,-13),Vector4(-178,30,15,-15),
+		Vector4(-173,31,16,-16),Vector4(-161,31,16,-16),Vector4(-125,31,16,-16),
+		Vector4(-115,30.7,16,-15),Vector4(-106,30,15,-14),Vector4(-83,28.4,13,-13),
+		Vector4(-67,28.8,13.2,-13),Vector4(-53,30,15,-14),Vector4(-44,31,16,-16),
+		Vector4(-26,31,16,-16),Vector4(4,31,16,-16),Vector4(11,29,14,-14),
+		Vector4(14,26,11,-11),Vector4(15,22,7,-7)]
+	var corners:=[Vector2(1,1),Vector2(-1,1),Vector2(-1,-1),Vector2(1,-1)]
+	var first:=f._pos.size()
+	for j in sections.size():
+		var sec:Vector4=sections[j]*.001
+		var prev:Vector4=sections[maxi(0,j-1)]
+		var next:Vector4=sections[mini(sections.size()-1,j+1)]
+		var slope:Vector4=(next-prev)/(next.x-prev.x)
+		var r:=minf(.008,(sec.z-sec.w)*.41)
+		for i in SIDES:
+			var k:=floori(float(i)/(STEPS+1))
+			var side:Vector2=corners[k]
+			var v:=Vector2.from_angle(PI*.5*(k+float(i%(STEPS+1))/STEPS))
+			var p:=Vector3(side.x*(sec.y-r)+v.x*r,sec.x,(sec.z if side.y>0. else sec.w)+(v.y-side.y)*r)
+			var dy:=side.x*v.x*slope.y+v.y*(slope.z if side.y>0. else slope.w)
+			f._v(p,Vector3(v.x,-dy,v.y).normalized(),Vector2(p.x,p.y+.0845),Vector2(.031,.0995))
+			if j:
+				var a:=first+(j-1)*SIDES+i
+				var b:=first+(j-1)*SIDES+(i+1)%SIDES
+				f._idx.append_array(PackedInt32Array([a,b,a+SIDES,a+SIDES,b,b+SIDES]))
+	for j in [0,sections.size()-1]:
+		var head:=f._pos.size()
+		var section:Vector4=sections[j]
+		var cap:=UP if j else -UP
+		f._v(UP*section.x*.001,cap,Vector2.ZERO,Vector2(.031,.016))
+		var inv:=f.at.affine_inverse()
+		for i in SIDES:
+			var p:=inv*f._pos[first+j*SIDES+i]
+			f._v(p,cap,Vector2(p.x,p.z),Vector2(.031,.016))
+			var a:=head+1+i
+			var b:=head+1+(i+1)%SIDES
+			f._idx.append_array(PackedInt32Array([head,a,b] if j else [head,b,a]))
+
+# One shared tool for normal and emergency releases, powder coat varies by
+# installation. The cam pin is captured between two lugs and the ridges
+# on the thumb pad follow the lever, even at the exposed lower edge.
+func _release() -> ArrayMesh:
+	var f:=F.new()
+	f.paint(INK,.72,.02)
+	_press(f,[Vector2(.048,-.001),Vector2(.046,.005),Vector2(.043,.007),Vector2(.034,.007)])
+	f.paint(Color("5f727e"),.35,.77)
+	_press(f,[Vector2(.038,.006),Vector2(.037,.012),Vector2(.032,.017),Vector2(.029,.018),
+		Vector2(.014,.018),Vector2(.011,.017)])
+	f.paint(Color("b8bfbb"),.244,.82)
+	_press(f,[Vector2(.011,.017),Vector2(.008,.015),Vector2(.007,.012)])
+	f.paint(CARBON,.51,.27)
+	_press(f,[Vector2(.007,.012),Vector2(.006,.005),Vector2(.004,.002)])
+	f.paint(Color("08121a"),.7,.03)
+	f.panel(Z*.002,Vector2(.101,.30))
+	for side in [-1.,1.]:
+		for h in [-1.,1.]:
+			var stud:=Vector3(side*.064,h*.153,.018)
+			f.paint(INK,.53,.29)
+			f.rod(stud,stud+Z*.001,.0082,-1.,18)
+			f.paint(ALLOY,.29,.82)
+			f.turned(stud,[Vector2(.0079,.001),Vector2(.0075,.0018),Vector2(.0063,.0019)],18,Basis(X,PI*.5))
+			f.rod(stud+Z*.001,stud+Z*.003,.0061,.0054,18)
+			f.paint(INK,.61,.23)
+			var slot:=Basis(Z,1.24*side+.91*h+.46*h*side)
+			f.panel(stud+Z*.0034,Vector2(.009,.0016),slot)
+			f.paint(Color("ababb0"),.29,.79)
+			f.panel(stud+Z*.0035+slot.y*.0009,Vector2(.008,.00036),slot)
+		f.paint(CARBON,.48,.28)
+		f.bevel(Vector3(side*.042,.102,.017),Vector3(.016,.054,.031))
+		f.paint(COPPER,.33,.71)
+		f.rod(Vector3(side*.032,.103,.029),Vector3(side*.038,.103,.029),.014,-1.,12)
+	f.paint(ALLOY,.28,.8)
+	f.rod(Vector3(-.05,.103,.029),Vector3(.05,.103,.029),.008,-1.,12)
+	f.paint(CARBON,.41,.3)
+	f.bevel(Vector3(0,-.115,.013),Vector3(.088,.054,.02))
+	f.paint(ALLOY,.39,.69)
+	f.bevel(Vector3(0,-.115,.025),Vector3(.062,.034,.014),Basis(X,-.18))
+	f.paint(INK,.62,.1)
+	for s in [-1.,1.]:
+		f.panel(Vector3(s*.008,-.115,.033),Vector2(.019,.0036),Basis(X,-.18)*Basis(Z,s*.51))
+	f.at=Transform3D(Basis(X,-.126),Vector3(0,.103,.029))
+	f.paint(Color("d4d4d4"),.42,.26,0.,F.TINT)
+	_cast_trigger(f)
+	# Recessed service key with an interrupted paint witness. The quarter
+	# turn socket has a real inner wall, so the dark face sits below the lip.
+	var key_face:=Vector3(0,-.026,.016)
+	f.paint(INK,.63,.14)
+	f.rod(key_face-Z*.001,key_face+Z*.001,.0165,-1.,32)
+	f.paint(ALLOY,.31,.79)
+	f.turned(key_face,[Vector2(.015,.001),Vector2(.014,.0035),Vector2(.012,.004),
+		Vector2(.008,.004)],32,Basis(X,PI*.5))
+	f.paint(CARBON,.52,.44)
+	f.turned(key_face,[Vector2(.008,.001),Vector2(.008,.004)],32,Basis(X,PI*.5),true)
+	f.paint(ALLOY,.4,.74)
+	f.rod(key_face+Z*.001,key_face+Z*.003,.0058,-1.,3)
+	f.paint(ENAMEL,.58,.08)
+	f.panel(key_face+Vector3(.0105,0,.0044),Vector2(.004,.0028))
+	f.panel(key_face+Vector3(.019,0,.0006),Vector2(.004,.0028))
+	# The projecting ribs are individually overmoulded on a rubber insert.
+	f.paint(Color("19232b"),.69,.03)
+	f.soft_box(Vector3(0,-.144,.016),Vector3(.046,.052,.0024),.001)
+	f.paint(Color("394046"),.57,.03)
+	for gap in 5:
+		f.soft_box(Vector3(0,-.162+gap*.009,.0178),Vector3(.040,.0045,.003),.0012)
+	# Two stamped chevrons on the crown. Paint wears away before the relief.
+	f.paint(Color("d8ccb8"),.47,.12)
+	for row in 2:
+		for s in [-1.,1.]:
+			f.panel(Vector3(s*.0054,-.06-row*.007,.0146-row*.0008),Vector2(.0124,.0021),Basis(X,.115)*Basis(Z,s*.45))
+	# An unpainted strike at the heel where gloves repeatedly catch the lip.
+	f.paint(Color("b5bab6"),.27,.84)
+	f.rod(Vector3(-.021,-.18,.012),Vector3(.019,-.18,.012),.0026,.0015,7)
+	return f.mesh()
+
+# Each protective jamb has three removable rubbing plates. The inner
+# side carries a captive guide for the diffuser, the outer edge a seal.
+# The release tool is shared. The plate, clips and test pin belong to
+# the wall, so their finishes stay fixed when a release is replaced.
+func _service_bezel(f:F,root:Node,side:float,at:Vector3,emergency:bool):
+	var axis:=X*side
+	var base:=at+Z*.001
+	# A folded sheet return surrounding the handle. The centre is open
+	# for the existing gasket, with clearance for its protruding lip.
+	var seat:=PackedVector2Array([Vector2(-.079,-.208),Vector2(.079,-.208),Vector2(.106,-.18),
+		Vector2(.106,.18),Vector2(.079,.208),Vector2(-.079,.208),Vector2(-.106,.18),Vector2(-.106,-.18)])
+	for i in seat.size():
+		var a:=seat[i]
+		var b:=seat[(i+1)%seat.size()]
+		var along:=(b-a).normalized()
+		var normal:=Vector3(along.y,-along.x,0.)
+		var orient:=Basis(Z,along.angle())
+		var mid:=base+Vector3((a.x+b.x)*.5,(a.y+b.y)*.5,0.)
+		f.paint(Color("3d4442"),.46,.32)
+		f.bevel(mid,Vector3(a.distance_to(b)+.006,.019,.0038),orient,.0012)
+		f.paint(Color("989c90"),.39,.63)
+		f.bevel(mid+Z*.0022+normal*.002,Vector3(a.distance_to(b)+.002,.011,.004),orient,.0015)
+	for sy:float in [-1.,1.]:
+		var p:=base+axis*.196+UP*sy*.133
+		f.paint(CARBON,.48,.24)
+		f.soft_box(p+Z*.005,Vector3(.054,.115,.012),.005)
+		f.paint(ALLOY,.32,.76)
+		for j in 3:
+			var q:=p+UP*.034*(j-1)+Z*.012
+			f.rod(q-UP*.016,q+UP*.016,.011,-1.,12)
+		f.paint(INK,.51,.2)
+		f.rod(p-UP*.053+Z*.012,p+UP*.053+Z*.012,.005,-1.,10)
+		for sx:float in [-1.,1.]:
+			var pin:=base+X*(.137*sx)+UP*(.188*sy)
+			f.paint(CARBON,.51,.29)
+			f.rod(pin,pin+Z*.0019,.011,.0097,14)
+			f.paint(ALLOY,.31,.82)
+			f.rod(pin+Z*.0019,pin+Z*.004,.008,.0069,12)
+			f.paint(INK,.45,.19)
+			f.panel(pin+Z*.0042,Vector2(.0106,.002),Basis(Z,1.91*sx+.35*sy))
+	if not emergency:return
+	# Recessed inspection card towards the aisle, clear of the hinges.
+	var plate:=base-axis*.199+UP*.029
+	f.paint(CARBON,.58,.21)
+	f.soft_box(plate,Vector3(.143,.206,.009),.004)
+	f.paint(Color("b8af8e"),.69,.08)
+	f.panel(plate+Z*.0051,Vector2(.131,.19))
+	f.paint(OXIDE,.48,.1)
+	f.panel(plate+UP*.072+Z*.0055,Vector2(.131,.046))
+	var yaw:=Vector3(0,-90.*side,0)
+	var title:=Kit.label(root,"RELEASE",f.at*(plate+UP*.072+Z*.006),64,ENAMEL,.98,yaw,Ui.head)
+	var info:=Kit.label(root,"01   UNLOCK\n02   PULL\n03   HOLD",f.at*(plate+Z*.006),56,INK,.84,yaw,Ui.head)
+	title.pixel_size=.022/64.
+	info.pixel_size=.015/56.
+	for label in [title,info]:
+		label.visibility_range_end=5.
+		label.visibility_range_end_margin=1.
+		label.visibility_range_fade_mode=GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	f.paint(INK,.57,.22)
+	for j in 24:
+		f.panel(plate+Vector3((j-11.5)*.0044,-.071,.0056),Vector2(.001+posmod(j*17,7)*.00039,.017))
+	var test:=base-axis*.199-UP*.157
+	f.paint(CARBON,.63,.12)
+	f.soft_box(test,Vector3(.092,.036,.013),.006)
+	for i in 3:
+		var lamp:=test+X*(i-1)*.026
+		f.paint(ALLOY,.26,.72)
+		f.rod(lamp+Z*.006,lamp+Z*.009,.009,.008,12)
+		f.paint(MINT if i==0 else Color("233635"),.22,.1,.62 if i==0 else 0.)
+		f.rod(lamp+Z*.009,lamp+Z*.011,.006,.005,12)
+
+func _jamb(f:F,side:float,edge:float,z:float):
+	var base:=Vector3(1.083*side,5.18,z+.833*edge)
+	var bias:=side*edge
+	f.at=Transform3D(Basis(UP,-side*PI*.5),base)
+	f.paint(INK,.57,.2)
+	f.bevel(Vector3(-.021*bias,0,-.091),Vector3(.24,2.36,.167))
+	f.paint(Color("434d51"),.61,.11)
+	f.rod(Vector3(.085*bias,-1.14,.003),Vector3(.085*bias,1.14,.003),.017,-1.,10)
+	for j in 3:
+		var p:=UP*((j-1)*.78)
+		var run:=cos(z*6.37+side*2.72+edge*1.73+j*3.416)
+		f.paint(Color("212e39"),.43,.27)
+		f.bevel(p-Vector3(0,0,.008),Vector3(.182,.72,.036))
+		# Rubbing plates are replaced individually. A few tenths of a
+		# degree of clocking fit within the gap and the screw clearances.
+		f.paint(ALLOY.lerp(Color("b59c79"),.075+.075*run).darkened(.086*j),.39 if j else .52,.65)
+		f.soft_box(p,Vector3(.166,.676,.051),.009,Basis(Z,.0023*run))
+		f.paint(CARBON,.44,.31)
+		f.bevel(p-X*bias*.068+Z*.026,Vector3(.018,.653,.012))
+		f.paint(Color("6d7d81"),.42,.74)
+		f.bevel(p+X*bias*.059+Z*.026,Vector3(.014,.63,.009))
+		for y in [-.274,.274]:
+			var seat:Vector3=p+Vector3(.004*bias,y,.025)
+			f.paint(INK,.52,.27)
+			f.rod(seat,seat+Z*.003,.021,-1.,10)
+			f.paint(Color("776856"),.43,.65)
+			f.turned(seat,[Vector2(.020,.0028),Vector2(.0185,.0045),Vector2(.0146,.0045)],16,Basis(X,PI*.5))
+			f.paint(ALLOY,.34,.63)
+			f.rod(seat+Z*.002,seat+Z*.008,.015,.012,12)
+			f.paint(INK,.65,.19)
+			var driver:=Basis(Z,bias*.42+y+j+run)
+			f.panel(seat+Z*.0086,Vector2(.016,.004),driver)
+			f.panel(seat+Z*.0087,Vector2(.0036,.016),driver)
+		if j==0:
+			# Recessed toe guard. It catches impacts from cargo rollers
+			# without obstructing the door, bolts or status strip.
+			f.paint(Color("172426"),.71,.024)
+			f.soft_box(p+Z*.028,Vector3(.096,.397,.009),.003)
+			for row in 7:
+				var bumper:=p+Vector3(0,(row-3)*.049,.034)
+				var tilt:=.008*run*float((row+1)%3)
+				f.paint(Color("3e4746").darkened(.031*(row%3)),.61,.12)
+				f.soft_box(bumper,Vector3(.084,.024,.011),.004,Basis(Z,tilt))
+		if j==1 and edge<0.:
+			Print.face(f,59 if side>0. else 58,p+Z*.0262,.094,.112)
+		elif j==1:
+			f.paint(OXIDE,.52,.18)
+			f.panel(p+Z*.026,Vector2(.099,.061))
+			f.paint(ENAMEL,.54,.05)
+			for m in 3:
+				f.panel(p+Vector3((m-1)*.027,0,.0266),Vector2(.011,.041),Basis(Z,-bias*.44))
+	f.paint(ICE,.32,.14,1.15)
+	f.box(Vector3(-.085*bias,.04,.031),Vector3(.021,1.93,.024))
+	f.paint(CARBON,.41,.26)
+	for y in [-.919,-.392,.392,1.]:
+		f.bevel(Vector3(-.082*bias,y,.023),Vector3(.041,.032,.049))
+	f.at=Transform3D.IDENTITY
+
+# Back-to-back relief channels make the upright read as an extrusion.
+# Keep them behind the copper bands and clear of the passage.
+func _rib_faces(f:F,side:float,turn:Basis):
+	for end in [-1.,1.]:
+		f.at=Transform3D(Basis(UP,PI if end<0. else 0.),X*1.109*side)
+		for h in [.67,1.695]:
+			var centre:=Vector3(0,h,.102)
+			f.paint(INK,.64,.14)
+			f.bevel(centre,Vector3(.105,.703,.013))
+			f.paint(Color("3d525c"),.4,.42)
+			f.bevel(centre+Z*.006,Vector3(.083,.673,.014))
+			f.paint(CARBON,.51,.2)
+			f.panel(centre+Z*.0136,Vector2(.041,.53))
+			for y in [-.299,.299]:
+				var seat:Vector3=centre+UP*y+Z*.013
+				f.paint(ALLOY,.34,.69)
+				f.rod(seat,seat+Z*.007,.015,.012,8)
+				f.paint(INK,.52,.16)
+				f.panel(seat+Z*.0075,Vector2(.015,.004),Basis(Z,y*3.1))
+		f.at=Transform3D(turn*Basis(UP,PI if end<0. else 0.),Vector3(.789*side,2.61,.143*end))
+		f.paint(CARBON,.45,.38)
+		for h in [-.307,.307]:
+			f.bevel(UP*h,Vector3(.194,.103,.014))
+			f.paint(ALLOY,.29,.76)
+			f.rod(UP*h+Z*.006,UP*h+Z*.014,.025,.018,8)
+			f.paint(CARBON,.45,.38)
+			f.panel(UP*h+Z*.0148,Vector2(.018,.004),Basis(Z,.7*end))
+	f.at=Transform3D.IDENTITY
+
+# Port and starboard service drawings by the nearest metre of hull station.
+# Only the blank side of an access door takes a card. The release bezel,
+# emergency badges, ventilation ribs and live avionics keep their clearance.
+const SERVICE_CARDS:=[{-24:8,-17:5,-12:0,-3:2,2:1},{-21:7,-14:3,-7:4,5:6}]
+
+func _service_card(liner:F,f:F,p:Vector3,index:int):
+	var centre:=p+Z*.065
+	f.paint(INK,.48,.24)
+	f.bevel(centre+Z*.002,Vector3(.344,.344,.006),Basis.IDENTITY,.002)
+	f.paint(ALLOY,.41,.66)
+	f.bevel(centre+Z*.007,Vector3(.333,.333,.008),Basis.IDENTITY,.003)
+	for side in [-1.,1.]:
+		for high in [-1.,1.]:
+			# Register the raised heads with the four holes on the drawing.
+			var pin:=centre+Vector3(.141*side,.142*high,.011)
+			f.paint(COPPER.darkened(.37),.47,.63)
+			f.rod(pin,pin+Z*.003,.009,.0071,12)
+			f.paint(CARBON,.57,.24)
+			f.box(pin+Z*.003,Vector3(.009,.0019,.0008),Basis(Z,.61*high))
+	liner.paint(ENAMEL)
+	liner.pivot=Vector2(982.,index)
+	liner.panel(centre+Z*.0118,Vector2(.312,.312),Basis.IDENTITY,0)
+	liner.pivot=Vector2.INF
+
 func _passage(root):
 	var f:=F.new()
+	var releases:=[]
+	var coats:=[]
 	# Isolate the coated sheet from the instrument shader. Keep the stamped
 	# panel, band and badge together in one batch with face-local metre UVs.
 	var liner:=F.new()
@@ -367,11 +712,13 @@ func _passage(root):
 					f.paint(CARBON,.46,.52)
 					f.box(Vector3(cx,1.894,.067),Vector3(.012,.936,.009))
 					for y in [1.468,2.332]:
-						var stud:=Vector3(cx,y,.076)
-						f.paint(ALLOY,.22,.71)
-						f.rod(stud,stud+Z*.012,.028,-1.,8)
-						f.paint(INK,.54,.43)
-						f.rod(stud+Z*.012,stud+Z*.014,.012,-1.,6)
+						var stud:=Vector3(cx,y,.065)
+						f.paint(CARBON,.49,.3)
+						f.rod(stud,stud+Z*.009,.033,.031,12)
+						f.paint(ALLOY,.32,.71)
+						f.rod(stud+Z*.008,stud+Z*.02,.026,.022,10)
+						f.paint(INK,.54,.3)
+						f.rod(stud+Z*.02,stud+Z*.021,.011,-1.,6)
 				f.paint(ALLOY,.27,.51)
 				f.bevel(Vector3(-.257,1.447,.072),Vector3(.27,.102,.012))
 				f.paint(INK,.52,.19)
@@ -381,27 +728,33 @@ func _passage(root):
 				liner.bevel(Vector3(0,1.22,.069),Vector3(width-.172,.132,.018))
 				f.paint(COPPER,.352,.925)
 				f.rod(Vector3(-width*.44,1.,.093),Vector3(width*.44,1.,.093),.026)
-				f.paint(CARBON,.557,.093)
 				for k in [-1.,1.]:
-					f.box(Vector3(k*width*.386,1.,.073),Vector3(.06,.115,.109))
+					var saddle:=Vector3(k*width*.386,1.,.093)
+					f.paint(CARBON,.53,.21)
+					f.bevel(saddle-Z*.02,Vector3(.064,.115,.109))
+					f.paint(ALLOY,.33,.79)
+					f.rod(saddle-X*.039,saddle+X*.039,.033,-1.,12)
+					# Protective ferrules and insulating washers separate
+					# the copper rail from its painted saddle.
+					for end in [-1.,1.]:
+						var collar:=Basis(Z,-end*PI*.5)
+						f.paint(Color("ac7647"),.33,.78)
+						f.turned(saddle,[Vector2(.034,.039),Vector2(.035,.041),
+							Vector2(.035,.049),Vector2(.032,.052),Vector2(.027,.052)],16,collar)
+						f.paint(INK,.73,.06)
+						f.rod(saddle+X*end*.052,saddle+X*end*.058,.029,.028,14)
+					var cap:=Vector3(k*width*.44,1.,.093)
+					f.paint(CARBON,.54,.09)
+					f.rod(cap-X*k*.017,cap+X*k*.005,.028,.024,10)
+					f.paint(INK,.63,.15)
 					f.rod(Vector3(k*width*.432,1.49,.061),Vector3(k*width*.432,1.49,.084),.021,.021,6)
 				# The emergency release is sunk into a rubber gasket, below the
 				# height of the existing grab rails and ribs in the aisle.
 				var emergency:=absf(z-9.5)<2.6
 				var latch_x:float=s*width*.327
-				f.paint(INK,.57,.08)
-				f.bevel(Vector3(latch_x,1.793,.071),Vector3(.184,.388,.02))
-				f.paint(ALLOY,.33,.59)
-				f.box(Vector3(latch_x,1.793,.084),Vector3(.139,.341,.014))
-				f.paint(CARBON,.46,.16)
-				f.box(Vector3(latch_x,1.782,.093),Vector3(.102,.268,.012))
-				f.paint(OXIDE if emergency else ALLOY,.479 if emergency else .318,.035 if emergency else .87)
-				f.bevel(Vector3(latch_x,1.817,.105),Vector3(.061,.199,.035),Basis(X,-.16))
-				f.paint(INK,.62,.17)
-				for m in 4:
-					f.box(Vector3(latch_x,1.747+.014*m,.135-.002*m),Vector3(.055,.005,.006))
-				f.paint(ALLOY,.27,.78)
-				f.rod(Vector3(latch_x-.048,1.897,.109),Vector3(latch_x+.048,1.897,.109),.013,-1.,10)
+				_service_bezel(f,root,s,Vector3(latch_x,1.793,.065),emergency)
+				releases.append(f.at*Transform3D(Basis.IDENTITY,Vector3(latch_x,1.793,.065)))
+				coats.append(Color("bd541e") if emergency else ALLOY.lerp(ENAMEL,batch))
 				if emergency:
 					var badge_x:float=-s*width*.288
 					liner.paint(Color("247470") if s<0. else OXIDE)
@@ -417,19 +770,16 @@ func _passage(root):
 				if (j+int(s))%3==0 and not emergency:
 					_avionics(f,Transform3D(b,Vector3(s*1.112,5.77,z)),j)
 				else:
+					var card:int=SERVICE_CARDS[0 if s<0. else 1].get(roundi(z),-1)
+					if card>=0 and not emergency:
+						_service_card(liner,f,Vector3(-s*width*.248,1.827,0),card)
 					f.paint(CARBON,.37,.31)
 					f.bevel(Vector3(0,1.74,.073),Vector3(.45,.119,.025))
 					f.paint(ICE,.33,.1,1.)
 					for k in 4: f.box(Vector3(-.154+k*.073,1.74,.093),Vector3(.038,.033,.011))
 		f.at=Transform3D.IDENTITY
 		for z in [-18.92,-5.,9.5]:
-			for k in [-1.,1.]:
-				f.paint(INK,.36,.39)
-				f.box(Vector3(s*1.174,5.18,z+k*.812),Vector3(.167,2.36,.24))
-				f.paint(ALLOY,.32,.48)
-				for j in 3: f.box(Vector3(s*1.083,4.4+j*.78,z+k*.833),Vector3(.051,.676,.174))
-				f.paint(ICE,.32,.14,1.15)
-				f.box(Vector3(s*1.052,5.22,z+k*.748),Vector3(.024,1.93,.021))
+			for k in [-1.,1.]:_jamb(f,s,k,z)
 			f.paint(INK,.38,.46)
 			f.bevel(Vector3(s*1.15,6.4,z),Vector3(.19,.18,1.68))
 			f.paint(AMBER,.35,.17,1.3)
@@ -442,20 +792,24 @@ func _passage(root):
 		f.paint(AMBER,.34,.12,.83)
 		for j in 24:
 			f.box(Vector3(s*.66,4.019,-24.45+1.69*j),Vector3(.028,.013,.66))
-	f.place(root,"Deck02ServiceWalls",W.lit([],{"wear":.25,"grime":.305}),57.)
-	liner.place(root,"Deck02Liners",Mats.sm("interior",{"kind":7,"rough":.54,"dust":.17}),57.)
+	F.many(root,"ServiceReleases",_release(),W.lit([],{"wear":.16,"grime":.22,"service_kit":1}),releases,coats,53.)
+	f.place(root,"Deck02ServiceWalls",W.lit([],{"wear":.19,"grime":.285,"service_kit":2}),57.)
+	liner.place(root,"Deck02Liners",Mats.sm("interior",{"kind":7,"rough":.54,"dust":.17,
+			"service_manual":preload("res://assets/patina/relay_1.png"),
+			"mill_stock":preload("res://assets/finishes/relay_0.png")}),57.)
 	f=F.new()
 	for s in [-1.,1.]:
 		var turn:=Basis(Z,s*.7854)
 		f.paint(CARBON,.51,.081)
 		f.bevel(Vector3(s*.831,2.65,0),Vector3(.236,.951,.24),turn)
-		f.box(Vector3(1.109*s,1.19,0),Vector3(.162,2.31,.203))
+		f.soft_box(Vector3(1.109*s,1.19,0),Vector3(.162,2.31,.203),.013)
 		f.paint(ALLOY,.397,.826)
-		f.box(Vector3(.789*s,2.61,0),Vector3(.207,.772,.286),turn)
+		f.soft_box(Vector3(.789*s,2.61,0),Vector3(.207,.772,.286),.017,turn)
 		f.paint(ICE,.31,.22,1.43)
 		f.box(Vector3(.706*s,2.523,0),Vector3(.038,.598,.136),turn)
 		f.paint(COPPER,.407,.912)
-		for y in [.23,1.12,2.23]: f.box(Vector3(1.076*s,y,0),Vector3(.169,.078,.274))
+		for y in [.23,1.12,2.23]: f.bevel(Vector3(1.076*s,y,0),Vector3(.169,.078,.274),Basis.IDENTITY,.008)
+		_rib_faces(f,s,turn)
 	f.paint(INK,.36,.41)
 	f.box(Vector3(0,3.026,0),Vector3(1.19,.209,.235))
 	f.paint(ENAMEL,.527,.029)
@@ -463,7 +817,7 @@ func _passage(root):
 	var spots:=[]
 	for z in [-24.39,-21.93,-16.1,-12.23,-8.29,-2.21,1.63,5.62,11.78,15.65]:
 		spots.append(Transform3D(Basis.IDENTITY,Vector3(0,4,z)))
-	F.many(root,"PressureRibs",f.mesh(),W.lit([],{"wear":.32}),spots,[],62.)
+	F.many(root,"PressureRibs",f.mesh(),W.lit([],{"wear":.21,"service_kit":3}),spots,[],62.)
 
 # Exposed mezzanine edge and risers to the engine room. These share the
 # freight mesh and fit inside its headroom and wall-side equipment envelope.
@@ -487,7 +841,9 @@ func _freight_header(f):
 		for i in 3:
 			var x:float=s*(2.06+i*.206)
 			_pipe_finish(f,i,s<0.)
-			f.pipe([Vector3(x,2.381,16.186),Vector3(x,3.174,16.186),Vector3(x,3.496,16.508),Vector3(x,3.496,18.956)],.079)
+			f.rod(Vector3(x,2.381,16.186),Vector3(x,3.174,16.186),.079,-1.,16,false)
+			f.ring(Vector3(x,3.174,16.508),X,.322,.079,18,16,PI,PI*1.5)
+			f.rod(Vector3(x,3.496,16.508),Vector3(x,3.496,18.956),.079,-1.,16,false)
 		for z in [16.55,17.81,18.99]:
 			f.paint(INK,.46,.33)
 			f.bevel(Vector3(s*2.266,3.535,z),Vector3(.812,.336,.125))
@@ -765,10 +1121,20 @@ static func leaf(body:Node3D,side:float):
 	f.paint(CARBON,.34,.48)
 	f.box(Vector3(0,-.55,.04),Vector3(2.*w-.22,.889,.024))
 	f.paint(ALLOY,.36,.49)
-	for j in 8: f.box(Vector3(0,-.793+.069*j,.058),Vector3(2.*w-.324,.043,.016))
+	for j in 8:
+		f.soft_box(Vector3(0,-.793+.069*j,.058),Vector3(2.*w-.324,.043,.016),.004)
+	for x in [-w+.19,w-.19]:
+		for y in [-.962,-.229]:
+			var anchor:=Vector3(x,y,.053)
+			f.paint(INK,.51,.26)
+			f.rod(anchor,anchor+Z*.002,.016,-1.,12)
+			f.paint(ALLOY,.31,.75)
+			f.rod(anchor+Z*.002,anchor+Z*.006,.013,.011,12)
+			f.paint(INK,.66,.07)
+			f.rod(anchor+Z*.006,anchor+Z*.0065,.006,-1.,6)
 	f.paint(OXIDE,.42,.35)
-	f.box(Vector3(0,.769,.042),Vector3(2.*w-.237,.115,.023))
+	f.soft_box(Vector3(0,.769,.042),Vector3(2.*w-.237,.115,.023),.006)
 	f.paint(INK,.36,.38)
 	for k in 3:
 		f.box(Vector3(.108*(k-1),.769,.058),Vector3(.054,.142,.013),Basis(Z,.411))
-	f.place(body,"PressureLeaf",W.lit([]),42.).layers=BAY
+	f.place(body,"PressureLeaf",W.lit([],{"service_kit":4,"wear":.26}),42.).layers=BAY

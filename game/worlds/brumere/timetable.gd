@@ -2,12 +2,15 @@ extends Control
 ## A printed relief chart with a single survey marker in world coordinates.
 signal close_requested()
 const Atlas = preload("atlas.gd")
+const Type = preload("rail_type.gd")
+const PAPER_GRAIN = preload("res://assets/surfaces/rough_linen_diff_1k.jpg")
 const INK := Color("102428")
 const PAPER := Color("f8e4bc")
 const GOLD := Color("d9ae6e")
 const PALE := Color("b0c5b9")
 const RUST := Color("bd5b36")
 const CHART_SIZE := 448
+const ARRIVAL := preload("prints/br_arrival.png")
 const ROWS := 8
 var atlas: Atlas
 var loading := true
@@ -19,8 +22,8 @@ var town := true
 var player_pos := Vector2.ZERO
 var heading := 0.
 var shown := 0.
-var serif := SystemFont.new()
-var text := SystemFont.new()
+var serif: Font = Type.BOOK
+var text: Font = preload("res://assets/fonts/ui.ttf")
 var chart: Texture2D
 var sheet := Image.create_empty(CHART_SIZE,CHART_SIZE,false,Image.FORMAT_RGB8)
 var row := 0
@@ -33,9 +36,6 @@ func _ready() -> void:
 	grain.seed = 1839
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	serif.font_names = PackedStringArray(["Georgia","Times New Roman","Liberation Serif","DejaVu Serif"])
-	serif.font_weight = 700
-	text.font_names = PackedStringArray(["Segoe UI","Helvetica Neue","Liberation Sans","DejaVu Sans"])
 
 func _process(dt: float) -> void:
 	if not loading and not show_map: shown = maxf(0.,shown-dt)
@@ -63,10 +63,14 @@ func _bearing(centre: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([tip,base-side,base+side]),GOLD)
 	draw_polyline(PackedVector2Array([base-side,tip,base+side]),INK,1.6,true)
 
-func _type(p: Vector2, s: String, pt: int, c: Color, title := false, centre := false, shadow := false) -> void:
-	var face := serif if title else text
+func _type(p: Vector2, s: String, pt: int, c: Color, title := false, centre := false, on_paper := false) -> void:
+	var face: Font = Type.TITLE if title and pt>=40 else (serif if title else text)
 	if centre: p.x -= face.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x*.5
-	if shadow: draw_string_outline(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,pt,5,Color(.04,.07,.08,c.a*.72))
+	if on_paper:
+		# The surveyor left a narrow reserve in the wash behind the type.
+		# The final fibre pass crosses labels, rails and topography together.
+		draw_string_outline(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,pt,4,Color(PAPER,.94))
+		draw_string_outline(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,pt,1,Color(c,.43))
 	draw_string(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,pt,c)
 
 func _rose(p: Vector2, r: float, rotation_angle: float) -> void:
@@ -83,8 +87,11 @@ func _rose(p: Vector2, r: float, rotation_angle: float) -> void:
 
 func _draw() -> void:
 	if loading:
-		draw_rect(Rect2(Vector2.ZERO,size),INK)
 		var p := size*.5
+		var source := ARRIVAL.get_size()
+		var span := source*maxf(size.x/source.x,size.y/source.y)
+		draw_texture_rect(ARRIVAL,Rect2(p-span*.5,span),false)
+		draw_rect(Rect2(Vector2.ZERO,size),Color(INK,.33))
 		_rose(p-Vector2(0,110),39.,PI*.25)
 		_type(p+Vector2(0,-21),"P L A N E T      /      I I I",18,GOLD,true,true)
 		_type(p+Vector2(0,50),"Brumere",54,PAPER,true,true)
@@ -146,6 +153,7 @@ func _map() -> void:
 	var corner := Vector2(x,(size.y-span)*.5)
 	paper = Rect2(corner+Vector2(478,0),Vector2.ONE*span)
 	draw_texture_rect(chart,paper,false)
+	draw_rect(paper,Color(PAPER,.114))
 	for j in range(1,8):
 		var d := span*j/8.
 		draw_line(paper.position+Vector2(d,0),paper.end+Vector2(d-span,0),Color(INK,.23),1.)
@@ -174,7 +182,7 @@ func _map() -> void:
 		if waypoint==i:
 			draw_rect(Rect2(pos-Vector2(10.,18.),Vector2(3.,40.)),GOLD)
 		_type(pos+Vector2(4,7),"%02d"%(i+1),16,GOLD,true)
-		_type(pos+Vector2(49,0),Atlas.NAMES[i],23,col,true)
+		_type(pos+Vector2(49,0),Atlas.NAMES[i],25,col,true)
 		_type(pos+Vector2(49,20),Atlas.TITLES[i],15,PALE)
 		var km := "%.1f km"%(player_pos.distance_to(atlas.stops[i])/1000.)
 		_type(pos+Vector2(398-text.get_string_size(km,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,7),km,17,col)
@@ -187,7 +195,9 @@ func _map() -> void:
 			draw_arc(pin,16.,0,TAU,40,INK,5.,true)
 			draw_arc(pin,16.,0,TAU,40,GOLD,2.5,true)
 		elif hover==i: draw_arc(pin,16.,0,TAU,36,RUST,2.,true)
-		_type(pin+offset,Atlas.NAMES[i],23 if i<5 else 17,col,true,true,true)
+		var ink := Color("702113") if hover==i or waypoint==i else Color("261d14")
+		_type(pin+offset,Atlas.NAMES[i],24 if i<5 else 18,ink,true,true,true)
+	draw_texture_rect(PAPER_GRAIN,paper,false,Color(1.,.94,.83,.086))
 	var me := _project(player_pos)
 	draw_arc(me,13.,0,TAU,40,PAPER,3.,true)
 	draw_line(me,me+Vector2.UP.rotated(heading)*21.,INK,3.,true)

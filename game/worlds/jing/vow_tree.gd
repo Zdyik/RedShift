@@ -19,20 +19,31 @@ func _bough(a: Vector3, b: Vector3, bottom: float, top: float) -> void:
 		var axis := (b-a).normalized()
 		var across := axis.cross(Vector3.RIGHT if absf(axis.y)>.86 else Y).normalized()
 		var side := axis.cross(across)
-		var sides := 22 if bottom>2. else (13 if bottom>.6 else 7)
+		var sides := 32 if bottom>.6 else (16 if bottom>.25 else 9)
 		var phase := a.x*1.73+b.z*.62
 		var arc := across*cos(phase)+side*.51
-		for j in 6:
-			var t := j*.2
+		var rings := 17 if bottom>.6 else 7
+		var is_root := b.y<.6
+		for j in rings+1:
+			var t := float(j)/rings
 			var radius := lerpf(bottom,top,t)
 			var p := a.lerp(b,t)+arc*(.23*radius*sin(t*PI))
+			if is_root:
+				# The upper face of a root heaves up and out, while its toe
+				# twists down into the soil. Keep the joints in place.
+				p += (Y*.18+across*.31*sin(phase+t*3.))*sin(t*PI)*bottom
 			for k in sides+1:
 				var angle := TAU*k/sides
 				var n := across*cos(angle)+side*sin(angle)
 				var flute := .11*cos(angle*5.+t*2.43+phase)+.055*cos(angle*9.-t+phase)
+				if bottom>.6: flute += .033*cos(angle*7.+3.1*t+sin(phase*4.))
 				var v := p+n*radius*(1.+flute+.13*cos(t*TAU))
+				var tangent := side*cos(angle)-across*sin(angle)
+				var furrow := .55*sin(angle*5.+t*2.43+phase)+.495*sin(angle*9.-t+phase)
+				if bottom>.6: furrow += .231*sin(angle*7.+3.1*t+sin(phase*4.))
+				n += tangent*furrow*.72+axis*((bottom-top)/a.distance_to(b))
 				var index := wood._pos.size()
-				if k<sides and j<5:
+				if k<sides and j<rings:
 					wood._idx.append_array(PackedInt32Array([index,index+sides+1,index+1,index+1,index+sides+1,index+sides+2]))
 				wood._v(v,n,Vector2(float(k)/sides*maxf(1.,roundf(bottom*4.4)),t*a.distance_to(b)*.57),Vector2.ZERO)
 		# Cover the open ends at crooked unions, where local section planes diverge.
@@ -41,18 +52,152 @@ func _bough(a: Vector3, b: Vector3, bottom: float, top: float) -> void:
 	wood.rod(a,b,bottom,top,9)
 	wood.ball(b,Vector3.ONE*top,9,6)
 
+# Parallel-transport a single section along each main arm. This keeps the
+# cambium and grain continuous even where the branch bends sharply skyward.
+func _arm(a: Vector3, b: Vector3, c: Vector3) -> void:
+	const SEGMENTS := 30
+	const SIDES := 30
+	var tint := BARK.lightened(rng.randf_range(-.1,.15))
+	var end_tint := BARK.lightened(rng.randf_range(-.1,.15))
+	var axis := (b-a).normalized()
+	var wing := axis.cross(Y).normalized()
+	var distance := 0.
+	var last := a
+	var control := b*2.-(a+c)*.5
+	for j in SEGMENTS+1:
+		var t := float(j)/SEGMENTS
+		var path := a.lerp(control,t).lerp(control.lerp(c,t),t)
+		var tangent := (control-a).lerp(c-control,t).normalized()
+		wing = Quaternion(axis,tangent)*wing
+		axis=tangent
+		var side:= axis.cross(wing)
+		distance+=path.distance_to(last)
+		last=path
+		wood.paint(tint.lerp(end_tint,t),.81,0.,0.,11)
+		var radius := lerpf(1.48,.48,t)+.081*cos(t*TAU*2.)
+		for k in SIDES+1:
+			var theta := TAU*k/SIDES
+			var ray := wing*cos(theta)+side*sin(theta)
+			var fold := 5.*theta+3.2*t+b.z
+			var scar := 9.*theta-4.2*t+b.x
+			var normal := ray+axis.cross(ray)*(.41*sin(fold)+.29*sin(scar))+axis*.068
+			var p := path+ray*radius*(1.+.091*cos(fold)+.038*cos(scar))
+			var n := wood._pos.size()
+			if k<SIDES and j<SEGMENTS:
+				wood._idx.append_array(PackedInt32Array([n,n+SIDES+1,n+1,n+1,n+SIDES+1,n+SIDES+2]))
+			wood._v(p,normal,Vector2(4.*k/SIDES,distance*.59),Vector2.ZERO)
+	wood.ball(c,Vector3.ONE*.57,13,8)
+
+# The ceremonial bands fit a continuous trunk. Its rings share vertices,
+# including the elbow behind the bands, so no sky shows through the joints.
+func _bole(nodes: Array) -> void:
+	const SIDES := 88
+	const STEPS := 13
+	var last := nodes.size()-1
+	var length_m := 0.
+	var previous: Vector3 = nodes.front()
+	for j in last*STEPS+1:
+		var i := mini(floori(float(j)/STEPS),last-1)
+		var f := float(j-i*STEPS)/STEPS
+		if j%STEPS==0 and j<last*STEPS:
+			wood.paint(BARK.lightened(rng.randf_range(-.1,.15)),.79,0.,0.,11)
+		var a: Vector3 = nodes[i]
+		var centre := a.cubic_interpolate(nodes[i+1],nodes[maxi(0,i-1)],nodes[mini(last,i+2)],f)
+		length_m += centre.distance_to(previous)
+		previous = centre
+		var flare := 1.-smoothstep(.1,4.58,centre.y)
+		var radius := (3.88-.54*(i+f)+.44*flare)*(1.-smoothstep(26.85,28.,centre.y))
+		for k in SIDES+1:
+			var angle := TAU*k/SIDES
+			var radial := Vector3(cos(angle),0.,sin(angle))
+			var along := angle*5.+centre.y*.33
+			var fold := .039+.062*flare
+			var ridge := fold*cos(along)+.028*cos(9.*angle-centre.y*.53)+.019*sin(13.*angle+centre.y*.77)
+			var crack := angle*25.+1.4*sin(centre.y*.92+angle*3.)
+			var fluting := .012*smoothstep(.28,1.75,absf(centre.y-5.1))
+			ridge += fluting*cos(crack)
+			var p := centre+radial*radius*(1.+ridge)
+			var n := radial+radial.cross(Y)*(5.*fold*sin(along)+.252*sin(9.*angle-centre.y*.53)-.247*cos(13.*angle+centre.y*.77)+25.*fluting*sin(crack))+Y*(.09+.21*flare)
+			var index := wood._pos.size()
+			if k<SIDES and j<last*STEPS:
+				wood._idx.append_array(PackedInt32Array([index,index+1,index+SIDES+1,index+1,index+SIDES+2,index+SIDES+1]))
+			wood._v(p,n,Vector2(14.*k/SIDES,length_m*.77),Vector2.ZERO)
+
+# Follow the bole flutes rather than spanning the air with a perfect torus.
+func _band_anchor(a: float, h: float) -> Vector3:
+	var shift := h-5.
+	var centre := Vector3(-1.+.04*shift,h,-.5+.02*shift)
+	var ridge := .039*cos(5.*a+.33*h)+.028*cos(9.*a-.53*h)+.019*sin(13.*a+.77*h)
+	return centre+Vector3(cos(a),0.,sin(a))*((3.34-.106*shift)*(1.+ridge)+.106)
+
+func _bands() -> void:
+	var profile := [Vector2(-.123,-.14),Vector2(-.123,.032),Vector2(-.096,.054),
+		Vector2(-.073,.021),Vector2(.073,.021),Vector2(.096,.054),Vector2(.123,.032),Vector2(.123,-.14)]
+	for j in 3:
+		wood.paint(Color("a87746"),.46,.72,0.,14)
+		for k in 109:
+			var a := TAU*k/108.
+			var ray := Vector3(cos(a),0.,sin(a))
+			var height := 4.79+.31*j+.021*sin(a*4.+j)
+			for r in profile.size():
+				var section: Vector2 = profile[r]
+				var p := _band_anchor(a,height+section.x)+ray*section.y
+				var v := wood._pos.size()
+				if r<7 and k<108:
+					wood._idx.append_array(PackedInt32Array([v,v+8,v+1,v+1,v+8,v+9]))
+				wood._v(p,ray+Y*(section.x*4.),Vector2(a*3.4,section.x),Vector2.ZERO)
+		wood.paint(Color("af8553"),.39,.71,0.,14)
+		for k in 27:
+			var a := k*TAU/27.
+			var height := 4.79+.31*j+.021*sin(a*4.+j)
+			wood.ball(_band_anchor(a,height),Vector3.ONE*.068,8,5)
+
+# Closed at the base, cupped across the vein, lifted at the outer rim.
+func _petal(at: Vector3, ray: Vector3, normal: Vector3, wind: float, span: float) -> void:
+	var wing := normal.cross(ray)*span
+	var k := crown._pos.size()
+	var lift := normal*ray.length()
+	for j in 3:
+		var t := j*.5
+		var wid := .16 if j==0 else (1. if j==1 else .68)
+		var spine := at+ray*t+lift*(.27*t*t)
+		for side: float in [-1.,0.,1.]:
+			var pos := spine+wing*side*wid+lift*(.17*absf(side)*wid)
+			if j==2 and side==0.: pos+=ray*.073
+			crown._v(pos,normal-ray.normalized()*.48*t-wing.normalized()*side*.49,
+				Vector2(side,t),Vector2(wind,0.))
+	for i in [0,1,3,4]:
+		var v: int = k+i
+		crown._idx.append_array(PackedInt32Array([v,v+3,v+1,v+1,v+3,v+4]))
+
 func _flower_spray(p: Vector3, d: Vector3, width: Vector3, c: Color) -> void:
+	var seed := p.x*7.+p.z*13.+d.y*3.
+	var tile := posmod(roundi(seed),4)
+	var axis := d.normalized()
+	var bright := .5+.5*cos(seed)
 	crown.paint(c,.73,0.,0.,4)
 	var k := crown._pos.size()
+	var bow := Y*width.length()*(.17+.19*bright)
 	for j in 3:
 		var f := j*.5
+		var edge := width.rotated(axis,(f-.42)*(.84+.38*sin(seed)))*(.78+.22*sin(f*PI))
+		var stem := p+d*f+bow*sin(PI*f)
 		for s: float in [-1.,1.]:
-			var pos := p+d*f+width.rotated(d.normalized(),f*.57)*s+Y*width.length()*.29*sin(PI*f)
-			crown._v(pos,Y+d.normalized()*.47+width.normalized()*s*.26,
-					Vector2((2.5+s*.493)*.25,(.994-.988*f)*.5),Vector2.ZERO)
+			crown._v(stem+edge*s,Y+axis*.55+width.normalized()*s*.43,
+				Vector2((tile+.5+s*.486)*.25,(2.98-.96*f)*.25),Vector2(f,bright))
 		if j<2:
 			crown._idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
 			k+=2
+	# Anchor petals to the central rachis. They share the branch's wind weight.
+	if tile==0 or (width.length()<.5 and tile==1):
+		var at := p+d*.5+bow
+		var normal := (axis+Y*(.41+.27*bright)).normalized()
+		var initial := width.normalized()*(.066+.047*bright)
+		crown.paint(Color("ec8f9c").lerp(Color("fff1df"),bright),.63,0.,0.,6)
+		for j in 5:
+			_petal(at,initial.rotated(normal,j*TAU/5.+seed)*(1.+.09*sin(seed+4.*j)),normal,.5,.53)
+		crown.paint(Color("ebad4b"),.72,0.,0.,6)
+		_petal(at+normal*.012,initial*.38,normal,.5,.87)
 
 func _sprays(p: Vector3, size: float) -> void:
 	for j in 15:
@@ -152,21 +297,34 @@ func _build() -> void:
 		finish.set_shader_parameter("photo",true)
 		finish.set_shader_parameter("bark",preload("res://assets/botanical/bark_willow_diff_1k.jpg"))
 		finish.set_shader_parameter("bark_n",preload("res://assets/surfaces/bark_willow_nor_gl_1k.jpg"))
-		finish.set_shader_parameter("sprays",preload("flora_sprays.gd").new().build(true))
+		finish.set_shader_parameter("sprays",preload("trees/bough_atlas.res"))
+		finish.set_shader_parameter("old_bark",preload("res://worlds/brumere/nature/canopy/knotted_pine_bark_diff_2k.jpg"))
+		finish.set_shader_parameter("old_bark_n",preload("res://worlds/brumere/nature/canopy/knotted_pine_bark_nor_gl_2k.jpg"))
 	for i in 21:
-		var az := Basis(Y,i*2.4)
+		var az := Basis(Y,i*2.4+(.073*cos(i*1.44) if photo else 0.))
 		var q := az.z*rng.randf_range(4.,6.)-Y*.07
-		_bough(az.z*1.9+Y*4.,q,1.51,.78)
-		_bough(q,q+az.z*rng.randf_range(2.,6.)+az.x*rng.randf_range(-2.,2.)-Y*.35,.8,.16)
 		if photo:
-			var knee := q+Y*.44+az.z*1.43+az.x*.58
-			_bough(q,knee,.57,.29)
-			for s in [-1.,1.]:
-				_bough(knee,knee+az.z*(2.3+.87*cos(i))+az.x*1.3*s-Y*.66,.32,.06)
+			var size := .92+.22*cos(i*4.19)
+			q += az.x*.56*cos(i*1.53)+az.z*.49*sin(i*1.71)
+			var start := Vector3(-.67,3.72+.97*sin(i*2.11),-.32)+az.z*1.29
+			_bough(start,q,1.56*size,.78*size)
+			var toe := q+az.z*rng.randf_range(2.,6.)+az.x*rng.randf_range(-2.,2.)-Y*.35
+			_bough(q,toe,.8*size,.16)
+			var knee := q+Y*(.32+.18*sin(i*1.83))+az.z*(.96+.48*cos(i))+az.x*.88*sin(i)
+			_bough(q,knee,.58*size,.29)
+			for s: float in [-1.,1.]:
+				var direction := az.z*(1.97+.83*cos(i+1.28*s))+az.x*(.95+.51*sin(1.73*i))*s
+				_bough(knee,knee+direction-Y*.69,.32*size,.05)
+		else:
+			_bough(az.z*1.9+Y*4.,q,1.51,.78)
+			_bough(q,q+az.z*rng.randf_range(2.,6.)+az.x*rng.randf_range(-2.,2.)-Y*.35,.8,.16)
 	var trunk_nodes := [Vector3(0,-1,0),Vector3(-1,5,-.5),Vector3(.2,10,0),
 		Vector3(2,14,1),Vector3(.3,19,0),Vector3(-2,23,-.3),Vector3(-3,28,0)]
-	for i in 6:
-		_bough(trunk_nodes[i],trunk_nodes[i+1],3.9-.52*i,3.3-.51*i)
+	if photo:
+		_bole(trunk_nodes)
+	else:
+		for i in 6:
+			_bough(trunk_nodes[i],trunk_nodes[i+1],3.9-.52*i,3.3-.51*i)
 	for i in 18:
 		var az := Basis(Y,i*2.4)
 		var h := 2+i%4
@@ -174,8 +332,11 @@ func _build() -> void:
 		var span := rng.randf_range(12.,20.)-(h-2)*1.81
 		var elbow := start+Y*rng.randf_range(2.2,5.)+az.z*span*.45
 		var end := elbow+Y*rng.randf_range(-.72,2.5)+az.z*span*.48+az.x*rng.randf_range(-1.9,1.9)
-		_bough(start,elbow,1.43,.91)
-		_bough(elbow,end,.96,.49)
+		if photo:
+			_arm(start,elbow,end)
+		else:
+			_bough(start,elbow,1.43,.91)
+			_bough(elbow,end,.96,.49)
 		for s in [-1,1]:
 			var tip: Vector3 = end + az.x*rng.randf_range(1.6,4.2)*s+Y*rng.randf_range(.65,3.)
 			_bough(end,tip,.52,.18)
@@ -183,15 +344,17 @@ func _build() -> void:
 			_wish(end.lerp(tip,.52),az)
 		_wish(elbow.lerp(end,.31),az)
 	_blossoms(trunk_nodes.back(),3.5)
-	wood.paint(Color("ce943f"),.39,.72,.73)
-	for i in 4: wood.ring(Vector3(-.8,4.76+i*.29,-.42),Y,3.96 if photo else 3.72,.061,42,5)
 	if photo:
+		_bands()
 		for i in 27:
 			var az := Basis(Y,i*TAU/27.)
-			var hook := Vector3(-.8,4.76,-.42)+az.z*3.96
-			wood.paint(Color("815934"),.52,.62)
-			wood.rod(hook-az.z*1.12,hook+az.z*.79,.046,.033,7)
-			_wish(hook+az.z*.79,az)
+			var hook := _band_anchor(PI*.5-i*TAU/27.,4.78)
+			wood.paint(Color("815934"),.52,.62,0.,14)
+			wood.rod(hook-az.z*.23,hook+az.z*.89,.046,.033,7)
+			_wish(hook+az.z*.89,az)
+	else:
+		wood.paint(Color("ce943f"),.39,.72,.73)
+		for i in 4: wood.ring(Vector3(-.8,4.76+i*.29,-.42),Y,3.72,.061,42,5)
 	# The petal shader wraps falling blossoms above the clearing. Ground litter
 	# remains stationary to preserve the sense of scale from eye level.
 	for i in 1420:
@@ -200,8 +363,12 @@ func _build() -> void:
 		var falling := i<428
 		if not falling: root.y = rng.randf_range(.012,.046)
 		var r := rng.randf_range(.064,.168)
-		crown.paint(LEAF[1+i%3],.76,rng.randf() if falling else 0.,.25 if falling else .05,20 if falling else 0)
-		crown.ball(root,Vector3(r,.018,r*.61),4,2,turn*Basis(Z,i*.7 if falling else 0.))
+		crown.paint(LEAF[1+i%3],.76,rng.randf() if falling else 0.,.25 if falling else .05,20 if falling else (9 if photo else 0))
+		if photo:
+			var up := (turn*Basis(Z,i*.7 if falling else 0.)).y
+			_petal(root-turn.z*r*.26,turn.z*r*.7,up,0.,.47)
+		else:
+			crown.ball(root,Vector3(r,.018,r*.61),4,2,turn*Basis(Z,i*.7 if falling else 0.))
 	trunk = wood.mesh()
 	foliage = crown.mesh()
 	for mesh in [trunk,foliage]: mesh.surface_set_material(0,finish)

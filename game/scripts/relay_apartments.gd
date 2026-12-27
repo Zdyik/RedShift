@@ -30,10 +30,13 @@ var metal:Color
 var light:Color
 var rng:=RandomNumberGenerator.new()
 
-func box(c:Color,p:Vector3,size:Vector3,finish:=25,turn:=Basis.IDENTITY):
+func box(c:Color,p:Vector3,size:Vector3,finish:=25,turn:=Basis.IDENTITY,radius:=0.):
 	var stock:=finish==32 and (c==BRASS or c==ALLOY)
 	shell.paint(c,.33 if stock else .5,.87 if stock else .12,0.,finish)
-	if finish in [23,27,32] and size[size.min_axis_index()]>.037 and size[size.max_axis_index()]<3.25:
+	# Reserve the round profile for exposed worktops and hand-level fittings.
+	if radius>0.:
+		shell.soft_box(p,size,radius,turn)
+	elif finish in [23,27,32] and size[size.min_axis_index()]>.037 and size[size.max_axis_index()]<3.25:
 		shell.bevel(p,size,turn,.009 if finish==23 else .014)
 	else:shell.box(p,size,turn)
 
@@ -333,7 +336,7 @@ func banquette(along:bool):
 
 func studio():
 	var p:=Vector3(2.51,0,-4.057)
-	box(MILK,p+Y*.851,Vector3(.96,.092,2.51),23)
+	box(MILK,p+Y*.851,Vector3(.96,.092,2.51),23,Basis.IDENTITY,.013)
 	k.collider(p+Y*.851,Vector3(.96,.092,2.51))
 	for s in [-1.,1.]:
 		var foot:Vector3=p+Z*s*.985+Y*.399
@@ -343,7 +346,7 @@ func studio():
 		k.collider(foot,Vector3(.751,.798,.485))
 		for j in 3:
 			var front:=foot+Vector3(-.366,.235*j-.194,0)
-			box(tone.lerp(MILK,.17),front,Vector3(.043,.226,.466),23)
+			box(tone.lerp(MILK,.17),front,Vector3(.043,.226,.466),23,Basis.IDENTITY,.0065)
 			Furniture.pull(shell,front-X*.0215+Y*.041,.171,metal,Basis(Y,-PI*.5))
 	box(metal,p+Vector3(-.475,.823,0),Vector3(.014,.011,2.475),32)
 	if k.kind==2:
@@ -352,7 +355,7 @@ func studio():
 		var c:=p+Vector3(.276,1.487,0)
 		box(IRON,p+Vector3(.237,.91,0),Vector3(.364,.026,.597),32)
 		post(c-Y*.61,c,.047,metal)
-		box(IRON,c,Vector3(.083,.916,1.62),32)
+		box(IRON,c,Vector3(.083,.916,1.62),32,Basis.IDENTITY,.018)
 		box(Color("142037"),c-X*.042,Vector3(.009,.875,1.573),6)
 		for i in 4:
 			shell.paint(metal,.31,.68,0.,32)

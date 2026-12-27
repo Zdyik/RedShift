@@ -14,6 +14,8 @@ if not exist "%GODOT%" (
   exit /b 1
 )
 if not exist "%~dp0game\.godot\global_script_class_cache.cfg" goto import
+call "%~dp0tools\patina\check_cache.bat" jing
+if errorlevel 1 goto import
 if not exist "%~dp0game\.godot\imported\leaves.ogg-*.oggvorbisstr" goto import
 if not exist "%~dp0game\.godot\imported\mossy_rock_diff_1k.jpg-*.ctex" goto import
 if not exist "%~dp0game\.godot\imported\mossy_rock_nor_gl_1k.jpg-*.ctex" goto import
@@ -24,7 +26,7 @@ if not exist "%~dp0game\.godot\imported\compass.svg-*.ctex" goto import
 if not exist "%~dp0game\.godot\imported\feather.svg-*.ctex" goto import
 rem Both cameras use the same assets. Refresh older installations as well.
 for /r "%~dp0game\worlds\jing\materials" %%F in (*.hdr *.jpg) do if not exist "%~dp0game\.godot\imported\%%~nxF-*.ctex" goto import
-for %%F in ("%~dp0game\worlds\jing\materials\scans\*.gltf") do if not exist "%~dp0game\.godot\imported\%%~nxF-*.scn" goto import
+for /r "%~dp0game\worlds\jing\materials" %%F in (*.gltf) do if not exist "%~dp0game\.godot\imported\%%~nxF-*.scn" goto import
 if exist "%~dp0game\.godot\imported\concrete_diff_1k.jpg-*.ctex" goto play
 :import
 "%GODOT%" --headless --path "%~dp0game" --import

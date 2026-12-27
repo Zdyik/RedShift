@@ -18,6 +18,11 @@ const BRASS:=Color("bf874e")
 # opposite frontages with a separate street on each side of its block.
 const ROW:=[576.,882.,610.,670.,1032.,732.]
 const AVENUES:=[711.,853.,1003.,1166.,1312.,1442.]
+const ROAD_SCAN:={
+	"sweep_colour":preload("res://assets/surfaces/worn_asphalt_diff_1k.jpg"),
+	"sweep_normal":preload("res://assets/surfaces/worn_asphalt_nor_gl_1k.jpg"),
+	"sweep_rough":preload("res://assets/surfaces/worn_asphalt_rough_1k.jpg"),
+}
 const LANDMARKS:=["Meridian Exchange","Sakura Hall","Pelagic Institute","Solstice Foundry","Polar Observatory"]
 const COLLECTIONS:=["Freight exchange","Indoor orchard","Tidal archive","Casting floor","Orbital gallery"]
 var landmarks:={}
@@ -82,12 +87,16 @@ static func frame(deck:int,x:float,z:float,yaw:=0.)->Transform3D:
 	v.origin+=L.shift(deck)
 	return v
 
-func build(b):
+func build(b, loading = null):
 	city=b.city
+	for channel in ROAD_SCAN:
+		city.M["floor"].set_shader_parameter(channel,ROAD_SCAN[channel])
+		city.M["deckway"].set_shader_parameter(channel,ROAD_SCAN[channel])
 	box.size=Vector3.ONE
 	mat=Mats.sm("relay_prop")
-	facades=Mats.sm("relay_residence")
+	facades=Mats.sm("relay_residence",{"office_bays":preload("res://assets/exterior/city.png")})
 	for deck in 2:
+		if loading: await loading.step()
 		var host:=Node3D.new()
 		host.name=NAMES[deck].to_pascal_case()
 		city.add_child(host)
@@ -103,6 +112,7 @@ func build(b):
 				b._plot(false,roundi(x/96.),x,z,PI if row==1 else 0.,floors,0.,b.FULL,t,deck)
 				if i==0 and row==2:hubs[deck]=b.plots.back()
 	for deck in range(2,7):
+		if loading: await loading.step(0.425 + 0.007 * (deck - 2))
 		var home:=deck>2
 		var w:=G.FACET if home else D.FACET
 		var span:=23 if home else 26
@@ -123,7 +133,7 @@ func build(b):
 					if k==0 and row==2:theme=(6+posmod(deck-3+j-2,4)) if home else (9+posmod(j-2,4))
 					b._plot(home,k,x,z,PI if (j<2 if tower else row%2==1) else 0.,hi,.04 if deck>3 else 0.,b.FULL,theme,deck)
 					if k==0 and row==2 and j==2:hubs[deck]=b.plots.back()
-		_boulevard(city.districts.hosts[deck],deck,span,w)
+		await _boulevard(city.districts.hosts[deck],deck,span,w,loading)
 
 	# Append after every existing district so persistent addresses and stock
 	# IDs keep referring to the same premises across the expansion.
@@ -136,6 +146,7 @@ func build(b):
 				var n:int=[34,25,32,29,35][deck-2] if signature else 11+posmod(k*7+row*11+deck,21)
 				b._plot(deck>2,k,k*w,1208. if row==0 else 1416.,PI if row==0 else 0.,n,.04 if deck>3 else 0.,b.FULL,deck+1,deck)
 				if signature:
+					if loading: await loading.step()
 					landmarks[deck]=b.plots.back()
 					preload("res://scripts/relay_landmarks.gd").new().build(b,landmarks[deck],LANDMARKS[deck-2])
 
@@ -192,8 +203,8 @@ func _west(host:Node3D,deck:int):
 		f.box(Vector3(portal-3.5-i*7.,7.61,199.),Vector3(.5,.18,6.84))
 	f.paint(DARK)
 	f.box(Vector3(portal+.04,4.25,199.),Vector3(.34,1.39,7.9))
-	Kit.label(body,NAMES[deck].to_upper()+"   /   WEST",Vector3(portal+.23,4.3,199.),88,c,1.,Y*90.,Ui.head)
-	Kit.label(body,"RING EXPRESS    /    EAST",Vector3(portal-.15,4.3,199.),78,c,1.,Y*-90.,Ui.head)
+	Kit.label(body,NAMES[deck].to_upper()+"   /   WEST",Vector3(portal+.214,4.3,199.),88,c,1.,Y*90.,Kit.Type.DIN,"glass")
+	Kit.label(body,"RING EXPRESS    /    EAST",Vector3(portal-.134,4.3,199.),78,c,1.,Y*-90.,Kit.Type.DIN,"glass")
 	_west_detail(f,body,deck)
 	for i in 10:
 		var x:=-143.-i*36.
@@ -330,18 +341,26 @@ static func _commuter(finish:Color,parcel:bool)->Mesh:
 	f.bevel(joint+Z*.248,Vector3(.113,.077,.057))
 	for wheel:Vector3 in [rear,front]:
 		f.paint(tyre,.86)
-		f.ring(wheel,Z,.315,.033,26,6)
-		f.paint(Color("d4bb89"),.68)
-		f.ring(wheel,Z,.299,.015,26,5)
+		f.ring(wheel,Z,.315,.033,40,8)
+		# Embedded reflective bead on the *outer* tyre cheeks.
+		for s:float in [-1.,1.]:
+			f.paint(Color("baa681"),.60)
+			f.ring(wheel+Z*.028*s,Z,.301,.004,40,4)
+			f.paint(steel,.41,.82)
+			f.rod(wheel+Z*.074*s,wheel+Z*.084*s,.022,.018,6)
 		f.paint(steel,.32,.87)
-		f.ring(wheel,Z,.281,.012,24,4)
+		f.ring(wheel,Z,.281,.012,36,4)
 		f.rod(wheel-Z*.076,wheel+Z*.076,.037,-1.,8)
-		for spoke in 14:
-			var t:=spoke*TAU/14.
+		for spoke in 20:
+			var t:=spoke*TAU/20.
 			var end:=wheel+Vector3(cos(t),sin(t),0.)*.281
-			f.rod(wheel+Z*(.032 if spoke%2 else -.032),end,.0036,-1.,3,false)
+			var hub:=wheel+Z*(.036 if spoke%2 else -.036)
+			var weave:=t+(.65 if spoke%4<2 else -.65)
+			f.rod(hub+Vector3(cos(weave),sin(weave),0.)*.033,end,.0026,-1.,3,false)
+		var valve:=Vector3(-.866,-.5,0.) if wheel==front else Vector3(.477,-.879,0.)
+		f.rod(wheel+valve*.281,wheel+valve*.24,.006,-1.,6)
 		f.paint(DARK,.41,.74)
-		f.ring(wheel,Z,.376,.019,15,5,PI+.29,TAU-.28)
+		f.ring(wheel,Z,.376,.019,24,6,PI+.29,TAU-.28)
 		f.paint(Color("ffad3f"),.44,.03,.21)
 		f.box(wheel+Vector3(.12,.137,0.),Vector3(.031,.084,.014),Basis(Z,-.717))
 	f.paint(finish,.31,.03)
@@ -375,9 +394,21 @@ static func _commuter(finish:Color,parcel:bool)->Mesh:
 		f.paint(STEEL,.42,.78)
 		f.rod(crank,pedal,.021,-1.,6)
 		f.paint(tyre,.65)
-		f.box(pedal+Z*.052*s,Vector3(.076,.025,.123))
+		f.bevel(pedal+Z*.052*s,Vector3(.076,.025,.123),Basis.IDENTITY,.005)
+		f.paint(Color("de8437"),.39,.11)
+		f.box(pedal+Z*.052*s-X*.038,Vector3(.004,.012,.08))
+		f.paint(Color("575351"),.43,.57)
+		for t in [-.023,0.,.023]:
+			f.box(pedal+Z*.052*s+Y*.013+X*t,Vector3(.007,.006,.091))
 		f.paint(leather,.54)
-		f.rod(grip+Z*.22*s,grip+Z*.33*s+X*.067,.025,-1.,8)
+		var heel:Vector3=grip+Z*.22*s
+		var tip:Vector3=grip+Z*.33*s+X*.067
+		f.rod(heel,tip,.025,.028,12)
+		f.paint(Color("a78357"),.37,.69)
+		f.rod(heel,heel.lerp(tip,.08),.027,-1.,10)
+		f.rod(heel.lerp(tip,.92),tip,.029,-1.,10)
+		f.paint(tyre,.63)
+		f.rod(tip,tip.lerp(heel,-.031),.024,.019,10)
 		var pivot:Vector3=grip+Z*.19*s
 		f.paint(DARK,.5,.32)
 		f.rod(pivot-Z*.023,pivot+Z*.023,.027,-1.,9)
@@ -394,9 +425,20 @@ static func _commuter(finish:Color,parcel:bool)->Mesh:
 	f.paint(BRASS,.35,.67)
 	f.rod(grip+Z*.125,grip+Z*.125+Y*.044,.014,-1.,8)
 	f.ball(grip+Z*.125+Y*.046,Vector3(.041,.021,.041),12,6)
-	f.paint(leather,.54)
-	f.ball(saddle,Vector3(.117,.042,.088),12,6)
-	f.ball(saddle-X*.084,Vector3(.091,.03,.042),9,4)
+	f.paint(Color("573b31"),.68)
+	f.ball(saddle-Y*.009,Vector3(.12,.039,.089),16,6)
+	f.paint(leather,.43)
+	f.ball(saddle,Vector3(.118,.042,.088),16,8)
+	f.ball(saddle-X*.084,Vector3(.091,.03,.042),12,6)
+	for side:float in [-1.,1.]:
+		f.paint(steel,.38,.81)
+		var clamp_pt:=saddle+Vector3(.001,-.057,side*.024)
+		f.rod(clamp_pt,saddle+Vector3(.079,-.017,side*.058),.006,-1.,6)
+		f.rod(clamp_pt,saddle+Vector3(-.099,-.017,side*.03),.006,-1.,6)
+		f.paint(Color("c79260"),.42,.62)
+		for a in [.31,.81,1.29]:
+			var pt:=saddle+Vector3(.106*cos(a),.017,.079*side*sin(a))
+			f.rod(pt-Y*.006,pt+Y*.004,.007,.005,8)
 	f.paint(DARK,.44,.67)
 	f.rod(head-X*.062,head+Y*.034-X*.091,.048,-1.,10)
 	f.rod(top,top-X*.12,.014,-1.,7)
@@ -412,15 +454,28 @@ static func _commuter(finish:Color,parcel:bool)->Mesh:
 	f.box(rear+Vector3(.194,.42,0.),Vector3(.034,.057,.11))
 	if parcel:
 		var bag:=rear+Vector3(.025,.287,-.164)
-		f.paint(Color("bb632c"),.71)
-		f.bevel(bag,Vector3(.32,.334,.176),Basis.IDENTITY,.043)
+		f.paint(Color("ab602d"),.71)
+		f.soft_box(bag,Vector3(.32,.334,.176),.032)
 		f.paint(Color("693528"),.51)
-		f.bevel(bag+Y*.129,Vector3(.34,.103,.196))
+		f.soft_box(bag+Y*.129,Vector3(.34,.103,.196),.023)
+		# Double turned flap, kick guard and a reflective strip above the heel.
+		f.paint(Color("c18454"),.62)
+		f.rod(bag+Vector3(-.15,.089,-.096),bag+Vector3(.15,.089,-.096),.005,-1.,6)
+		f.paint(Color("53342b"),.62)
+		f.soft_box(bag-Y*.139,Vector3(.326,.063,.181),.021)
+		f.paint(Color("ccb47e"),.43,.14)
+		f.box(bag+Vector3(0.,-.087,-.089),Vector3(.246,.014,.005))
 		f.paint(DARK,.74)
 		for x in [-.099,.099]:
 			f.box(bag+Vector3(x,.044,-.103),Vector3(.034,.217,.019))
 			f.paint(BRASS,.37,.69)
-			f.box(bag+Vector3(x,-.024,-.114),Vector3(.039,.036,.018))
+			var lock:=bag+Vector3(x,-.024,-.114)
+			for side:float in [-1.,1.]:
+				f.box(lock+X*.02*side,Vector3(.006,.042,.007))
+				f.box(lock+Y*.018*side,Vector3(.044,.006,.007))
+			f.box(lock-Z*.003,Vector3(.004,.029,.006))
+			var stud:=bag+Vector3(x,.109,-.11)
+			f.rod(stud,stud-Z*.006,.006,-1.,7)
 			f.paint(DARK,.74)
 	return f.mesh()
 
@@ -440,37 +495,39 @@ static func _seat(deck:int)->Mesh:
 	for x in [-2.193,-.612,.612,2.193]:
 		f.paint(DARK,.32,.5,0.,32)
 		var foot:=Vector3(x,.079,-.571)
-		f.rod(foot-Y*.079,foot+Y*.037,.111,.082,10)
-		f.rod(foot,foot+Vector3(0,.361,.197),.071,.048,8)
+		f.rod(foot-Y*.053,foot+Y*.037,.111,.082,12)
+		f.rod(foot,foot+Vector3(0,.361,.197),.071,.048,12)
 		f.rod(foot+Vector3(0,.351,-.123),foot+Vector3(0,.351,.489),.048,-1.,8)
 		f.rod(foot+Vector3(0,.344,.361),foot+Vector3(0,.922,.464),.041,-1.,8)
 		if absf(x)>1.:
-			f.rod(foot+Vector3(0,.477,.013),foot+Vector3(0,.647,.119),.029,-1.,8)
-			f.rod(foot+Vector3(0,.647,.119),foot+Vector3(0,.647,.442),.029,-1.,8)
+			# Follow the rolled hand rest to the rear brace. The front
+			# foot lands on a bolted escutcheon flush with the first slat.
+			var start:=foot+Vector3(0,.47,-.004)
+			f.rod(start,start+Y*.011,.049,.044,16)
+			f.pipe([start+Y*.01,foot+Vector3(0,.618,.062),foot+Vector3(0,.645,.091),foot+Vector3(0,.647,.119),foot+Vector3(0,.647,.442)],.026,8)
 			f.paint(Color("b58353"),.46,.03,0.,23)
-			f.bevel(foot+Vector3(0,.679,.209),Vector3(.109,.046,.301),Basis.IDENTITY,.009)
+			f.soft_box(foot+Vector3(0,.679,.218),Vector3(.113,.05,.305),.017)
 			f.paint(BRASS,.35,.66,0.,32)
 			for offset in [.1,.312]:
 				var bolt:=foot+Vector3(0,.701,offset)
 				f.rod(bolt,bolt+Y*.005,.008,-1.,7)
 		f.paint(BRASS,.36,.58,0.,32)
-		f.rod(foot+Y*.05,foot+Y*.097,.075,-1.,8)
-	for i in 8:
-		var back:=i>4
-		var at:=Vector3(0,.677+(i-5)*.126,-.244+(i-5)*.024) if back else Vector3(0,.514,-.694+i*.119)
-		f.paint(Color("965631").lightened(.034*posmod(i*3,5)),.45,.08,0.,23)
-		f.bevel(at,Vector3(4.79,.074,.108),Basis(X,1.382 if back else 0.),.016)
-	f.paint(BRASS,.43,.8,0.,32)
-	for x in [-2.193,-.612,.612,2.193]:
-		for i in 5:
-			var pin:=Vector3(x,.55,-.694+i*.119)
-			f.rod(pin,pin+Y*.005,.011,-1.,6)
-		for i in 3:
-			var screw:=Vector3(x,.677+i*.126,-.244+i*.024)
-			var facing:=Basis(X,1.382).y
-			f.rod(screw-facing*.035,screw-facing*.042,.012,.01,7)
-	f.paint(LIGHT[deck],.44,.21,.36,1)
-	f.box(Vector3(0,.407,-.682),Vector3(4.37,.023,.037))
+		# A sleeve has to be coaxial with its raked leg.
+		var leg:=Vector3(0,.361,.197).normalized()
+		f.rod(foot+leg*.058,foot+leg*.114,.078,.073,12)
+		f.paint(Color("584632"),.52,.49,0.,32)
+		f.rod(foot+leg*.106,foot+leg*.116,.074,-1.,12)
+	# Recess the five serviceable footlights inside a rolled sill. The gaps
+	# line up with their cover clips, leaving clear space at the end shoes.
+	f.paint(Color("343d41"),.5,.66,0.,32)
+	f.bevel(Vector3(0,.406,-.687),Vector3(4.391,.057,.052),Basis.IDENTITY,.008)
+	for i in 5:
+		var diffuser:=Vector3((i-2)*.849,.404,-.712)
+		f.paint(LIGHT[deck].darkened(.26),.57,.11,.27,1)
+		f.bevel(diffuser,Vector3(.807,.015,.013),Basis.IDENTITY,.003)
+		f.paint(Color("867258"),.53,.61,0.,32)
+		for side:float in [-1.,1.]:
+			f.box(diffuser+X*.405*side,Vector3(.011,.034,.017))
 	return f.mesh()
 
 # A low-poly continuation of the street beyond the detailed tree LOD.
@@ -586,7 +643,8 @@ func _fixed_cylinder(body:StaticBody3D,at:Vector3,r:float,h:float,turn:Basis):
 		_cylinders[dims]=cylinder
 	_attach(body,at,turn,_cylinders[dims])
 
-func _boulevard(host:Node3D,deck:int,span:int,w:float):
+func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
+	if loading: await loading.step()
 	_life(host,deck,span)
 	var nearby:=Node3D.new()
 	nearby.name="OuterStreetDetails"
@@ -595,16 +653,16 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 	street_props[deck]=nearby
 	var colour:Color=LIGHT[deck]
 	var hood:Color=TONES[deck]
-	var street:=F.new()
-	var paving:=F.new()
-	var details:=F.new()
+	var street:=F.new(loading,"boulevard_street_%d"%deck)
+	var paving:=F.new(loading,"boulevard_paving_%d"%deck)
+	var details:=F.new(loading,"boulevard_details_%d"%deck)
 	var body:=StaticBody3D.new()
 	body.name="Promenade"
 	host.add_child(body)
 	var trees:=[]
 	var portals:=[]
 	var beds:=[]
-	var lines:=F.new()
+	var lines:=F.new(loading,"boulevard_lines_%d"%deck)
 	var runs:=[]
 	for s in [-1.,1.]:
 		for x in CAB_STOPS:_bay(lines,Vector3(x,0,s*19.2),colour)
@@ -617,7 +675,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 			lines.box(Vector3(((j+.5)/16.-.5)*w,.039,s*12.52),Vector3(2.46,.014,.098))
 	# Both rows of drains repeat at exactly the same offsets on each facet.
 	# Keep their original local coordinates and share the road transforms.
-	var grates:=F.new()
+	var grates:=F.new(loading,"boulevard_grates_%d"%deck)
 	for side in [-1.,1.]:
 		var edge:float=side*21.75
 		for i in 6:
@@ -634,6 +692,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 			grates.ring(center+Y*.016,Y,.354,.017,24,4)
 			for j in 5:grates.box(center+Vector3(.0,.022,(j-2)*.083),Vector3(.398,.017,.026))
 	for k in range(-span,span+1):
+		if loading: await loading.step()
 		var tr:=frame(deck,k*w,640.)
 		runs.append(tr)
 		street.at=tr
@@ -705,8 +764,10 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 				_fixed_box(body,tr*Vector3(x,4.31,s*7.9),Vector3(1.19,8.62,.72),tr.basis)
 		if absi(k)<=4:
 			for x in [-31.,33.]:
-				var place:=tr*Vector3(x,4.,9.01)
-				Kit.label(body,"0%d     /     "%deck+NAMES[deck].to_upper(),place,93,colour,1.,Vector3.ZERO,Ui.head).visibility_range_end=92.
+				var place:=tr*Vector3(x,4.,8.995)
+				var route:=Kit.label(body,"0%d     /     "%deck+NAMES[deck].to_upper(),place,93,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+				route.visibility_range_end=92.
+				route.basis=tr.basis
 				details.paint(DARK)
 				details.box(Vector3(x,4.,8.79),Vector3(7.71,1.,.4))
 				details.box(Vector3(x,2.,8.79),Vector3(.22,4.,.31))
@@ -718,9 +779,13 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 				details.box(Vector3(9.4,4.28,0.),Vector3(6.18,1.07,.32))
 				details.paint(colour,.29,.24,.65)
 				details.box(Vector3(9.4,3.71,0.),Vector3(6.18,.07,.28))
-				var front:Vector3=details.at*Vector3(9.4,4.29,-.18)
-				Kit.label(body,NAMES[deck].to_upper()+"   >" if z<640. else (LANDMARKS[deck-2].to_upper() if z>=991. else "SKYLINE   ROW"),front,87,colour,1.,Y*180.,Ui.head).visibility_range_end=80.
-				Kit.label(body,"<   RING EXPRESS",front+Z*.36,82,colour,1.,Vector3.ZERO,Ui.head).visibility_range_end=80.
+				var front:Vector3=details.at*Vector3(9.4,4.29,-.164)
+				var toward:=Kit.label(body,NAMES[deck].to_upper()+"   >" if z<640. else (LANDMARKS[deck-2].to_upper() if z>=991. else "SKYLINE   ROW"),front,87,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+				var back:=Kit.label(body,"<   RING EXPRESS",front+details.at.basis.z*.328,82,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+				toward.basis=details.at.basis*Basis(Y,PI)
+				back.basis=details.at.basis
+				toward.visibility_range_end=80.
+				back.visibility_range_end=80.
 				# Suspended wayfinding blades leave the approach and all doors clear.
 				for side in [-1.,1.]:
 					details.paint(STEEL)
@@ -735,12 +800,15 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 				details.paint(colour,.37,.18,.46)
 				details.box(Vector3(9.4,.039,0.),Vector3(.14,.028,2.24))
 	var stone_mat:=Finish.material("relay_clad",deck)
-	street.place(host,"CourtStone",stone_mat)
+	if loading: await loading.step()
+	street.place(host,"CourtStone",stone_mat,0.,false,loading)
 	F.many(host,"CourtGrates",grates.mesh(),stone_mat,runs,[],0.,false,0.,240.)
-	paving.place(host,"Cycleway",Mats.sm("relay_cycleway"),0.,false)
+	paving.place(host,"Cycleway",Mats.sm("relay_cycleway",ROAD_SCAN),0.,false)
 	var lane_mesh:=lines.mesh()
 	F.many(host,"StreetLanes",lane_mesh,mat,runs,[],290.,false,0.,195.)
-	details.place(host,"StreetLighting",mat)
+	if loading: await loading.step()
+	details.place(host,"StreetLighting",mat,0.,false,loading)
+	if loading: await loading.step()
 	var bed:=F.new()
 	bed.paint(STEEL)
 	bed.rod(Vector3.ZERO,Y*.84,2.94,3.38,18)
@@ -833,6 +901,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 	F.many(host,"OuterLanes",lane_mesh,mat,avenues,[],360.,false,0.,144.)
 	F.many(nearby,"AvenueGrates",_walk_markings(w),mat,avenues,[],139.,false,0.,110.)
 	F.many(nearby,"BenchFrames",_seat(deck),Finish.material("relay_clad",deck),islands,[],163.,true,0.,92.)
+	preload("res://scripts/relay_bench.gd").install(nearby,islands,deck)
 	F.many(nearby,"PlantedBenches",_planter(deck),mat,islands,[],101.,true,0.,69.)
 	var rubber:=PlaneMesh.new()
 	rubber.size=Vector2(2.,2.)
@@ -872,13 +941,13 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float):
 	var garland:=preload("res://scripts/relay_promenade.gd").festoon(deck)
 	F.many(nearby,"MarketLanterns",garland,mat,spans,[],175.,false,0.,128.)
 	F.many(host,"CourtyardSeats",bed.mesh(),mat,beds,[],310.,true)
+	if loading: await loading.step()
 	if deck==3:G.spring_walk(host,body,runs,w,beds)
 	if deck>=4:
-		var mesh:Mesh=city.districts._piece(deck,1).mesh()
-		F.many(host,"AvenueTrees",mesh,mat,trees,[],510.,true)
+		city.districts.plant_trees(host,deck,trees,"AvenueTrees",510.)
 	else:
 		var branch:=G.tree(0 if deck==2 else 2,48+deck)
-		var leaf:=Mats.sm("relay_leaf",{"tint":Color("83a990") if deck==2 else Color("9eb653"),"petals":.77 if deck==3 else .023,"petal":Color("ffc8d6")})
+		var leaf:=G.Canopy.material({"tint":Color("83a990") if deck==2 else Color("9eb653"),"petals":.77 if deck==3 else .023,"petal":Color("ffc8d6")})
 		F.many(host,"AvenueTrunks",branch[0],G.bark_material(),trees,[],445.,true)
 		F.many(host,"AvenueCanopy",branch[1],leaf,trees,[],445.,true)
 	var arch:=F.new()
@@ -916,7 +985,7 @@ func silhouette(key:Vector3i,row:Array,near_node:Node3D):
 		poses.append(d.frame.translated_local(Vector3(0,h*.5,-d.size.y*.5)).scaled_local(Vector3(d.size.x,h,d.size.y)))
 		var shade:Color=enamel(d)
 		# Keep the same style index when a whole street switches to boxes.
-		codes.append(Color(shade.r,shade.g,shade.b,d.n*8+d.style+1))
+		codes.append(Color(shade.r,shade.g,shade.b,d.n*32+(d.id%4)*8+d.style+1))
 	var far:=F.many(near_node.get_parent(),"Skyline",box,facades,poses,codes,0.,false,0.,8000.)
 	near_node.visible=absi(key.y)<=5
 	far.visible=not near_node.visible
@@ -924,8 +993,9 @@ func silhouette(key:Vector3i,row:Array,near_node:Node3D):
 
 # The rain screen is independent of interior streaming. It remains in place
 # while glass, hall doors and the actual stairwell replace the distant skin.
-func dress(plots:Array):
+func dress(plots:Array, loading = null):
 	for deck in 7:
+		if loading: await loading.step()
 		var host:Node3D=city.districts.hosts[deck]
 		var frame_mat:=Finish.material("relay_clad",deck)
 		var belts:=[]
@@ -1053,7 +1123,7 @@ func _west_detail(f,body,deck:int):
 				f.ring(p+Y*4.51,Vector3(.21*j,1.,.43*n),2.24+n*.48,.054,38,6)
 		f.paint(DARK)
 		f.box(Vector3(x,8.94,209.),Vector3(22.,3.23,.58))
-		Kit.label(body,("CARGO   /   " if deck==0 else "LENS   /   ")+"%02d"%(j+1),Vector3(x,8.94,208.66),486,c,1.,Y*180.,Ui.head).visibility_range_end=112.
+		Kit.label(body,("CARGO   /   " if deck==0 else "LENS   /   ")+"%02d"%(j+1),Vector3(x,8.94,208.702),486,c,1.,Y*180.,Kit.Type.DIN,"glass").visibility_range_end=112.
 		for z in [189.,139.]:
 			var pos:=Vector3(x,0,z)
 			f.paint(DARK)

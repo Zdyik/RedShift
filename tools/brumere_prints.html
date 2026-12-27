@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>布雾星 · 印刷与织物实机画册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101617;color:#f3e4c9;font:15px/1.45 system-ui,"Microsoft Yahei",sans-serif}main{max-width:1780px;margin:auto;padding:20px 3%}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #495150;padding-bottom:16px}h1{font:normal 27px/1.2 Georgia,serif;margin:0 25px 0 0}h1 small{color:#c5ab80;font:13px system-ui;letter-spacing:3px;display:block;margin-top:6px}a{color:#e1bf85;text-decoration:none}button,select{font:inherit;color:inherit;cursor:pointer;padding:8px 12px;border:1px solid #465557;background:#192222;border-radius:3px}button:hover,select:hover{border-color:#cfb688}button[aria-pressed=true]{background:#e3c08c;color:#161b1b}select{max-width:95%}nav{margin:15px 0}span{color:#abbbb8}#count{margin-left:auto;font:16px Georgia,serif;letter-spacing:1px}
+figure{margin:0;position:relative;background:#080d0e;overflow:hidden;outline:1px solid #353b37}img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}#view{height:min(70vh,52.5vw)}#view.zoom img{cursor:zoom-out;transform:scale(2.6);transform-origin:var(--at,50% 50%)}#prior{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--mix)) 0 0);pointer-events:none}#edge{position:absolute;left:var(--mix);height:100%;top:0;width:1px;background:#f0d09a;pointer-events:none}
+[hidden]{display:none!important}footer{padding:15px 0}#compare{display:flex;align-items:center;gap:10px;flex:1;max-width:700px}input{accent-color:#d4a565;min-width:80px;flex:1}#note{color:#afbbb9;margin-left:auto;font-size:13px}#err{position:absolute;top:1em;left:1em;background:#252323;padding:12px}kbd{color:#edd6ae}a:hover{text-decoration:underline}@media(max-width:780px){main{padding:14px}h1{width:100%;font-size:23px}#view{height:56vw}#view.art{height:68vh}#note{margin-left:0}#count{font-size:13px}select{max-width:100%;width:100%}button{padding:6px 9px}}
+</style>
+<main>
+<header><h1>BRUMERE <small>布雾星 · 印刷与织物</small></h1>
+<button id="scene">实机画面 · 34</button><button id="paired">前后对比 · 14</button><button id="art">材质原图 · 39</button>
+<span id="count"></span></header>
+<nav><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><select id="list" aria-label="选择画面"></select><a id="full" target="_blank" rel="noopener">原尺寸查看 ↗</a></nav>
+<figure id="view"><img id="current" alt=""><div id="prior" hidden><img id="old" alt="改前"></div><div id="edge" hidden></div><div id="err" hidden>文件暂缺，请先采集本地实机画面。</div></figure>
+<footer><div id="compare" hidden><button id="before">改前</button><input aria-label="前后对比" id="mix" type="range" min="0" max="100" value="50"><button id="after">改后</button></div><span id="note">点击画面放大或还原　<kbd>← →</kbd> 切换</span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const parse=s=>s.split('\n').map(x=>x.split(/ (.+)/).slice(0,2));
+const scene=parse(`apothecary 药房 · 草本瓶签
+books 书商 · 烫金皮革装帧与机车图册
+teashop 茶铺 · 茶叶罐
+telegraph 电报局 · 十件包裹
+bill 雾铎站 · 夜邮与茶商
+banner 雾铎站 · 猫头鹰织锦
+platform_ad 站台 · 搪瓷旅行画
+clock 钟楼 · 彩绘玻璃
+fascia 茶铺 · 手绘门楣
+trade 药房 · 招牌与雨篷
+awning 茶铺 · 帆布与织边
+bill_reverse 灯箱背面 · 盐湾与灯塔
+north_bill 北站台 · 邮轮与鹿
+poster_1 烬堡站 · 铸铁厂
+poster_2 翠庭站 · 冬季花园
+poster_3 星冕站 · 天文台
+poster_4 岬港站 · 远洋邮船
+wing 雾铎站 · 游隼
+cloth_1 烬堡站 · 凤凰
+cloth_2 翠庭站 · 温室
+cloth_3 星冕站 · 月兔
+cloth_4 岬港站 · 海马
+evening_paper 街边长椅 · 晚报
+glazier 茶商副柜 · 储备罐
+hardware 店门 · 陈列侧窗
+booking 雾铎站 · 售票窗口
+platen 压票机 · 车票
+brass 票房 · 皮箱与标签
+window_1 烬堡站 · 售票窗口
+window_2 翠庭站 · 售票窗口
+window_3 星冕站 · 售票窗口
+window_4 岬港站 · 售票窗口
+post 岬港站 · 邮政柜台
+loading 进入星球 · 雾中高架桥`);
+const art=parse(`br_belford 雾铎 · 夜邮、剧院、鸢尾香皂
+br_cinderwick 烬堡 · 炼铁与工具
+br_verdant 翠庭 · 温室、茶叶、种子
+br_starminster 星冕 · 天文台、戏剧、航空邮政
+br_capehaven 岬港 · 轮船、海鲜、灯塔
+br_junction 北线道岔 · 信号楼与市集
+br_pines 赤松岭 · 旅行与冬装
+br_coastal 盐湾 · 栈桥、墨水、赛艇
+br_damask 雾铎 · 红色织锦
+br_forge 烬堡 · 赤铜织锦
+br_garden 翠庭 · 绿色织锦
+br_astral 星冕 · 紫色织锦
+br_ocean 岬港 · 蓝色织锦
+br_union 五城 · 翼兽与飞鸟
+br_plateworks 车站搪瓷画 · 快车
+br_platetours 车站搪瓷画 · 地标
+br_clock 钟楼玻璃
+sign_a 店招 · 鹿与风向标
+sign_b 店招 · 铁砧与藏书
+sign_c 店招 · 瓷器与药方
+sign_d 店招 · 煤气灯与信封
+br_drapery 雨篷 · 织带
+br_canvas 雨篷 · 提花
+stock_botanicals 药房 · 十六味草本
+stock_trades 橱窗 · 茶叶与百货
+stock_bindings 书商 · 书脊
+stock_editions 书商 · 晚报
+stock_folio 书商 · 插图与封面
+stock_post 邮局 · 城市包裹
+br_dispatch 邮局 · 沿途寄递
+ticket_cards 火车票
+ticket_mail 火车票与邮政标签
+ticket_forms 商用表单与读物
+ticket_plates 天图、种子、发票与潮汐表
+ticket_covers 城市期刊
+ticket_news 报纸 · 城市与海港
+ticket_papers 报纸 · 工业与农事
+ticket_reviews 报纸 · 天文与博览
+br_arrival 入场全景底片`);
+const paired=scene.filter(([name])=>"apothecary books teashop telegraph bill clock evening_paper glazier hardware booking platen brass post loading".split(' ').includes(name));
+const groups={scene,paired,art};
+let rows,mode,zoom=false;
+function mix(value){
+ $('mix').value=value;
+ $('view').style.setProperty('--mix',value+'%');
+ $('edge').hidden=mode!=='paired'||value==0||value==100;
+}
+function enlarge(on){
+ zoom=on;$('view').classList.toggle('zoom',on)
+}
+function aim(e){
+ const r=$('view').getBoundingClientRect();
+ $('view').style.setProperty('--at',100*(e.clientX-r.left)/r.width+'% '+100*(e.clientY-r.top)/r.height+'%');
+}
+function draw(i){
+ i=(i+rows.length)%rows.length;
+ const [file,title]=rows[i],proof=mode==='paired';
+ $('err').hidden=true;
+ $('list').selectedIndex=i;
+ $('count').textContent=String(i+1).padStart(2,'0')+'  /  '+rows.length;
+ $('view').classList.toggle('art',mode==='art');
+ $('current').alt=title;
+ $('full').href=$('current').src=(mode==='art'?'../game/worlds/brumere/prints/':'../qa/evidence/brumere/prints/')+file+'.png';
+ $('prior').hidden=$('compare').hidden=!proof;
+ if(proof)$('old').src='../qa/evidence/brumere/form/after/'+file+'.png';
+ mix(50);enlarge(false);
+ const hash='#'+mode+'/'+file;
+ if(location.hash!==hash)location.replace(hash)
+}
+function change(key,name){
+ mode=key;rows=groups[key];
+ for(const k of Object.keys(groups))$(k).setAttribute('aria-pressed',k===key);
+ $('list').replaceChildren(...rows.map(([id,title])=>new Option(title,id)));
+ draw(Math.max(0,rows.findIndex(([id])=>id===name)));
+}
+for(const key of Object.keys(groups))$(key).onclick=()=>change(key,$('list').value);
+$('mix').oninput=e=>mix(+e.target.value);
+$('before').onclick=()=>mix(100);$('after').onclick=()=>mix(0);
+$('list').onchange=()=>draw($('list').selectedIndex);
+$('prev').onclick=()=>draw($('list').selectedIndex-1);$('next').onclick=()=>draw($('list').selectedIndex+1);
+$('view').onclick=e=>{aim(e);enlarge(!zoom)};
+$('view').onpointermove=e=>{if(zoom)aim(e)};
+$('current').onerror=$('old').onerror=()=>{$('err').hidden=false};
+window.onkeydown=e=>{
+ if(e.key==='Escape')enlarge(false);
+ if(['SELECT','INPUT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')$('prev').onclick();
+ if(e.key==='ArrowRight')$('next').onclick();
+};
+let [key,name]=location.hash.slice(1).split('/');
+change(Object.hasOwn(groups,key)?key:'scene',name);
+</script>
+</html>

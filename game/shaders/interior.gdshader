@@ -2,6 +2,9 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/patina.gdshaderinc"
+uniform sampler2D service_manual : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D wool_boucle_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D wool_boucle_r : repeat_enable, filter_linear_mipmap;
 uniform sampler2D fabric_leather_01_d : source_color, repeat_enable, filter_linear_mipmap;
@@ -40,6 +43,7 @@ void fragment() {
 	vec3 c = col; float r = rough; float m = 0.0; float H = 0.0;
 	float spec=.45;
 	float occlusion=1.;
+	bool diagram=kind==7 && abs(UV2.x-982.)<.125;
 	if (kind == 0) {          // soft-touch polymer
 		c *= .89 + .22*n1; r = rough+.12*(n2-.5)-.118*smudge; H = n2*.31;
 		spec=.33;
@@ -75,6 +79,19 @@ void fragment() {
 	} else if (kind == 6) {   // hand-polished wrap on the throttle and stick
 		r=rough-.128*smudge+.095*(n1-.5);
 		spec=.39;
+	} else if(diagram) {
+		// Vitreous transfer on a separate plate, under the clear finish.
+		// Its UVs belong to the ship; neither the flux nor the view drives them.
+		float texel=max(length(dFdx(UV)),length(dFdy(UV)));
+		vec3 art=patina_face(service_manual,UV2.y,UV,texel);
+		vec2 rim=min(UV,1.-UV);
+		float return_edge=1.-smoothstep(.0,.021+texel,min(rim.x,rim.y));
+		float tone=dot(art,vec3(.24,.65,.11));
+		c=art*(.89+.15*n1)*(1.-.32*return_edge)+vec3(.003,.004,.005);
+		r=.43+.086*smudge+.09*(n2-.5)-.105*tone;
+		m=.046;
+		H=.082*tone-.38*return_edge;
+		occlusion=1.-.22*return_edge;
 	} else if(kind==7) {
 		// The flat of each bent sheet has its actual dimensions in UV2.
 		// Echo the physical catch and screw centres on the recessed return.
@@ -119,6 +136,15 @@ void fragment() {
 			float soot=.17*rolloff+.37*seat+.37*exhaust+.145*wash*(.45+n1);
 			c*=mix(vec3(.78,.753,.697),vec3(.992,1.,1.034),batch);
 			c*=1.-.076*inset-.19*dust_line-.28*latch-.079*handled;
+			// Pulls are repeatedly wiped above the striker. On the lower
+			// return, water and dust follow the two pressed corners.
+			vec2 wipe=catch_pos*vec2(1.,.62);
+			float rubbed=(1.-smoothstep(.13,.30,length(wipe)))*grain_fade;
+			float swath=vnoise2(vec2(wipe.x*23.,length(wipe+vec2(.16,.01))*86.));
+			float washline=press(abs(catch_pos.x+.002*(swath-.5))-.138,.006,px)
+				*smoothstep(.14,.22,-catch_pos.y)*(1.-smoothstep(.23,.41,-catch_pos.y));
+			c*=1.-.13*rubbed*swath-.21*washline*n1;
+			r+=rubbed*(swath*.22-.19)+washline*.09;
 			c*=1.-vec3(.95,1.,1.04)*soot;
 			c+=vec3(.063,.06,.055)*(flange+rib);
 			fold=max(fold,press(frame,.005,px));
@@ -183,6 +209,25 @@ void fragment() {
 		float s = (w > 0.5) ? fract(q.x) : fract(q.y);
 		c = col * (0.7 + 0.6 * sin(s * 3.14159)); r = 0.25; H = sin(s * 3.14159) * 0.3;
 	}
+	// Each liner and structural member takes a different cut. Keep the
+	// sampling in hardware space as the airframe rolls or the gate moves.
+	if(!diagram && (kind==0 || kind==1 || kind==2 || kind==7 || kind==8)){
+		vec2 chart=uv*(kind==0 ? vec2(1.84) : (kind==2 ? vec2(.39,1.47) : vec2(.58)));
+		vec2 phase=vec2(.17,.49);
+		if(kind==7){
+			chart=UV*vec2(.58,.73);
+			float centre_z=P.z-UV.x*sign(P.x);
+			phase=hash22(vec2(sign(P.x),floor(centre_z*2.+.5)));
+		}
+		if(kind==8){
+			vec2 span=local_chart(stock,local_n);
+			chart=(span.x>span.y ? uv : uv.yx)*vec2(.236,.61);
+			phase=hash22(span+.137);
+		}
+		vec3 rolled=mill_cut(chart,phase);
+		float response=(kind==8 ? .86 : .73)*(1.-smoothstep(.019,.18,length(fwidth(chart))));
+		H+=.23*mill_finish(rolled,response,c,r);
+	}
 	float up = smoothstep(0.4, 0.9, local_n.y);
 	float deposit=up*dust*smoothstep(.4,.74,n1);
 	c=mix(c,vec3(.105,.093,.081),.086*deposit);
@@ -190,7 +235,7 @@ void fragment() {
 	AO=occlusion; AO_LIGHT_AFFECT=.52;
 	NORMAL = bump_dd(VERTEX, NORMAL, H * 0.0006, 1.0);
 
-	if(kind==1 || kind==2 || kind==7 || kind==8){
+	if(!diagram && (kind==1 || kind==2 || kind==7 || kind==8)){
 		// Map only the grain in the centre of a plate. The original scan's
 		// welded seams would be out of scale on a small instrument bezel.
 		vec2 chart=uv*(kind==2 ? vec2(.095,.68) : vec2(.174,.205))+vec2(.62,.299);

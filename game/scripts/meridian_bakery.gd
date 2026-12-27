@@ -289,10 +289,16 @@ static func counter(f:F):
 		f.rod(post-X*.03,post+X*.03,.044,-1.,12)
 	f.paint(Color("dda55f"),.4,0.,.71)
 	f.box(mid+Vector3(0,1.083,.434),Vector3(8.61,.015,.016))
-	# Portuguese-style relief tiles along the splashback and serving station.
+	# Each fired tile occupies one quadrant of transfer 1. Stagger the
+	# sequence rather than stamping the full contact sheet on every tile.
+	var saved_tile_pivot:=f.pivot
+	f.pivot=Print.TRANSFER
+	f.paint(Color.WHITE,.67)
 	for j in 23:
 		for row in 3:
-			Print.transfer(f,1,Vector3(-6.26+j*.304,.256+row*.304,-5.867),.302,.302)
+			var tile:int=[2,3,11,10][(j+row*3+j/5)%4]
+			f.panel(Vector3(-6.26+j*.304,.256+row*.304,-5.867),Vector2(.302,.302),Basis.IDENTITY,tile,Vector2(8,8))
+	f.pivot=saved_tile_pivot
 	var menu:=Vector3(1.896,2.02,-5.791)
 	f.paint(OAK,.37,0.,0.,F.TIMBER)
 	f.bevel(menu,Vector3(1.912,1.855,.133))

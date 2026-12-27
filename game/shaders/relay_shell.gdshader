@@ -5,6 +5,8 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/orbital_surface.gdshaderinc"
+uniform sampler2D yard_city : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
@@ -119,6 +121,53 @@ void fragment(){
 	CLEARCOAT=.2*(1.-glass);
 	CLEARCOAT_ROUGHNESS=.42;
 	SPECULAR=.32;
+	// Use the same metre chart on the broad swept surfaces and port fairing.
+	// The intermediate tier remains resolved when rivets are subpixel.
+	float structural_depth=0.;
+	float shields=1.;
+	if(orbital_finish){
+		vec2 metres=vec2(UV.x,v*UV2.x);
+		float footprint=max(px.x,px.y);
+		vec2 grid=metres/vec2(42.,26.);
+		vec2 tile=floor(grid);
+		float stamp=hash12(tile+63.);
+		vec2 lips=.5-abs(fract(grid)-.5);
+		float edge_dist=min(lips.x*42.,lips.y*26.);
+		float active=1.-smoothstep(5.,22.,footprint);
+		float joint=(1.-smoothstep(.14,.61+.52*footprint,edge_dist))*active;
+		float ports=step(.66,stamp)*(1.-joint);
+		float carbon=exp(-edge_dist*.57)*(.31+.68*vnoise2(metres*vec2(.076,.20)));
+		vec4 finish=yard_coating(metres,grid,vec2(0.),joint,ports,step(stamp,.24),carbon);
+		vec3 cast=finish.rgb*mix(.21,.51,stamp)*vec3(.79,.91,1.);
+		float stack=vnoise2(metres/vec2(183.,44.));
+		vec2 rack=.5-abs(fract(metres/vec2(186.,78.))-.5);
+		float pier=(1.-smoothstep(.028,.061+footprint/290.,rack.x));
+		float slab=max(pier,1.-smoothstep(.024,.054+footprint/135.,rack.y));
+		float shade=smoothstep(.64,.69,stack)*.83;
+		float service=max(slab,shade)*(1.-smoothstep(12.,29.,footprint));
+		float opaque=max(service,1.-glass);
+		vec3 ducts=texture(yard_orbital,metres/vec2(31.,38.)).rgb;
+		cast=mix(cast,ducts*vec3(.44,.52,.60),slab*.92);
+		cast*=1.-.62*carbon-.16*lock;
+		ALBEDO=mix(ALBEDO,cast,opaque*(1.-.64*trim)*.89);
+		METALLIC=mix(METALLIC,.31+.34*ports,opaque);
+		ROUGHNESS=mix(ROUGHNESS,.41+.17*stamp+.13*carbon,opaque);
+		AO=1.-.49*joint*opaque-.26*carbon;
+		structural_depth=opaque*(finish.a-.27*joint+.42*slab-.12*ports)*active;
+		// The light boxes sit behind the pressure glass. Crop on whole floors
+		// and window axes, holding the structural posts on the outer plane.
+		vec2 rear=(UV+ray.xy/max(.29,ray.z)*5.8)/vec2(deck*5.3,-deck*4.2);
+		vec2 section=floor(rear);
+		vec2 offset=floor(hash22(section+95.)*vec2(12.,6.))/vec2(12.,6.);
+		vec3 rooms=textureGrad(yard_city,rear+offset,dFdx(rear),dFdy(rear)).rgb;
+		float awake=.42+.84*vnoise2(vec2(metres.x*.021,floor(metres.y/deck)));
+		vec3 ambient=mix(vec3(.79,.92,1.12),vec3(1.16,.87,.60),stack);
+		inside=mix(inside*(.21+.35*stack),inside*.44,smoothstep(1.,6.,footprint))
+				+rooms*ambient*life*awake*1.73;
+		inside*=1.-.97*service;
+		brace*=.73;
+		shields=(.83-.58*slab)*(.75+.25*stamp);
+	}
 	// Energy lines: a hot core, a halo on the plating, and comets chasing round the ring.
 	float run=fract(UV.x/2094.4-TIME*flow/2094.4);
 	if(flow<0.) run=1.-run;
@@ -132,6 +181,8 @@ void fragment(){
 		core+=thin(d,rail,px.y)*mix(1.,carry,smoothstep(.5,8.,px.y));
 		halo+=exp(-abs(d)/(rail*6.));
 	}
+	core*=shields;
+	halo*=shields;
 	EMISSION=mix(energy,vec3(.75,.93,1.),.4)*core*(1.1*drive+6.*comet)
 		+energy*halo*(.10*drive+1.6*comet)
 		+inside*glass*(1.-max(trim,brace*.85))
@@ -146,7 +197,7 @@ void fragment(){
 	float response=clamp(1.-glass,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
 	float depth=(.047*rail_edge-.086*lock-.041*lid-.057*small)*(1.-glass);
-	NORMAL=bump_dd(VERTEX,NORMAL,depth,1.);
+	NORMAL=bump_dd(VERTEX,NORMAL,depth+structural_depth,1.);
 	ALBEDO*=1.+response*clamp(variation*4.7,-.57,.56);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.37);
 	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;

@@ -65,5 +65,21 @@ func verify():
 	room.game.targs.noshadow=1
 	keys.tick(room,camera,.016)
 	expect(keys.active.is_empty(),"noshadow override")
+	var shop:=Node3D.new()
+	root.add_child(shop)
+	var fixed_cam:=Camera3D.new()
+	shop.add_child(fixed_cam)
+	var key:=Keys.mount(shop,kit,Vector3.UP,Vector3.ZERO,Color.WHITE,1.,3.,45.,.05,Color.WHITE,1.)
+	keys.tick_scene(shop,fixed_cam,.1,2,0,cargo)
+	key.tint=Color("54b2ff")
+	key.watts=.6
+	key.position.x=.09
+	keys.tick_scene(shop,fixed_cam,.01,2,0,cargo)
+	packet=cargo.get_shader_parameter("beam_data")
+	expect(is_equal_approx(packet[0].x,.09) and is_equal_approx(packet[3].z,.6) and packet[3].x<.1,"stationary camera key change")
+	key.watts=0.
+	keys.tick_scene(shop,fixed_cam,.01,2,0,cargo)
+	packet=kit.get_shader_parameter("beam_data")
+	expect(packet[3].z==0.,"unpowered fixture return")
 	print("Task lighting checks, errors ",errors)
 	quit(1 if errors else 0)

@@ -28,6 +28,11 @@ func _process(delta: float) -> void:
 	if refresh:queue_redraw()
 
 func _t(p: Vector2, s: String, sz: int, c: Color, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
+	# Clock and gauge readouts supply the right margin as the endpoint.
+	# draw_string expects the left end and a positive alignment width.
+	if al == HORIZONTAL_ALIGNMENT_RIGHT and w < 0.:
+		w = p.x
+		p.x = 0.
 	draw_string(font, p, s, al, w, sz, c)
 
 func _frame(title: String) -> void:
@@ -191,9 +196,12 @@ func _main() -> void:
 	for y in range(0, int(size.y), 4): draw_line(Vector2(0, y), Vector2(size.x, y), Color(C, 0.02), 1.0)
 	var W := size.x; var H := size.y
 	# frame and header
-	draw_polyline(PackedVector2Array([Vector2(16, 40), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 40), Vector2(W * 0.7, 40), Vector2(W * 0.68, 24), Vector2(W * 0.32, 24), Vector2(W * 0.3, 40), Vector2(16, 40)]), Color(C, 0.55), 1.5, true)
-	_t(Vector2(30, 34), "KESTREL-7  //  FLIGHT", 24, Color(C, 0.9))
-	_t(Vector2(W - 30, 32), "%s  //  %s" % [data.get("nav_target", "NAV"), data.get("dock_msg", "")], 16, Color(C, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, -1)
+	# The topmost strip sits behind the illuminated lip from the pilot seat.
+	# Keep destination and clearance in separate bays below it.
+	draw_polyline(PackedVector2Array([Vector2(16, 62), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 62), Vector2(W * 0.7, 62), Vector2(W * 0.68, 67), Vector2(W * 0.32, 67), Vector2(W * 0.3, 62), Vector2(16, 62)]), Color(C, 0.55), 1.5, true)
+	_t(Vector2(30, 50), "KESTREL-7  //  FLIGHT", 24, Color(C, 0.9))
+	_t(Vector2(W * .32, 50), data.get("nav_target", "NAV"), 23, Color(C, .93), HORIZONTAL_ALIGNMENT_CENTER, W * .36)
+	_t(Vector2(W - 30, 50), data.get("dock_msg", ""), 23, Color(C, .95), HORIZONTAL_ALIGNMENT_RIGHT)
 	# left: ship schematic + system bars
 	var sc := Vector2(W * 0.12, H * 0.55)
 	var fold := float(data.get("wing_fold",0.0))

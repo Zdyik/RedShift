@@ -1,0 +1,350 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "gltfpack 0.25"
+  },
+  "buffers": [
+    {
+      "uri": "jl_tree.bin",
+      "byteLength": 6948148
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 1977528,
+      "byteStride": 12,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 1977528,
+      "byteLength": 1977528,
+      "byteStride": 12,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 3955056,
+      "byteLength": 1365560,
+      "byteStride": 8,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 5320616,
+      "byteLength": 45486,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 5366104,
+      "byteLength": 1582044,
+      "target": 34963
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "byteOffset": 0,
+      "componentType": 5126,
+      "count": 5901,
+      "type": "VEC3",
+      "min": [
+        -1.03338778,
+        1.67589939,
+        -1.22564757
+      ],
+      "max": [
+        1.3581965,
+        4.36911583,
+        2.6723845
+      ]
+    },
+    {
+      "bufferView": 1,
+      "byteOffset": 0,
+      "componentType": 5126,
+      "count": 5901,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "byteOffset": 0,
+      "componentType": 5126,
+      "count": 5901,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 2,
+      "byteOffset": 47208,
+      "componentType": 5126,
+      "count": 5901,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "byteOffset": 0,
+      "componentType": 5123,
+      "count": 16992,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 0,
+      "byteOffset": 70812,
+      "componentType": 5126,
+      "count": 157430,
+      "type": "VEC3",
+      "min": [
+        -1.30830085,
+        1.45974314,
+        -1.36372507
+      ],
+      "max": [
+        1.59920335,
+        4.52978992,
+        2.88043094
+      ]
+    },
+    {
+      "bufferView": 1,
+      "byteOffset": 70812,
+      "componentType": 5126,
+      "count": 157430,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "byteOffset": 94416,
+      "componentType": 5126,
+      "count": 157430,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 4,
+      "byteOffset": 0,
+      "componentType": 5125,
+      "count": 395511,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 0,
+      "byteOffset": 1959972,
+      "componentType": 5126,
+      "count": 1463,
+      "type": "VEC3",
+      "min": [
+        -0.76545155,
+        -0.0222652573,
+        -0.388397783
+      ],
+      "max": [
+        0.92942518,
+        3.66457295,
+        1.92316723
+      ]
+    },
+    {
+      "bufferView": 1,
+      "byteOffset": 1959972,
+      "componentType": 5126,
+      "count": 1463,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "byteOffset": 1353856,
+      "componentType": 5126,
+      "count": 1463,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "byteOffset": 33984,
+      "componentType": 5123,
+      "count": 5751,
+      "type": "SCALAR"
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987
+    }
+  ],
+  "images": [
+    {
+      "name": "tree_small_02_branch_nor_gl",
+      "uri": "textures/tree_small_02_branch_nor_gl_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_branch_diff",
+      "uri": "textures/tree_small_02_branch_diff_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_branch_rough",
+      "uri": "textures/tree_small_02_branch_arm_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_leaves_nor_gl",
+      "uri": "../forest/tree_small_02_leaves_nor_gl_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_leaves_diff-tree_small_02_leaves_alpha",
+      "uri": "../forest/tree_small_02_leaves_diff_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_leaves_rough",
+      "uri": "textures/tree_small_02_leaves_arm_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_nor_gl",
+      "uri": "textures/tree_small_02_nor_gl_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_diff",
+      "uri": "textures/tree_small_02_diff_1k.jpg"
+    },
+    {
+      "name": "tree_small_02_rough",
+      "uri": "textures/tree_small_02_arm_1k.jpg"
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    },
+    {
+      "sampler": 0,
+      "source": 2
+    },
+    {
+      "sampler": 0,
+      "source": 3
+    },
+    {
+      "sampler": 0,
+      "source": 4
+    },
+    {
+      "sampler": 0,
+      "source": 5
+    },
+    {
+      "sampler": 0,
+      "source": 6
+    },
+    {
+      "sampler": 0,
+      "source": 7
+    },
+    {
+      "sampler": 0,
+      "source": 8
+    }
+  ],
+  "materials": [
+    {
+      "name": "tree_small_02_branches",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 1
+        },
+        "metallicFactor": 0,
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 0
+      },
+      "doubleSided": true
+    },
+    {
+      "name": "tree_small_02_leaves",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 4
+        },
+        "metallicFactor": 0,
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 3
+      },
+      "doubleSided": true
+    },
+    {
+      "name": "tree_small_02_trunk",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 7
+        },
+        "metallicFactor": 0,
+        "metallicRoughnessTexture": {
+          "index": 8
+        }
+      },
+      "normalTexture": {
+        "index": 6
+      },
+      "doubleSided": true
+    }
+  ],
+  "meshes": [
+    {
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 3
+          },
+          "indices": 4,
+          "material": 0
+        },
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "indices": 8,
+          "material": 1
+        },
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11
+          },
+          "indices": 12,
+          "material": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "tree_small_02_LOD0",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
+}

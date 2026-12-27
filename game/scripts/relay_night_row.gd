@@ -9,36 +9,34 @@ const IRON := Color("23313a")
 const COPPER := Color("ac6b3b")
 const TIMBER := Color("9f5332")
 const WICK := Color("ffca80")
-const RICE := Color("ffebce")
 const VERMILION := Color("e54119")
 const INKS := [Color("98311d"),Color("0d535c"),Color("4f2743")]
 
 const Print=preload("res://scripts/prop_print.gd")
-const GLAZE:=[Color("e9e6d5"),Color("173e40"),Color("ecddbb"),Color("172035"),Color("89ac99"),Color("a63c24")]
+const GLAZE:=[Color("e9e6d5"),Color("94b1a1"),Color("73251d"),Color("172f51"),Color("e7ce8b"),Color("d8bf9d")]
 const GOLD:=Color("d6a257")
 const LACQUER:=Color("573529")
 
-# Three motifs round a vessel, with a separate UV seam at each repeat.
-# Keep the normal continuous across seams as well as changes in radius.
+# One continuous transfer, centred on the front. Place the sole join at
+# the rear, under the lid return. Use the same 36 facets as the rim.
 static func _transfer(f:F,c:Vector3,profile:Array,cell:int,phase:float):
 	var total:float=profile[-1].y-profile[0].y
 	var sheet:=Vector2(cell%4,cell/4)
 	f.paint(Color.WHITE,.19)
-	for part in 3:
-		var k:=f._pos.size()
-		for i in profile.size():
-			var pt:Vector2=profile[i]
-			var slope:Vector2=profile[mini(profile.size()-1,i+1)]-profile[maxi(0,i-1)]
-			var v:float=(pt.y-profile[0].y)/total
-			for j in 13:
-				var u:=float(j)/12.
-				var a:=(u+part-.5)*TAU/3.+phase
-				var n:=Vector3(sin(a),0,cos(a))
-				var uv:=(sheet+Vector2(.011+u*.978,.989-v*.978))*.25
-				f._v(c+n*pt.x+Y*pt.y,(n*slope.y-Y*slope.x).normalized(),uv,Vector2(-11,993))
-				if j==0 or i==0:continue
-				var q:=k+i*13+j
-				f._idx.append_array(PackedInt32Array([q-14,q-1,q-13,q-13,q-1,q]))
+	var k:=f._pos.size()
+	for i in profile.size():
+		var pt:Vector2=profile[i]
+		var slope:Vector2=profile[mini(profile.size()-1,i+1)]-profile[maxi(0,i-1)]
+		var v:float=(pt.y-profile[0].y)/total
+		for j in 37:
+			var u:=float(j)/36.
+			var a:=(u-.5)*TAU+snappedf(phase,TAU/36.)
+			var n:=Vector3(sin(a),0,cos(a))
+			var uv:=(sheet+Vector2(.011+u*.978,.989-v*.978))*.25
+			f._v(c+n*pt.x+Y*pt.y,(n*slope.y-Y*slope.x).normalized(),uv,Vector2(-11,993))
+			if j==0 or i==0:continue
+			var q:=k+i*37+j
+			f._idx.append_array(PackedInt32Array([q-38,q-1,q-37,q-37,q-1,q]))
 
 static func _vessel(f:F,c:Vector3,design:int,form:int,yaw:float):
 	var body:Color=GLAZE[design]
@@ -103,6 +101,26 @@ static func _carton(f:F,c:Vector3,h:float,index:int):
 	f.rod(knot,knot+Z*.006,.009,-1.,14)
 	Print.face(f,15+index,c+Vector3(-.012,h*.46,.0765),w*1.39,minf(h*.693,.193))
 
+# Four separate drops carrying one continuous piece of embroidery. The menu
+# hangs over the other two bays. Keep the front inside its 25 mm clearance.
+static func _valance(f:F,style:int):
+	for j in 4:
+		var start:=f._pos.size()
+		f.paint(Color.WHITE,.76)
+		for k in 17:
+			var u:=k/16.
+			var a:=TAU*(u*2.+.179*j)
+			var fold:=.009*sin(a)+.003*cos(a*2.)
+			var slope:=(.009*cos(a)-.006*sin(2.*a))*2.*TAU/.497
+			for v in [0.,1.]:
+				var drop:=.529+sin(PI*u)*.008+.004*sin(7.19*j)
+				var pt:=Vector3((j-2.5)*.51+(u-.5)*.497,2.747-v*drop,.241+fold)
+				var normal:=Vector3(-slope,0,1).normalized()
+				f._v(pt,normal,Vector2((j+u)*.25,v),Vector2(-12,style))
+			if k>0:
+				var q:=start+2*k
+				f._idx.append_array(PackedInt32Array([q-2,q,q-1,q,q+1,q-1]))
+
 static func window(f:F, style:int):
 	var ink:Color=INKS[style]
 	# Recessed walnut slats behind the lit shelves.
@@ -150,21 +168,17 @@ static func window(f:F, style:int):
 			var group:=int(j/3)+tier*2
 			var h:=.259+.043*((group*3+j)%4)
 			if style==0:
-				_vessel(f,c+Z*.024,(j/2+tier*3)%6,(tier+j)%3,sin(tier*9.+j)*.32)
+				_vessel(f,c+Z*.024,(j+tier*2)%6,(tier+j+j/3)%3,sin(tier*9.+j)*.32)
 			elif style==1:
-				preload("res://scripts/prop_cellar.gd").bottle(f,c,(tier*3+j/2)%8,.081,h,true,.141*sin(j*1.13+tier))
+				preload("res://scripts/prop_cellar.gd").bottle(f,c,(tier*3+j)%8,.081,h,true,.141*sin(j*1.13+tier))
 			else:
-				_carton(f,c,h,(j/2+tier*2)%6)
-	# Dyed split curtain under the transom, with a contrasting selvedge.
+				_carton(f,c,h,(j+tier*2)%6)
+	# Embroidered cloth under the transom, in front of its dark lining.
 	f.paint(IRON,.37,.54)
 	f.box(Vector3(0,2.94,.189),Vector3(3.29,.41,.124))
-	for j in 6:
-		var x:float=(j-2.5)*.51
-		f.paint(ink,.75)
-		f.box(Vector3(x,2.482,.228),Vector3(.486,.529,.024))
-		f.paint(RICE,.73,.0,.56)
-		f.box(Vector3(x,2.271,.242),Vector3(.484,.024,.011))
-		if j<4:f.rod(Vector3(x,2.495,.244),Vector3(x,2.495,.254),.093,-1.,10)
+	f.paint(ink.darkened(.34),.75)
+	f.box(Vector3(0,2.482,.206),Vector3(3.09,.528,.022))
+	_valance(f,style)
 	for j in 13:
 		f.paint(WICK,.34,.0,1.37 if j%4 else .73)
 		f.box(Vector3((j-6)*.235,2.944,.256),Vector3(.191,.245,.015))

@@ -248,6 +248,7 @@ func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 	# scene bodies stationary until they need individual physics or lights.
 	if distance>58.*58.:
 		if v.visible:
+			v.motion_known=false
 			v.visible=false
 			v.collision_layer=0
 			if v.driver:v.seat(false)
@@ -275,7 +276,7 @@ func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 	v.velocity=-v.basis.z*v.speed
 	if distance<16.*16. and not v.driver:v.seat(true)
 	if distance>22.*22. and v.driver:v.seat(false)
-	v.light(clock,v.speed<1. or cruise<v.speed,v.stop_time>0.)
+	v.light(clock,v.speed<1. or cruise<v.speed,v.stop_time>0.,dt)
 
 func free_at(car:Car,tr:Transform3D)->bool:
 	test_box.shape=car.shape
@@ -444,7 +445,7 @@ func flow(dt:float,pos:Vector3,current:int,foot:bool):
 		if b.mm.visible_instance_count!=b.count:b.mm.visible_instance_count=b.count
 	for car in parked:
 		if car.hull.cooldown>0.:car.hull.tick(dt)
-		if car.deck==deck:car.light(clock,false,false)
+		if car.deck==deck:car.light(clock,false,false,dt)
 	for i in range(visits.size()-1,-1,-1):
 		var v:=visits[i]
 		if not _commuter(v,dt):

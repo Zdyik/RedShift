@@ -1,6 +1,6 @@
 # REDSHIFT Chapter 1 surface library
 
-The [Poly Haven asset license](https://polyhaven.com/license) releases the original textures under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). We ship local copies of 1K JPEG maps (1024 × 1024, except Rough Linen at 1024 × 1026 and Wool Boucle at 1024 × 1269). The game makes no web requests for materials.
+The [Poly Haven asset license](https://polyhaven.com/license) releases the original textures under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). We ship local copies of 1K JPEG maps (1024 × 1024, except Rough Linen at 1024 × 1026, Wood Cabinet Worn Long at 1024 × 512 and Wool Boucle at 1024 × 1269). The game makes no web requests for materials.
 
 | Set | Use | Files in this directory |
 | --- | --- | --- |
@@ -13,8 +13,15 @@ The [Poly Haven asset license](https://polyhaven.com/license) releases the origi
 | [Concrete Floor](https://polyhaven.com/a/concrete_floor) | Aggregate on the station concourse, paving and creek stones | Colour, OpenGL normal, roughness |
 | [Sparse Grass](https://polyhaven.com/a/sparse_grass) | Fine detail on the planted decks | Colour, OpenGL normal, roughness |
 | [Asphalt 01](https://polyhaven.com/a/asphalt_01) | Exposed dry surfaces between wet areas on the trade deck | Colour, OpenGL normal, roughness |
+| [Worn Asphalt](https://polyhaven.com/a/worn_asphalt) by Amal Kumar | Broken aggregate, windblown leaves and tyre wear on the outer avenues, shallow puddles and matching sign reflections on the trade deck | Colour, OpenGL normal, roughness, displacement |
 | [Concrete](https://polyhaven.com/a/concrete) | Market window reveals, terrace walls and rooftop parapets | Colour, OpenGL normal, roughness |
 | [Rough Linen](https://polyhaven.com/a/rough_linen) | Street pennants, cafe awnings, sunshades and valances | Colour, OpenGL normal, roughness |
+| [Wood Cabinet Worn Long](https://polyhaven.com/a/wood_cabinet_worn_long) by Dimitrios Savva and Rico Cilliers | Stiles, rails and panels in the suites | Diffuse, OpenGL normal, roughness |
+| [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) by Dimitrios Savva and Rico Cilliers | Street bench slats | Diffuse, OpenGL normal, roughness |
+| [Wood Table Worn](https://polyhaven.com/a/wood_table_worn) by Dimitrios Savva and Rico Cilliers | Last Light booth tabletops | Diffuse, OpenGL normal, roughness |
+| [Brown Leather](https://polyhaven.com/a/brown_leather) by Rob Tuytel | Formed leather on pulls | Albedo, OpenGL normal, roughness |
+| [Scratches 005](https://ambientcg.com/view?id=Scratches005) from ambientCG, [CC0](https://docs.ambientcg.com/license/) | Fine scoring on handles, casework, stone, cloth bindings and carried metal goods | `Scratches005_1K-JPG_Opacity.jpg`, linear mask only |
+| [Floral Jacquard](https://polyhaven.com/a/floral_jacquard) by colormass and Rico Cilliers, Poly Haven [CC0](https://polyhaven.com/license) | Woven patterns and contrasting borders on suite rugs. The design is enlarged to suit carpet repeats. | Colour, OpenGL normal, roughness, all 1K |
 | [Rusty Metal Sheet](https://polyhaven.com/a/rusty_metal_sheet) | Coated steel, sheltered piers and wear around cladding joints on the trade deck | Colour, OpenGL normal, roughness |
 | [Bark Willow](https://polyhaven.com/a/bark_willow) | Trees | OpenGL normal, roughness |
 | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Brick façades | OpenGL normal, roughness |

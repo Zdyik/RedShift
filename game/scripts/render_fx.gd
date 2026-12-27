@@ -8,6 +8,7 @@ extends RefCounted
 ##  · film post (grain, vignette, lens fringing) on a canvas layer under the HUD
 
 const GRADES := {
+	"relay":   {"shadow": Color(.035, .047, .063), "high": Color(1., .987, .965), "contrast": .067, "sat": 1., "lift": .003},
 	"space":   {"shadow": Color(0.04, 0.09, 0.14), "high": Color(1.0, 0.93, 0.84), "contrast": 0.12, "sat": 1.05, "lift": 0.0},
 	"dusk":    {"shadow": Color(0.12, 0.1, 0.16), "high": Color(1.0, 0.9, 0.78), "contrast": 0.1, "sat": 1.04, "lift": 0.01},
 	"warm":    {"shadow": Color(0.14, 0.07, 0.04), "high": Color(1.0, 0.9, 0.75), "contrast": 0.14, "sat": 1.06, "lift": 0.005},
@@ -102,5 +103,6 @@ static func film(ch: Node3D, opts: Dictionary) -> void:
 	var cl := CanvasLayer.new(); cl.layer = 4
 	var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.material = Mats.sm("film", {"grain": opts.get("grain", 0.035), "vignette": opts.get("vignette", 0.2), "fringe": opts.get("fringe", 0.0015)})
+	r.material.set_shader_parameter("adaptive_detail",opts.get("adaptive_detail",false))
 	cl.add_child(r)
 	ch.add_child(cl)

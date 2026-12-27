@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜岚 · 林冠与岩壁实机对照</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+.extras{margin-top:26px;border-top:1px solid var(--border);padding:18px 0 20px}
+.extras h2{font-size:18px;font-weight:500;margin:0 0 13px}
+.extras div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:15px}
+.extras img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover;margin-bottom:7px}
+.extras a{font-size:13px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+</style>
+</head>
+<body><main>
+<header><div><h1>镜岚 · 林冠与岩壁</h1><small>第九轮　/　Godot 实机　/　1600 × 900</small></div>
+<a href="镜岚山野对照.html">第八轮 · 山野光影 ↗</a></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">本轮首版</span><span id="rt">最终版</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="42" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence/jing_forest 目录。</div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="switch"><button data-show="100">调整前</button><button data-show="42">滑动对照</button><button data-show="0">最终版</button></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">最终版原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动画面比较　·　A / D 切换机位　·　1 / 2 / 3 查看松林 25、150、380 米</span>
+<span><a href="qa/evidence/jing_forest/gpu.csv">GPU 记录</a>　<a href="qa/evidence/jing_forest/exposure.csv">曝光抽样</a></span>
+</footer>
+<small>RTX 5070 Ti Laptop　·　32 处的 GPU 帧耗时中位数由 7.16 升至 9.10 毫秒，最终版最高为 14.02 毫秒。每处取 31 帧中位数。远近复查 7 组对照本轮首版与最终版，未单列计时。画面中的树枝、水和云随时间变化。</small>
+<div class="extras"><h2>补拍特写　<small>仅最终版 · 点击查看原图</small></h2><div><a href="qa/evidence/jing_forest/macro/bole.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/bole.png" alt="">松皮与枝疤 ↗</a>
+<a href="qa/evidence/jing_forest/macro/nurse.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/nurse.png" alt="">林下倒木 ↗</a>
+<a href="qa/evidence/jing_forest/macro/logbank.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/logbank.png" alt="">近看菌盖 ↗</a>
+<a href="qa/evidence/jing_forest/macro/shelf.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/shelf.png" alt="">层叠菌盖 ↗</a>
+<a href="qa/evidence/jing_forest/macro/windfall.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/windfall.png" alt="">蕨叶与枯木 ↗</a>
+<a href="qa/evidence/jing_forest/macro/moraine.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/moraine.png" alt="">西岭断崖 ↗</a>
+<a href="qa/evidence/jing_forest/macro/scarp.png" target="_blank" rel="noopener"><img loading="lazy" src="qa/evidence/jing_forest/macro/scarp.png" alt="">侵蚀坡面 ↗</a></div></div>
+</main>
+<script>
+const frames = [["pine380","松林 · 380 米","4.3° 长焦。对照远树的主枝、林冠内的空隙、树下软投影和画面右侧的石头。","远近复查",null,null,null,null,null,null],
+["pine150","松林 · 150 米","9° 长焦。保持相同的松树为目标，观察针叶枝束的明暗、冠内遮蔽和枝干衔接。","远近复查",null,null,null,null,null,null],
+["pine25","松林 · 25 米","36° 视场。沿同一方向接近树梢，观察弯曲主枝、松针和背后树枝间的透光。","远近复查",null,null,null,null,null,null],
+["hillside","西岭 · 近坡","草坡上的散树与远侧密林。检查同一片林地里日照面、背阴坡与石缝之间的层次。","远近复查",null,null,null,null,null,null],
+["timberline","西岭 · 山口","山村背面原先是林地的尽头。检查村后、山脊上新增的松林，以及它向山顶收疏的过程。","远近复查",null,null,null,null,null,null],
+["course","梯田 · 林缘","田间道路穿过树林。对照阔叶色差、林地遮蔽与树木是否避开耕地。","远近复查",null,null,null,null,null,null],
+["split","问剑崖 · 断口","23° 长焦。对照崖松的主枝、明暗结节和岩层剥落处的法线与裂隙。","远近复查",null,null,null,null,null,null],
+["trunks","南门花林","从树根沿主干往上看，比较侧枝分叉、花序的疏密和树冠透出的天空。","整树与林冠",6.06,2800,5316586,7.57,2881,6968954],
+["crown","松下仰望","让太阳透过松针，检查梢头的透光、主干收细和偏向一侧的枝杈。","整树与林冠",3.37,186,3419245,3.84,212,3227857],
+["forest","穿过松林","近处树枝从画面上缘伸到眼前，注意粗枝、断枝和针叶束的衔接。","整树与林冠",8.27,2855,10114575,11.67,3062,13346906],
+["overlook","树冠之间","升到树梢高度，检查枝条在不同深度的遮挡。贴近枝梢仍能看出部分叶簇使用曲面。","整树与林冠",8.97,1354,8228653,10.36,1585,10217587],
+["banks","浅滩垂柳","对照垂柳的枝势、近处河石的轮廓及草坡上的裸土。","整树与林冠",9.55,2588,11383280,13.19,2758,12954011],
+["grove","秋林逆光","看枫树之间的树冠间隙与细枝逆光时的边缘。","整树与林冠",6.3,1151,3461115,9.85,1353,5575255],
+["canopy","亭外秋色","门柱旁的枫叶、淡色花树与针叶，观察透光和树形差异。","整树与林冠",6.22,1151,3838008,7.81,1343,5877781],
+["roots","松根与砾石","近看根张、树洞和贴地的蕨叶。树干周围的暗部跟随树根位置。","林下与溪岸",6.18,636,6659538,7.99,732,8258208],
+["shelter","贴地看林下","降低视点，比较前景草叶和深处小灌丛之间的层次。","林下与溪岸",8.16,1425,7337875,11.1,1653,10042955],
+["fern","亭边蕨丛","沿树脚看林窗。草叶到树荫下会转暗，避开主要的落脚区域。","林下与溪岸",6.89,1061,3281657,8.63,1242,5298177],
+["wild","山溪浅滩","比较溪岸水线、石头与低矮灌木的间隙。水面和风会持续运动。","林下与溪岸",7.37,1591,7843284,9.62,1789,9905129],
+["boulder","林缘风化石","观察孤石周围碎石、阴影、草叶和腐殖层的过渡。","林下与溪岸",8.71,2137,6838829,8.29,2279,8385819],
+["meadow","背阴草坡","观察苔土与低矮植株在背光坡地上的分布。","林下与溪岸",7.16,1504,7569925,10.2,1765,10919212],
+["stump","枯草与落叶","贴地检查细草的疏密和枯枝落叶露出的面积。","林下与溪岸",7.16,706,6818339,7.84,775,7884990],
+["road","绛京南道","核对林木、倒木和野草是否留出了车道，观察辙痕、草肩和路边树丛。","林下与溪岸",7,1441,7095685,9.66,1695,10588626],
+["needle","铁索石峰","从峰顶向下比较石柱的凹槽、层缝和侵蚀轮廓。","崖壁与浮岛",7.46,2364,4310277,8.51,2632,7595747],
+["joint","近看崖缝","近距离检查岩层断裂、松枝和裂缝内的色差。","崖壁与浮岛",11.47,2564,5658177,14.02,2921,10726127],
+["fang","索下岩壁","沿铁索看峰体背后的城市，对照崖面起伏和垂向湿痕。","崖壁与浮岛",12.04,2725,6137058,13.98,3036,10659080],
+["terrace","石台侧面","对照斜光下石台的边缘、背后的高峰和树根下的岩层。","崖壁与浮岛",7.18,2487,5345515,8.44,2761,8737175],
+["ravine","峡口岩松","看几座石峰的外轮廓和石缝间的松树。","崖壁与浮岛",6.95,2368,5445356,7.64,2614,8161459],
+["scree","剑阁栈道下","仰看栈道、瀑布和峰脚，检查可行走地面与岩壁的过渡。","崖壁与浮岛",11.34,1416,6233364,12.62,1940,10043601],
+["cliff","问剑崖","远景检查石峰剪影、悬空栈道和层层退远的山脊。","崖壁与浮岛",5.32,992,3049703,6.94,1418,6379275],
+["brook","飞瀑边缘","核对浮岛外壁置换后，平台上沿和瀑布起点是否仍连贯。","崖壁与浮岛",6.19,2042,2595055,8.7,2112,4365978],
+["tower","绛京云台","从城上方查看浮岛下缘的岩层和远处山色。","崖壁与浮岛",5.89,2078,2681387,7.48,2139,4261923],
+["dew","松林 · 晨雾","同一机位的早晨。观察林下暗处的草色与逆光薄雾。","光线与远景",9.52,2281,7404440,11.66,2489,10462395],
+["thicket","松林 · 午后","同一机位的日间。近景枝干和地面之间有疏密不同的遮蔽。","光线与远景",7.38,2195,7124897,9.73,2401,10010768],
+["amber","松林 · 黄昏","同一机位的傍晚。检查看向阳树干的暖色与树根处的暗部。","光线与远景",8.68,2324,8174366,12.74,2535,11313452],
+["ridge","岩脊松坡","比较高处孤松的分叉与树冠向山外延伸的形状。","光线与远景",6.86,1518,7805418,9.48,1947,11687814],
+["path","山寺林缘","树木间保留草地与空隙，透过树梢可以看见远山。","光线与远景",7.49,1653,7152940,10.01,2073,10343521],
+["hills","群峰远眺","从高处检查山脊和林线。远处仍由简化模型与地表材质共同表现。","光线与远景",5.22,1188,2475611,7.84,1429,6798496],
+["rice","层田俯瞰","检查近处田埂与远处山脚的分界，观察林地是否侵入耕地。","光线与远景",6.73,1379,3653074,8.72,1587,6395126],
+["gate","绛京南门","回城确认城门两侧的树形与通行空间。画面包含同期建筑细化。","光线与远景",5.03,2691,4518653,5.8,2745,6244296]]
+const base = 'qa/evidence/jing_forest/'
+const el = id=>document.getElementById(id)
+const nav = document.querySelector('nav'), panel = el('strip'), slider = el('split')
+let current = 0, group = ''
+const path = (version, id)=>base+version+'/'+id+'.png'
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:42))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,oldTime,,,newTime]=frames[current]
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('problem').hidden=true
+ const early=oldTime===null
+ const label=early?'本轮首版':'调整前'
+ el('lt').textContent=label
+ el('rt').textContent='最终版'
+ el('left').textContent=label+'原图 ↗'
+ document.querySelector('[data-show="100"]').textContent=label
+ for(const [key,link,version] of [['past','left',early?'early':'before'],['now','right','after']]){
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?label:'最终版')
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ el('timing').textContent=early?'同机位复拍　·　左为首版，右为最终版':'GPU 帧耗时　'+oldTime.toFixed(2)+' → '+newTime.toFixed(2)+' ms'
+}
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(['1','2','3'].includes(e.key))go(lookup(['pine25','pine150','pine380'][Number(e.key)-1]))
+})
+compare(42)
+display()
+</script>
+</body>
+</html>

@@ -17,12 +17,26 @@ void fragment() {
 	vec2 drift = vec2(.34,-.63)*t;
 	vec2 p = bed+drift;
 	float swell = sin(dot(bed,vec2(.53,1.62))+t*1.23);
+	// Long estuary swell and oblique reflections remain distinct from the
+	// capillary ripples, which die away before they are subpixel.
+	vec2 field = bed-jetty;
+	vec3 phase = vec3(dot(field,vec2(.32,.51)),dot(field,vec2(-.74,.86)),dot(field,vec2(.17,.223)));
+	// At survey height the interference of perfectly periodic waves becomes
+	// a bright grid. Vary the wavefronts coherently over a few wavelengths.
+	float horizon = smoothstep(38.,145.,-VERTEX.z)*salt;
+	if (horizon>.001) {
+		vec2 gust = vec2(vnoise2(field*.072+drift*.34),vnoise2(field*.045-drift*.24))-.5;
+		phase += vec3(gust.x,gust.y,gust.x-gust.y)*horizon*6.4;
+	}
+	vec3 sea = cos(phase+t*vec3(2.43,3.34,1.66)+swell*.13);
+	float wind = vnoise2(field*.038+drift*.31);
 	float long_wave = fbm2(p*vec2(.39,1.41)+vec2(swell*.21),3);
 	float cross_wave = fbm2(bed.yx*vec2(1.5,.45)-drift*.95+long_wave*.43,3);
 	float ripple = 0.;
 	float foam = 0.;
 	if(near_field>.001){
 		ripple = vnoise2(p*vec2(5.,13.)+cross_wave*3.)-.5;
+		ripple *= 1.-smoothstep(.053,.27,length(fwidth(field)));
 		// The same 8 m pitch as the iron piles, with a wider final gallery.
 		vec2 q = bed-jetty;
 		float post = clamp(round(q.y*.125),0.,16.);
@@ -43,12 +57,15 @@ void fragment() {
 	}
 	vec2 gradient = vec2(cross_wave-.5,long_wave-.5);
 	gradient *= mix(.11,.26,salt)*(.47+.53*near_field);
-	gradient += vec2(.019*swell,.023*cross_wave)*salt + near_field*ripple*vec2(.028,.05);
+	gradient += vec2(.019*swell,.023*(cross_wave-.5))*salt + near_field*ripple*vec2(.049,.081);
+	vec2 slope = vec2(.041,.063)*sea.x+vec2(-.037,.045)*sea.y+vec2(.034,.043)*sea.z;
+	gradient += slope*(.37+.76*wind)*mix(.14,1.,salt);
 	NORMAL = normalize((VIEW_MATRIX*vec4(gradient.x,1.,gradient.y,0.)).xyz);
 	float fresnel = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),4.);
 	vec3 channel = mix(vec3(.015,.048,.042),vec3(.014,.041,.059),salt);
-	vec3 water = mix(channel,vec3(.058,.098,.119),fresnel)*(.67+.57*long_wave);
+	vec3 water = mix(channel,vec3(.058,.098,.119),fresnel)*(.47+.67*long_wave+.32*wind);
+	water *= 1.+salt*(.071*sea.z+.069*sea.x);
 	ALBEDO = mix(water,vec3(.43,.5,.49),foam*.66);
-	ROUGHNESS = .095+.081*cross_wave+.31*foam;
+	ROUGHNESS = .065+.093*cross_wave+.074*wind+.31*foam+horizon*.153;
 	SPECULAR = .48;
 }

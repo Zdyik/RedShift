@@ -8,6 +8,10 @@ var _steam := QuadMesh.new()
 const EAST := PI * .5
 const DECK := .18
 const LANDING := -3.12
+const PIER_Z := 639.7
+const BOLLARDS := Vector3(2.25,634.7,643.5)
+const WINCH_OFFSET := Vector2(1.93,1.5)
+const CANOPIES := ["awning","madder","ocher","pine_cloth"]
 const NEAR_GOODS := ["leaves","fish_goods","tea_goods","cakes","tackle","pigments","porcelain"]
 const TREES := ["willow","blossom","pine","bamboo","rock","shrub","grass","reeds"]
 const HOUSES := ["house","shop","pavilion","hall","pagoda","arch","tower"]
@@ -23,6 +27,7 @@ const SOLIDS := {
 var _source
 var _body := StaticBody3D.new()
 var _draw := {}
+var _prints := {}
 var _shapes := {}
 var _craft := Kit.new()
 var _rng := RandomNumberGenerator.new()
@@ -50,6 +55,15 @@ func build(world: Node3D) -> void:
 	_boats()
 	for kind: String in _draw:
 		var parts: Array = _draw[kind]
+		if _photo and kind in ["shop","house"]:
+			var facades := [[],[],[]]
+			for t: Transform3D in parts:
+				var index := posmod(roundi(t.origin.x*.183+t.origin.z*.072),3)
+				facades[index].append(t)
+			for form in 3:
+				if not facades[form].is_empty():
+					_batch(kind,_source.architecture.mesh(kind,1+3*form,0),facades[form],1350.)
+			continue
 		var mesh := _mesh(kind)
 		if kind in NEAR_GOODS:
 			# Cull fine fittings by shop row, independently of each large facade.
@@ -63,6 +77,7 @@ func build(world: Node3D) -> void:
 			var distance := 1350. if kind in HOUSES or kind in ["deck","pier","kiln","ferry"] else 445.
 			_batch(kind,mesh,parts,distance)
 	_draw.clear()
+	_prints.clear()
 	_source = null
 
 func _light_counters(hour: int) -> void:
@@ -91,8 +106,18 @@ func _batch(kind: String,mesh: Mesh,parts: Array,distance: float) -> void:
 	var group := MultiMesh.new()
 	group.transform_format = MultiMesh.TRANSFORM_3D
 	group.mesh = mesh
+	# Keep the same print on the goods and the hanging cloth even when
+	# culling splits the counters by cell or the world origin shifts.
+	group.use_custom_data = _photo and (kind in CANOPIES or kind in ["wares","porcelain","tea_goods","pier"])
 	group.instance_count = parts.size()
-	for i in parts.size(): group.set_instance_transform(i,parts[i])
+	for i in parts.size():
+		var t: Transform3D = parts[i]
+		group.set_instance_transform(i,t)
+		if _photo and kind=="pier":
+			var winch_x := -WINCH_OFFSET.x if t.origin.x in [66.,150.] else WINCH_OFFSET.x
+			group.set_instance_custom_data(i,Color(BOLLARDS.x,BOLLARDS.y-PIER_Z,BOLLARDS.z-PIER_Z,winch_x))
+		elif group.use_custom_data:
+			group.set_instance_custom_data(i,Color(float(_prints.get(t.origin,0)),0.,0.))
 	var visual := MultiMeshInstance3D.new()
 	visual.name = kind
 	visual.multimesh = group
@@ -113,7 +138,7 @@ func _add(kind: String, x: float, y: float, z: float, angle := 0., size := Vecto
 	if not _draw.has(kind): _draw[kind] = []
 	var b := Basis(Vector3.UP,angle)
 	var p := Vector3(x,y,z)
-	if _photo and kind in ["madder","ocher","awning"]: _display_lamp(Transform3D(b,p))
+	if _photo and kind in CANOPIES: _display_lamp(Transform3D(b,p))
 	if _photo and kind in ["cakes","tea_goods"]:
 		var vapour := MeshInstance3D.new()
 		vapour.mesh = _steam
@@ -213,25 +238,33 @@ func _wharf() -> void:
 	_solid(Vector3(126,DECK-.37,608),Vector3(144,.37,28))
 	for i in 12:
 		var x := 60+12*i
-		for z in [601,615]: _add("deck",x,DECK,z)
+		for z in [601,615]:
+			_add("deck",x,DECK,z,PI if _photo and (i+int(z==615))%3==1 else 0.)
 		_add("bollard",x,DECK,621.57)
 		_add("bollard",x+4.9,DECK,621.57)
 		if i%3 != 1:
 			_add("s_lamp",x,DECK,620.4,PI)
 	# Distinct silhouettes with a clear passage from the arch to the water.
 	var facades := [63,79,96,112,140,156,173,189]
-	var names := ["青瓷","茶行","江鲜","玉壶","南货","白釉","盐栈","渔具"]
-	var silks := ["awning","madder","ocher","awning","madder","awning","ocher","madder"]
-	var face := SystemFont.new()
-	face.font_names = PackedStringArray(["KaiTi","STKaiti","Noto Serif CJK SC","SimSun"])
+	# Eight different pairings, four reusable canopy meshes. Tea keeps
+	# the vermilion crane, flanked by indigo peony and ochre chrysanthemum.
+	var roofs := [0,1,2,3,1,0,2,3] if _photo else [0,1,2,0,1,0,2,1]
+	var borders := [0,1,2,3,0,2,3,1]
 	for i in facades.size():
 		var x: int = facades[i]
 		var z := 604 + (i%3)
 		var yaw := .038*sin(i * 3.7)
-		_add("house" if i in [0,2,6] else "shop",x,DECK,z,yaw,
-				Vector3(1.04,.94+.12*(i%3),1.03))
-		_add(silks[i],x,DECK,z+6.3,yaw)
+		if _photo and i==1:
+			# Keep the existing canopy and street counter. This shop has
+			# its own shell and openings instead of a solid shop collider.
+			preload("tea_hall.gd").new().install(self,Vector3(x,DECK,z))
+		else:
+			_add("house" if i in [0,2,6] else "shop",x,DECK,z,yaw,
+					Vector3(1.04,.94+.12*(i%3),1.03))
+		_add(CANOPIES[roofs[i]],x,DECK,z+6.3,yaw)
 		if _photo:
+			_prints[Vector3(x,DECK,z+6.3)] = borders[i]
+			_prints[Vector3(x-1.73,DECK,z+6.3)] = borders[i]
 			var goods: String = ["porcelain","tea_goods","fish_goods","porcelain","cakes","porcelain","pigments","tackle"][i]
 			_add("wares" if goods=="porcelain" else "counter",x-1.73,DECK,z+6.3,yaw)
 			_add(goods,x-1.73,DECK,z+6.3,yaw)
@@ -241,17 +274,13 @@ func _wharf() -> void:
 			_add("wares" if i in [0,3,5] else "crate",x-1.73,DECK,z+6.3,yaw)
 		_add("basket" if i%2 else "barrel",x+2,DECK,z+6.6,yaw)
 		_add("board",x+4.77,DECK,z+6.87)
-		var nameplate := Label3D.new()
-		nameplate.font = face
-		nameplate.font_size = 92
-		nameplate.text = names[i][0]+"\n"+names[i][1]
-		nameplate.pixel_size = .0058
-		nameplate.modulate = Color("efce83")
-		nameplate.outline_size = 4
-		nameplate.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-		nameplate.visibility_range_end = 97.
-		nameplate.position = Vector3(x+5.21,DECK+1.91,z+6.95)
-		add_child(nameplate)
+		# Both approaches have a correctly oriented painted face recessed
+		# 3 mm below the brass rails, including on the lightweight route.
+		for side in [1,-1]:
+			var basis := Basis(Vector3.UP,0. if side==1 else PI)
+			var at := Vector3(x+5.21,DECK+1.91,z+6.87+.058*side)
+			_source.inscriptions.fit(self,Transform3D(basis,at),Vector2(.729,1.55),
+					preload("inscription.gd").WHARF,i,97.)
 		if i in [1,2,5,6]: _add("net",x+7.18,DECK,606,EAST)
 	_add("s_swag",126,DECK,606)
 	for x in [118,134]:
@@ -276,18 +305,18 @@ func _berth(x: int) -> void:
 	for i in 15:
 		var y := DECK - .22 * (i+1)
 		var z := 622.39 + .78 * i
-		_add("tread",x,y,z)
+		_add("tread",x,y,z,PI if _photo and i%5 in [1,3,4] else 0.)
 		_solid(Vector3(x,y-.26,z),Vector3(5.2,.26,.78))
 		if i % 4 == 0:
 			for s: int in [-1,1]: _add("bollard",x+2.43*s,y,z)
-	_add("pier",x,LANDING,639.7)
-	_solid(Vector3(x,LANDING-.32,639.7),Vector3(5.2,.32,12))
+	_add("pier",x,LANDING,PIER_Z)
+	_solid(Vector3(x,LANDING-.32,PIER_Z),Vector3(5.2,.32,12))
 	_add("crossing",x,LANDING,647.7)
 	_solid(Vector3(x,LANDING-.32,647.7),Vector3(15,.32,4))
 	var s := 1 if x in [66,150] else -1
 	_add("net",x+5*s,LANDING,649.33,.04)
 	_add("crate",x+5*s,LANDING,647.25,.12)
-	_add("winch",x-1.93*s,LANDING,641.2,-s*EAST)
+	_add("winch",x-WINCH_OFFSET.x*s,LANDING,PIER_Z+WINCH_OFFSET.y,-s*EAST)
 	_add("s_lamp",x+1.97*s,LANDING,637.5)
 	_add("coil",x+1.67*s,LANDING,644.4)
 	_add("basket",x+1.72*s,LANDING,641)
@@ -296,8 +325,8 @@ func _berth(x: int) -> void:
 		_add("tackle",x+5*s+.113,LANDING+.923,647.24,.12,Vector3(.47,.8,.77))
 	for side: int in [-1,1]:
 		_add("bollard",x+side*6.86,LANDING,648.8)
-		_add("bollard",x+side*2.25,LANDING,634.7)
-		_add("bollard",x+side*2.25,LANDING,643.5)
+		_add("bollard",x+side*BOLLARDS.x,LANDING,BOLLARDS.y)
+		_add("bollard",x+side*BOLLARDS.x,LANDING,BOLLARDS.z)
 		_add("bollard",x+side*2.25,DECK,621.49)
 		_add("coil",x+side*3.41,DECK,621.22)
 

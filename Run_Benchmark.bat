@@ -11,6 +11,10 @@ if "%GODOT%"=="" (
   pause
   exit /b 1
 )
+if not exist "%~dp0game\.godot\imported\bay_kit.glb-*.scn" (
+  "%GODOT%" --headless --path "%~dp0game" --import
+  if errorlevel 1 exit /b 1
+)
 "%GODOT%" --path "%~dp0game" --windowed --audio-driver Dummy --resolution 1920x1080 --script res://tests/ch01_bench.gd -- ch=1 q=2 test=relay only=orbit,road,approach,lock
 if errorlevel 1 exit /b 1
 "%GODOT%" --path "%~dp0game" --windowed --audio-driver Dummy --resolution 1920x1080 --script res://tests/ch01_bench.gd -- ch=1 q=2 test=relay docked=1 add=1 only=hangar,lift,noodles,platform,park

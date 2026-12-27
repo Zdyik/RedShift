@@ -51,7 +51,8 @@ func run() -> void:
 	print("Registered fixtures ",lamps.size())
 	check(lamps.size()>=4,"No station / street lights")
 	var mat: ShaderMaterial = world.district.palette.surface
-	for key in ["leather_d","leather_n","leather_r","linen_d","linen_n","linen_r","oxide_n","wood_n"]:
+	for key in ["leather_d","leather_n","leather_r","linen_d","linen_n","linen_r","oxide_n","wood_n",
+			"touch","scratches","deposits","flaking","flaking_n","flaking_arm","sawn","sawn_n"]:
 		check(mat.get_shader_parameter(key) is Texture2D,"Missing scan "+key)
 	# Place a real camera in front of the ticket counter.
 	cam.position = Vector3(-22.42,47.79,60.93)

@@ -3,6 +3,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D tea_sheet : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform float lamplight : hint_range(0.,1.) = 0.;
 varying flat vec4 surface;
 varying vec2 plane;
@@ -32,6 +33,7 @@ void vertex() {
 void fragment() {
 	vec3 col = pow(COLOR.rgb, vec3(2.2));
 	float roughness = surface.x;
+	float metal = surface.y;
 	if (surface.w >= 10.) {
 		// Dressed flagstones, coloured borders, and the lozenge inlay of
 		// the processional street. Tile size is independent of strip length.
@@ -68,6 +70,22 @@ void fragment() {
 		vec2 bump = texture(relief, p * .28).xy * 2. - 1.;
 		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(bump.x,0.,bump.y,0.)).xyz * .37);
 		roughness = .47 + .41 * speck;
+	} else if (surface.w == 8.) {
+		// Use the same physical board and hand-painted work as the photo
+		// variant. UV2 runs upright and unmirrored on both faces.
+		float edition = mod(floor((mod(floor(MODEL_MATRIX[3].x*4.+.5)*.25,512.)
+				+mod(floor(MODEL_MATRIX[3].z*4.+.5)*.25,512.))/5.)+step(.0,MODEL_MATRIX[2].x),4.);
+		vec2 uv = vec2((edition+UV2.x)*.25,UV2.y);
+		vec2 inset = min(vec2(.026),fwidth(uv)*1.5+.001);
+		vec2 origin = vec2(edition*.25,0.);
+		vec3 paint = textureGrad(tea_sheet,clamp(uv,origin+inset,origin+vec2(.25,1.)-inset),
+				dFdx(uv),dFdy(uv)).rgb;
+		float leaf = (edition==0. || edition==3.) ? smoothstep(.13,.48,paint.r-paint.b) : 0.;
+		float tooth = texture(grain,UV*vec2(1.1,.29)).r;
+		float frame = smoothstep(.004,.05,min(.295-abs(UV.x),.785-abs(UV.y)));
+		col = paint*(.67+.36*frame+.53*tooth);
+		roughness = .61+.16*tooth-.24*leaf;
+		metal = leaf*.48;
 	} else if (surface.w == 4.) {
 		// Sky and reflected eaves break into ripples between the lotus pads.
 		vec2 a = texture(relief,plane * .093 + vec2(.014, .023) * TIME).xy - .5;
@@ -86,7 +104,7 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ROUGHNESS = roughness;
-	METALLIC = surface.y;
+	METALLIC = metal;
 	EMISSION = col * surface.z;
 	if (surface.w == 6.) {
 		// Preserve the ribs and red edges around an amber paper core.

@@ -19,25 +19,27 @@ const BACK:=171.
 const BAY:=137.
 const SHIP:=121.
 const SPEED:=5.4
-var vista:=preload("res://scripts/relay_vista.gd").new()
+const Vista=preload("res://scripts/relay_vista.gd")
+var vista:Vista
 var city:RingCity
 var shore
 var body:=StaticBody3D.new()
-var f:=F.new()
+var f:F
 var lanes:Array=[]
 var pads:Array=[]
 var buttons:Array=[]
 var flight:Dictionary={}
 const Hull=preload("res://scripts/traffic_hull.gd")
-var camera:=Camera3D.new()
+var camera:Camera3D
 var panel:Control
 var last_landing:=-1
 var belt_shader:Shader
 var belt_bodies:=[]
 var last_up:=Basis(Vector3.ZERO,Vector3.ZERO,Vector3.ZERO)
 
-func build(ring:RingCity):
+func build(ring:RingCity, loading = null):
 	city=ring
+	f=F.new(loading,"transfer_atrium")
 	name="TransferAtrium"
 	belt_shader=load("res://shaders/relay_steps.gdshader")
 	add_child(body)
@@ -46,6 +48,7 @@ func build(ring:RingCity):
 	var berths:=[]
 	var mouths:=[]
 	for deck in L.IDS.size():
+		if loading: await loading.step()
 		_landing(deck,craft)
 		berths.append(Transform3D(Basis.IDENTITY,Vector3(SHIP,L.LANDINGS[deck],BAY)))
 		if deck==6:continue
@@ -64,13 +67,16 @@ func build(ring:RingCity):
 		_guard(Vector3(turn+10.,mid,166.1),Vector3(turn+10.,mid,186.9))
 		for z in [166.1,186.9]:_guard(Vector3(turn,mid,z),Vector3(turn+10.,mid,z))
 		_guard(Vector3(turn,mid,175.1),Vector3(turn,mid,177.9))
-		_sign("TURN    /    "+L.DECK[deck]+"   -   "+L.DECK[deck+1],Vector3(turn+9.81,2.16+mid,176.5),-90.,GOLD,104)
+		_box(DARK,Vector3(turn+9.96,2.16+mid,176.5),Vector3(.18,.94,5.24),false)
+		for z in [174.4,178.6]:_box(STEEL,Vector3(turn+9.98,1.5+mid,z),Vector3(.09,.84,.086),false)
+		_sign("TURN    /    "+L.DECK[deck]+"   -   "+L.DECK[deck+1],Vector3(turn+9.866,2.16+mid,176.5),-90.,GOLD,104)
 	# The 1,100 m atrium is one mesh. Keep small equipment in cullable
 	# batches so the other six floors do not have to render their fittings.
 	F.many(self,"TaxiApron",Boarding.berth(),W.lit([[Vector3(-3.2,3.7,.9),8.1,BLUE,1.52]]),berths,[],76.,false,0.,43.)
 	F.many(self,"EscalatorEntry",Boarding.gate(),W.lit([[Vector3(-2.3,2.9,0),6.4,PALE,1.9]]),mouths,[],63.,false,0.,43.)
-	Kit.mi(self,f.mesh(),Mats.sm("relay_prop")).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	f.place(self,"Atrium",Mats.sm("relay_prop"),0.,false,loading)
 	f=null
+	camera=Camera3D.new()
 	camera.fov=70.
 	camera.far=2500.
 	camera.near=.075
@@ -83,7 +89,7 @@ func _box(col:Color,pt:Vector3,size:Vector3,solid:=true,glow:=0.,basis:=Basis.ID
 	if solid:Kit.box_part(body,pt,size,basis)
 
 func _sign(text:String,pt:Vector3,rot:float,c:Color,size:int):
-	var l:=Kit.label(self,text,pt,size,c,1.,Y*rot,Ui.head)
+	var l:=Kit.label(self,text,pt,size,c,1.,Y*rot,Kit.Type.DATA if size==180 else Kit.Type.DIN,"paint" if size==180 else "glass")
 	l.visibility_range_end=105.
 
 func _guard(a:Vector3,b:Vector3):
@@ -155,14 +161,14 @@ func _landing(deck:int,craft:Mesh):
 		_box(c,pt-Y*.97,Vector3(.42,.052,1.21),false,.71)
 	_box(DARK,Vector3(124.,y+1.42,129.22),Vector3(2.38,2.84,.38))
 	_box(c,Vector3(124.,y+2.87,129.22),Vector3(2.45,.09,.39),false,.72)
-	_sign(L.DECK[deck],Vector3(124.,y+1.68,129.44),0.,c,180)
+	_sign(L.DECK[deck],Vector3(124.,y+1.68,129.414),0.,c,180)
 	for z in [123.,154.,191.]:
 		_box(DARK,Vector3(104.18,y+2.61,z),Vector3(.49,5.18,1.12))
 		_box(STEEL,Vector3(109.,y+5.24,z),Vector3(10.,.65,1.2),false)
 		_box(PALE,Vector3(109.,y+4.89,z),Vector3(9.6,.063,.77),false,1.3)
 		if z==191.:
-			_sign("AIR TAXI     /     OPEN ESCALATORS",Vector3(109.,y+5.25,z+.63),0.,c,77)
-			_sign(L.label(deck),Vector3(109.,y+5.25,z-.63),180.,c,81)
+			_sign("AIR TAXI     /     OPEN ESCALATORS",Vector3(109.,y+5.25,z+.605),0.,c,77)
+			_sign(L.label(deck),Vector3(109.,y+5.25,z-.605),180.,c,81)
 	# Walk-out berth with a separate collision body for the parked vehicle.
 	_box(DARK,Vector3(120.,y-.52,BAY),Vector3(12.,1.04,16.))
 	_guard(Vector3(114.,y,129.),Vector3(126.,y,129.))
@@ -172,8 +178,11 @@ func _landing(deck:int,craft:Mesh):
 		f.paint(c,.3,.38,.94)
 		f.ring(Vector3(SHIP,y+.039,BAY),Y,r,.042,42,5)
 	_box(STEEL,Vector3(125.85,y-3.11,BAY),Vector3(.81,5.9,15.94),false)
-	_sign(L.label(deck),Vector3(126.31,y-2.73,BAY),90.,c,149)
-	_sign("PILOT     /     F",Vector3(115.,y+3.96,BAY),-90.,GOLD,92)
+	_sign(L.label(deck),Vector3(126.262,y-2.73,BAY),90.,c,149)
+	_box(DARK,Vector3(115.,y+3.96,BAY),Vector3(.154,.76,4.54),false)
+	for side in [-1.,1.]:
+		_box(STEEL,Vector3(115.,y+1.97,BAY+side*2.17),Vector3(.083,3.94,.082),false)
+	_sign("PILOT     /     F",Vector3(114.919,y+3.96,BAY),-90.,GOLD,92)
 	var n:=Kit.mi(self,craft,W.lit([[Y*3.,5.4,c,1.38]]),Vector3(SHIP,y+.26,BAY))
 	var lamp:=Kit.omni(self,Vector3(118.,y+4.4,BAY+1.1),c,2.04,12.)
 	lamp.distance_fade_enabled=true
@@ -192,7 +201,7 @@ func _landing(deck:int,craft:Mesh):
 		for z in [195.,203.]:_guard(Vector3(start,y,z),Vector3(104.,y,z))
 		_guard(Vector3(104.,y,205.),Vector3(114.,y,205.))
 		_box(DARK,Vector3(start-.08,y+3.66,199.),Vector3(.26,1.03,8.),false)
-		_sign("ATRIUM    /    ALL DECKS",Vector3(start-.23,y+3.66,199.),-90.,c,84)
+		_sign("ATRIUM    /    ALL DECKS",Vector3(start-.214,y+3.66,199.),-90.,c,84)
 	else:_link(deck)
 	# The inner side of either flight ascends. The outer one returns.
 	for j in 2:
@@ -200,8 +209,8 @@ func _landing(deck:int,craft:Mesh):
 		var z:=OUT if j==0 else BACK
 		var dest:=deck+1 if not j else deck-1
 		_box(DARK,Vector3(113.44,y+4.6,z),Vector3(.47,1.5,8.24),false)
-		_sign(("UP     " if not j else "DOWN     ")+L.label(dest),Vector3(113.16,y+4.66,z),-90.,L.HUE[dest],87)
-		_sign("EXIT       /       ENTER",Vector3(113.14,y+4.15,z),-90.,PALE,48)
+		_sign(("UP     " if not j else "DOWN     ")+L.label(dest),Vector3(113.201,y+4.66,z),-90.,L.HUE[dest],87)
+		_sign("EXIT       /       ENTER",Vector3(113.201,y+4.15,z),-90.,PALE,48)
 
 func _link(deck:int):
 	var c:Color=L.HUE[deck]
@@ -224,13 +233,15 @@ func _link(deck:int):
 			_box(STEEL,Vector3(x+s*3.59,y+3.,z),Vector3(.26,6.,.68),false)
 			_box(c,Vector3(x+s*2.,y+.028,z),Vector3(.69,.04,.15),false,.64,Basis(Y,-s*.59))
 	_box(DARK,Vector3(x,y+5.28,end),Vector3(8.1,1.27,.52),false)
-	_sign("ATRIUM   /   FLIGHT + STAIRS",Vector3(x,y+5.32,end+.29),0.,c,79)
-	_sign(L.label(deck),Vector3(x,y+5.32,end-.29),180.,c,84)
+	_sign("ATRIUM   /   FLIGHT + STAIRS",Vector3(x,y+5.32,end+.264),0.,c,79)
+	_sign(L.label(deck),Vector3(x,y+5.32,end-.264),180.,c,84)
 	# Guide the pedestrian through the staggered openings in the two rows.
 	var street_z:=346. if deck==2 else 367.
 	var street_x:=x if deck==2 else 102.46
 	var t:=D.street(street_x,street_z) if deck==2 else G.spot(street_x,street_z,0.,.1)
 	t.origin+=L.shift(deck)
+	_box(DARK,t.origin+Y*3.34-Z*.071,Vector3(4.86,.624,.134),false)
+	for side in [-1.,1.]:_box(STEEL,t.origin+Vector3(side*2.32,1.54,-.07),Vector3(.075,3.08,.08),false)
 	_sign("ATRIUM   /   "+("NORTH" if deck==2 else "NORTH  >"),t.origin+Y*3.34,0.,c,65)
 	for j in int(street_z-end):
 		var z:=end+j+.5
@@ -292,9 +303,10 @@ func _flight(a:Vector3,b:Vector3,deck:int):
 		Kit.mi(self,stairs.mesh(),material).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.at=base
 
-func add_galleries():
+func add_galleries(loading = null):
+	vista=Vista.new()
 	add_child(vista)
-	vista.build(city,pads[0].node.mesh)
+	await vista.build(city,pads[0].node.mesh,loading)
 
 func bind(s):
 	shore=s

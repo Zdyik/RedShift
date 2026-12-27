@@ -9,10 +9,15 @@ uniform sampler2D panel_faces : source_color, filter_linear_mipmap_anisotropic, 
 #include "res://shaders/relay_sheetmetal.gdshaderinc"
 #include "res://shaders/relay_lightbox.gdshaderinc"
 #include "res://shaders/prop_surfaces.gdshaderinc"
+#include "res://shaders/prop_bottle.gdshaderinc"
 #include "res://shaders/task_lighting.gdshaderinc"
+#include "res://shaders/relay_suite_light.gdshaderinc"
+#include "res://shaders/room_scatter.gdshaderinc"
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/kestrel_service.gdshaderinc"
+#include "res://shaders/relay_train_finish.gdshaderinc"
 uniform sampler2D wood_table_001_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D wood_table_001_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D wood_table_001_r : repeat_enable, filter_linear_mipmap;
@@ -27,6 +32,8 @@ varying vec3 local;
 void vertex(){
 	mine=INSTANCE_CUSTOM;
 	PROP_PAINT(fract(sin(dot(MODEL_MATRIX[3].xyz,vec3(1.7,9.2,3.1)))*43.7));
+	if(service_kit>0)seed=hash11(float(INSTANCE_ID)+.317);
+	if(train_lot>=0. && train_lot<100.)seed=hash11(train_lot+.712);
 	prop_motion(kind,CUSTOM0.z,VERTEX,NORMAL,UV2,seed);
 	local=VERTEX;
 	facing=NORMAL;
@@ -69,11 +76,18 @@ void fragment(){
 		// Works and market sheets both contain 512 x 256 cells.
 		vec2 texel=UV*vec2(textureSize(art,0));
 		float pitch=max(length(dFdx(texel)),length(dFdy(texel)));
-		vec3 lens=lightbox_finish(fract(texel/vec2(512.,256.)),pitch,clamp(dot(NORMAL,VIEW),0.,1.));
-		f.albedo=mix(f.albedo,vec3(.028,.034,.043),lens.y)+vec3(.20,.23,.25)*lens.z;
-		f.glow*=lens.x;
+		vec2 cover=fract(texel/vec2(512.,256.));
+		float front=clamp(dot(NORMAL,VIEW),0.,1.);
+		vec3 lens=lightbox_finish(cover,pitch,front);
+		// Condensate crosses letters and background in one continuous layer.
+		float haze=vnoise2(cover*vec2(16.,5.)+floor(texel/vec2(512.,256.)));
+		float veil=smoothstep(.17,.89,haze)*(.065+.28*smoothstep(.69,1.,cover.y));
+		float streak=(vnoise2(cover*vec2(152.,7.))-.5)*(1.-smoothstep(.74,3.,pitch));
+		float glass=clamp(veil*(1.+.74*streak)+.085*lens.z,0.,.52);
+		f.albedo=mix(f.albedo+vec3(.009,.014,.018)+glass*vec3(.081,.077,.069),vec3(.028,.034,.043),lens.y)+vec3(.20,.23,.25)*lens.z;
+		f.glow*=lens.x*(.69+.24*smoothstep(.05,.95,front))*(1.-glass*.47);
 		f.metal=max(lens.y,lens.z)*.64;
-		f.rough=.32+.16*lens.y-.08*lens.z;
+		f.rough=.223+.34*glass+.16*lens.y-.08*lens.z;
 	}else if(kind==1 && size>.035 && max(UV2.x,UV2.y)<500. && max(UV2.x,UV2.y)>.26){
 		// Etched diffuser sits just behind the metal lip of a light strip.
 		float seal=(1.-smoothstep(.006,.014+px*.4,edge))*min(1.,.025/max(px,.001));
@@ -101,14 +115,30 @@ void fragment(){
 			f.rough=.228;
 			pressing=.000035*vnoise2(UV*900.);
 		}
+	}else if(kind==0 && abs(UV2.x+12.)<.01){
+		// A single picture spans the four cloth drops. Select one of four
+		// designs per fixture without duplicating the shop mesh or material.
+		float row=4.*round(UV2.y)+round(mine.r*3.);
+		vec2 scale=vec2(1024.,170.)/vec2(3072.,2048.);
+		vec2 pad=clamp(fwidth(UV)*1.25,vec2(.004,.014),vec2(.068));
+		vec2 p=vec2(2./3.,row*scale.y)+clamp(UV,pad,1.-pad)*scale;
+		f.albedo=textureGrad(shop_print,p,dFdx(UV)*scale,dFdy(UV)*scale).rgb;
+		f.rough=.74;
+		f.metal=0.;
+		f.ao=.93;
+		chart=UV*vec2(3.4,.89);
+		sample_n=texture(rough_linen_n,chart).rg;
+		strength=.31*fine;
 	}else if(kind==0 && abs(UV2.x+11.)<.01){
 		// The inverted UV2.y flags fired glaze. Sample away from the
 		// edges of the cell to protect the linework at oblique angles.
 		float cell=abs(UV2.y+11.)<.01?floor(UV.x*4.)+4.*floor(UV.y*4.):1.;
-		vec2 cell_mid=(floor(UV*4.)+.5)*.25;
-		vec2 span=vec2(.123)-min(vec2(.054),fwidth(UV));
+		float grid=cell==1. && UV2.y<0.?8.:4.;
+		vec2 cell_mid=(floor(UV*grid)+.5)/grid;
+		vec2 span=vec2(.5/grid-.002)-min(vec2(.216/grid),fwidth(UV));
 		vec2 st=cell_mid+clamp(UV-cell_mid,-span,span);
-		f.albedo=textureGrad(shop_print,st,dFdx(UV),dFdy(UV)).rgb;
+		vec2 scale=vec2(2./3.,1.);
+		f.albedo=textureGrad(shop_print,st*scale,dFdx(UV)*scale,dFdy(UV)*scale).rgb;
 		f.metal=0.;
 		f.ao=1.;
 		if(cell==1. || UV2.y>0.){
@@ -127,9 +157,11 @@ void fragment(){
 		sample_n=texture(rough_linen_n,chart).rg;
 		strength=.19*fine;
 		float tooth=texture(rough_linen_r,chart).r-.55;
-		f.rough=.59+tooth*.27;
+		vec3 ink_layer=ink_finish(f.albedo);
+		f.rough=ink_layer.y+tooth*.29;
 		f.albedo*=1.+tooth*.24*fine;
-		f.metal=.015;
+		f.metal=ink_layer.x;
+		pressing=ink_layer.z;
 		if(street_stock && UV.y>.75){
 			chart=UV*vec2(3.1,6.8);
 			textile(chart,false,fine,f,sample_n,strength);
@@ -149,6 +181,7 @@ void fragment(){
 		f.metal=.01;
 		f.rough=.113+.074*fine*haze;
 		pressing=.000052*haze*fine;
+		pressed_glass(UV,UV2,px,f.albedo,f.rough,pressing);
 	}else if(kind==32){
 		vec2 board=UV2.x>UV2.y && UV2.x<500.?UV.yx:UV;
 		// Different cuts from the same stock, continuous along each face.
@@ -214,6 +247,12 @@ void fragment(){
 			}
 		}
 	}
+	if(service_kit>0 && (kind==0 || kind==14) && !is_print(UV2) && px<.031){
+		service_finish(f,local,normalize(facing),UV,UV2,px,chart,sample_n,strength,pressing);
+	}
+	if(train_lot>=0. && px<.085){
+		carriage_finish(f,UV,UV2,px,chart,sample_n,strength,pressing);
+	}
 	float trim=(kind==0 || kind==32 || kind==1 || kind==3 || kind==6) && size>.002 ? fine : 0.;
 	NORMAL=bump_dd(VERTEX,NORMAL,pressing+trim*(brush-.32*bevel*chamfer*chamfer),1.);
 	NORMAL=relief_normal(VERTEX,NORMAL,chart,sample_n,strength);
@@ -271,6 +310,15 @@ void fragment(){
 		vec3 world=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
 		mat3 frame=mat3(INV_VIEW_MATRIX);
 		indirect=local_return(world,frame*NORMAL,frame*VIEW,ALBEDO,METALLIC,ROUGHNESS,f.ao);
+	}
+	if(use_suite_field && (kind==0 || kind==32 || kind==6 || kind==12)){
+		vec4 probe=suite_probe(local,normalize(facing));
+		float access=smoothstep(.04,.99,probe.a);
+		lit*=.08+.92*access;
+		gloss*=.16+.84*access;
+		AO*=.57+.43*access;
+		indirect.rgb+=suite_return(probe,ALBEDO,METALLIC,n)*AO;
+		indirect.rgb+=room_scatter(local,normalize(facing),ALBEDO*(1.-METALLIC))*AO;
 	}
 	// Emissive displays and bulbs keep their output. Let the shadow map
 	// handle the key, leaving just a subdued broad fill from the old lamps.

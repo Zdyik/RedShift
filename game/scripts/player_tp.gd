@@ -28,6 +28,11 @@ var jog := 4.6              # default pace
 var run := 7.8              # Shift: sprint
 var control := true
 var passenger: Node
+# Render-only support. A chair must never trap the physical capsule.
+var rest_target:Node3D
+var _seat_anchor:Node3D
+var rest_blend:=0.
+var soft_depth:=0.
 var step_t := 0.0
 var surface := "stone"
 var cam_dist := 2.7
@@ -123,6 +128,10 @@ func shift_origin(delta: Vector3) -> void:
 	for i in _ground_history.size(): _ground_history[i] += delta
 
 func _reset_after_warp() -> void:
+	rest_target=null
+	_seat_anchor=null
+	rest_blend=0.
+	soft_depth=0.
 	_ground_history.clear()
 	_pin_time = 0.
 	_previous_feet = global_position
@@ -424,15 +433,35 @@ func _process(delta: float) -> void:
 		_reset_after_warp()
 	_look()
 	var feet := _previous_feet.lerp(global_position, Engine.get_physics_interpolation_fraction())
+	if is_instance_valid(rest_target):
+		if passenger or armed or not control or mantle_t>=0. or not is_on_floor() or velocity.length_squared()>.25 or feet.distance_to(rest_target.global_position)>1.39:
+			rest_target=null
+	if is_instance_valid(rest_target):_seat_anchor=rest_target
+	if not is_instance_valid(_seat_anchor) or passenger or not is_on_floor() or feet.distance_to(_seat_anchor.global_position)>1.42:
+		rest_blend=0.
+		_seat_anchor=null
+	else:
+		rest_blend=move_toward(rest_blend,1. if is_instance_valid(rest_target) else 0.,delta*4.1)
+		if rest_blend==0.:_seat_anchor=null
+	var seated:=smoothstep(0.,1.,rest_blend)
+	if seated>0.:feet=feet.lerp(_seat_anchor.global_position,seated)
+	if is_instance_valid(rest_target):
+		actor.state="sit"
+		actor.speed=0.
+	elif soft_depth>0. and is_on_floor():
+		feet-=up_direction*soft_depth
 	actor.global_position = feet
 	actor.rotation.y = lerp_angle(actor.rotation.y, deg_to_rad(yaw) if armed else _facing, 1.0 - exp(-15.0 * delta))
+	if seated>0.:
+		var axis:=global_basis.inverse()*_seat_anchor.global_basis.z
+		actor.rotation.y=lerp_angle(actor.rotation.y,atan2(axis.x,axis.z),seated)
 	var look_weight := 1.0 - exp(-95.0 * delta)
 	_view_yaw = lerp_angle(_view_yaw, deg_to_rad(yaw), look_weight)
 	_view_pitch = lerpf(_view_pitch, deg_to_rad(pitch), look_weight)
 	var sp := velocity.slide(up_direction).length()
 	var sprint := clampf((sp - jog) / (run - jog), 0.0, 1.0) if run > jog else 0.0
 	cam.fov = lerpf(cam.fov, lerpf(fov0+sprint*9.,zoom_fov,optic)+fov_kick, 1.0 - exp(-(16. if armed else 5.) * delta))
-	_eye_y = lerpf(_eye_y, feet.y + 1.60, 1.0 - exp(-18.0 * delta))
+	_eye_y = lerpf(_eye_y, feet.y + 1.60-.47*seated, 1.0 - exp(-18.0 * delta))
 	_place_camera(feet, global_basis * Basis.from_euler(Vector3(_view_pitch+recoil_view.y+shake.x, _view_yaw+recoil_view.x+shake.y, shake.z)), delta)
 
 # Cast from inside the actual capsule every frame. Even at a corner the shoulder

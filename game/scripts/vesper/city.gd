@@ -23,6 +23,15 @@ var job_count := 0
 var capture := false
 var sensitivity := 1.
 var invert_y := false
+var review_quality := -1
+var fixtures := preload("res://scripts/task_lighting.gd").new()
+var quality := 2
+const SurfaceWater = preload("res://scripts/vesper/surface_water.gd")
+var water := SurfaceWater.new()
+var shelter_bounds := PackedVector4Array()
+var footprints := PackedVector4Array()
+var foot_phase := 0.
+var next_foot := 0
 
 func _ready() -> void:
 	# Rebase after the character has moved, before the next physics tick.
@@ -38,7 +47,6 @@ func _ready() -> void:
 			event.physical_keycode = key
 			InputMap.action_add_event(action,event)
 	var config := ConfigFile.new()
-	var quality := 2
 	if config.load("user://settings.cfg") == OK:
 		for bus in sfx.levels:
 			sfx.levels[bus] = clampf(config.get_value("audio",bus,sfx.levels[bus]),0.,1.)
@@ -48,26 +56,27 @@ func _ready() -> void:
 		var volume: float = config.get_value("s","volume",.8)
 		AudioServer.set_bus_mute(0,volume <= 0.)
 		AudioServer.set_bus_volume_db(0,linear_to_db(maxf(volume,.001)))
+	if review_quality >= 0: quality = review_quality
 	add_child(sfx)
 	if capture: sfx.scene("vesper","","street","wind")
+	weather.quality = quality
+	street.quality = quality
+	footprints.resize(SurfaceWater.PRINTS)
+	water.setup(self,quality)
+	street.deck.set_shader_parameter("rain_detail",quality)
 	add_child(weather)
-	if quality == 0:
-		weather.env.volumetric_fog_enabled = false
-		weather.env.ssr_enabled = false
-		weather.env.ssao_enabled = false
 	get_viewport().msaa_3d = Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_DISABLED
 	get_viewport().use_taa = quality >= 2
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 	add_child(transit)
-	# One continuous road collider avoids capsule snagging at chunk seams.
+	# An analytic plane avoids precision loss when a capsule sweeps across
+	# a multi-kilometre box. The perimeter walls still bound the city.
 	var ground := StaticBody3D.new()
 	var collider := CollisionShape3D.new()
-	collider.shape = BoxShape3D.new()
-	collider.shape.size = Vector3(4800.,2.,4800.)
-	collider.position.y = -1.
+	collider.shape = WorldBoundaryShape3D.new()
 	ground.add_child(collider)
 	add_child(ground)
-	player = PlayerTP.make(self, {"top":Color("ae421c"),"pants":Color("1f2431")})
+	player = PlayerTP.make(self, {"top":Color("904329"),"pants":Color("202631"),"coat":true})
 	player.minimum_y = -4.
 	player.fov0 = 68.
 	player.cam_dist = 3.35
@@ -80,6 +89,18 @@ func _ready() -> void:
 	add_child(crowd)
 	crowd.player = player
 	crowd.populate()
+	if quality > 0:
+		# Apply the lens response to the scene, leaving maps and text untouched.
+		var optics := CanvasLayer.new()
+		optics.layer = 0
+		add_child(optics)
+		var glass := ColorRect.new()
+		glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glass.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var lens := ShaderMaterial.new()
+		lens.shader = preload("res://shaders/vesper/lens.gdshader")
+		glass.material = lens
+		optics.add_child(glass)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	layer.add_child(hud)
@@ -117,6 +138,14 @@ func arrive(stop: Vector2i) -> void:
 	for node in blocks.values(): node.queue_free()
 	blocks.clear()
 	origin = stop
+	street.sign_center = Vector2i.MAX
+	footprints.fill(Vector4.ZERO)
+	water.clear()
+	foot_phase=0.
+	next_foot=0
+	street.deck.set_shader_parameter("steps",footprints)
+	street.deck.set_shader_parameter("has_steps",false)
+	street.deck.set_shader_parameter("origin_m",Vector2(origin)*Plan.BLOCK)
 	var market := stop == Plan.STOPS[0]
 	player.position = Plan.spawn_at(stop)
 	player.velocity = Vector3.DOWN * .5
@@ -161,6 +190,7 @@ func _input(event: InputEvent) -> void:
 
 func _schedule(c: Vector2i) -> void:
 	center = c
+	street.discard_pending()
 	jobs.clear()
 	for cell: Vector2i in blocks.keys():
 		var d := (cell - center).abs()
@@ -180,14 +210,19 @@ func _schedule(c: Vector2i) -> void:
 func _stream() -> void:
 	var until := Time.get_ticks_usec() + (13500 if loading else 1600)
 	while not jobs.is_empty():
-		var cell: Vector2i = jobs.pop_front()
+		var cell: Vector2i = jobs.front()
 		var lod := Plan.lod(cell-center)
-		var node := street.build(cell,lod,transit)
+		var node := street.build(cell,lod,transit) if loading else street.stream(cell,lod,transit)
+		if not node:
+			if Time.get_ticks_usec() >= until: break
+			continue
+		jobs.pop_front()
 		node.position = Plan.offset(cell-origin)
 		node.set_meta("lod",lod)
 		if blocks.has(cell): blocks[cell].queue_free()
 		add_child(node)
 		blocks[cell] = node
+		if lod==0: street.last_eye=Vector3.INF
 		if Time.get_ticks_usec() >= until: break
 
 func _physics_process(_dt: float) -> void:
@@ -197,6 +232,7 @@ func _physics_process(_dt: float) -> void:
 	var shift := cell-origin
 	if maxi(absi(shift.x),absi(shift.y)) >= 6:
 		origin = cell
+		street.deck.set_shader_parameter("origin_m",Vector2(origin)*Plan.BLOCK)
 		for c: Vector2i in blocks: blocks[c].position = Plan.offset(c-origin)
 		player.shift_origin(-Plan.offset(shift))
 		if hud.aerial: overlook.position -= Plan.offset(shift)
@@ -213,14 +249,92 @@ func _process(delta: float) -> void:
 		player.cam.current = true
 		if capture: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	transit.update_view(player.position,origin,delta)
+	if street.sign_center != center:
+		street.reflect_signs(blocks,center,origin)
+		_update_shelters()
 	visits.update(self,delta)
 	weather.rain.visible = not hud.aerial and not visits.inside
-	weather.follow(player.position,player.cam,origin,delta)
+	var lens := overlook if hud.aerial else player.cam
+	street.update_profiles(blocks,center,lens.global_position)
+	weather.follow(player.position,lens,origin,delta,visits.inside)
+	if quality>0:
+		if not hud.aerial and not visits.inside: water.update(delta)
+		_footfalls(delta)
+	fixtures.tick_scene(self,lens,delta,quality)
 	crowd.follow(player.position,origin,delta)
 	var bearing := overlook.rotation_degrees.y if hud.aerial else player.yaw
 	hud.locate(player.position+Plan.offset(origin),center,bearing,delta)
 
+func _update_shelters() -> void:
+	var covers := PackedVector4Array()
+	covers.resize(3)
+	var kitchen := get_tree().get_first_node_in_group("vesper_kitchens") as Node3D
+	if kitchen:
+		var poses: Array = kitchen.get_meta("kitchen_poses")
+		for i in poses.size():
+			var stand: Transform3D = kitchen.transform * poses[i]
+			var span := (stand.basis * Vector3(1.75,0.,1.07)).abs()
+			covers[i] = Vector4(stand.origin.x,stand.origin.z,span.x,span.z)
+	street.deck.set_shader_parameter("canopies",covers)
+	shelter_bounds=covers
+	weather.rain.material_override.set_shader_parameter("canopies",covers)
+
+func _shelter_at(foot:Vector3) -> float:
+	var block := Plan.cell_at(foot,Vector2i.ZERO)
+	var d := foot-Plan.offset(block)-Plan.CENTRE
+	var east := absf(d.x)>absf(d.z)
+	var run := absf(d.x) if east else absf(d.z)
+	if not Plan.square(block): return smoothstep(10.85,13.6,96.-run)
+	var side := (1 if d.x>0. else 3) if east else (0 if d.z>0. else 2)
+	var hand := -1. if ((hash(block)>>side)&1) else 1.
+	var x := hand*(-d.z*signf(d.x) if east else d.x*signf(d.z))
+	# Smaller squares have paired roofs, but no petal or outer canopy.
+	if not Plan.STOPS.has(block+Vector2i.DOWN):
+		var inner := (Vector2(absf(x),run)-Vector2(18.,40.)).abs()-Vector2(5.,2.)
+		return 1.-smoothstep(.2,1.6,inner.maxf(0.).length())
+	var local := Vector2(x,run)
+	var near := ((local-Vector2(18.,40.)).abs()-Vector2(5.,2.)).maxf(0.).length()
+	var far := ((local-Vector2(-37.,64.8)).abs()-Vector2(6.8,2.85)).maxf(0.).length()
+	var roof := 1.-smoothstep(.2,1.6,minf(near,far))
+	var flower := Vector2(absf(x),run).distance_to(Vector2(10.7,28.4))
+	roof=maxf(roof,1.-smoothstep(4.4,6.3,flower))
+	for c in shelter_bounds:
+		if c.z<.01: continue
+		var q := (Vector2(foot.x,foot.z)-Vector2(origin)*Plan.BLOCK-Vector2(c.x,c.y)).abs()-Vector2(c.z,c.w)
+		roof=maxf(roof,1.-smoothstep(-.24,.17,maxf(q.x,q.y)))
+	return roof
+
+func _footfalls(dt: float) -> void:
+	var dirty := false
+	var active := false
+	for i in footprints.size():
+		var p := footprints[i]
+		if p.z<=0.: continue
+		p.z = maxf(0.,p.z-dt)
+		footprints[i] = p
+		active=active or p.z>0.
+		dirty = true
+	# Use the same phase as the audible impact, including when sprinting.
+	if player.step_t < foot_phase and player.is_on_floor() and not visits.inside and absf(player.position.y-.06)<.095:
+		var velocity := Vector2(player.velocity.x,player.velocity.z)
+		var at := player.position+Plan.offset(origin)
+		var direction := velocity.normalized()
+		var side := direction.orthogonal()*(.115 if next_foot%2 else -.115)
+		at+=Vector3(side.x,0.,side.y)
+		water.stamp(at,direction,next_foot,_shelter_at(at))
+		footprints[next_foot] = Vector4(at.x,at.z,SurfaceWater.TRACE_LIFE,clampf(velocity.length()*.16,.36,1.24))
+		street.deck.set_shader_parameter("stride",water.directions)
+		active=true
+		next_foot = (next_foot+1)%footprints.size()
+		dirty = true
+	foot_phase = player.step_t
+	if dirty:
+		street.deck.set_shader_parameter("steps",footprints)
+		street.deck.set_shader_parameter("has_steps",active)
+		water.spray(footprints,Vector2(origin)*Plan.BLOCK,player.position)
+
 func _exit_tree() -> void:
+	street.discard_pending()
 	for child in sfx.get_children():
 		if child is AudioStreamPlayer or child is AudioStreamPlayer3D: child.stop()
 	if capture: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -17,6 +17,7 @@ const ROTOR:=12
 const CARBON:=13
 const ROLL:=Vector2(96.,96.)
 const SPIN:=Vector2(96.,97.)
+const KNUCKLE:=Vector2(96.,98.)
 const LAMPS:=[Color("89dcff"),Color("ffe097"),Color("ff983c"),Color("5dbeff"),
 	Color("deb378"),Color("bfd7e8"),Color("ff603b"),Color("65f5d6"),Color("f2b54f"),Color("bbf475")]
 
@@ -195,6 +196,7 @@ func _wheel(f:F,kind:int,tone:Color,side:float,front:float):
 	var radius:float=rim-.057
 	var color:Color=Color("db3522") if sporty else (Color("cf842d") if kind==8 else IRON)
 	_arch(f,kind,tone)
+	f.pivot=KNUCKLE
 	f.paint(DARK,.43,.44,0.,MACHINE)
 	f.rod(-Y*.286,Y*.039,.102,-1.,20)
 	# Caliper and carrier are fixed to the knuckle, never the rotating disc.
@@ -209,9 +211,12 @@ func _wheel(f:F,kind:int,tone:Color,side:float,front:float):
 	f.at=saved
 	f.pivot=ROLL
 	f.paint(Color("26292d"),.76,.012,0.,RUBBER)
-	_sweep(f,[Vector2(rim,-.105),Vector2(.373,-.121),Vector2(.401,-.116),Vector2(.416,-.092),
-		Vector2(.421,-.054),Vector2(.421,.054),Vector2(.416,.092),Vector2(.401,.119),
-		Vector2(.386,.128),Vector2((rim+.385)*.5,.134),Vector2(rim+.017,.127),Vector2(rim,.114)],48)
+	# Extra shoulder loops give the loaded carcass room to flex. Retain
+	# the rigid bead at the metal rim and a narrow crown across the tread.
+	_sweep(f,[Vector2(rim,-.105),Vector2((rim+.373)*.5,-.124),Vector2(.373,-.123),
+		Vector2(.401,-.116),Vector2(.416,-.092),Vector2(.421,-.054),Vector2(.421,.054),
+		Vector2(.416,.092),Vector2(.410,.108),Vector2(.401,.119),Vector2(.386,.128),
+		Vector2((rim+.385)*.5,.134),Vector2(rim+.017,.127),Vector2(rim,.114)],72)
 	# Raised tread shoulders on utility wheels. The crown keeps its
 	# 421 mm rolling radius even on the high sidewall cross-country tyre.
 	if rough:

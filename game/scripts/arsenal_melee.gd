@@ -73,6 +73,9 @@ var again:=false
 var hits:=[]
 var freeze:=0.
 var from:=Transform3D.IDENTITY
+var from_body:={}
+var swept_t:=0.
+var camera_bias:=Vector2.ZERO
 var pose:=Transform3D.IDENTITY
 var arm:=Transform3D.IDENTITY
 var body:={}
@@ -96,11 +99,13 @@ var two:=1.
 var wheel:=0.
 
 func reset():
+	camera_bias=Vector2.ZERO
 	name_=""
 	move={}
 	combo=0
 	chain=0.
 	again=false
+	freeze=0.
 	charge=0.
 	level=0
 	parry=0.
@@ -136,6 +141,8 @@ func begin(id:String):
 	move=MOVES[id]
 	t=0.
 	from=pose
+	from_body=body.duplicate()
+	swept_t=0.
 	hits=[]
 	voice_done=false
 	landed=false
@@ -258,6 +265,7 @@ func _charging(dt:float):
 func _tip()->Vector3:
 	var r=c.visuals.body.rig
 	if not is_instance_valid(r):return _hand()
+	if c.weapon==C.HAMMER:return r.global_transform*r.mark("tip").lerp(r.mark("jets"),.56)
 	return r.global_transform*(r.mark("tip") if not axe else r.mark("axe_tip"))
 
 # ------------------------------------------------------------------ hitting
@@ -324,7 +332,7 @@ func _hit(n:Actor,dir:Vector3):
 	var crit:bool=move.get("crit",false) or (c.weapon==C.KNIFE and behind)
 	var n_:float=float(c.stats[1])*float(move.mul)
 	if crit:n_/=1.85 if move.get("crit",false) and move.mul>=1.7 else 1.
-	c.damage(n,n_,crit,at,dir)
+	c.damage(n,n_,crit,at,dir,c.weapon,_along())
 	c.fx.slice(c.weapon,at,-dir,_along(),"body",1.+.5*float(move.stop>.09))
 	c.voice.any("cut",3,-3. if move.stop>.05 else -7.,1. if c.weapon!=C.KNIFE else 1.25)
 	if c.weapon==C.HAMMER:
@@ -425,7 +433,7 @@ func _waves(dt:float):
 			var at:Vector3=n.J.chest.global_position
 			if Geometry3D.get_closest_point_to_segment(at,a,b).distance_to(at)>1.05:continue
 			q.hit.append(n)
-			c.damage(n,34.,false,at,q.v.normalized())
+			c.damage(n,34.,false,at,q.v.normalized(),c.weapon,q.side)
 			c.fx.slice(c.weapon,at,-q.v.normalized(),q.side,"body",1.1)
 			c.voice.any("cut",3,-6.,1.2)
 			c.push_back(n,q.v.normalized(),.25)
@@ -474,32 +482,80 @@ static func _curve(keys:Array,at:float)->Array:
 	return [lerpf(a[1],b[1],u),lerpf(a[2],b[2],u),lerpf(a[3],b[3],u)]
 
 func _swing(at:float)->Array:
+	var h0:float=move.hit[0]
+	var h1:float=move.hit[1]
+	# Hips reverse before the hand comes through. A heavy weapon leaves
+	# the weight over the leading foot until the head starts to rise.
+	var mass:=clampf((float(D.SPEC[c.weapon].weight)-.4)/1.6,0.,1.)
+	var drive:=smoothstep(h0-.10,lerpf(h0,h1,.50),at)
+	var load_:=smoothstep(0.,maxf(.02,h0-.09),at)*(1.-drive)
+	var settle:=smoothstep(h1+.025+mass*.075,1.,at)
+	var push:=drive*(1.-settle)
+	var brake:=smoothstep(h1-.04,h1+.05,at)*(1.-smoothstep(h1+.05,1.,at))
 	if move.get("thrust",false):
-		var back:=Rig.ease_(at/move.hit[0])*(1.-Rig.ease_((at-move.hit[0])/.10))
-		var out:=Rig.ease_((at-move.hit[0]+.04)/.13)*(1.-Rig.ease_((at-.62)/.38)*.8)
-		var g:=Vector3(.19,1.12,-.28).lerp(Vector3(.26,1.12,.02),back).lerp(Vector3(.03,1.22,-.60),out)
-		return [frame_of([g,Vector3(-.10+.05*back,.06,-1.),Vector3(-.75,-.66,0.)]),{"twist":-34.*back+46.*out,"lean":8.+14.*out,"crouch":.10*out,"stance":26.*out}]
+		var g:=Vector3(.19,1.12,-.28).lerp(Vector3(.26,1.16,.02),load_).lerp(Vector3(.03,1.21,-.72),push)
+		var thrust:=frame_of([g,Vector3(-.10+.05*load_,.06,-1.),Vector3(-.75,-.66,0.)])
+		return [thrust,{"twist":-34.*load_+48.*push,"pivot":16.*push-12.*load_,"lean":6.+18.*push,
+			"shift":Vector3(.035*load_-.045*push,0.,.05*load_-.135*push),"elbow":.6+.65*load_,"crouch":.055+.072*push}]
 	var q:=_curve(move.keys,at)
 	var roll:=deg_to_rad(move.roll)
 	var side:=Vector3(-cos(roll),-sin(roll),0.)
 	var th:=deg_to_rad(q[0])
 	var lead:=th+deg_to_rad(q[1])
+	var across:=cos(roll)
+	var down:=sin(roll)
+	# An overhead blow clears the crown, reaches out and stops on the
+	# striking face. The maul has a deeper head than the cutting edges.
+	var overhead:=smoothstep(.70,.98,down)*smoothstep(15.,98.,-q[0])
+	var impact:=smoothstep(.80,.99,down)*smoothstep(0.,53.,q[0])
+	var maul:bool=c.weapon==C.HAMMER
+	lead=lerpf(lead,deg_to_rad(32. if maul else 45.),impact)
 	var f:=-Z
 	var u:=f*cos(th)+side*sin(th)
 	var d:=f*cos(lead)+side*sin(lead)
 	var e:=side*cos(lead)-f*sin(lead)
-	var across:=cos(roll)
-	var down:=sin(roll)
-	var twist:float=clampf(q[0],-150.,150.)*.36*across
-	var g:Vector3=HUB+u*float(q[2])
-	# Stay inside what the right arm can reach from a turned shoulder.
-	var sh:=Basis(Y,deg_to_rad(twist))*Vector3(.165,1.40,0.)
-	if g.distance_to(sh)>.50:g=sh+(g-sh).normalized()*.50
-	var low:float=move.get("crouch",.05)*smoothstep(move.hit[0]-.05,move.hit[1],at)*(1.-Rig.ease_((at-.74)/.26))
-	g.y-=low*.8
-	var out_:={"twist":twist,"lean":6.+clampf(q[0],-120.,90.)*.17*down+4.*absf(across),"roll":-across*8.*sin(th),"crouch":low,"stance":18.*smoothstep(move.hit[0]-.16,move.hit[1],at)*(1.-Rig.ease_((at-.72)/.28))}
-	if move.has("spin"):out_["spin"]=TAU*move.spin*signf(across)*Rig.ease_((at-move.hit[0]+.10)/(move.hit[1]-move.hit[0]+.14))
+	var cut:=across+.24*down
+	var twist:=clampf(q[0],-150.,150.)*.40*cut
+	var pivot:=cut*((16.+7.*mass)*push-15.*load_)
+	var low:=.038+(.023+mass*.035)*load_+float(move.get("crouch",.034))*push+.026*mass*brake
+	var shift:=Vector3(cut*(.049*load_-.073*push),0.,(.042+.025*mass)*load_-(.074+.039*mass)*push)
+	var lean:=6.+clampf(q[0],-120.,90.)*.135*down+(6.+4.*mass)*push-3.*load_
+	var g:Vector3=HUB+u*float(q[2])+shift
+	g.y-=low*.72
+	g=g.lerp(Vector3(.105,1.855-.33*low,-.115),overhead)
+	if impact>0.:
+		var r=c.visuals.body.rig
+		var end:Vector3=r.mark("axe_tip" if axe else "tip")-Vector3(0.,.113,0.)
+		var height:=.025-d.y*end.x+e.y*end.y
+		g=g.lerp(Vector3(.035,height,-.72-.05*mass),impact)
+	var out_:={"twist":twist,"pivot":pivot,"lean":lean,"shift":shift,"elbow":.76+.48*load_-.21*push,
+		"roll":-across*(8.*sin(th)+4.*push),"crouch":low}
+	# A technique can interrupt a spin. Carry the remaining turn through
+	# its wind-up instead of snapping the root back to forward.
+	var turn:=wrapf(float(from_body.get("spin",0.)),-PI,PI)*(1.-Rig.ease_(at/(h0-.10)))
+	if move.has("spin"):turn+=TAU*move.spin*signf(across)*Rig.ease_((at-h0+.10)/(h1-h0+.14))
+	out_["spin"]=turn
+	# Unwind the shoulders and bring the weapon out of the follow-through
+	# before returning control to idle. A queued move can take over mid-return.
+	var return_:=smoothstep(h1+.09,1.,at)
+	out_.twist=lerpf(twist,-10.,return_)
+	out_.lean=lerpf(lean,5.,return_)
+	out_.roll*=1.-return_
 	return [frame_of([g,d,e]),out_]
+
+func _blade_pose(q:Array,at:float)->Transform3D:
+	# Slerp between fixed orientations. A moving endpoint can cross 180°
+	# halfway through a blend and turn the wrists inside out in one frame.
+	var windup:=minf(.11/float(move.t),float(move.hit[0])*.86)
+	if at<windup:return from.interpolate_with(_swing(windup)[0],Rig.ease_(at/windup))
+	var f:Transform3D=q[0]
+	var return_:=smoothstep(float(move.hit[1])+.10,1.,at)
+	if return_>0.:
+		var idle:=frame_of(STAND[key()].idle)
+		var finish:Transform3D=_swing(1.)[0]
+		f.basis=f.basis*Basis.IDENTITY.slerp(finish.basis.inverse()*idle.basis,return_)
+		f.origin=f.origin.lerp(idle.origin,return_)
+	return f
 
 func _rest_arm(k:float)->Transform3D:
 	# A wrist frame: fingers along +X, back of the hand along +Y.
@@ -520,40 +576,34 @@ func show(dt:float,guard:bool):
 	var goal_two:=float(set_.two)
 	var run:=clampf((p.velocity.slide(p.up_direction).length()-p.jog*.8)/2.,0.,1.)
 	if busy():
-		var span:float=move.t
-		var before:=t-(dt/span if freeze<=0. else 0.)
 		var q:=_swing(t)
-		var w:=Rig.ease_(t*span/.10)
-		pose=from.interpolate_with(q[0],w)
+		pose=_blade_pose(q,t)
 		body=q[1]
+		var w:=Rig.ease_(t*float(move.t)/minf(.085,float(move.hit[0])*float(move.t)*.75))
+		for field in ["pivot","twist","lean","roll","crouch","elbow"]:
+			body[field]=lerpf(from_body.get(field,.78 if field=="elbow" else 0.),body.get(field,0.),w)
+		body.shift=Vector3(from_body.get("shift",Vector3.ZERO)).lerp(body.shift,w)
+		if freeze>0.:
+			# Keep the contact pose. Only the grip and shoulders compress.
+			var hold:float=move.stop*(.5 if move.has("slam") else 1.)
+			var recoil:=sin(PI*clampf(freeze/hold,0.,1.))*minf(1.,hold*10.)
+			pose.origin.z+=.021*recoil
+			body.lean-=3.5*recoil
+			body.crouch+=.016*recoil
 		if charge>0.:
-			var j:=.004*(1.+level)*sin(charge*60.)
-			pose.origin+=Vector3(j,-j,0.)
-			body["crouch"]=.08*minf(1.,charge*3.)
-		arm=arm.interpolate_with(_rest_arm(clampf(absf(float(body.twist))/60.,0.,1.) if not move.has("morph") else 0.),1.-exp(-dt*14.))
+			var load_:=smoothstep(0.,.32,charge)
+			var j:=.002*(1.+level)*sin(charge*60.)
+			pose.origin+=Vector3(j,-j-.042*load_,.036*load_)
+			body.crouch+=.044*load_
+			body.lean-=5.*load_
+		var free:=_rest_arm(clampf(absf(float(body.twist))/60.,0.,1.) if not move.has("morph") else 0.)
+		if c.weapon==C.KNIFE:
+			free.origin+=Vector3(-.06,.14,.13)*smoothstep(-25.,36.,body.twist)
+		arm=arm.interpolate_with(free,1.-exp(-dt*17.))
 		if move.has("morph"):
 			var m:Array=move.morph
 			var u:=clampf((t-m[0])/(m[1]-m[0]),0.,1.)
 			morph=u if m[2]>.5 else 1.-u
-		if t>move.hit[0]-.10 and t<move.hit[1]+.10 and freeze<=0.:
-			var r=view.rig
-			var a:Vector3=r.mark("base").lerp(r.mark("tip"),.25)
-			var b:Vector3=r.mark("tip")
-			if c.weapon==C.HAMMER:
-				a=Vector3(.62,.10,0.)
-				b=Vector3(.98,.05,0.)
-			elif axe:
-				a=Vector3(.58,.02,0.)
-				b=r.mark("axe_tip")
-			elif c.weapon==C.GLAIVE:a=Vector3(.62,.113,0.)
-			var n:=8
-			for i in n:
-				var k:=float(i+1)/n
-				var at:=lerpf(before,t,k)
-				var pw:=smoothstep(move.hit[0]-.10,move.hit[0]+.02,at)*(1.-smoothstep(move.hit[1],move.hit[1]+.10,at))
-				var f:=from.interpolate_with(_swing(at)[0],Rig.ease_(at*span/.10))
-				if move.has("spin"):f=Transform3D(Basis(Y,float(_swing(at)[1].spin)-p.actor.body.rotation.y),Vector3.ZERO)*f
-				view.sweep(f,a,b,view.clock+dt*k,pw*(1.35 if move.get("spirit",false) else 1.))
 	else:
 		var goal:=frame_of(set_.idle).interpolate_with(frame_of(set_.run),run)
 		var breath:=sin(view.clock*1.9)*.008
@@ -572,7 +622,10 @@ func show(dt:float,guard:bool):
 			rest.origin=Vector3(.02,1.20,-.42)
 			rest.basis=Basis(Vector3(.96,.10,.26).normalized(),Vector3(.26,-.10,-.96).normalized(),Vector3.UP).orthonormalized()
 		arm=arm.interpolate_with(rest,1.-exp(-dt*13.))
-		body={"twist":lerpf(-14. if set_.two else -8.,0.,run),"lean":4.+8.*run,"crouch":.05*float(guard)+.03*(1.-run),"stance":(8.+8.*float(guard))*(1.-run)}
+		var raise:=1.-exp(-dt*16.)
+		body={"twist":lerpf(-14. if set_.two else -8.,0.,run),"lean":4.+8.*run,
+			"shift":Vector3(body.get("shift",Vector3.ZERO)).lerp(Vector3(0.,0.,-.055*float(guard)),raise),
+			"crouch":lerpf(body.get("crouch",0.),.052*float(guard)+.034*(1.-run),raise)}
 		morph=move_toward(morph,float(axe),dt*3.)
 	two=move_toward(two,1. if goal_two>.5 and not (move.has("morph") and t<.5) else 0.,dt*7.)
 	if c.weapon==C.ECLIPSE and axe:body["slide"]=-.30*Rig.ease_((morph-.36)/.34)
@@ -581,5 +634,58 @@ func show(dt:float,guard:bool):
 	s.gauge=phials*.2 if c.weapon==C.ECLIPSE else (float(level)/3.+.12*float(charge>0.) if c.weapon==C.HAMMER else (1. if c.weapon==C.GLAIVE and tired<=0. else gauge))
 	if c.weapon==C.KNIFE:s.gauge=1.-tired/1.1
 	s.angle+=dt*(5. if tired<=0. else 22.) if c.weapon==C.GLAIVE else 0.
+	var prior:Vector3=view.grip_offset
 	view.show_blade(dt,s,pose,two>.5,arm,body)
+	if c.weapon==C.HAMMER and busy():
+		var drive:=0.
+		if charge<=0.:
+			var start:float=move.hit[0]
+			var end:float=move.hit[1]
+			drive=smoothstep(start-.15,start,t)*(1.-smoothstep(start,end,t))
+		c.fx.maul(view.rig,level,drive)
+	_follow_swing(dt)
+	if busy():
+		if t>swept_t and t>move.hit[0]-.10 and swept_t<move.hit[1]+.10:_trail(view,prior,dt)
+		swept_t=t
 	view.draw_ribbon()
+
+## Ease the shoulder camera into the windup, then follow the cut in roll.
+## Leave yaw and pitch under the player's control.
+func _follow_swing(dt:float):
+	var goal:=Vector2.ZERO
+	if busy():
+		var start:float=move.hit[0]
+		var end:float=move.hit[1]
+		var pull:=smoothstep(.0,start*.74,t)*(1.-smoothstep(start-.07,start+.02,t))
+		var through:=smoothstep(start-.05,start+.07,t)*(1.-smoothstep(end,end+.21,t))
+		var strength:=clampf(float(D.SPEC[c.weapon].weight),.44,1.75)
+		goal.x=cos(deg_to_rad(float(move.get("roll",90.))))*(through-.52*pull)*strength*.92
+		goal.y=(through*.82-pull*1.42)*strength
+	camera_bias=camera_bias.lerp(goal,1.-exp(-dt*19.))
+	p.shake.z+=deg_to_rad(camera_bias.x)
+	p.fov_kick+=camera_bias.y
+
+## Sample the actual interval travelled, including the frame that landed a hit.
+## A stationary hit stop emits nothing, and the edge remains tied to both grips.
+func _trail(view,prior:Vector3,dt:float):
+	var r=view.rig
+	var a:Vector3=r.mark("base").lerp(r.mark("tip"),.25)
+	var b:Vector3=r.mark("tip")
+	if c.weapon==C.HAMMER:
+		a=Vector3(.62,.10,0.)
+		b=Vector3(.98,.05,0.)
+	elif axe:
+		a=Vector3(.58,.02,0.)
+		b=r.mark("axe_tip")
+	elif c.weapon==C.GLAIVE:a=Vector3(.62,.113,0.)
+	var n:=clampi(ceili((t-swept_t)*120.),2,12)
+	for i in n:
+		var k:=float(i+1)/n
+		var at:=lerpf(swept_t,t,k)
+		var pw:=smoothstep(move.hit[0]-.10,move.hit[0]+.02,at)*(1.-smoothstep(move.hit[1],move.hit[1]+.10,at))
+		var q:=_swing(at)
+		var f:=_blade_pose(q,at)
+		f.origin+=prior.lerp(view.grip_offset,k)
+		if move.has("spin") or q[1].get("spin",0.)!=0.:
+			f=Transform3D(Basis(Y,float(q[1].spin)-p.actor.body.rotation.y),Vector3.ZERO)*f
+		view.sweep(f,a,b,view.clock-dt*(1.-k),pw*(1.35 if move.get("spirit",false) else 1.))

@@ -20,7 +20,7 @@ var roof_map: Image
 const TEXELS := 4
 const MARKET_AREA := Rect2i(0,0,256*TEXELS,128*TEXELS)
 
-func build(city: RingCity, canyon: Node3D, spots: Dictionary):
+func build(city: RingCity, canyon: Node3D, spots: Dictionary, loading = null):
 	host = Node3D.new()
 	host.name = "Street"
 	canyon.add_child(host)
@@ -30,14 +30,18 @@ func build(city: RingCity, canyon: Node3D, spots: Dictionary):
 	_cliffs()
 	_vault()
 	_rail()
+	if loading: await loading.step()
 	_bridges(spots.bridges)
 	roof_map = Image.create(MARKET_AREA.size.x,MARKET_AREA.size.y,false,Image.FORMAT_RG8)
 	roof_map.fill(Color.BLACK)
 	_canopies()
+	if loading: await loading.step()
 	_furniture(spots)
+	if loading: await loading.step()
 	_holograms()
 	_neon()
 	_strung()
+	if loading: await loading.step()
 	_market_lights()
 	_catch_basin()
 	_vents()
@@ -864,10 +868,13 @@ func _rain(city:RingCity):
 	var cover:=ImageTexture.create_from_image(roof_map)
 	roof_map=null
 	city.M["deckway"].set_shader_parameter("street_canopy",cover)
+	var aggregate:=preload("res://assets/surfaces/worn_asphalt_disp_1k.jpg")
+	city.M["deckway"].set_shader_parameter("pool_relief",aggregate)
 	var mirror:=Mats.shader("res://shaders/relay_mirror.gdshader")
 	for child in host.get_children():
 		if child is MeshInstance3D and child.material_override is ShaderMaterial and child.material_override.shader==mirror:
 			child.material_override.set_shader_parameter("street_canopy",cover)
+			child.material_override.set_shader_parameter("pool_relief",aggregate)
 	rain = Node3D.new()
 	rain.name = "ScrubRain"
 	host.add_child(rain)

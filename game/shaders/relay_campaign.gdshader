@@ -19,8 +19,10 @@ void fragment(){
 	float facing=smoothstep(.0,.69,dot(NORMAL,VIEW));
 	vec3 lens=lightbox_finish(UV,pitch,facing);
 	ALBEDO=mix(ink*.13,vec3(.028,.034,.043),lens.y)+vec3(.20,.23,.25)*lens.z;
-	EMISSION=ink*(.78+.45*facing)*lens.x*cell.z*flicker_free;
-	ROUGHNESS=.28+.18*lens.y-.08*lens.z;
+	float runoff=smoothstep(.74,.99,UV.y)*(1.-smoothstep(2.,8.,pitch));
+	ALBEDO+=vec3(.013,.017,.022)+vec3(.025,.024,.023)*runoff;
+	EMISSION=ink*(.58+.51*facing)*lens.x*cell.z*flicker_free*(1.-runoff*.09);
+	ROUGHNESS=.23+.18*lens.y-.08*lens.z+.11*runoff;
 	METALLIC=max(lens.y,lens.z)*.62;
 	SPECULAR=.31;
 }

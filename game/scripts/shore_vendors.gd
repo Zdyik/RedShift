@@ -24,8 +24,8 @@ static func _sign(parent:Node3D,f:F,caption:String,w:float,pt:Vector3,reverse:bo
 		f.paint(GOLD,.27,.57)
 		f.rod(pt+X*(w*.5-.082)*s+Z*.058,pt+X*(w*.5-.082)*s+Z*.064,.022,-1.,10)
 	var pose:=Basis(Y,PI) if reverse else Basis.IDENTITY
-	var label:=Kit.label(parent,caption,pose*(pt+Z*.062),55,Color("ffe2ad"),1.27,Vector3(0,180 if reverse else 0,0),Ui.head)
-	label.pixel_size=minf(.004,(w-.34)/(Ui.head.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,55).x+1))
+	var label:=Kit.label(parent,caption,pose*(pt+Z*.059),72,Color("ffe2ad"),1.,Vector3(0,180 if reverse else 0,0),Kit.Type.ROMAN,"brass")
+	label.pixel_size=minf(.003,(w-.34)/(label.font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,72).x+1))
 	label.visibility_range_end=74.
 
 # Pell keeps seed drawers in the middle, stock bags under the worktop

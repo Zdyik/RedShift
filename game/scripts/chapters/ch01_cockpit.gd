@@ -58,7 +58,33 @@ func _init() -> void:
 
 func time_away() -> String: return ""
 
+func _exit_tree() -> void:
+	# A window close can interrupt assembly before the vessel joins the ship.
+	if is_instance_valid(vessel) and not vessel.get_parent(): vessel.free()
+
+var _bounce: Node
+var _last_bounce_frame := -1
+var _next_bounce_tick := 0
+
+# The rig traces from the last rendered camera pose. Physics catch-up
+# steps would retrace the same light field before another frame is drawn.
+# While docked, sample static fixtures at 30 Hz and leave the native
+# per-frame smoothing active. Flight still samples every fresh frame.
+func _schedule_bounce() -> void:
+	var frame := Engine.get_process_frames()
+	var tick := Engine.get_physics_frames()
+	var trace_now := frame != _last_bounce_frame and tick >= _next_bounce_tick
+	if trace_now:
+		_last_bounce_frame = frame
+		_next_bounce_tick = tick + (2 if on_foot and dock_state == "docked" else 1)
+	if _bounce.is_physics_processing() != trace_now:
+		_bounce.set_physics_process(trace_now)
+
 func setup() -> void:
+	var loading = game.loading
+	if loading: await loading.step(0.11, "PREPARING ORBIT")
+	_bounce = get_node_or_null("BounceGI")
+	if _bounce: get_tree().physics_frame.connect(_schedule_bounce)
 	if game.targs.has("chaseoff"):
 		var a: PackedStringArray = str(game.targs["chaseoff"]).split(","); chase_off = Vector3(float(a[0]), float(a[1]), float(a[2]))
 		if game.targs.has("chaselook"):
@@ -94,7 +120,8 @@ func setup() -> void:
 	var to_start := (Vector3.ZERO - relay_pos); to_start.y = 0
 	# level station: the hangar deck is walkable on foot
 	station.rotation = Vector3(0.0, atan2(to_start.x, to_start.z), 0.0)
-	station.build()
+	await station.build(loading)
+	if loading: await loading.step(0.84, "PREPARING FLIGHT DECK")
 	for i in 6:
 		var sh := Kit.shuttle(i + 20)
 		sh.scale = Vector3.ONE * 2.0
@@ -108,7 +135,10 @@ func setup() -> void:
 	ship = Node3D.new(); ship.name = "PlayerShip"; add_child(ship)
 	ship.rotation_degrees = Vector3(-9.5, -10, 0)
 	# KESTREL: one ship, the flight deck at the pilot station inside the bridge
-	vessel = Vessel.make(game, true)
+	if loading: await loading.step(0.86)
+	vessel = Vessel.new()
+	await vessel.build(game, true, loading)
+	if loading: await loading.step(0.935)
 	vessel.position = -vessel.pilot_local
 	ship.add_child(vessel)
 	vessel.set_mode("flight", true)
@@ -116,7 +146,7 @@ func setup() -> void:
 	exterior = vessel
 	cam = Camera3D.new(); cam.fov = 74; cam.near = 0.03; cam.far = 200000.0
 	cam.cull_mask = 0xFFFFF & ~2          # skip the nose (render layer 2): one-way view from the pilot's seat
-	ship.add_child(cam); cam.current = true
+	ship.add_child(cam)
 	cam.rotation_degrees.x = -7.0
 	ext_cam = Camera3D.new(); ext_cam.fov = 50; ext_cam.far = 200000.0; add_child(ext_cam)
 	shots = Shots.new(ext_cam, vessel, station)
@@ -125,6 +155,10 @@ func setup() -> void:
 		coating.set_shader_parameter("relay", true)
 	_make_rcs()
 	player = ship
+	_make_windshield_fx()
+	if loading: await loading.step(0.94)
+	# Keep the staging camera active through the last construction frame.
+	cam.make_current()
 	if game.targs.has("docked"):
 		# test hook: start landed on pad 3 and on foot
 		call_deferred("_test_docked")
@@ -136,7 +170,6 @@ func setup() -> void:
 		call_deferred("_test_autodock")
 	elif game.targs.has("launch"):
 		call_deferred("_test_launch")
-	_make_windshield_fx()
 	set_objectives("c1_name", ["c1_o1", "c1_o1b", "c1_o2a", "c1_o2", "c1_o2b", "c1_o3"])
 	hud.marker = {"pos": station.to_global(station.mouth), "label": Loc.t("c1_relay"), "unit": "km", "dist": true}
 	hud.radar_range = 4000.0
@@ -272,6 +305,10 @@ func update(delta: float) -> void:
 	station.guiding = dock_state == "corridor" or dock_state == "enter"
 	if station.guiding: station.inbound_z = station.to_local(vessel.global_position).z
 	station.tick(delta)
+	if dock_state == "docked":
+		# The parked ship is below both streets. Keep its simulation and
+		# collision shapes live, including while travelling in a lift.
+		vessel.visible = not station.on_street
 	# Shadow cascades cover the hull at exterior follow distances, then
 	# concentrate back on the cockpit when control returns to the seat.
 	var reach := 235.0 if ext_cam.current else 30.0
@@ -869,6 +906,7 @@ func _take_helm() -> void:
 	get_tree().create_timer(0.8).timeout.connect(func():
 		set_auto_exposure(false)
 		on_foot = false
+		if shore and shore.cargo: shore.cargo.combat.leave_player()
 		if pl: pl.queue_free(); pl = null
 		player = ship
 		cam.current = true; chase_on = false
@@ -934,4 +972,4 @@ func skip_step() -> void:
 		_start_jump()
 
 func render_opts() -> Dictionary:
-	return {"grade": "space", "exposure_boost": 1.0, "grain": 0.008, "vignette": .155, "fringe": 0.00016, "contact": 0.45, "contact_dist": 0.6, "contact_thick": 0.25}
+	return {"grade": "relay", "adaptive_detail": true, "exposure_boost": 1.0, "grain": 0.006, "vignette": .12, "fringe": 0.00009, "contact": 0.45, "contact_dist": 0.6, "contact_thick": 0.25}

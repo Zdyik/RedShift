@@ -17,7 +17,8 @@ const BOXES := {
 	"house": Vector3(9, 6.4, 7), "shop": Vector3(11, 10, 8), "hall": Vector3(22, 14, 14),
 	"pagoda": Vector3(10, 39, 10), "tower": Vector3(10, 16, 10), "wall": Vector3(12, 8.65, 5),
 	"pine": Vector3(.52, 4, .52), "willow": Vector3(.55, 3, .55), "blossom": Vector3(.44, 3, .44),
-	"maple": Vector3(.42, 3, .42), "rock": Vector3(1.57, 1.92, 1.6)
+	"maple": Vector3(.42, 3, .42), "rock": Vector3(1.57, 1.92, 1.6),
+	"jl_tree": Vector3(.26,2.27,.26)
 }
 var architecture := preload("architecture.gd").new()
 var ferry := preload("sampan.gd").new()
@@ -25,6 +26,12 @@ var garden := preload("flora.gd").new()
 var wilds := preload("wilds.gd").new()
 var rice := preload("rice.gd").new()
 var geology: Geology
+const FloorCover = preload("forest_floor.gd")
+var woodland: FloorCover
+const Ridge = preload("ridgeline.gd")
+const Shade = preload("stand_shade.gd")
+var ridgeline: Ridge
+var stand_shade: Shade
 var settlements := preload("settlements.gd").new()
 var atlas: Atlas
 var ground: Ground
@@ -38,18 +45,23 @@ var wanted := {}
 var resolutions := {}
 var rng := RandomNumberGenerator.new()
 var shapes := {}
-var script_face := SystemFont.new()
 var lamps_on := false
 var lamplight := 0.
 var board := BoxMesh.new()
-const TRADES := [
-	["听松茶社","拂云斋","绣春坊","金桂酒家","翰墨居","云锦庄","杏林堂","长乐糕坊"],
-	["云帆客栈","沧浪亭","澄泥窑","白鹭茶坊","青瓷行","清溪酒肆","漱玉斋","汀兰轩"],
-	["松风驿","踏雪鞍坊","塞上春","雁来客栈","朔风酒肆","铸锋堂","北辰铺","松雪堂"]]
+const Inscriptions = preload("inscription.gd")
+var inscriptions := Inscriptions.new()
 
 func _ready() -> void:
-	if atlas.photo: geology = Geology.new()
-	script_face.font_names = PackedStringArray(["KaiTi","STKaiti","Noto Serif CJK SC","SimSun"])
+	if atlas.photo:
+		geology = Geology.new()
+		woodland = FloorCover.new()
+		woodland.setup(ground)
+		stand_shade = Shade.new()
+		ground.surface.set_shader_parameter("distant_shade",stand_shade.texture)
+		_project(0)
+		ridgeline = Ridge.new()
+		add_child(ridgeline)
+		ridgeline.setup(atlas,ground,garden)
 	board.size = Vector3(3.57,1.17,.068)
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = Color("192a2b")
@@ -59,19 +71,12 @@ func _inscription(parent: Node3D, t: Transform3D, style: int) -> void:
 	var tablet := MeshInstance3D.new()
 	tablet.mesh = board
 	tablet.transform = t.translated_local(Vector3(0,6.88,5.762))
-	var text := Label3D.new()
-	text.font = script_face
-	text.font_size = 104
-	text.pixel_size = .0094
-	text.text = Atlas.TITLES[style]
-	text.position.z = .049
-	text.modulate = Color("ffe199")
-	text.outline_size = 3
-	text.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-	tablet.add_child(text)
+	inscriptions.fit(tablet,Transform3D(Basis.IDENTITY,Vector3(0,0,.039)),
+			Vector2(3.56,1.16),Inscriptions.LARGE,style,360.)
 	parent.add_child(tablet)
 
 func rebase(new_offset: Vector2) -> void:
+	if ridgeline: ridgeline.rebase(new_offset)
 	offset = new_offset
 	for k: Vector2i in active: active[k].position = _local(Vector2(k * SIZE))
 	for k: Vector2i in bridges: bridges[k].position = _bridge_position(k)
@@ -87,12 +92,18 @@ func _layout(k: Vector2i) -> void:
 	var pos: Vector2 = site.pos
 	var anchor := Vector3(pos.x, atlas.site_y(site), pos.y)
 	var bins := {}
+	var trades := {}
 	var put := func(kind: String, style: int, v: Vector3, yaw: float, scale: Vector3):
 		var centre := v + anchor
 		var key := Vector2i((Vector2(centre.x, centre.z) / SIZE).floor())
 		var bucket := Vector3(key.x * SIZE, 0, key.y * SIZE)
 		if not bins.has(key): bins[key] = []
-		bins[key].append([kind, style, Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(scale), centre - bucket)])
+		var pose := Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(scale), centre - bucket)
+		var item := [kind, style, pose]
+		if kind=="shop":
+			var old_slot := hash(Vector2i(roundi(pose.origin.x*11.),roundi(pose.origin.z*11.)))
+			item.append(Inscriptions.choose(trades,v,old_slot))
+		bins[key].append(item)
 	if site.city >= 0:
 		settlements.city(site.style, put)
 		if site.city < 2:
@@ -116,6 +127,7 @@ func _layout(k: Vector2i) -> void:
 	pages.merge(bins)
 
 func plan(at: Vector2) -> void:
+	if ridgeline: ridgeline.plan(at)
 	var near := atlas.cell(at)
 	for z in range(near.y - 2, near.y + 3):
 		for x in range(near.x - 2, near.x + 3):
@@ -145,6 +157,8 @@ func plan(at: Vector2) -> void:
 		var d := (Vector2(k * SIZE) + Vector2.ONE * (SIZE * .5)).distance_to(at)
 		if d <= SIGHT: wanted[k] = _lod(d)
 	for k: Vector2i in active.keys():
+		if woodland and wanted.get(k,-1)!=0: woodland.retire(k)
+		if stand_shade and wanted.get(k,3)>=3: stand_shade.retire(k)
 		if not wanted.has(k):
 			active[k].queue_free()
 			active.erase(k)
@@ -152,6 +166,8 @@ func plan(at: Vector2) -> void:
 		resolutions[k] = ground.planned_resolution(Vector2(k * SIZE))
 		if not active.has(k) or active[k].get_meta("lod") != wanted[k] or active[k].get_meta("resolution") != resolutions[k]:
 			pending.append(k)
+	if woodland and pending.is_empty(): woodland.publish()
+	if stand_shade and pending.is_empty(): stand_shade.publish()
 	pending.sort_custom(func(a: Vector2i, b: Vector2i):
 		return a.distance_squared_to(home) > b.distance_squared_to(home))
 
@@ -161,8 +177,13 @@ func _lod(d: float) -> int:
 	if d < FOREST: return 2
 	return 3
 
+func _project(index: int) -> void:
+	var v := preload("daylight.gd").sun_vector(index)
+	ground.surface.set_shader_parameter("solar",Vector2(v.x,v.z)/maxf(.32,v.y))
+
 func set_period(index: int) -> void:
 	if atlas.photo:
+		_project(index)
 		lamplight = LAMP_LEVELS[index]
 		ferry.material.set_shader_parameter("lamplight",lamplight)
 		for bridge in bridges.values(): bridge.mat.set_shader_parameter("lamplight",lamplight)
@@ -180,29 +201,19 @@ func _lamps(node: Node3D) -> Node3D:
 		node.set_meta("lamps",lamps)
 	return node.get_meta("lamps")
 
-func shop_light(node: Node3D, kind: String, t: Transform3D) -> void:
-	if not atlas.photo: return
-	var lamps := _lamps(node)
+func shop_light(node: Node3D, kind: String, t: Transform3D, trade := -1) -> void:
 	if kind=="s_stall":
-		TaskLighting.mount(lamps,null,t*Vector3(1.27,1.83,.92),t*Vector3(-.23,1.,.18),
+		if not atlas.photo: return
+		TaskLighting.mount(_lamps(node),null,t*Vector3(1.27,1.83,.92),t*Vector3(-.23,1.,.18),
 				Color("ffb368"),2.95,4.1,62.,.082,Color.BLACK,1.68)
 	else:
-		var sign := Label3D.new()
-		var index := hash(Vector2i(roundi(t.origin.x*11.),roundi(t.origin.z*11.)))
 		var style: int = atlas.sites[atlas.cell(Vector2(node.position.x+t.origin.x,node.position.z+t.origin.z)+offset)].style
-		sign.text = TRADES[style][posmod(index,8)]
-		sign.font = script_face
-		sign.font_size = 86
-		sign.pixel_size = .0047
-		sign.modulate = Color("e3c287")
-		sign.shaded = true
-		sign.outline_size = 2
-		sign.outline_modulate = Color("372314")
-		sign.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-		sign.visibility_range_end = 58.
-		sign.transform = t.translated_local(Vector3(0,3.39,4.49))
-		node.add_child(sign)
-		TaskLighting.mount(lamps,null,t*Vector3(-1.4,3.28,4.83),t*Vector3(.62,.5,5.34),
+		# Quay shops are a separate fixed row outside the generated layout.
+		if trade<0: trade = posmod(roundi(t.origin.x/16.),8)
+		inscriptions.fit(node,t.translated_local(Vector3(0,3.39,4.474)),
+				Vector2(2.045,.699),style,trade,66.)
+		if not atlas.photo: return
+		TaskLighting.mount(_lamps(node),null,t*Vector3(-1.4,3.28,4.83),t*Vector3(.62,.5,5.34),
 				Color("ffbd74"),5.15,6.3,68.,.125,Color.BLACK,2.4)
 
 func add_lamp(node: Node3D, t: Transform3D) -> void:
@@ -241,17 +252,33 @@ func advance() -> void:
 		for part in pages[key]:
 			var kind: String = part[0]
 			if lod == 0 and kind == "s_lamp": add_lamp(node,part[2])
-			if lod == 0 and kind in ["shop","s_stall"]: shop_light(node,kind,part[2])
+			if lod == 0 and kind in ["shop","s_stall"]:
+				shop_light(node,kind,part[2],part[3] if part.size()>3 else -1)
 			if kind == "gate" and lod < 2:
 				var gate_pos: Vector3 = part[2].origin + Vector3(start.x,0,start.y)
 				var local := Vector2(gate_pos.x, gate_pos.z) - Vector2(Atlas.CITIES[part[1]]) * Atlas.GRID
 				if local.length() > 450: _inscription(node,part[2],part[1])
 			if lod >= 2 and kind.begins_with("s_") and kind not in BIG_PROPS: continue
 			if lod >= 3 and kind in FLORA: continue
+			if atlas.photo and lod<=1 and kind in ["maple","willow","blossom","pine"]:
+				# These are the trees placed along the four paved avenues,
+				# before scattering. Keep the border level and axis aligned.
+				var c: Vector3 = part[2].origin
+				var p := Vector2(c.x,c.z)+start
+				var site: Dictionary = atlas.sites[atlas.cell(p)]
+				var q: Vector2 = (p-site.pos).abs()
+				var across := minf(q.x,q.y)
+				if site.city>=0 and across>11.5 and across<15.4 and maxf(q.x,q.y)<454.:
+					var size := clampf(part[2].basis.y.length(),.89,1.14)
+					var frame := Basis.from_scale(Vector3(size,1.,size))
+					_append(batches,null,"s_treepit",0,Transform3D(frame,c))
 			_append(batches, body, kind, part[1], part[2])
 	if lod < 3: _scatter(key, start, lod, batches, body)
-	if geology and lod == 0: geology.dress(key,start,node,atlas,ground,batches)
-	if lod <= 1: wilds.populate(key,start,lod,node,atlas,ground)
+	if stand_shade and lod<3: stand_shade.record(key,batches)
+	if geology and lod == 0:
+		geology.dress(key,start,node,atlas,ground,batches)
+		woodland.record(key,start,node,atlas,ground,batches)
+	if lod <= 1: wilds.populate(key,start,lod,node,atlas,ground,batches)
 	if lod == 0: rice.populate(key,start,lod,node,atlas,ground)
 	if body:
 		if body.get_child_count() > 0: node.add_child(body)
@@ -262,10 +289,12 @@ func advance() -> void:
 		var style: int = data[1]
 		var transforms: Array = data[2]
 		var mesh: Mesh
-		var scan := kind=="rock" and lod<2 and atlas.photo
+		var scan := kind=="rock" and atlas.photo
 		if scan:
 			mesh = geology.meshes[geology.ROCK]
-		elif kind in FLORA:
+		elif kind=="jl_tree":
+			mesh = geology.meshes[kind] if lod==0 else garden.mesh("willow",0,2)
+		elif kind in FLORA or kind=="sapling":
 			mesh = garden.mesh(kind, style, mini(2, lod))
 		elif kind == "sampan":
 			mesh = ferry.mesh()
@@ -276,21 +305,51 @@ func advance() -> void:
 		if not mesh: continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var terrace := atlas.photo and lod==0 and kind=="s_terrace"
+		var rooted := atlas.photo and lod==0 and kind in ["pine","maple","blossom","willow"]
+		mm.use_custom_data = terrace or scan or rooted
 		mm.mesh = mesh
 		mm.instance_count = transforms.size()
 		for i in transforms.size():
 			var pose: Transform3D = transforms[i]
 			if scan:
 				pose = pose.scaled_local(Vector3(1.42,2.24,1.03)).translated_local(Vector3(.11,-.027,0.))
+				var p := start+Vector2(pose.origin.x,pose.origin.z)
+				var normal: Vector3 = geology._grade(p,ground)
+				var grade := normal/maxf(.21,normal.y)
+				mm.set_instance_custom_data(i,Color(grade.x,grade.z,pose.origin.y-ground.height(p),1.))
+			elif rooted:
+				var p := start+Vector2(pose.origin.x,pose.origin.z)
+				var normal: Vector3 = geology._grade(p,ground)
+				var tilt := -normal/maxf(.54,normal.y)
+				mm.set_instance_custom_data(i,Color(tilt.x,tilt.z,0.,1.))
+			elif terrace:
+				# Keep the true margin and the topmost landing identifiable
+				# after converting these nine steps to their reference meshes.
+				var half := Vector2(pose.basis.x.length(),pose.basis.z.length())*.5
+				mm.set_instance_custom_data(i,Color(half.x,half.y,1. if half.x>28.1 else 0.,0.))
+				pose = pose.scaled_local(Vector3.ONE/preload("worn_steps.gd").reference_size(style))
+			elif kind=="jl_tree" and lod>0:
+				# Match the 4.5 m tree with the green canopy in distant tiles.
+				pose = pose.scaled_local(Vector3(.52,.56,.52))
 			mm.set_instance_transform(i, pose)
 		var draw := MultiMeshInstance3D.new()
 		draw.multimesh = mm
-		if scan: draw.lod_bias = .34
+		if scan:
+			draw.lod_bias = .34 if lod<2 else .047
+			draw.material_override = geology.boulder_finish
+		if kind=="jl_tree":
+			draw.name = kind
+			draw.lod_bias = .28
+		if rooted: draw.lod_bias = .81
 		if lod >= 2 or kind in ["grass","reeds"]: draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(draw)
 	if active.has(key): active[key].queue_free()
 	add_child(node)
 	active[key] = node
+	if woodland and (pending.is_empty() or wanted[pending.back()]!=0):
+		woodland.publish()
+	if stand_shade and pending.is_empty(): stand_shade.publish()
 
 func _append(batches: Dictionary, body: StaticBody3D, kind: String, style: int, t: Transform3D) -> void:
 	var id := kind + str(style)
@@ -364,6 +423,17 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 	var site: Dictionary = atlas.sites[atlas.cell(centre)]
 	var delta: Vector2 = (centre - site.pos).abs()
 	if site.city >= 0 and maxf(delta.x, delta.y) < 430: return
+	# Young broadleaves under the avenue outside the southern gates.
+	# Split by the same tile ownership rule as the other city props.
+	if geology and site.city>=0 and delta.y<610. and delta.x<100.:
+		for v: Vector4 in [Vector4(16.8,531.6,1.1,.4),Vector4(21.1,539.4,1.29,4.6),
+				Vector4(25.7,522.2,1.16,1.7),Vector4(-19.5,530.3,1.09,2.5),
+				Vector4(-27.1,541.4,1.23,.3),Vector4(-13.3,551.5,.92,5.7)]:
+			var p: Vector2 = site.pos+Vector2(v.x,v.y)
+			if not Rect2(start,Vector2.ONE*SIZE).has_point(p): continue
+			var tree := Basis(Vector3.UP,v.w+site.city).scaled(Vector3.ONE*v.z)
+			var stem := Vector3(p.x-start.x,ground.height(p)-.04,p.y-start.y)
+			_append(batches,body,"jl_tree",0,Transform3D(tree,stem))
 	rng.seed = hash(key) + 70137
 	# Trees are sampled first so that thinning ground cover never changes the canopy.
 	var style := rng.randi_range(0,2)
@@ -415,6 +485,62 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 		elif lod != 0 or h > 320 or (patch < -.17 and k < .77): continue
 		if kind == "grass": scale *= .68
 		var tilt := Basis(Vector3.UP, rng.randf() * TAU)
+		# Consume the yaw first so a rejected cliff plant never reshuffles a stand.
+		if geology and h>6. and kind!="rock":
+			var rise := Vector2(ground.height(p+Vector2.RIGHT)-h,ground.height(p+Vector2.DOWN)-h)
+			if rise.length_squared()>(2.89 if i<canopy else 1.04): continue
 		var root := Vector3(pt.x, h - (.045 if i >= canopy else .29), pt.y)
 		var variant := (i % 3) if kind == "grass" else style
-		_append(batches,body,kind,variant,Transform3D(tilt.scaled(Vector3.ONE * scale),root))
+		if geology and kind in ["pine","maple","blossom","willow"] and i%4==1:
+			# Mix a second age into each stand without altering the RNG
+			# sequence or moving any colliders when the LOD changes.
+			variant = (style+1)%3
+		# Subsample existing trunks. Preserve the scatter RNG for every
+		# following tree so the canopy does not slide across tile changes.
+		if geology and kind in ["pine","maple","willow","blossom"] and h<168. and i%13==3:
+			kind = "jl_tree"
+			variant = 0
+			root.y = h-.075
+			scale *= 1.23
+		var pose := Transform3D(tilt.scaled(Vector3.ONE*scale),root)
+		_append(batches,body,kind,variant,pose)
+		if geology and kind in ["pine","maple","willow","blossom"]:
+			# Keep the old collision transform. Only lift the rendered root
+			# flare out of the soil and vary the width of the live crown.
+			pose.origin.y = h-.086
+			var spread := 1.+.16*sin(i*8.73+style)
+			pose.basis = pose.basis.scaled_local(Vector3(spread,1.,1.94-spread))
+			batches[kind+str(variant)][2][-1] = pose
+			if kind=="pine" and h>2. and h<306. and radius>(643. if site.city>=0 else 98.):
+				_seedlings(start,p,h,patch,i,style,site,batches,lod)
+
+# Young conifers grow in broken fans around mature seed trees. No scatter
+# RNG draws here: LOD changes cannot reseed the road, rocks or collisions.
+func _seedlings(start: Vector2, trunk: Vector2, elevation: float, patch: float, index: int,
+		style: int, site: Dictionary, batches: Dictionary, lod: int) -> void:
+	var az := index*2.399963+style*1.531
+	var shelter := .54+patch*.65+.24*atlas.woods.get_noise_2d(trunk.x*4.1,trunk.y*4.1)
+	if .5+.5*sin(az*4.318)>shelter: return
+	var age := .5+.5*cos(az*7.248)
+	var size := 2+int(clampf(2.3*shelter+.9*age,0.,4.))
+	for j in size:
+		var phase := az+j*2.217
+		var growth := clampf(.85+age*.41+.49*cos(phase*4.94)-j*.11,.32,1.77)
+		if lod==2 and growth<.71: continue
+		var turn := az+.61*j+.52*cos(phase*2.91)
+		var range_m := 4.64+2.65*sin(phase*4.133)
+		var p := trunk+Vector2.from_angle(turn)*range_m
+		# Never sample a neighbouring terrain tile owned by another LOD.
+		if not Rect2(start,Vector2.ONE*SIZE).has_point(p): continue
+		var h := ground.height(p)
+		if h<1.2 or absf(h-elevation)>range_m*1.06: continue
+		var road := atlas.road_distance(p)
+		if road<6.75 or (site.rice and atlas.field(site,p,road)>.10): continue
+		var local: Vector2 = p-site.pos
+		if site.sacred and local.distance_to(Atlas.TREE)<46.: continue
+		if site.city in [0,1] and absf(local.x)<222. and absf(local.y)<793.: continue
+		if site.city==2 and absf(local.x)<912. and absf(local.y)<520.: continue
+		var width := pow(growth,.71)*(.93+.17*cos(phase*6.93))
+		var frame := Basis(Vector3.UP,phase*3.21).scaled_local(Vector3(width,growth,width))
+		var base := Vector3(p.x-start.x,h-.052,p.y-start.y)
+		_append(batches,null,"sapling",style,Transform3D(frame,base))

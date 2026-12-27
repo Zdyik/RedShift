@@ -20,7 +20,7 @@ static func _flush(host:Node3D,key:StringName,window:bool):
 	if not is_instance_valid(host):return
 	var batch:Array=host.get_meta(key)
 	host.remove_meta(key)
-	var mat:=Mats.sm("relay_campaign",{"campaign":load("res://assets/ui/signs/campaign.png")})
+	var mat:=Mats.sm("relay_campaign",{"campaign":preload("res://assets/ui/prints/campaign.png")})
 	var quad:=QuadMesh.new()
 	quad.size=Vector2.ONE
 	Forge.many(host,"Campaigns",quad,mat,batch[0],batch[1],121. if window else 292.,false,.02,113. if window else 110.)

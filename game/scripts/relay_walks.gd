@@ -64,12 +64,34 @@ func _light(at:Vector3,c:Color,r:float,power:=2.):
 	l.distance_fade_begin=44.
 	l.distance_fade_length=15.
 
-func _label(t:String,at:Vector3,h:float,c:Color,yaw:=180.,far:=90.)->Label3D:
-	var l:=Kit.label(host,t,at,88,c,1.24,Vector3(0,yaw,0),Ui.head)
-	l.pixel_size=h/88.
+func _label(t:String,at:Vector3,h:float,c:Color,yaw:=180.,far:=90.,finish:="paint",width:=INF)->Label3D:
+	var font:Font=Kit.Type.ROMAN if finish=="brass" else Kit.Type.DIN
+	var l:=Kit.label(host,t,at,88,c,1.05,Vector3(0,yaw,0),font,finish)
+	l.pixel_size=minf(h/88.,width/maxf(1.,font.get_string_size(t,HORIZONTAL_ALIGNMENT_LEFT,-1.,88).x))
 	l.visibility_range_end=far
 	l.visibility_range_end_margin=far*.15
 	return l
+
+# Sign case, inset panel, edge lighting and four slotted retainers share
+# the existing static mesh. The datum is the outside of the panel.
+func _case(face:Vector3,w:float,h:float,turn:Basis,frame:=STEEL):
+	var old:=f.at
+	f.at=old*Transform3D(turn,face)
+	var r:=minf(h*.038,.039)
+	f.paint(frame,.37,.48)
+	f.bevel(-Z*r*2.91,Vector3(w,h,r*5.46),Basis.IDENTITY,r)
+	f.paint(INK,.42,.29)
+	f.bevel(-Z*r*.47,Vector3(w-2.*r,h-2.*r,r*.94),Basis.IDENTITY,r*.17)
+	for s:float in [-1.,1.]:
+		f.paint(tint,.33,.18,.53)
+		f.box(Vector3(0,s*(h*.5-r*1.82),0),Vector3(w-9.*r,r*.272,.002))
+		for end:float in [-1.,1.]:
+			var pin:=Vector3(end*(w*.5-2.47*r),s*(h*.5-2.54*r),0)
+			f.paint(BRASS,.33,.72)
+			f.rod(pin,pin+Z*r*.37,r*.76,-1.,7)
+			f.paint(INK,.44,.39)
+			f.box(pin+Z*r*.37,Vector3(r,r*.18,.001),Basis(Z,.49*s*end))
+	f.at=old
 
 func _solid(at:Vector3,size:Vector3,c:Color,turn:=Basis.IDENTITY):
 	f.paint(c,.36,.35)
@@ -183,8 +205,15 @@ func _balcony():
 			f.paint(IVORY,.34,.13,1.61)
 			f.box(Vector3(x,H-.91,201.5),Vector3(5.8,.066,.23))
 		var name_:String="ECHO   /   DEEP SPACE" if s<0 else "WING   /   AERONAUTICS"
-		_label(name_,Vector3(s*89,10.03,192.55),1.03,tint,0.)
-		_label(name_+"    01",Vector3(s*38,4.15,199.42),.43,tint)
+		var fascia:=Vector3(s*89,10.03,192.214)
+		_case(fascia,14.13,1.623,Basis.IDENTITY)
+		_label(name_,fascia+Z*.0007,1.03,tint,0.,90.,"glass",13.41)
+		var guide:=Vector3(s*38,4.234,199.388)
+		_case(guide,7.244,.691,Basis(Y,PI))
+		f.paint(STEEL,.36,.54)
+		for dx:float in [-2.913,2.913]:
+			f.box(guide+Vector3(dx,.39,.121),Vector3(.087,.24,.138))
+		_label(name_+"    01",guide-Z*.0005,.43,tint,180.,90.,"paint",6.74)
 		_light(Vector3(s*87,9,199),tint,15.,3.)
 		_light(Vector3(s*47,8.8,201),tint,14.)
 		_light(Vector3(s*91,3.5,202),IVORY,10.)
@@ -193,7 +222,9 @@ func _balcony():
 	# Suspended route board visible directly from the lift.
 	f.paint(INK,.29,.56)
 	f.box(Vector3(0,3.94,199.36),Vector3(12.6,1.15,.24))
-	_label("WING   <     SKY WALK     >   ECHO",Vector3(0,3.96,199.21),.51,IVORY)
+	for dx:float in [-5.313,5.313]:
+		f.box(Vector3(dx,4.581,199.462),Vector3(.138,.291,.204))
+	_label("WING   <     SKY WALK     >   ECHO",Vector3(0,3.96,199.2394),.51,IVORY,180.,90.,"glass",11.73)
 	_finish(170.)
 
 func _bay_details(s:float):
@@ -276,7 +307,13 @@ func _bay_details(s:float):
 		f.box(a+Y*3.97,Vector3(6.11,.088,.29))
 		Crowd.still(f,a+X*.88,0. if z<200 else PI,2,STEEL,1)
 	# The sample is read from the approach side, facing the outer wall.
-	_label("RX    /    1.42 GHz" if s<0 else "TUNNEL    /    03",o-X*s*2.83+Y*.39,.238,IVORY,-90.*s)
+	var tag:=o+turn.z*2.796+Y*.409
+	for dx:float in [-.754,.754]:
+		var pin:=tag+turn.x*dx
+		f.paint(STEEL,.32,.51)
+		f.rod(pin-turn.z*.35,pin-turn.z*.051,.044,-1.,8)
+	_case(tag,2.147,.378,turn,BRASS)
+	_label("RX    /    1.42 GHz" if s<0 else "TUNNEL    /    03",tag+turn.z*.00039,.238,IVORY,-90.*s,90.,"paint",1.964)
 
 func _instrument(s:float):
 	var o:=Vector3(s*89,H,201)
@@ -408,7 +445,7 @@ func _market():
 		f.paint(ROSE,.25,.18,2.44)
 		f.box(base+Y*4.71,Vector3(17.,.067,.35))
 		var yaw:=180. if side<0 else 0.
-		_label("V E L A    /    CIRCUIT",base+Y*5.72+Z*side*.17,1.12,ROSE,yaw)
+		_label("V E L A    /    CIRCUIT",base+Y*5.72+Z*side*.13565,1.12,ROSE,yaw,90.,"glass",13.47)
 		for x in [-6.,6.]:
 			_lantern(base+X*x+Y*3.74,JADE,.32)
 	for j in 5:
@@ -437,7 +474,7 @@ func _market():
 		f.box(o+Vector3(2.01+j*.224,.024,0),Vector3(.22,.026,.18))
 	f.paint(PEACH,.28,.21,1.5)
 	f.ring(o+Y*1.9,Y,.75,.061,36)
-	world.score=_label("F   /   START",o+Y*2.95,.53,IVORY)
+	world.score=_label("F   /   START",o+Y*2.95,.53,IVORY,180.,90.,"marker")
 	world.score.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	world.action("Vela",host,o-Z*4.,3.45)
 	_light(Y*5.6,ROSE,16.,3.)
@@ -478,7 +515,7 @@ func _exchange(hot:bool):
 		var v:=Z*side*8.
 		f.paint(INK,.29,.51)
 		f.box(v+Y*8.31,Vector3(16.,2.3,.41))
-		_label("03   /   FOUNDRY" if hot else "01   /   SEED VAULT",v+Y*8.35+Z*side*.23,1.29,tint,0. if side>0 else 180.,155.)
+		_label("03   /   FOUNDRY" if hot else "01   /   SEED VAULT",v+Y*8.35+Z*side*.20575,1.29,tint,0. if side>0 else 180.,155.,"glass",15.24)
 		f.paint(tint,.3,.11,1.7)
 		f.box(v+Y*7.16,Vector3(16.,.09,.54))
 	for k in 7:
@@ -509,7 +546,14 @@ func _exchange(hot:bool):
 	obj.position=Y*4.04
 	world.rotors[id]=obj
 	world.action(id,host,Y+Z*3.18,3.6)
-	_label("COLLECT   /   SUN GLASS" if hot else "COLLECT   /   MOON SEED",Vector3(0,1.63,3.12),.38,IVORY,0.)
+	var plate:=Vector3(0,1.581,3.096)
+	f.paint(STEEL,.37,.56)
+	for dx:float in [-1.19,1.19]:
+		var foot:=Vector3(dx,1.111,2.96)
+		f.bevel(foot,Vector3(.286,.061,.271))
+		f.box(foot+Y*.188,Vector3(.078,.384,.092))
+	_case(plate,4.73,.601,Basis.IDENTITY,BRASS)
+	_label("COLLECT   /   SUN GLASS" if hot else "COLLECT   /   MOON SEED",plate+Z*.00044,.38,IVORY,0.,90.,"glass",4.329)
 	_finish(255.)
 
 func _palm(o:Vector3,r:float):
@@ -618,7 +662,10 @@ func _park():
 		var arch:=Vector3(0,4.,s*8.66)
 		f.paint(MOSS,.42,.36)
 		f.box(arch,Vector3(12.,1.1,.18))
-		_label("M O O N W E L L    /    R3",arch+Z*s*.11,.68,IVORY,0. if s>0 else 180.)
+		f.paint(WOOD,.45,.19)
+		for dx:float in [-4.63,4.63]:
+			f.box(arch+Vector3(dx,.572,-s*.128),Vector3(.127,.367,.298))
+		_label("M O O N W E L L    /    R3",arch+Z*s*.09054,.68,IVORY,0. if s>0 else 180.,90.,"brass",11.34)
 		_light(Vector3(s*13,7.78,-6.4),PEACH,11.,1.46)
 	_garden_paths()
 	# Porcelain reflecting pool with a walkable perimeter.
@@ -676,7 +723,14 @@ func _orchard(s:float):
 		f.ring(Y*(6.31+j*.42),Y,9.56-j*.96,.035,48)
 	_column(Vector3.ZERO,1.08,1.58,WOOD)
 	for side:float in [-1.,1.]:
-		_label("WISH GARDEN" if s<0 else "KITE HOUSE",Y*5.7+Z*9.*side,.85,IVORY,0. if side>0 else 180.)
+		var turn:=Basis(Y,0. if side>0 else PI)
+		var plate:=Y*5.605+turn.z*9.128
+		_case(plate,6.921,1.066,turn,BRASS)
+		f.paint(BRASS,.34,.71)
+		for dx:float in [-2.47,2.47]:
+			var mount:=plate+X*dx-turn.z*.126
+			f.rod(mount+Y*.486,mount+Y*.677,.042,-1.,8)
+		_label("WISH GARDEN" if s<0 else "KITE HOUSE",plate+turn.z*.00056,.75,IVORY,0. if side>0 else 180.,90.,"brass",6.176)
 	var group:=Node3D.new()
 	host.add_child(group)
 	for j in 12:

@@ -1,8 +1,12 @@
 extends RefCounted
 ## Per-sector instance streams. Standard finishes share one draw per primitive.
 const Task = preload("res://scripts/task_lighting.gd")
+const Joinery = preload("joinery.gd")
+# Contact zones in part space. Keep zero for anonymous distant stock.
+enum Wear { GENERAL, HAND, SEAT, COUNTER, DRAWER, FOUNDRY, GREASE, RAIL, MENDED }
 const FINISH := {"base":0,"iron":1,"brass":2,"brick":3,"stone":4,"wood":5,"slate":6,"glass":7,"glow":8,
-	"leather":9,"paper":10,"ceramic":11,"cloth":12,"bottle":13,"enamel":14,"wax":15,"rope":16}
+	"leather":9,"paper":10,"ceramic":11,"cloth":12,"bottle":13,"enamel":14,"wax":15,"rope":16,"sash":17,
+	"raised_type":18,"printing_ink":19}
 var root := Node3D.new()
 var palette: Dictionary
 var buffers := {}
@@ -11,17 +15,21 @@ var collision := true
 var body: StaticBody3D
 var details := []
 var limit := 0.
+var substitute: MultiMeshInstance3D
 
 static func make_palette() -> Dictionary:
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("patina.gdshader")
+	surface.set_shader_parameter("freestone",preload("res://assets/finishes/brume_1.png"))
+	surface.set_shader_parameter("coach_paint",preload("res://assets/finishes/brume_2.png"))
+	surface.set_shader_parameter("saddle",preload("res://assets/finishes/brume_3.png"))
 	surface.set_shader_parameter("grit",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
 	surface.set_shader_parameter("rust",preload("res://assets/surfaces/rusty_metal_sheet_diff_1k.jpg"))
 	surface.set_shader_parameter("bump",preload("res://assets/surfaces/concrete_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("oxide_n",preload("res://assets/surfaces/rusty_metal_sheet_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("oxide_r",preload("res://assets/surfaces/rusty_metal_sheet_rough_1k.jpg"))
-	surface.set_shader_parameter("wood",preload("res://assets/botanical/wood_table_001_diff_1k.jpg"))
-	surface.set_shader_parameter("wood_n",preload("res://assets/surfaces/wood_table_001_nor_gl_1k.jpg"))
+	surface.set_shader_parameter("wood",preload("res://assets/surfaces/wood_cabinet_worn_long_diff_1k.jpg"))
+	surface.set_shader_parameter("wood_n",preload("res://assets/surfaces/wood_cabinet_worn_long_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("stone_n",preload("res://assets/surfaces/sandstone_blocks_05_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("leather_d",preload("res://assets/surfaces/fabric_leather_01_diff_1k.jpg"))
 	surface.set_shader_parameter("leather_n",preload("res://assets/surfaces/fabric_leather_01_nor_gl_1k.jpg"))
@@ -29,7 +37,27 @@ static func make_palette() -> Dictionary:
 	surface.set_shader_parameter("linen_d",preload("res://assets/surfaces/rough_linen_diff_1k.jpg"))
 	surface.set_shader_parameter("linen_n",preload("res://assets/surfaces/rough_linen_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("linen_r",preload("res://assets/surfaces/rough_linen_rough_1k.jpg"))
+	surface.set_shader_parameter("scraped",preload("res://assets/surfaces/metal_plate_02_diff_1k.jpg"))
+	surface.set_shader_parameter("shop_floor",preload("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
+	surface.set_shader_parameter("wood_r",preload("res://assets/surfaces/wood_cabinet_worn_long_rough_1k.jpg"))
+	surface.set_shader_parameter("sawn",preload("res://assets/surfaces/weathered_brown_planks_diff_1k.jpg"))
+	surface.set_shader_parameter("sawn_n",preload("res://assets/surfaces/weathered_brown_planks_nor_gl_1k.jpg"))
+	surface.set_shader_parameter("scratches",preload("wear/Scratches001_1K-JPG_Opacity.jpg"))
+	surface.set_shader_parameter("deposits",preload("wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
+	surface.set_shader_parameter("touch",preload("wear/Fingerprints001_1K-JPG_Opacity.jpg"))
+	surface.set_shader_parameter("flaking",preload("wear/rusty_metal_06_diff_1k.jpg"))
+	surface.set_shader_parameter("flaking_n",preload("wear/rusty_metal_06_nor_gl_1k.jpg"))
+	surface.set_shader_parameter("flaking_arm",preload("wear/rusty_metal_06_arm_1k.jpg"))
 	var ballast := ShaderMaterial.new()
+	var flags := ShaderMaterial.new()
+	flags.shader = preload("flags.gdshader")
+	flags.set_shader_parameter("stone_beds",preload("res://assets/patina/brume_2.png"))
+	flags.set_shader_parameter("paver",preload("res://assets/vesper/paving/concrete_pavement_02_diff_2k.jpg"))
+	flags.set_shader_parameter("facet",preload("res://assets/vesper/paving/concrete_pavement_02_nor_gl_2k.jpg"))
+	flags.set_shader_parameter("relief",preload("res://assets/vesper/paving/concrete_pavement_02_disp_2k.jpg"))
+	flags.set_shader_parameter("dry",preload("res://assets/vesper/paving/concrete_pavement_02_rough_2k.jpg"))
+	flags.set_shader_parameter("chalk",surface.get_shader_parameter("shop_floor"))
+	flags.set_shader_parameter("grit",surface.get_shader_parameter("grit"))
 	ballast.shader = preload("ballast.gdshader")
 	ballast.set_shader_parameter("grit",preload("res://assets/surfaces/asphalt_01_diff_1k.jpg"))
 	ballast.set_shader_parameter("stone",preload("res://assets/surfaces/asphalt_01_nor_gl_1k.jpg"))
@@ -57,8 +85,9 @@ static func make_palette() -> Dictionary:
 	torus.outer_radius = .5
 	torus.rings = 28
 	torus.ring_segments = 6
-	return {"surface":surface, "ballast":ballast, "shapes":{}, "meshes":{"box":BoxMesh.new(), "cylinder":drum, "pipe":pipe,
-		"cone":cone, "sphere":ball, "torus":torus, "stud":stud, "turned":turned, "shaft":shaft}}
+	return {"surface":surface, "ballast":ballast, "flags":flags, "shapes":{}, "meshes":{"box":BoxMesh.new(), "cylinder":drum, "pipe":pipe,
+		"cone":cone, "sphere":ball, "torus":torus, "stud":stud, "turned":turned, "shaft":shaft,
+		"formed":Joinery.casting(), "rolled":Joinery.collar()}}
 
 func _init(shared: Dictionary) -> void:
 	palette = shared
@@ -75,6 +104,26 @@ func detail(anchor: Vector3, radius := 36.):
 	details.append(child)
 	return child
 
+# One low-poly assembly takes over all the detailed parts in this batch.
+# Visibility parenting keeps the change atomic on both sides of the threshold.
+func distant(mesh: Mesh, basis: Basis, tint: Color, material: String) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = 1
+	mm.set_instance_transform(0,Transform3D(basis,Vector3.ZERO))
+	mm.set_instance_color(0,tint.srgb_to_linear())
+	mm.set_instance_custom_data(0,Color(FINISH[material],0.,.5,0.))
+	substitute = MultiMeshInstance3D.new()
+	substitute.name = "Distant"
+	substitute.multimesh = mm
+	substitute.material_override = palette.surface
+	substitute.visibility_range_begin = limit
+	substitute.visibility_range_begin_margin = 1.5
+	root.add_child(substitute)
+
 func task(source: Vector3, target: Vector3, colour: Color, power: float, reach: float,
 		angle: float, radius: float, bounce: Color, extent: float, plane := Vector3.UP):
 	return Task.mount(root,palette.surface,source+shift,target+shift,colour,power,reach,angle,radius,bounce,extent,plane)
@@ -82,9 +131,21 @@ func task(source: Vector3, target: Vector3, colour: Color, power: float, reach: 
 func box(center: Vector3, size: Vector3, color: Color, mat: String = "base", yaw: float = 0.) -> void:
 	part("box",center,size,color,mat,Basis(Vector3.UP,yaw) if yaw else Basis.IDENTITY)
 
-func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: String = "base", basis: Basis = Basis.IDENTITY) -> void:
+func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: String = "base", basis: Basis = Basis.IDENTITY, wear := Wear.GENERAL) -> void:
+	var form := 0.
+	var close_work := (limit>0. or wear!=Wear.GENERAL) and mat in ["iron","brass","wood","leather","enamel"]
+	if kind=="box":
+		if close_work and size[size.min_axis_index()]>=.007 and size[size.max_axis_index()]>.048:
+			kind = "formed"
+		else:
+			form = 1.
+	if kind=="formed": form = 2.
+	elif kind.begins_with("hewn_"): form = 3.
 	if kind=="cylinder":
-		if collision and size.x>.7 and size.z>.7: kind = "pipe"
+		if close_work and size.y>.009 and size.x>=(.085 if wear==Wear.GENERAL else .06) and size.x<.61 and is_equal_approx(size.x,size.z):
+			kind = "rolled"
+			form = 4.
+		elif collision and size.x>.7 and size.z>.7: kind = "pipe"
 		elif limit>0. and size.x>.065 and size.z>.065: kind = "turned"
 		elif not collision and limit==0.: kind = "shaft"
 	elif kind=="sphere" and ((not collision and limit==0.) or size[size.max_axis_index()]<.104):
@@ -97,8 +158,10 @@ func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: Strin
 	var y := basis.y * size.y
 	var z := basis.z * size.z
 	var p := center + shift
+	# Independent of stream order, LOD, train motion and floating origin shifts.
+	var cut := float(hash(center) & 65535)/65536.
 	data.append_array(PackedFloat32Array([x.x,y.x,z.x,p.x, x.y,y.y,z.y,p.y, x.z,y.z,z.z,p.z,
-		c.r,c.g,c.b,c.a, FINISH.get(mat,0),1. if kind=="box" else 0.,0,0]))
+		c.r,c.g,c.b,c.a, FINISH.get(mat,0),form,cut,wear]))
 
 func beam(a: Vector3, end: Vector3, width: float, depth: float, color: Color, mat: String = "base") -> void:
 	var v := end-a
@@ -107,10 +170,24 @@ func beam(a: Vector3, end: Vector3, width: float, depth: float, color: Color, ma
 	var s := u.cross(Vector3.UP if absf(u.y) < .99 else Vector3.BACK).normalized()
 	part("box",(a+end)*.5,Vector3(width,v.length(),depth),color,mat,Basis(s,u,s.cross(u)))
 
-func rod(a: Vector3, end: Vector3, radius: float, color: Color, mat: String = "base") -> void:
+func rod(a: Vector3, end: Vector3, radius: float, color: Color, mat: String = "base", wear := Wear.GENERAL) -> void:
 	var v := end-a
 	if not v.is_zero_approx():
-		part("cylinder",(a+end)*.5,Vector3(radius*2,v.length(),radius*2),color,mat,Basis(Quaternion(Vector3.UP,v.normalized())))
+		part("cylinder",(a+end)*.5,Vector3(radius*2,v.length(),radius*2),color,mat,Basis(Quaternion(Vector3.UP,v.normalized())),wear)
+
+func footprint(base: Vector3, width: float, length: float, opacity: float, roundness := 1.,
+		yaw := 0., support := Vector2.ZERO) -> void:
+	if not palette.has("occlusion"):
+		var floor_mesh := PlaneMesh.new()
+		floor_mesh.size = Vector2.ONE
+		palette.meshes.foot = floor_mesh
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("occlusion.gdshader")
+		palette.occlusion = mat
+	# MultiMesh colour is converted from sRGB by part(). These components
+	# are linear dimensions and must arrive at the shader unchanged.
+	var data := Color(roundness,support.x/width,support.y/length,opacity).linear_to_srgb()
+	part("foot",base+Vector3.UP*.0015,Vector3(width,1.,length),data,"occlusion",Basis(Vector3.UP,yaw))
 
 func solid(center: Vector3, size: Vector3, yaw: float = 0.) -> void:
 	solid_basis(center,size,Basis(Vector3.UP,yaw))
@@ -145,9 +222,13 @@ func finish(shadows: bool = true) -> Node3D:
 		var inst := MultiMeshInstance3D.new()
 		inst.multimesh = mm
 		inst.material_override = palette[mat]
-		if limit>0.:
+		if substitute:
+			inst.visibility_parent = ^"../Distant"
+		elif limit>0.:
 			inst.visibility_range_end = limit
 			inst.visibility_range_end_margin = minf(2.,limit*.1)
-		if not shadows: inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mat=="occlusion": inst.visibility_range_end = 53.
+		if mat=="watchglass": inst.visibility_range_end = 76.
+		if not shadows or mat in ["occlusion","contact","watchglass"]: inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(inst)
 	return root

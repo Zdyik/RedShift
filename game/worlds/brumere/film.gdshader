@@ -1,12 +1,30 @@
 shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D frame : hint_screen_texture, repeat_disable, filter_linear;
+
 void fragment(){
-	vec2 p = SCREEN_UV-.5;
-	float r = dot(p,p);
-	vec3 tone = textureLod(frame,SCREEN_UV,0.).rgb;
-	tone *= 1.-smoothstep(.03,.57,r)*.32;
-	float grain = fract(52.982*fract(dot(floor(FRAGCOORD.xy)+floor(TIME*18.),vec2(.06711056,.00583715))));
-	tone += (grain-.5)*.018;
-	COLOR = vec4(tone,1.);
+	vec2 uv = SCREEN_UV;
+	vec2 dp = SCREEN_PIXEL_SIZE;
+	vec3 c = textureLod(frame,uv,0.).rgb;
+	// Recover a little microcontrast after temporal reconstruction. Bound
+	// overshoot on silhouettes, leaded windows and backlit dial markings.
+	vec3 a = textureLod(frame,uv+dp*vec2(-1.,0.),0.).rgb;
+	vec3 b = textureLod(frame,uv+dp*vec2(1.,0.),0.).rgb;
+	vec3 d = textureLod(frame,uv+dp*vec2(0.,-1.),0.).rgb;
+	vec3 e = textureLod(frame,uv+dp*vec2(0.,1.),0.).rgb;
+	vec3 avg = .25*(a+b+d+e);
+	vec3 lo = min(min(a,b),min(d,e));
+	vec3 hi = max(max(a,b),max(d,e));
+	vec3 limit = min(vec3(.019),.29*min(c-lo,hi-c)+.003);
+	limit = max(vec3(0.),limit);
+	c += clamp((c-avg)*.56,-limit,limit);
+	float y = dot(c,vec3(.2126,.7152,.0722));
+	// Gentle toe. Keep faint detail in dark timber and weave.
+	c += vec3(.012,.014,.016)*(1.-smoothstep(.0,.167,y));
+	vec2 p = uv-.5;
+	c *= 1.-.098*smoothstep(.06,.57,dot(p,p));
+	vec2 pixel = floor(FRAGCOORD.xy)+floor(TIME*24.)*vec2(37.,113.);
+	float n = fract(52.982*fract(dot(pixel,vec2(.06711056,.00583715))));
+	c += (n-.5)*mix(.012,.003,smoothstep(.05,.62,y));
+	COLOR = vec4(c,1.);
 }
