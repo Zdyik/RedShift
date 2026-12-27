@@ -3,6 +3,7 @@ extends "res://tests/surface_travel.gd"
 ## Real menus, controls and scene transfers. The dock fixture only shortens the approach.
 ## Append armed=1 to keep a drawn pistol across the transfer, hold the
 ## Resume button, and check that only the subsequent shot spends ammo.
+## Append interrupt=1 for a separate unload test during resource loading.
 const Cargo = preload("res://scripts/cargo_list.gd")
 const TITLE := "res://scenes/main.tscn"
 const OUT := "res://../qa/evidence/routes/"
@@ -50,9 +51,30 @@ func _mouse(at: Vector2, pressed: bool) -> void:
 	Input.parse_input_event(event)
 	for i in 4: await process_frame
 
+func _interrupt(game) -> bool:
+	_key(KEY_P)
+	await process_frame
+	if not _check_here(is_instance_valid(game.planet_panel),"open before interrupt"): return false
+	_key(KEY_2)
+	_key(KEY_ENTER)
+	for tick in 30:
+		await process_frame
+		if not is_instance_valid(game.planet_panel): break
+		if game.planet_panel.loader and game.planet_panel.loader.worker.is_alive():
+			var task: Node = game.planet_panel.loader
+			var deadline := Time.get_ticks_msec()+90000
+			unload_current_scene()
+			while is_instance_valid(task):
+				if Time.get_ticks_msec()>deadline: return _check(false,"reader shutdown timeout")
+				if DisplayServer.get_name()=="headless": OS.delay_msec(10)
+				await process_frame
+			return _check_here(not current_scene and not root.disable_3d and auto_accept_quit,"interrupted transfer cleaned up")
+	return _check(false,"missed active reader")
+
 func _tour() -> bool:
 	if change_scene_to_file(TITLE) != OK or not await _menu(): return false
 	var game = current_scene
+	if OS.get_cmdline_user_args().has("interrupt=1"): return await _interrupt(game)
 	await _snap("title")
 	_click(game.menu_root._item_rect(1).get_center())
 	await process_frame

@@ -53,7 +53,7 @@ func _wait_for_scene(path: String) -> bool:
 				if board.error: return _check(false,"asset load failed: "+path)
 				status = "waiting for input"
 				if board.departing:
-					status = "loading resources" if board.loader and board.loader.is_alive() else "switching scenes"
+					status = "loading resources" if board.loader and board.loader.worker.is_alive() else "switching scenes"
 			print("Transfer ",path," +",elapsed," ms, ",status)
 			report = elapsed+15000
 		if elapsed > limit: return _check(false,"scene transfer timed out: "+path)

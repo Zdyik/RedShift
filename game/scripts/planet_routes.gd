@@ -29,7 +29,7 @@ var previews: Array[Texture2D] = []
 var hover := Vector2(-1,-1)
 var globes: Array[ColorRect] = []
 var phase := 0.0
-var loader: Thread
+var loader: DestinationLoad
 var _previous_3d_disabled := false
 
 func _ready() -> void:
@@ -106,16 +106,48 @@ func _input(event: InputEvent) -> void:
 			if current >= 0 and RETURN.has_point(pos): _travel(true)
 			queue_redraw()
 
-# Only open the resource on the worker. The viewport, scene tree and all
-# Node creation stay on the main thread. Using one joined thread per trip
-# also keeps script dependencies on a single loader during shutdown.
-static func _load_destination(path: String) -> PackedScene:
-	return load(path) as PackedScene
+# A loader may outlive the menu. Attaching it beside the current scene
+# lets Godot keep dispatching deferred resource work if the menu closes.
+# Never block the main thread waiting on an active resource reader.
+class DestinationLoad extends Node:
+	signal finished(scene: PackedScene)
+	var worker := Thread.new()
+	var watch_close := false
+	var closing := false
+
+	static func _read(path: String) -> PackedScene:
+		return load(path) as PackedScene
+
+	func start(path: String) -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		var tree := get_tree()
+		watch_close = tree.auto_accept_quit
+		if watch_close:
+			tree.auto_accept_quit = false
+			tree.root.close_requested.connect(_close)
+		if worker.start(_read.bind(path)) != OK:
+			_finish(_read(path))
+
+	func _close() -> void:
+		closing = true
+
+	func _process(_delta: float) -> void:
+		if worker.is_alive(): return
+		_finish(worker.wait_to_finish() as PackedScene)
+
+	func _finish(scene: PackedScene) -> void:
+		set_process(false)
+		var tree := get_tree()
+		if watch_close:
+			tree.root.close_requested.disconnect(_close)
+			tree.auto_accept_quit = true
+		queue_free()
+		if closing: tree.quit()
+		else: finished.emit(scene)
 
 func _exit_tree() -> void:
-	# Closing the window or replacing the scene during a transfer.
-	if loader:
-		if loader.is_started(): loader.wait_to_finish()
+	if is_instance_valid(loader):
+		loader.finished.disconnect(_arrive)
 		loader = null
 		get_tree().root.disable_3d = _previous_3d_disabled
 
@@ -139,16 +171,15 @@ func _travel(back := false) -> void:
 	var viewport := tree.root
 	_previous_3d_disabled = viewport.disable_3d
 	viewport.disable_3d = true
-	loader = Thread.new()
-	var landing: PackedScene
-	if loader.start(_load_destination.bind(path)) == OK:
-		while loader and loader.is_alive(): await tree.process_frame
-		if not loader: return
-		landing = loader.wait_to_finish() as PackedScene
-	else:
-		landing = _load_destination(path)
+	loader = DestinationLoad.new()
+	tree.root.add_child(loader)
+	loader.finished.connect(_arrive)
+	loader.start(path)
+
+func _arrive(landing: PackedScene) -> void:
 	loader = null
-	viewport.disable_3d = _previous_3d_disabled
+	var tree := get_tree()
+	tree.root.disable_3d = _previous_3d_disabled
 	if landing and director and director.chapter:
 		var session := Visit.new()
 		session.name = Visit.SLOT
