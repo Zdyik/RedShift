@@ -6,9 +6,9 @@ shader_type spatial;
 #include "res://shaders/relay_quartz.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-uniform sampler2D asphalt_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D asphalt_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D asphalt_01_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D concrete_floor_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D concrete_floor_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D concrete_floor_r : repeat_enable, filter_linear_mipmap;
 uniform float axis_y = 3760.;
 uniform vec3 energy : source_color = vec3(.10,.56,1.);
 varying vec3 p;
@@ -42,14 +42,14 @@ void fragment(){
 	float grit=(vnoise2(deck*12.7)-.5)*close;
 	float wear=vnoise2(deck*vec2(.52,2.3));
 	vec2 wet=street_water(deck,pixel)*top;
-	// Reuse the aggregate scan for chips and fines. Gradients come from
+	// Ground mineral finish on the ceramic. Derivatives come from
 	// the continuous chart, never from a jump between adjacent slabs.
-	vec2 scan_uv=deck*.395+vec2(.084*wear,.065*wet.x);
+	vec2 scan_uv=deck*.627+vec2(.034*wear,.021*wet.x);
 	vec2 uv=scan_uv+fract(vec2(11.41,6.71)*tone);
 	vec2 dx=dFdx(scan_uv),dy=dFdy(scan_uv);
-	float variation=textureGrad(asphalt_01_d,uv,dx,dy).g-.0804;
-	float micro_r=textureGrad(asphalt_01_r,uv,dx,dy).r-.7704;
-	float aggregate=clamp(variation*24.+micro_r*16.,-1.,1.);
+	float variation=textureGrad(concrete_floor_d,uv,dx,dy).g-.2399;
+	float micro_r=textureGrad(concrete_floor_r,uv,dx,dy).r-.834;
+	float aggregate=clamp(variation*6.8+micro_r*8.3,-1.,1.);
 	float broken_edge=smoothstep(.12,.49,grit+.28*aggregate+.23*(wear-.5));
 	float corner=1.-smoothstep(.0,.095,min(ah.x,abs(ah.x-dot(ah,vec2(.5,.866)))));
 	// Erode selected lips a few centimetres around vulnerable corners.
@@ -178,9 +178,10 @@ void fragment(){
 		c+=vec3(.12,.084,.03)*studs;
 		paint=max(white,warning);
 	}
-	float relief=grit*.0028-grout*.0052-bevel*.0044+paint*.0014;
+	float relief=grit*.0017-grout*.0064-bevel*.0054+paint*.0014;
 	relief+=.0009*aggregate*close-.004*chip-.0016*fines-.0021*silt;
-	float dry_rough=.534+.213*porous+.056*grit-.10*tracks;
+	// The worn field is smoother than the chipped ceramic at its edges.
+	float dry_rough=.472+.198*porous+.044*grit-.086*tracks;
 	// Only the outer plaza needs the multi-octave quartz shader. Leave
 	// derivative room before the blend starts at 87 m.
 	if(az>86.){
@@ -214,11 +215,11 @@ void fragment(){
 
 	// Preserve the aggregate under shallow water but flatten its normals.
 	float response=(1.-plaza)*(1.-grate)*detail*top;
-	ALBEDO=c*(1.+response*(1.-.45*water)*clamp(variation*13.2,-.61,.64));
+	ALBEDO=c*(1.+response*(1.-.45*water)*clamp(variation*3.45,-.36,.38));
 	response*=(1.-water)*(1.-.33*paint);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(asphalt_01_n,uv,dx,dy).rg,response*(.95-.32*damp));
-	// The middle 90% of this scan's roughness occupies just .761-.780.
-	ROUGHNESS=filtered_roughness(clamp(rough+response*clamp(6.45*micro_r,-.092,.097),.134,.94),NORMAL);
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(concrete_floor_n,uv,dx,dy).rg,response*(.87-.42*damp));
+	// Centre the scan on its measured mean and limit the microfacet spread.
+	ROUGHNESS=filtered_roughness(clamp(rough+response*clamp(2.87*micro_r,-.077,.091),.134,.94),NORMAL);
 
 	// Offscreen buildings reflected by the water come from the existing
 	// district capture. Rotate into the local horizon as the deck curves.

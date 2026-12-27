@@ -252,6 +252,42 @@ func _lining(k, id: String) -> void:
 	k.at = Transform3D.IDENTITY
 
 # ------------------------------------------------------------------ rooms
+# The end-wall locker keeps supplies off the mess table. A raised rail
+# retains the jars and crockery. All pieces join the room's existing batches.
+func _mess_locker(k, room: Node3D) -> void:
+	var origin := Vector3(-2.985, DECK + 1.07, ROOMS.mess[2] + .01)
+	k.at = Transform3D(Basis.IDENTITY, origin)
+	k.box("graphite", Vector3(0, .582, .028), Vector3(2.12, 1.22, .054))
+	k.box("wood", Vector3(0, .366, .064), Vector3(2.034, .734, .018))
+	for x in [-1.037, 1.037]:
+		k.box("alu", Vector3(x, .58, .175), Vector3(.046, 1.21, .34), Vector3.ZERO, .009)
+	# The sliding doors and their recessed catches sit above the task strip.
+	for sign_x in [-1., 1.]:
+		k.box("enamel", Vector3(sign_x * .51, .973, .202), Vector3(1.009, .402, .29), Vector3.ZERO, .015)
+		k.box("dark", Vector3(sign_x * .116, .924, .349), Vector3(.153, .048, .012))
+		k.box("alu", Vector3(sign_x * .116, .940, .361), Vector3(.145, .015, .024))
+	k.paper("stowage", Vector3(-.79, .904, .351), .048, Vector3.ZERO, true)
+	k.box("graphite", Vector3(0, .747, .201), Vector3(2.05, .048, .295))
+	k.box("lamp_read", Vector3(0, .713, .299), Vector3(1.935, .019, .064))
+	_light(room, origin + Vector3(0, .57, .41), Color(1., .75, .48), .46, 1.38)
+	for h in [0., .36]:
+		k.box("wood", Vector3(0, h - .015, .198), Vector3(2.08, .03, .34))
+		k.box("steel", Vector3(0, h + .075, .348), Vector3(2.084, .015, .012))
+		for x in [-.96, 0., .96]:
+			k.box("alu", Vector3(x, h + .031, .348), Vector3(.019, .10, .02))
+	k.add("books", Vector3(-.94, .36, .203))
+	k.add("box", Vector3(-.36, .36, .215))
+	k.add("box", Vector3(-.35, .48, .205), -4.)
+	for i in 3:
+		k.add("flask", Vector3(.145 + .105 * i, .36, .176), 32. * i)
+		k.add("jar", Vector3(.66 + .112 * i, .36, .22), -18. * i)
+		k.add("mug", Vector3(-.83 + .181 * i, 0, .204), -21. + 19. * i)
+		k.add("bowl", Vector3(.787, .028 * i, .19))
+	k.add("pot", Vector3(.328, 0, .208), 8.)
+	k.add("box", Vector3(-.139, 0, .205))
+	k.at = Transform3D.IDENTITY
+	_block(origin + Vector3(0, .58, .183), Vector3(2.12, 1.22, .36))
+
 func _mess(k, room: Node3D) -> void:
 	k.at = port(-.5)
 	k.add("galley"); k.add("overhead", Vector3(0, 1.80, 0))
@@ -275,6 +311,26 @@ func _mess(k, room: Node3D) -> void:
 	var top := DECK + .7975
 	k.add("mug_full", Vector3(-3.02, top, -4.78), 140.); k.add("tablet", Vector3(-3.00, top, -5.16), 82.); k.add("plate", Vector3(-3.05, top, -4.46))
 	k.add("cards", Vector3(-3.46, top + .002, -5.55), 205.); k.add("flask", Vector3(-3.62, top + .002, -4.90), 30.)
+	# A second place has been laid opposite the pilot. Keep the centre
+	# strip free for the flask, with both sets of dishes on the timber.
+	k.box("blanket_navy", Vector3(-3.799, top + .002, -6.91), Vector3(.405, .004, .71), Vector3.ZERO, .001)
+	for end in [-1., 1.]:
+		k.box("orange_web", Vector3(-3.799, top + .0046, -6.91 + end * .322), Vector3(.403, .001, .012), Vector3.ZERO, 0.)
+	k.add("bowl", Vector3(-3.778, top + .004, -6.94))
+	k.add("mug", Vector3(-3.677, top + .004, -6.69), -22.)
+	k.add("jar", Vector3(-3.895, top + .004, -7.105))
+	# A shallow book ledge uses the spare panel between roster and display.
+	k.at = port(-5.305, DECK + 1.465)
+	k.box("wood", Vector3(0, -.018, .109), Vector3(.939, .036, .216))
+	for x in [-.4, .4]:
+		k.box("graphite", Vector3(x, -.089, .018), Vector3(.044, .17, .036))
+		k.box("alu", Vector3(x, -.098, .083), Vector3(.028, .026, .185), Vector3(-42, 0, 0))
+		k.box("alu", Vector3(x, .04, .204), Vector3(.013, .096, .014))
+	k.box("alu", Vector3(0, .084, .204), Vector3(.852, .014, .014))
+	k.add("books", Vector3(-.369, 0, .096))
+	k.add("flask", Vector3(.235, 0, .102), 55.)
+	k.add("mug", Vector3(.074, 0, .116), 12.)
+	_mess_locker(k, room)
 	k.at = hall(-1., 1.55, DECK + 1.18); k.add("towel_rail")
 	k.at = Transform3D.IDENTITY
 	k.box("dark", Vector3(-HULL + .025, DECK + 1.8, -7.), Vector3(.05, .9, 1.4))

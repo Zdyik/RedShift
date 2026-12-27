@@ -2,6 +2,7 @@ extends SceneTree
 ## The same places through the player's own camera, before and after a change. Puts the player on the deck, turns
 ## them towards something, lets the game's camera settle and saves the frame. No free camera and no staging:
 ##   godot --path . --resolution 1920x1080 --script res://tests/ch01_stills.gd -- test=flight ch=1 docked=1 q=2
+## Set subject=0 for an unobstructed look at the trim from the same camera.
 ## Options after the double dash: out=<folder ending in />, tag=<name>, only=ramp,mess to pick some,
 ## frames=<rendered frames before the picture, 8>, walk=ramp to film that spot for two seconds instead.
 ## Places are in the station's frame or, with "ship", in the Kestrel's. Feet first, then what to look at.
@@ -23,6 +24,9 @@ const PLACES := {
 	"medbay": [Vector3(-2.2, 4.02, 13.2), Vector3(-4.4, 5.0, 7.4), "ship"],
 	"bridge": [Vector3(1.1, 4.02, -26.4), Vector3(-.2, 5.2, -34.0), "ship"],
 	"trade": [Vector3(2.0, -49.6, 371.0), Vector3(-46.0, -33.0, 461.0)],
+	"awning": [Vector3(-38.8, -49.6, 389.2), Vector3(-42., -47.3, 392.25)],
+	"paving": [Vector3(-34.9, -49.6, 384.6), Vector3(-39.4, -49.6, 390.7)],
+	"galley": [Vector3(-2.36, 4.02, -8.18), Vector3(-3.32, 5.52, -12.88), "ship"],
 	"noodles": [Vector3(-36.0, -49.6, 385.0), Vector3(-43.0, -46.4, 394.0)],
 	"line3": [Vector3(3.0, -49.6, 411.0), Vector3(38.0, -43.0, 445.0)],
 	"platform": [Vector3(20.0, -36.9, 423.7), Vector3(52.0, -35.6, 424.6)],
@@ -40,12 +44,20 @@ func run():
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
 	ch = game.chapter
+	if not ch:
+		printerr("Use -- test=flight ch=1 docked=1 q=2 to launch the stills route.")
+		quit(1)
+		return
 	game.hud.visible = false
 	Engine.time_scale = 6.
 	RenderingServer.render_loop_enabled = false
 	var guard := 0
 	while not is_instance_valid(ch.pl) and guard < 1200: guard += 1; await process_frame
 	Engine.time_scale = 1.
+	if not is_instance_valid(ch.pl):
+		printerr("No on-foot player available for the stills route.")
+		quit(1)
+		return
 	var pl = ch.pl
 	pl.control = false
 	if ch.get("shore") and ch.shore and ch.shore.get("cargo") and ch.shore.cargo: ch.shore.cargo.hud.modulate.a = 0.
@@ -68,6 +80,7 @@ func run():
 		pl.face(rad_to_deg(atan2(-way.x, -way.z)))
 		pl._reset_after_warp()
 		for i in 50: await process_frame
+		if game.targs.get("subject", "1") == "0": pl.actor.hide()
 		RenderingServer.render_loop_enabled = true
 		var t := Time.get_ticks_msec()
 		for i in int(game.targs.get("frames", "8")): await RenderingServer.frame_post_draw

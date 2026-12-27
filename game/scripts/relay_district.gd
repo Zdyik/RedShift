@@ -1140,8 +1140,121 @@ func _roof_frame(f: Forge, front: Transform3D, width: float, angle: float) -> Tr
 static func awning_depth(kind:String)->float:
 	return 2.25 if kind in ["noodle","arcade","seeds"] else 1.68
 
+# The near fittings follow the shop frame and the same gutter line used
+# by the rain mask. The sliding window stays clear.
+static func _noodle_canopy(width: float, lip: float) -> ArrayMesh:
+	var f := Forge.new()
+	var zinc := Color("424b55")
+	var copper := Color("bc7544")
+	var edge := width * .5 - .105
+	# Recess the timber lining between the steel fascia and the window heads.
+	f.paint(Color("6c3926"), .58, .04, 0., Forge.TIMBER)
+	for i in 10:
+		var z := .14 + (lip - .6) * (i + .5) / 10.
+		var underside := 3.56 + (lip * .5 - .12 - z) * .121 - .109
+		f.box(Vector3(0, underside, z), Vector3(width - .15, .044, (lip - .6) / 10. - .008), Basis(Vector3.RIGHT, .12))
+	f.paint(zinc, .4, .62)
+	f.box(Vector3(0, 3.203, lip), Vector3(width, .024, .22))
+	f.paint(copper, .34, .68)
+	f.box(Vector3(0, 3.488, lip + .104), Vector3(width, .049, .046))
+	for side: float in [-1., 1.]:
+		var x := side * edge
+		# Two bolted outriggers carry the trough back to the corner posts.
+		f.paint(zinc, .39, .58)
+		f.bevel(Vector3(x, 3.03, .159), Vector3(.18, 1.03, .092))
+		f.box(Vector3(x, 3.263, lip * .5), Vector3(.116, .12, lip))
+		f.rod(Vector3(x, 2.65, .21), Vector3(x, 3.22, lip - .12), .049, .039, 8)
+		for h in [2.59, 2.79, 3.13, 3.405]:
+			f.rod(Vector3(x, h, .201), Vector3(x, h, .237), .028, .028, 6)
+		# The return pipe runs beside the bracket and empties through the plinth.
+		var drain := x + side * .145
+		f.paint(copper, .37, .72)
+		f.pipe([Vector3(drain, 3.26, lip), Vector3(drain, 3.11, lip - .06),
+			Vector3(drain, 2.96, .36), Vector3(drain, 2.85, .26),
+			Vector3(drain, .24, .26), Vector3(drain, .14, .14)], .049, 10)
+		f.paint(zinc, .46, .48)
+		for h in [.34, 1.54, 2.74]:
+			f.rod(Vector3(drain, h - .033, .26), Vector3(drain, h + .033, .26), .062, -1., 10)
+			f.box(Vector3(drain, h, .17), Vector3(.07, .045, .138))
+		# Clamp the pendant cords to the underside of the lighting track.
+		for j in 3:
+			var socket := Vector3(side * (width * .5 - .85 - j * .81), 3.16, lip - .22)
+			f.rod(socket, socket - Vector3.UP * .085, .056, .031, 10)
+	# A short split curtain marks the entrance from either direction.
+	# The fabric hangs above the 2.3 m clear opening, inside the drip edge.
+	var centre := -1.1
+	f.paint(DARK, .38, .52)
+	f.rod(Vector3(centre - 1.1, 3.01, 1.22), Vector3(centre + 1.1, 3.01, 1.22), .025)
+	for side: float in [-1., 1.]:
+		var end := Vector3(centre + side * 1.045, 3.01, 1.22)
+		f.rod(end, end + Vector3.UP * .50, .017)
+	for j in 4:
+		_curtain(f, centre + (j - 1.5) * .504, j)
+	# The sill sits ahead of the moving door. Recess the nonslip
+	# insert between thin steel edges without changing the walk plane.
+	f.paint(zinc, .39, .65)
+	f.bevel(Vector3(centre, .006, .366), Vector3(1.91, .022, .455), Basis.IDENTITY, .006)
+	f.paint(DARK, .79, .06)
+	f.box(Vector3(centre, .018, .369), Vector3(1.82, .006, .349))
+	f.paint(Color("989496"), .38, .68)
+	for rib in 7:
+		f.box(Vector3(centre, .022, .224 + rib * .048), Vector3(1.75, .005, .009))
+	for side: float in [-1., 1.]:
+		var jamb := centre + side * 1.05
+		f.paint(copper, .39, .63)
+		f.bevel(Vector3(jamb, .193, .17), Vector3(.121, .37, .065), Basis.IDENTITY, .009)
+		f.paint(zinc, .47, .59)
+		f.rod(Vector3((edge + .145) * side, .14, .061), Vector3((edge + .145) * side, .14, .166), .096, .081, 10)
+		f.paint(Color("ffbd77"), .42, .03, .88)
+		f.box(Vector3(jamb, .312, .204), Vector3(.081, .021, .009))
+	return f.mesh()
+
+# Each tab hangs from a straight rail. The weave, hem and printed spot
+# use the same curved surface so the print follows the folds obliquely.
+static func _curtain(f: Forge, x: float, tab: int) -> void:
+	var h := .52 + .017 * sin(tab * 4.)
+	var red := Color("83281d") if tab in [1, 2] else Color("6f2019")
+	var ivory := Color("ffdfa4")
+	var columns := 20
+	var cuts := [0., .16, .38, .61, .88, .914, 1.]
+	for side: float in [1., -1.]:
+		for row in cuts.size() - 1:
+			var start := f._pos.size()
+			f.paint(ivory if row == 4 else red, .88)
+			for col in columns + 1:
+				var u := float(col) / columns - .5
+				for v: float in [cuts[row], cuts[row + 1]]:
+					_cloth_vertex(f, x, u, v, h, tab, side, .0)
+				if col == 0: continue
+				var a := start + (col - 1) * 2
+				_join_cloth(f, a, side)
+		# The cream spot matches the short curtains above the bowl display.
+		f.paint(ivory, .83)
+		var first := f._pos.size()
+		for i in 9:
+			var u := (i - 4) * .05
+			var dh := sqrt(maxf(.04 - u*u, 0.)) * .485 / h
+			for v: float in [.433 - dh, .433 + dh]:
+				_cloth_vertex(f, x, u, v, h, tab, side, .002)
+			if i == 0: continue
+			var k := first + 2 * (i - 1)
+			_join_cloth(f, k, side, i > 1, i < 8)
+
+static func _join_cloth(f: Forge, a: int, side: float, left := true, right := true) -> void:
+	if left: f._idx.append_array(PackedInt32Array([a, a+2, a+1] if side > 0. else [a, a+1, a+2]))
+	if right: f._idx.append_array(PackedInt32Array([a+1, a+2, a+3] if side > 0. else [a+1, a+3, a+2]))
+
+static func _cloth_vertex(f: Forge, x: float, u: float, v: float, h: float, tab: int, side: float, lift: float) -> void:
+	var phase := u * TAU * 2.5 + tab * 1.72
+	var wave := .018 * sin(phase) + .009 * sin(phase * .4)
+	var slope := .018 * TAU * 2.5 * cos(phase) + .009 * TAU * cos(phase * .4)
+	var point := Vector3(x + u * .485, 3.018 - v * (h + wave * .43), 1.22 + v * (wave + .043 * v))
+	var normal := Vector3(-v * slope / .485, (wave + .086 * v) / h, 1.).normalized() * side
+	f._v(point + normal * lift, normal, Vector2(u * .485, -v * h), Exchange.TEXTILE)
+
 func _market_fronts():
 	var f := Forge.new()
+	var noodle_fronts := []
 	var shop_art := {"noodle":[NOODLE,Color(1.,.43,.17)],"wash":[WASH,Color(.26,.85,1.)],"parts":[PARTS,Color(1.,.68,.25)],
 		"seeds":[SEEDS,Color(.46,1.,.68)],"clinic":[CLINIC,COOL],"arcade":[ARCADE,Color(1.,.34,.53)],
 		"stack":[STACK,WARM],"velvet":[VELVET,Color(1.,.43,.31)],"tower":[CLOUD,COOL]}
@@ -1155,6 +1268,7 @@ func _market_fronts():
 			f.at = street(e[0],e[1],e[2])
 			var corner := signf(e[0])*(w*.5-.84)
 			var lip := awning_depth(kind)
+			if kind == "noodle": noodle_fronts.append(f.at)
 			f.paint(Color(.21,.24,.27),.35,.55)
 			f.box(Vector3(0,3.56,lip*.5-.12),Vector3(w,.18,lip+.3),Basis(Vector3.RIGHT,.12))
 			f.box(Vector3(0,3.36,lip),Vector3(w,.30,.19))
@@ -1181,6 +1295,8 @@ func _market_fronts():
 			if absf(e[0])<45.:
 				_real_lamp(f.at*Vector3(-1.1,2.86,lip-.45),tint)
 	f.place(root,"MarketAwnings",art_mat([]),248.)
+	var trim := _noodle_canopy(SIZE.noodle.x - .52, awning_depth("noodle"))
+	Forge.many(root, "NoodleEaves", trim, art_mat([], {"wear": .22}), noodle_fronts, [], 56., false, 0., 32.)
 	# Each shop's first address is the flagship on the approach to the
 	# station. Face the two near panels diagonally into the crossing.
 	var frames := Forge.new()

@@ -35,7 +35,7 @@ const SCANS := {
 	"relay_paving":["concrete_floor"],
 	"relay_plaza":["concrete_floor"],
 	"relay_cycleway":["asphalt_01","concrete_floor"],
-	"relay_floor":["asphalt_01"],
+	"relay_floor":["concrete_floor"],
 	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles","rough_linen"],
 	"relay_rainscreen":["red_brick_03","sandstone_blocks_05"]}
 # Shaders that read the sculpted relief arrays (shaders/relief.gdshaderinc, assets/relief).
