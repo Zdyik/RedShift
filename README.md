@@ -31,9 +31,9 @@ Godot manages the graphics pipeline cache. REDSHIFT keeps a warmup record for ea
 
 Choose **Free flight** on the title screen or press **P** during Chapter 1 when you have control. The pause menu and the concourse planet projection also offer **Flight plan**. In the chart, use the mouse, arrows or **1–3** for a world and **4** or **R** for the relay. **Enter** sets a course. **Esc** cancels the edit. On the ground, **P** then **X** clears a planned departure.
 
-1. At the station, return to Kestrel’s pilot seat and press **F** to release the clamps. On a planet, return on foot to the marked arrival point and press **F** within 8 m to board. Launch and final descent use automatic guidance.
+1. On a planet, follow the distance marker back to the boarding point. Look for the **07 Skyport** lightbox in Vesper, the wooden courier sign under the red lantern by Jinglan’s south gate, or the **Kestrel Air Express** luggage trolley on Belford Square. Approach on foot within 8 m and press **F**. If you already plotted a course, the ship launches. Otherwise choose a destination and press **Enter** to launch or **Esc** to go back to walking. The same controls work at the station pilot seat. When the story requires departure, the seat continues the mission unless you plot a side trip with **P** first.
 2. In flight, steer with the mouse or arrow keys. **W / S** raise and lower thrust, **A / D** roll, **V** switches cameras. Align the nose with the amber marker to within 4.5 degrees. Reach 320 m/s along the route and hold **Space** for 2.2 seconds while aligned. Release to bleed off charge.
-3. After breakout, approach the illuminated gate. Within 2.2 km, reduce speed to 180 m/s or less, align within 10 degrees and press **F** for final approach. If you overshoot, turn towards the edge marker and make another pass.
+3. After breakout, tap **F** once to request docking. Kestrel turns toward the gate, brakes and waits for clearance if needed. An overshoot is recoverable. Press **F** again during assisted approach to resume manual flight. To fly the approach yourself, get within 2.2 km at 180 m/s or less, align within 10 degrees and press **F**. Final descent is automatic.
 4. From any surface, plot the relay and fly the return leg. If you left the hangar on a Chapter 1 excursion, Kestrel docks again at Bay 3. The session keeps your player, inventory and objectives in memory until the game closes. A trip begun in free flight during a mission returns to that flight. The story jump still uses the original controls when no optional course is set.
 
 The following standalone entry points remain available for testing.
@@ -46,7 +46,7 @@ The following standalone entry points remain available for testing.
 
 The [natural environment guide](WORLD_NATURE.md) covers all four maps, including the [local capture comparison](全地图自然对照.html) and how to reproduce the views.
 
-On a planet, press **P** directly or use **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
+You can also plan from anywhere on the surface with **P** or **M** → **P**. The local marker points back to the boarding point even if you clear your course. Dismount or leave interiors before boarding.
 
 [Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
 
@@ -66,7 +66,7 @@ The shipped Ogg files live in `game/audio/mix` and `game/audio/dialogue`. Playba
 
 ## Living Station
 
-- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect Kestrel. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance, and **F** requests docking when cleared. The central display shows speed, bank and thrust.
+- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect Kestrel. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance. **F** requests docking and toggles manual flight until the guidance rings lock on. Once the channel is locked, hold **Space** for 0.8 seconds to cut to the final gear descent. Touchdown and clamping still run. The central display shows speed, bank and thrust.
 - Fly past the new traffic lanes to Bay 03. Keep right on approach. The pressure lock leads to the hangar with moving cranes, freight equipment and service arms.
 - Follow the customs lights past the planet projection to Ring Transfer. Approach the central car, press **F** and choose a stop. The express boards and exits automatically. Look around with the mouse while the car follows the rail. Walking resumes on the landing.
 - Take the lift to the market, visit Kessari Leaf, then ride Line 3 to Garden Gate or Foundry. Follow the lit service walks to the outer shops and high-rises.

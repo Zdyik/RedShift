@@ -19,7 +19,9 @@ const LINE := Color("637f94",.57)
 const AMBER := Color("ff9953")
 const FRAME := Vector2(1600,900)
 signal cancelled
+signal launch_confirmed
 var director
+var boarding := false
 var current := 3
 var selected := 0
 var course := -1
@@ -37,6 +39,11 @@ static func launch(tree: SceneTree, source: int, dest: int) -> Error:
 	tree.root.set_meta("kestrel_leg",Vector2i(source,dest))
 	tree.paused=false
 	return tree.change_scene_to_file(ORBIT)
+
+func begin_boarding(on_launch:Callable) -> void:
+	boarding=true
+	launch_confirmed.connect(on_launch,CONNECT_ONE_SHOT)
+	queue_redraw()
 
 func _ready() -> void:
 	name="PlanetRoutes"
@@ -112,7 +119,9 @@ func _close(set_route:=false) -> void:
 	get_viewport().disable_3d=_disabled
 	_closed=true
 	queue_free()
-	if set_route:director.plot_course(selected)
+	if set_route:
+		director.plot_course(selected)
+		if boarding and selected>=0:launch_confirmed.emit()
 	else:cancelled.emit()
 
 func _input(event: InputEvent) -> void:
@@ -158,7 +167,7 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([c+Vector2(15,-16),c+Vector2(-1,9),c+Vector2(-2,1),c+Vector2(-11,0)]),TYPE)
 	Ui.text(self,Vector2(161,76),"KESTREL",23,TYPE,Ui.head_wide)
 	Ui.text(self,Vector2(302,75),"/",21,LINE,Ui.mono)
-	Ui.text(self,Vector2(344,75),"FLIGHT PLAN",20,DIM,Ui.head_wide)
+	Ui.text(self,Vector2(344,75),"BOARDING   /   "+PORTS[current].to_upper() if boarding else "FLIGHT PLAN",20,DIM,Ui.head_wide)
 	Ui.text(self,Vector2(1380,74),"ESC",17,AMBER,Ui.mono)
 	Ui.text(self,Vector2(1437,75),"CLOSE",20,TYPE if CLOSE.has_point(hover) else DIM,Ui.head)
 	draw_line(Vector2(95,110),Vector2(1506,110),LINE)
@@ -207,7 +216,7 @@ func _draw() -> void:
 	draw_rect(SET,(Ui.ACC_HI if SET.has_point(hover) else AMBER) if active else LINE)
 	if active:
 		Ui.text(self,SET.position+Vector2(21,43),"ENTER",16,INK,Ui.mono,0,-1,0.)
-		Ui.text(self,SET.position+Vector2(105,44),"SET COURSE",23,INK,Ui.head,0,-1,0.)
+		Ui.text(self,SET.position+Vector2(105,44),"LAUNCH" if boarding else "SET COURSE",23,INK,Ui.head,0,-1,0.)
 		var tip:=SET.position+Vector2(297,36)
 		draw_line(tip-Vector2(24,0),tip,INK,2.)
 		draw_polyline(PackedVector2Array([tip-Vector2(9,9),tip,tip-Vector2(9,-9)]),INK,2.,true)

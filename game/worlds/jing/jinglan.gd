@@ -83,7 +83,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("city="): arrival = clampi(arg.trim_prefix("city=").to_int()-1, 0, 2)
 	visit(Atlas.CITIES[arrival])
-	add_child(preload("res://scripts/surface_port.gd").new())
+	add_child(preload("res://scripts/surface_port.gd").new(preload("boarding.gd")))
 
 func _exit_tree() -> void:
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

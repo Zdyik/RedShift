@@ -59,6 +59,8 @@ var flash := .0
 var own_pause := false
 var view_button := false
 var land_button := false
+var approach_requested := false
+var holding_point := Vector3.ZERO
 
 func _ready() -> void:
 	Ui.init()
@@ -266,6 +268,46 @@ func _fly(dt:float, motion:Vector2) -> void:
 		thrust=ch.hull.thrust()
 	var desired:=-ship.global_basis.z*throttle*650.*thrust
 	momentum=momentum.lerp(desired,1.-exp(-dt*(1.88 if lever<0. else 1.21)))
+	_advance(dt)
+
+# Keep control authority until the pilot calls the port. The same integrator,
+# camera and collision checks run on both sides of the control handover.
+func _request_approach() -> void:
+	if error:
+		_preload_port()
+		approach_requested=false
+	approach_requested=not approach_requested
+	if not approach_requested:
+		sfx.play("select",-6.,.8)
+		return
+	# Hold short of the frame if the port is still loading. A pilot already
+	# past the gate can recover on the near side without reversing instantly.
+	var axis:=beacon.global_basis.z
+	if (ship.global_position-gate).dot(axis)<0.:axis=-axis
+	holding_point=gate+axis*680.
+	vessel.roll_jets(0.)
+	sfx.play("lock",-5.)
+
+func _guide(dt:float) -> void:
+	var to_hold:=holding_point-ship.global_position
+	# Reserve braking distance for the speed we still carry after breakout.
+	# Close the final stretch at approach speed, then settle at the hold.
+	var limit:=sqrt(145.*145.+2.*134.*maxf(0.,distance-RANGE-50.))
+	var demand:=minf(540.,minf(limit,to_hold.length()*.83))
+	var desired:=to_hold.normalized()*demand
+	momentum=momentum.move_toward(desired,dt*185.)
+	throttle=lerpf(throttle,demand/650.,1.-exp(-dt*4.))
+	stick=stick.move_toward(Vector2.ZERO,4.*dt)
+	bank=move_toward(bank,0.,3.*dt)
+	var nose:=-ship.global_basis.z.normalized()
+	if not route.is_zero_approx():
+		# Rotate by the shortest arc without flipping the cockpit at the poles.
+		var turn:=Quaternion(nose,route)
+		var weight:=minf(1.-exp(-3.6*dt),1.24*dt/maxf(turn.get_angle(),.001))
+		ship.global_basis=(Basis(Quaternion.IDENTITY.slerp(turn,weight))*ship.global_basis).orthonormalized()
+	_advance(dt)
+
+func _advance(dt:float) -> void:
 	speed=momentum.length()
 	var np:=ship.global_position+momentum*dt
 	if ch and phase==Phase.CLEARANCE:
@@ -292,6 +334,7 @@ func _fly(dt:float, motion:Vector2) -> void:
 			strike=.68
 			sfx.play("thud",-3.,.76)
 	ship.global_position=np
+	speed=momentum.length()
 	if view_button:
 		if cam.current:chase.make_current()
 		else:cam.make_current()
@@ -431,7 +474,9 @@ func tick(dt:float, motion:Vector2) -> void:
 	strike=maxf(0.,strike-dt)
 	if beacon:beacon.signal_inbound(clock)
 	if phase in [Phase.CLEARANCE,Phase.APPROACH]:
-		_fly(dt,motion)
+		if phase==Phase.APPROACH and land_button:_request_approach()
+		if approach_requested:_guide(dt)
+		else:_fly(dt,motion)
 		_measure()
 		if (jump_ok or capture_ok) and not last_ready:sfx.play("blip",-8.,1.37)
 		last_ready=jump_ok or capture_ok
@@ -440,9 +485,9 @@ func tick(dt:float, motion:Vector2) -> void:
 			if hold and charge==0.:sfx.play("ignite",-5.,.81)
 			charge=move_toward(charge,1. if hold else 0.,dt/CHARGE if hold else dt*2.)
 			if charge>=1.:_boost()
-		elif land_button:
-			if error:_preload_port()
-			elif capture_ok and not waiting:_capture()
+		elif approach_requested and capture_ok and not waiting and not error:
+			approach_requested=false
+			_capture()
 	elif phase==Phase.BURN:
 		speed+=dt*2220.
 		ship.global_position-=ship.global_basis.z*speed*dt
@@ -477,7 +522,7 @@ func tick(dt:float, motion:Vector2) -> void:
 	dd.power=[.4+throttle*.55,.55,.15,.3+.7*charge]
 	dd.outbound=phase in [Phase.CLEARANCE,Phase.BURN]
 	dd.nav_target=Plan.WORLDS[target]+"   /   "+Plan.PORTS[target].to_upper()
-	dd.dock_msg=["VECTOR LOCK" if jump_ok else "ALIGN NOSE","JUMP DRIVE","ENTRY FIX","GUIDANCE","LANDING"][phase]
+	dd.dock_msg=["VECTOR LOCK" if jump_ok else "ALIGN NOSE","JUMP DRIVE","AUTO DOCK" if approach_requested else "ENTRY FIX","GUIDANCE","LANDING"][phase]
 	var local:=ship.global_basis.inverse()*route
 	dd.align=Vector2(local.x,-local.y)*4.
 	var symbol:=Vector3(local.x,local.y,-local.z)*(.8 if phase<Phase.APPROACH else clampf(distance/5100.,.12,.92))

@@ -374,7 +374,15 @@ func _update_motion(delta: float) -> void:
 			if land_hold < 2.36: shots.gear(1.0 + land_hold / 2.36)
 			else: shots.parked(clampf((land_hold - 2.36) / 3.24, 0.0, 1.0))
 		_mfd(); return
-	if dock_state != "" and dock_state != "docked": _autopilot(delta); _mfd(); _radar(); return
+	if dock_state != "" and dock_state != "docked":
+		game.take_mouse()
+		if dock_state == "approach" and Input.is_action_just_pressed("interact"):
+			_release_dock()
+		else:
+			_autopilot(delta)
+		_mfd()
+		_radar()
+		return
 	var md: Vector2 = game.take_mouse()
 	if dock_state == "":
 		_fly(delta, md)
@@ -389,14 +397,14 @@ func _update_motion(delta: float) -> void:
 	if step <= 1 and dock_state == "" and d < 16000.0:
 		# close to the approach lane the station's docking beam takes the ship by itself; further out, F asks for it
 		var ad := ship.global_position.distance_to(_approach_point())
-		if ad < 3500.0:
+		if ad < 3500.0 and not manual_approach:
 			if game.targs.has("autodock"): print("AUTODOCK engaged at %.0f m from the lane, %.1f s" % [ad, t])
 			_begin_dock()
 			hud.show_hint(Loc.t("c1_autocap"), 5.0)
 			game.sfx.play("select", -4.0, 0.8)
 		else:
 			hud.prompt_txt = Loc.t("p_dock")
-			if not busy and Input.is_action_just_pressed("interact"): _begin_dock()
+			if Input.is_action_just_pressed("interact"): _begin_dock()
 	if step == 5:
 		if Input.is_action_pressed("jump"):
 			jump_hold += delta
@@ -529,6 +537,10 @@ func _mfd() -> void:
 	hud.fly.throttle = dd.throttle
 	hud.fly.stick = vstick if dock_state == "" else Vector2.ZERO
 	hud.fly.pilot = dd.dock_msg if departure or dock_state in ["approach", "corridor", "enter"] or (dock_state=="" and hull.integrity<100. and not jumping) else ""
+	if dock_state == "approach": hud.fly.pilot = "AUTO DOCK   /   F   RESUME MANUAL FLIGHT"
+	if dock_state == "corridor" and short_hold >= 0.0:
+		hud.fly.pilot = "CHANNEL LOCKED   /   HOLD SPACE TO SKIP TO TOUCHDOWN"
+		if short_hold > 0.0: hud.fly.pilot = "SKIP TO TOUCHDOWN   /   %d%%" % int(minf(1.0, short_hold / SHORT_HOLD) * 100.0)
 	hud.fly.departing = departure
 	hud.fly.chase = chase_on
 	hud.fly.view_allowed = dock_state in ["", "approach"]
@@ -565,8 +577,23 @@ func _radar() -> void:
 var ap_from: Transform3D
 var ap_t := 0.0
 var ap_vel := Vector3.ZERO
+var manual_approach := false
+const LANE_SPEED := 238.0
+const THRESHOLD_SPEED := 64.0
+const SHORT_HOLD := 0.8
+var short_hold := -1.0
+
+func _release_dock() -> void:
+	# An explicit handover must survive the automatic capture radius.
+	manual_approach = true
+	dock_state = ""
+	hud.marker = {"pos": station.to_global(station.mouth), "label": Loc.t("c1_relay"), "unit": "km", "dist": true}
+	hud.show_hint("Manual flight   /   F   Request docking", 2.4)
+	game.sfx.play("select", -6.0, 0.8)
 
 func _begin_dock() -> void:
+	short_hold = -1.0
+	manual_approach = false
 	vessel.roll_jets(0.0)
 	dock_state = "approach"; dock_t = 0.0
 	hud.hint_t = 0.0
@@ -577,7 +604,7 @@ func _begin_dock() -> void:
 	if step == 0: complete(0)
 	game.sfx.play("select")
 	ap_vel = -ship.global_transform.basis.z * spd
-	say([{"s": "orin", "k": "c1_ap"}])
+	if not busy: say([{"s": "orin", "k": "c1_ap"}])
 
 func _approach_point() -> Vector3:
 	return station.to_global(station.corr_entry + Vector3(0, 0, 450))
@@ -606,6 +633,27 @@ func _autopilot(delta: float) -> void:
 		_departure(delta, sb, prev)
 		return
 	var tgt := _dock_target()
+	# Only offer the cut after channel lock. A held jump key from the
+	# previous leg cannot activate it. Keep the real gear, clamps and
+	# disembark sequence on both the first arrival and a return trip.
+	var cut := false
+	if dock_state == "corridor" or (dock_state == "enter" and short_hold > 0.0):
+		if short_hold < SHORT_HOLD:
+			if not Input.is_action_pressed("jump"): short_hold = 0.0
+			elif short_hold >= 0.0: short_hold += delta
+		if short_hold >= SHORT_HOLD:
+			hud.fade_target = 1.0
+			if hud.fade >= 0.99:
+				cut = true
+				hud.fade_target = 0.0
+				short_hold = -1.0
+				dock_state = "enter"
+				dock_t = 17.4
+				corr_cam = false
+				field_done = true
+				station.set_pad("approach")
+				vessel.set_mode("landing", true)
+				_outside()
 	var hover := tgt.origin + sb.y * 9.0
 	# inbound lane (starboard half of the tunnel) and outbound lane (port half)
 	var in_portal := _sp(Vector3(18.0, Station.TUN_CY - 2.0, Station.PORTAL_Z + 40.0))
@@ -616,32 +664,44 @@ func _autopilot(delta: float) -> void:
 		var ap := _approach_point()
 		var to := ap - ship.global_position
 		var dist := to.length()
-		var want_v := to.normalized() * clampf(dist * 0.45, 150.0, 560.0)
-		ap_vel = ap_vel.move_toward(want_v, 160.0 * delta)
+		# Match the lane velocity on a straight-in pass. A side entry needs
+		# more room to shed lateral velocity before joining the same lane.
+		var axis := ap.direction_to(in_portal)
+		var inline := clampf(to.normalized().dot(axis), 0.0, 1.0)
+		var entry := lerpf(65.0, LANE_SPEED, inline * inline)
+		var closing := minf(650.0, sqrt(entry * entry + 2.0 * 175.0 * dist))
+		ap_vel = ap_vel.move_toward(to.normalized() * closing, 240.0 * delta)
+		var before := ship.global_position
 		ship.global_position += ap_vel * delta
-		var look := ap_vel.normalized() if ap_vel.length() > 5.0 else -sb.z
-		if dist < 300.0: look = look.lerp(-sb.z, 1.0 - dist / 300.0).normalized()
-		var want_b := Basis.looking_at(look, sb.y)
-		ship.global_transform.basis = Basis(ship.global_transform.basis.get_rotation_quaternion().slerp(want_b.get_rotation_quaternion(), clampf(delta * 1.2, 0, 1)))
+		var look := ap_vel.normalized() if ap_vel.length() > 5.0 else axis
+		look = look.lerp(axis, 1.0 - smoothstep(60.0, 570.0, dist)).normalized()
+		if look.is_zero_approx(): look = axis
+		var want_b := Basis.looking_at(look, sb.y if absf(look.dot(sb.y)) < 0.999 else sb.x)
+		ship.global_basis = ship.global_basis.orthonormalized().slerp(want_b, 1.0 - exp(-delta * 2.4))
 		spd = ap_vel.length()
 		throttle = clampf(spd / 650.0, 0.0, 1.0)
 		pit.tick(delta, Vector2.ZERO, 0.0, throttle)
 		if chase_on: _chase(delta)
-		if dist < 30.0:
+		# Swept capture also works on a long frame, or after the pilot has
+		# flown past the start of the lane and asked to dock from inside it.
+		var cross := Geometry3D.get_closest_point_to_segment(ap, before, ship.global_position)
+		var on_lane := Geometry3D.get_closest_point_to_segment(ship.global_position, ap, in_portal)
+		if cross.distance_to(ap) < 30.0 or (on_lane.distance_to(ship.global_position) < 28.0 and -ship.global_basis.z.dot(axis) > 0.93):
 			dock_state = "corridor"; dock_t = 0.0
 			ap_from = ship.global_transform
 			corr_cam = false; field_done = false
 			say([{"s": "orin", "k": "c1_ch"}])
 			game.sfx.play("select", -6.0)
 	elif dock_state == "corridor":
-		# final approach: ride the inbound lane through the guide rings to the portal, 150 -> 55 m/s
+		# Constant deceleration through the rings. Avoid crawling through
+		# the last third of the corridor at nearly the threshold speed.
 		var a0 := _approach_point()
 		var a1 := in_portal
 		var axis := (a1 - a0).normalized()
 		var total := a0.distance_to(a1)
 		var along := clampf((ship.global_position - a0).dot(axis), 0.0, total)
 		var prog := along / total
-		spd = lerpf(150.0, 55.0, _ease(prog))
+		spd = sqrt(lerpf(LANE_SPEED * LANE_SPEED, THRESHOLD_SPEED * THRESHOLD_SPEED, prog))
 		var np2 := ship.global_position + axis * spd * delta
 		var foot := a0 + axis * (np2 - a0).dot(axis)
 		ship.global_position = np2.lerp(foot, clampf(delta * 1.8, 0, 1))
@@ -669,6 +729,9 @@ func _autopilot(delta: float) -> void:
 		# through the field, down the tunnel, out into the hall; flare and close the collar, slide over pad 3,
 		# gear down, a short final descent, touch and settle.
 		var p: Vector3
+		# Keep the sweep and field crossing at actuator speed. Shorten the
+		# long slide over the pad while preserving the gear and touchdown cuts.
+		dock_t += delta * 0.62 * smoothstep(7.55, 8.55, dock_t) * (1.0 - smoothstep(17.0, 17.8, dock_t))
 		var ts := dock_t
 		var T_TUN := 4.4; var T_FLARE := 9.4; var T_SLIDE := 14.4; var T_DOWN := 19.4
 		if ts < T_TUN:
@@ -689,7 +752,7 @@ func _autopilot(delta: float) -> void:
 		sway *= 1.0 - 0.70 * vessel.stabilization
 		var attitude := Basis(sb.z, bank + sway) * Basis(sb.x, flare) * tgt.basis
 		var centre := p - sb * vessel.pilot_local
-		spd = centre.distance_to(vessel.global_position) / maxf(0.0001, delta)
+		spd = 1.6 if cut else centre.distance_to(vessel.global_position) / maxf(0.0001, delta)
 		ship.global_transform = Transform3D(attitude, centre + attitude * vessel.pilot_local)
 		_field_crossing(centre, false)
 		if ts > T_TUN + 0.2 and vessel.target["vtol"] < 0.5: vessel.set_mode("hover")
@@ -907,6 +970,9 @@ func _spawn_hale() -> void:
 var shore: ShoreLeave = null
 func _foot_update(delta: float) -> void:
 	if shore: shore.tick(delta)
+	# A mission departure owns the seat until a side trip is explicitly plotted.
+	if trip_helm.is_empty():_add_trip_helm()
+	trip_helm.on = pl and pl.control and (flight_target >= 0 or step < 4)
 	if flight_target>=0:
 		if not helm_i.is_empty():helm_i.on=false
 		hud.marker={"pos":trip_helm.pos+Vector3.UP,"label":"KESTREL   /   HELM","dist":true}
@@ -1056,9 +1122,7 @@ func plot_course(id:int) -> void:
 		return
 	if leg:leg.plot_course(id)
 	if on_foot:
-		var seat:=vessel.to_global(vessel.pilot_local+Vector3(0,-1.1,.9))
-		if trip_helm.is_empty():
-			trip_helm=add_use(seat,func():return "Pilot Kestrel to "+game.PlanetRoutes.WORLDS[flight_target].capitalize(),_board_for_trip,2.4)
+		if trip_helm.is_empty():_add_trip_helm()
 		trip_helm.on=true
 		if not helm_i.is_empty():helm_i.on=false
 		hud.show_hint("Return to the flight deck   /   F   Take the helm",6.)
@@ -1066,8 +1130,25 @@ func plot_course(id:int) -> void:
 		hud.marker=null
 		game.take_mouse()
 
+func _add_trip_helm() -> void:
+	var seat:=vessel.to_global(vessel.pilot_local+Vector3(0,-1.1,.9))
+	trip_helm=add_use(seat,_trip_label,_use_trip_helm,2.4)
+
+func _trip_label() -> String:
+	if flight_target<0:return "Kestrel   /   Plan flight"
+	return "Pilot Kestrel to "+game.PlanetRoutes.WORLDS[flight_target].capitalize()
+
+func _use_trip_helm() -> void:
+	if flight_target>=0:
+		_board_for_trip()
+		return
+	game.open_planets()
+	if is_instance_valid(game.planet_panel):
+		game.planet_panel.begin_boarding(_board_for_trip)
+
 func _board_for_trip() -> void:
-	if not on_foot or not pl or flight_target<0:return
+	if not on_foot or not pl or flight_target<0 or not pl.control:return
+	hud.hint_t=0.
 	trip_helm.on=false
 	pl.control=false
 	hud.marker=null
@@ -1130,6 +1211,7 @@ func return_from_trip() -> void:
 		hud.show_hint("Relay orbit   /   Flight controls restored",3.)
 
 func relay_entry() -> void:
+	short_hold = -1.0
 	if not returning:
 		hud.check(0)
 		step=1
@@ -1143,7 +1225,7 @@ func relay_entry() -> void:
 	dock_t=.0
 	ap_from=ship.global_transform
 	_seat()
-	spd=150.
+	spd=LANE_SPEED
 	throttle=spd/650.
 	jump_hold=0.
 

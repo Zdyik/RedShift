@@ -3,6 +3,12 @@ extends CanvasLayer
 ## can rebase many times without moving the port to follow the player.
 const Plan = preload("res://scripts/planet_routes.gd")
 const City = preload("res://scripts/vesper/plan.gd")
+const BOARD_RANGE := 8.
+var site: Script
+var beacon: Node3D
+var time := .0
+var local_action := false
+var next_query := .0
 var world
 var source := -1
 var target := -1
@@ -18,6 +24,9 @@ var view: Camera3D
 var craft: Vessel
 var departing := false
 
+func _init(landmark:Script) -> void:
+	site=landmark
+
 func _ready() -> void:
 	name="SurfacePort"
 	layer=8
@@ -27,7 +36,7 @@ func _ready() -> void:
 	if world.scene_file_path.ends_with("jinglan_photo.tscn"):source=1
 	walker=world.player if source==0 else world.walker
 	sfx=world.sfx
-	anchor=walker.global_position+_shift()
+	anchor=walker.global_position+_shift()+site.offset(world).rotated(Vector3.UP,deg_to_rad(walker.yaw))
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -37,8 +46,22 @@ func _ready() -> void:
 	if arriving:
 		root.remove_meta("planet_entry")
 		handoff=true
-	set_process(arriving)
 	overlay.visible=arriving
+	# The art and lettering live with the streets that supply their materials.
+	# Keep just this boarding point independent of the local streaming grid.
+	beacon=site.build(world)
+	beacon.name="KestrelBoarding"
+	beacon.position=anchor-_shift()
+	beacon.hide()
+	world.add_child(beacon)
+
+func _track_beacon(dt:float) -> void:
+	var pos:=anchor-_shift()
+	if not beacon.position.is_equal_approx(pos):beacon.position=pos
+	beacon.visible=walker.global_position.distance_squared_to(pos)<110.*110.
+	if source==1 and beacon.visible:
+		beacon.get_meta("lamps").visible=world.district.lamps_on
+	time+=dt
 
 func _shift() -> Vector3:
 	if source==0:return City.offset(world.origin)
@@ -50,35 +73,66 @@ func _open() -> bool:
 func _range() -> float:
 	return walker.global_position.distance_to(anchor-_shift())
 
+func _loading() -> bool:
+	return world.loading if source==0 else world.arriving
+
 func _can_board() -> bool:
-	if target<0 or _open() or _range()>8. or not walker.control:return false
-	if source==0:return not world.visits.inside and not world.hud.aerial
+	if handoff or _loading() or _open() or not is_instance_valid(walker):return false
+	if _range()>BOARD_RANGE or not walker.control:return false
+	if source==0:return not world.visits.inside and not world.hud.aerial and not world.visits.selecting
 	if source==1 and (world.mounts.mode!="foot" or world.skylife.flying):return false
-	return not world.overhead
+	return not world.overhead and not world.free_pointer
+
+func _other_use() -> bool:
+	# A plotted departure is explicit. Otherwise give nearby doors and
+	# people priority outside the immediate reach of the boarding link.
+	if target>=0 or _range()<2.:return false
+	if source==0:return world.visits.ready_door or world.visits.ready_lift
+	if source==1:return not world.folk.nearest(2.5).is_empty()
+	return false
 
 func route_origin() -> int:return source
 func route_target() -> int:return target
 func allow_clear() -> bool:return true
 
+func _board_plan() -> void:
+	if source==0:world.hud.show_map(true)
+	else:world._toggle_map()
+	var panel:=Plan.new()
+	panel.director=self
+	panel.begin_boarding(_launch)
+	panel.cancelled.connect(_close_board)
+	var hud:Control=world.hud if source==0 else world.overlay
+	hud.add_child(panel)
+
+func _close_board() -> void:
+	if source==0:world.hud.show_map(false)
+	elif world.overlay.show_map:world._toggle_map()
+
 func plot_course(id:int) -> void:
 	target=id
+	next_query=0.
 	if source==0:
 		if world.hud.aerial:world._aerial(false)
-		world.hud.show_map(false)
-	elif world.overlay.show_map:world._toggle_map()
-	overlay.visible=id>=0
-	set_process(id>=0)
+	else:world.overhead=false
+	_close_board()
 	sfx.play("select",-6.)
 
 func _input(e:InputEvent) -> void:
 	if handoff:
 		get_viewport().set_input_as_handled()
 		return
-	if target<0 or not e is InputEventKey or not e.pressed or e.echo:return
+	if not e is InputEventKey or not e.pressed or e.echo:return
 	if e.keycode!=KEY_F and e.physical_keycode!=KEY_F:return
-	if not _can_board():return
+	if not _can_board() or _other_use():return
 	get_viewport().set_input_as_handled()
+	if target<0:_board_plan()
+	else:_launch()
+
+func _launch() -> void:
+	if target<0 or not _can_board():return
 	handoff=true
+	overlay.show()
 	elapsed=.0
 	walker.control=false
 	sfx.play("lock",-4.)
@@ -108,7 +162,7 @@ func _lift() -> void:
 
 func _process(dt:float) -> void:
 	if arriving:
-		if (world.loading if source==0 else world.arriving):
+		if _loading():
 			overlay.queue_redraw()
 			return
 		if not view:
@@ -152,9 +206,20 @@ func _process(dt:float) -> void:
 			var fade:=create_tween()
 			fade.tween_property(reveal,"modulate:a",.0,.55)
 			fade.tween_callback(reveal.queue_free)
-			set_process(false)
 		return
-	overlay.visible=handoff or not _open()
+	if not is_instance_valid(walker):walker=world.player if source==0 else world.walker
+	if not is_instance_valid(walker) or _loading():
+		overlay.hide()
+		beacon.hide()
+		return
+	_track_beacon(dt)
+	# The NPC query can sync the town. Keep it outside drawing and refresh
+	# at low frequency for hints, then check again on the actual keypress.
+	if beacon.visible and time>=next_query:
+		next_query=time+.13
+		local_action=_can_board() and _other_use()
+	var hidden:bool=(world.hud.hide_hud or world.visits.selecting or world.visits.chart) if source==0 else not world.overlay.visible
+	overlay.visible=handoff or (not hidden and not _open())
 	if handoff and not departing:
 		elapsed+=minf(dt,.09)
 		if elapsed>=.56:
@@ -175,7 +240,6 @@ func _process(dt:float) -> void:
 	overlay.queue_redraw()
 
 func _draw() -> void:
-	if target<0 and not arriving:return
 	var frame:=overlay.size
 	var k:=minf(frame.x/1600.,frame.y/900.)
 	if k<=0.:return
@@ -202,18 +266,88 @@ func _draw() -> void:
 		return
 	var camera:=get_viewport().get_camera_3d()
 	if not camera:return
-	var pt:=anchor-_shift()+Vector3.UP*2.1
 	var dist:=_range()
-	var label:="F    BOARD KESTREL" if _can_board() else ("RETURN ON FOOT" if dist<=8. else "KESTREL    %d M"%int(dist))
-	var pos:=Vector2(frame.x*.5,151.)
-	if dist>8.:
-		var p:=camera.unproject_position(pt)/k
-		if camera.is_position_behind(pt):
-			p=frame*.5+(frame*.5-p).normalized()*frame.length()
-		pos=p.clamp(Vector2(200,150),frame-Vector2(200,238))
-	var ink:=Color(.005,.012,.028,.8)
-	Ui.hgrad(overlay,Rect2(pos-Vector2(181,34),Vector2(181,72)),Color(ink,0),ink)
-	Ui.hgrad(overlay,Rect2(pos-Vector2(0,34),Vector2(181,72)),ink,Color(ink,0))
-	Ui.text(overlay,pos-Vector2(171,7),label,22,Ui.TXT,Ui.head,HORIZONTAL_ALIGNMENT_CENTER,342)
-	Ui.text(overlay,pos+Vector2(-171,22),"TO  "+Plan.WORLDS[target],16,Ui.ACC_HI,Ui.mono,HORIZONTAL_ALIGNMENT_CENTER,342)
-	overlay.draw_arc(pos+Vector2(0,48),6,0,TAU,4,Ui.ACC,1.8,true)
+	var paper:=Color("ecf7f9")
+	var accent:=Color("75e5f1")
+	var ink:=Color("061520",.86)
+	var face:Font=Ui.head
+	if source==1:
+		paper=world.overlay.IVORY
+		accent=world.overlay.GOLD
+		ink=Color(world.overlay.DARK,.84)
+		face=world.overlay.chinese
+	elif source==2:
+		paper=world.overlay.PAPER
+		accent=world.overlay.GOLD
+		ink=Color(world.overlay.INK,.87)
+		face=world.overlay.serif
+
+	if dist<=BOARD_RANGE:
+		# Leave the lettering, sightlines and sky clear at the boarding point.
+		var action:=_instruction()
+		var aux:="P   规划航线" if source==1 else "P   Flight plan"
+		if target>=0:
+			aux="前往  "+["维斯珀","镜岚","布鲁梅尔","中继站"][target] if source==1 else "To  "+Plan.WORLDS[target].capitalize()
+		if source==0:aux=aux.to_upper()
+		var mid:=Vector2(frame.x*.5,frame.y-168.)
+		var px:=24 if source==1 else 22
+		var a:=Ui.tw(action,px,face)
+		var b:=Ui.tw(aux,px-2,face)
+		var width:=a+b+60.
+		var split:=mid+Vector2((a-b)*.5,0)
+		Ui.band(overlay,Rect2(mid-Vector2(width*.5+111.,34.),Vector2(width+222.,68.)),ink,.22)
+		if source==1:
+			overlay.draw_rect(Rect2(split-Vector2(5.5,6.),Vector2(11,12)),world.overlay.RED)
+			overlay.draw_rect(Rect2(split-Vector2(3.5,4.),Vector2(7,8)),accent,false,1.)
+		elif source==2:
+			for side:float in [-1.,1.]:
+				var v:=mid+Vector2(0,side*21.)
+				Ui.hgrad(overlay,Rect2(v-Vector2(width*.68,0),Vector2(width*.68,1.)),Color(accent,0),accent)
+				Ui.hgrad(overlay,Rect2(v,Vector2(width*.68,1.)),accent,Color(accent,0))
+			overlay.draw_arc(split,4.,0.,TAU,5,accent,1.5,true)
+		else:
+			overlay.draw_line(split-Vector2(0,10),split+Vector2(0,10),accent,1.5,true)
+		_text(split-Vector2(30.+a*.5,-7.),action,px,paper,face)
+		_text(split+Vector2(30.+b*.5,7.),aux,px-2,accent,face)
+		return
+
+	var pt:=beacon.to_global(site.MARK)
+	var p:=camera.unproject_position(pt)/k
+	var centre:=frame*.5
+	if camera.is_position_behind(pt):
+		var d:=(centre-p).normalized()
+		p=centre+(Vector2.RIGHT if d.is_zero_approx() else d)*frame.length()
+	var tip:=p.clamp(Vector2(166,204),frame-Vector2(166,185))
+	var edge:=tip.distance_to(p)>3.
+	for color in [ink,accent]:
+		var weight:=5. if color==ink else 2.
+		if edge:
+			var dir:=(p-tip).normalized()
+			var q:=tip+dir*6.
+			overlay.draw_polyline(PackedVector2Array([q+dir.orthogonal()*6.,q+dir*13.,q-dir.orthogonal()*6.]),color,weight,true)
+		else:overlay.draw_arc(tip,7.,0.,TAU,5,color,weight,true)
+	var measure:="%.1f km"%(dist*.001) if dist>=1000. else "%d m"%ceili(dist)
+	var label:="Kestrel   "+measure
+	if source==1:label="云舟驿   "+measure.replace("km","公里").replace(" m"," 米")
+	elif source==0:label=label.to_upper()
+	var pos:=tip-Vector2(0,42 if edge else 29)
+	Ui.band(overlay,Rect2(pos-Vector2(148,22),Vector2(296,44)),ink,.3)
+	_text(pos+Vector2(0,7),label,20,paper,face)
+
+func _instruction() -> String:
+	if _can_board():
+		if local_action:return "靠近驿灯" if source==1 else "Move closer to the stop"
+		return ["F   BOARD KESTREL","F   登上红隼号","F   Board Kestrel"][source]
+	if source==0:return "B   RETURN TO STREET" if world.hud.aerial else "EXIT TO STREET"
+	if world.free_pointer:return "点击继续" if source==1 else "Click to resume"
+	if world.overhead:return "G   返回地面" if source==1 else "G   Return to street"
+	if source==1:
+		if world.skylife.flying:return "K   收起纸鸢"
+		var mounts:={"horse":"H   下马","boat":"B   离舟","sword":"R   收剑"}
+		return mounts.get(world.mounts.mode,"步行至驿灯")
+	return "Return on foot"
+
+func _text(at:Vector2, value:String, px:int, color:Color, font:Font) -> void:
+	at.x-=Ui.tw(value,px,font)*.5
+	overlay.draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,4,Color("030915",.78))
+	Ui.text(overlay,at,value,px,color,font,0,-1,0.)

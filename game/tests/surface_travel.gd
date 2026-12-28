@@ -78,6 +78,49 @@ func _picture(label: String) -> void:
 	var file := ProjectSettings.globalize_path("res://../qa/vesper/"+label+".jpg")
 	_check(root.get_texture().get_image().save_jpg(file,.955) == OK,"save "+label)
 
+func _direct(i:int,target:int) -> bool:
+	var world=current_scene
+	var port=world.get_node("SurfacePort")
+	var hud=world.hud if i==0 else world.overlay
+	if not _check(port.target<0 and port.overlay.visible and port.beacon.visible and port._can_board(),"visible boarding point without a plan"):return false
+	await _picture("boarding_"+str(i))
+	var anchor:Vector3=port.anchor
+	port.anchor+=Vector3(175,0,0)
+	_key(KEY_F)
+	await process_frame
+	if not _check(not port._open() and not port.handoff,"no remote launch without a course"):return false
+	await _picture("away_"+str(i))
+	port.anchor=anchor
+	await process_frame
+	_key(KEY_F)
+	await process_frame
+	var panel=hud.get_node_or_null("PlanetRoutes")
+	if not _check(panel!=null and panel.boarding and panel.current==i,"F opens departures on "+Routes.WORLDS[i]):return false
+	_key(KEY_ESCAPE)
+	await process_frame
+	if not _check(not root.disable_3d and not port._open() and not hud.has_node("PlanetRoutes") and port.walker.can_process() and port.walker.control,"cancel directly to walking"):return false
+	_key(KEY_P)
+	await process_frame
+	_key(KEY_1+target)
+	_key(KEY_ENTER)
+	await process_frame
+	_key(KEY_P)
+	await process_frame
+	_key(KEY_X)
+	await process_frame
+	if not _check(port.target<0 and port.overlay.visible and port._can_board(),"clearing a plan keeps the boarding point"):return false
+	_key(KEY_F)
+	await process_frame
+	_key(KEY_1+target)
+	await _picture("launch_"+str(i))
+	_key(KEY_ENTER)
+	if not _check(port.handoff and not root.disable_3d,"confirm departure from the link"):return false
+	if not await _wait_for_scene(Routes.ORBIT):return false
+	for frame in 6:await process_frame
+	if not _check(current_scene.source==i and current_scene.target==target,"boarded planned leg"):return false
+	if not await _fly(current_scene,true):return false
+	return await _landed(target)
+
 func _transfer(i: int, target: int) -> bool:
 	var scene = current_scene
 	var hud = scene.hud if i==0 else scene.overlay
@@ -126,7 +169,9 @@ func _run() -> void:
 	var tour := [1,2,0]
 	if DisplayServer.get_name() == "headless": tour.append_array([2,1,0])
 	for target in tour:
-		if not await _transfer(i,target):
+		var direct:bool=target==(i+1)%3
+		var success:=await _direct(i,target) if direct else await _transfer(i,target)
+		if not success:
 			failed = true
 			break
 		i = target
@@ -154,7 +199,7 @@ func _steer(f) -> void:
 func _center() -> void:
 	for k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_W,KEY_S,KEY_SPACE]:_hold(k,false)
 
-func _fly(f) -> bool:
+func _fly(f,assist:=false) -> bool:
 	var pos:Vector3=f.ship.global_position
 	_hold(KEY_SPACE,true)
 	_hold(KEY_W,true)
@@ -192,14 +237,29 @@ func _fly(f) -> bool:
 	if not _check(f.phase==f.Phase.APPROACH and f.speed>400.,"emerge in planetary orbit"):return false
 	_key(KEY_F)
 	await process_frame
-	if not _check(f.phase==f.Phase.APPROACH,"cannot skip approach"):return false
+	if not _check(f.phase==f.Phase.APPROACH and f.approach_requested,"early F accepted without skipping the approach"):return false
+	if assist:
+		var from:Vector3=f.ship.global_position
+		var until:=Time.get_ticks_msec()+120000
+		while f.phase==f.Phase.APPROACH:
+			if Time.get_ticks_msec()>until or (not f.waiting and f.elapsed>18.):return _check(false,"automatic approach timeout")
+			if f.waiting and f.capture_ok and DisplayServer.get_name()=="headless":OS.delay_msec(10)
+			if f.distance>3000. and f.elapsed>.9 and f.elapsed<.92:await _picture("docking_"+str(f.source))
+			await process_frame
+		print("ASSIST ",f.miss," speed ",f.entry_speed," range ",f.distance)
+		return _check(f.phase==f.Phase.DESCENT and f.capture_ok and f.ship.global_position.distance_to(from)>1500. and f.entry_speed<=f.MAX_CAPTURE,"one request guides to a safe final approach")
+	_key(KEY_F)
+	await process_frame
+	if not _check(not f.approach_requested,"release automatic approach"):return false
 	for j in 640:
 		_steer(f)
 		if f.distance<=2170.:break
 		await process_frame
 	_key(KEY_F)
 	await process_frame
-	if not _check(f.speed>180. and f.distance<2200. and f.phase==f.Phase.APPROACH,"high-speed capture refused"):return false
+	if not _check(f.speed>180. and f.distance<2200. and f.phase==f.Phase.APPROACH and f.approach_requested,"high-speed request must brake first"):return false
+	_key(KEY_F)
+	await process_frame
 	_hold(KEY_S,true)
 	for j in 146:
 		_steer(f)

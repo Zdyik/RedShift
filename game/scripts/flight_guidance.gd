@@ -23,14 +23,12 @@ func _hint() -> String:
 	if f.strike>0.:return "PROXIMITY   /   THRUST CUT"
 	if f.error:return "F    RETRY PORT LINK"
 	if f.phase==f.Phase.APPROACH:
-		if f.distance<285. and f.speed>f.MAX_CAPTURE:return "S    BRAKE   /   NEAR GATE"
-		if f.distance>f.RANGE:
-			if f.miss>8.:return "STEER TO ENTRY BEACON"
-			return "W    APPROACH TO  2.2 KM"
-		if f.speed>f.MAX_CAPTURE:return "S    BRAKE TO  180 M/S"
-		if f.miss>10.:return "ALIGN NOSE WITH BEACON"
-		if f.waiting:return "CONTACTING PORT"
-		return "F    BEGIN FINAL APPROACH"
+		if f.approach_requested:
+			if f.waiting and f.capture_ok:return "HOLDING   /   CONTACTING PORT"
+			if f.miss>10.:return "AUTO DOCK   /   ALIGNING"
+			if f.speed>f.MAX_CAPTURE and f.distance<3000.:return "AUTO DOCK   /   BRAKING"
+			return "AUTO DOCK   /   CLOSING ON GATE"
+		return "F    BEGIN FINAL APPROACH" if f.capture_ok else "F    REQUEST DOCKING"
 	if f.ch and f.ch.hull.integrity<45.:return "CUT THROTTLE    /    HOLD R TO REPAIR"
 	if f.miss>4.5:return "STEER NOSE TO TARGET"
 	if not f.jump_ok:
@@ -61,7 +59,7 @@ func _draw() -> void:
 		return
 	if f.phase==f.Phase.BURN or f.flash>.15:return
 	var inbound:bool=f.phase==f.Phase.APPROACH
-	var locked:bool=f.capture_ok or f.jump_ok
+	var locked:bool=f.approach_requested or f.capture_ok or f.jump_ok
 	var tint:=CYAN if locked else ORANGE
 	var view:=get_viewport().get_camera_3d()
 	if not view:return
@@ -109,4 +107,6 @@ func _draw() -> void:
 	_label(Vector2(mid.x,extent.y-87.),_hint(),24,tint,Ui.head_wide,true)
 	var keys:="MOUSE / ARROWS   STEER      W / S   THRUST      A / D   ROLL      V   VIEW"
 	if not inbound:keys+="      P   COURSE"
+	elif f.approach_requested:keys="F   RESUME MANUAL FLIGHT      V   VIEW"
+	else:keys="MOUSE / ARROWS   STEER      S   BRAKE      V   VIEW      MANUAL   2.2 KM  /  180 M/S  /  10°"
 	_label(Vector2(mid.x,extent.y-40.),keys,15,WHITE,Ui.mono,true)

@@ -2,6 +2,7 @@ extends "res://tests/surface_travel.gd"
 ## --script res://tests/planet_excursion.gd -- test=flight ch=0 q=2 docked=1
 ## Real menus, controls and scene transfers. The dock fixture only shortens the approach.
 ## Append armed=1 to check the pistol and ammunition after docking.
+## Append direct=1 to launch from the seat and shorten the return after lock.
 ## Append free=1 without docked=1 for the title to orbit path.
 ## Append interrupt=1 for a separate unload test during resource loading.
 const Cargo = preload("res://scripts/cargo_list.gd")
@@ -141,19 +142,34 @@ func _tour() -> bool:
 	await process_frame
 	_key(KEY_X)
 	for frame in 4:await process_frame
-	if not _check_here(ch.flight_target<0 and not ch.trip_helm.on,"clear restores story"):return false
-	_key(KEY_P)
+	if not _check_here(ch.flight_target<0 and ch.step==step and ch.trip_helm.on and ch.hud.marker==ch.trip_marker,"clear restores story and leaves a usable helm"):return false
+	pl.global_position=ch.trip_helm.pos
+	pl.face(rad_to_deg(ch.ship.global_basis.get_euler().y)+180.)
+	for frame in 4:await process_frame
+	_hold(KEY_F,true)
+	for frame in 3:await process_frame
+	_hold(KEY_F,false)
+	if not _check_here(is_instance_valid(game.planet_panel) and game.planet_panel.boarding and paused,"helm opens departures without a plan"):return false
+	_key(KEY_ESCAPE)
+	for frame in 3:await process_frame
+	if not _check_here(not paused and pl.control and ch.flight_target<0 and ch.on_foot,"cancel to the same helm"):return false
+	var direct:=OS.get_cmdline_user_args().has("direct=1")
+	if direct:
+		_hold(KEY_F,true)
+		for frame in 4:await process_frame
+		_hold(KEY_F,false)
+	else:_key(KEY_P)
 	await process_frame
 	_key(KEY_3)
 	_key(KEY_ENTER)
 	for frame in 3:await process_frame
-	pl.global_position=ch.trip_helm.pos
-	pl.face(rad_to_deg(ch.ship.global_basis.get_euler().y)+180.)
-	for frame in 3:await process_frame
-	if not _check_here(game.cur_interact==ch.trip_helm,"pilot seat interaction "+game.hud.prompt_txt):return false
-	_hold(KEY_F,true)
-	for frame in 4:await process_frame
-	_hold(KEY_F,false)
+	if direct:
+		if not _check_here(ch.flight_target==2 and not pl.control and not paused,"launch straight from the helm"):return false
+	else:
+		if not _check_here(game.cur_interact==ch.trip_helm,"pilot seat interaction "+game.hud.prompt_txt):return false
+		_hold(KEY_F,true)
+		for frame in 4:await process_frame
+		_hold(KEY_F,false)
 	for frame in 2600:
 		await process_frame
 		if ch.leg:break
@@ -179,6 +195,25 @@ func _tour() -> bool:
 	_click(panel._frame()*Routes.SET.get_center())
 	await process_frame
 	if not await _board(1,3):return false
+	if direct:
+		_hold(KEY_SPACE,true)
+		for frame in 2000:
+			await process_frame
+			if current_scene==game and ch.dock_state=="corridor" and ch.dock_t>1.4:break
+		_hold(KEY_SPACE,false)
+		if not _check_here(current_scene==game and ch.short_hold<0. and ch.dock_state=="corridor","held jump does not skip docking"):return false
+		for frame in 5:await process_frame
+		_hold(KEY_SPACE,true)
+		for frame in 19:await process_frame
+		_hold(KEY_SPACE,false)
+		for frame in 5:await process_frame
+		if not _check_here(ch.short_hold==0. and ch.dock_state=="corridor","short tap cancels the cut"):return false
+		_hold(KEY_SPACE,true)
+		for frame in 140:
+			await process_frame
+			if ch.dock_state=="enter" and ch.dock_t>=17.4:break
+		_hold(KEY_SPACE,false)
+		if not _check_here(ch.dock_state=="enter" and ch.dock_t>=17.4 and ch.vessel.sweep==1. and ch.field_done,"skip to actual landing gear"):return false
 	for i in 5600:
 		await process_frame
 		if current_scene==game and ch.on_foot:break
