@@ -526,7 +526,10 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	if state.get("shattered",false):
 		_clear_glass(r.pane)
 	else:
-		r.pane.set_meta("break_pane",_break_pane.bind(id))
+		r.pane.set_meta("break_pane",_strike_pane.bind(id))
+		if state.has("scars"):Relief.new().rebuild(r.pane.get_node("GlassSheet"),state.scars)
+		for scar in state.get("scars",[]):
+			Fracture.Web.new().mount(r.pane.get_node("GlassSheet"),scar,false)
 	if not kit.compact:
 		Kit.label(node,"%02d"%(i+1),Vector3(6.21,2.1,.31 if ground else .347),132 if ground else 100,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.31),53,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
@@ -661,20 +664,35 @@ func _leaf(parent:Node3D,type:String,style:=-1,deck:=3) -> AnimatableBody3D:
 
 # Only the sliding glass in a streamed street room can fail. The pressure
 # hull, structural glazing, frame, and any coupled vehicle remain intact.
-func _break_pane(at:Vector3,id:Vector2i)->bool:
+const Relief=preload("res://scripts/glass_relief.gd")
+const Fracture=preload("res://scripts/fracture.gd")
+func _strike_pane(at:Vector3,chance:float,roll:float,seed_value:int,id:Vector2i)->int:
 	var r:Dictionary=live.get(id,{})
-	if r.is_empty() or r.state.get("shattered",false) or r.state.locked:return false
-	if r.window>.01 or r.state.window or (shore and shore.traffic and shore.traffic.sockets.has(id)):return false
-	var point:Vector3=r.pane.to_local(at)
-	if absf(point.x)>.985 or absf(point.y)>1.31:return false
-	if point.x<-.824 and absf(point.y+.55)<.073:return false
-	r.state.shattered=true
+	if r.is_empty() or r.state.get("shattered",false) or r.state.locked:return Fracture.Hit.BLOCKED
+	if r.window>.01 or r.state.window or (shore and shore.traffic and shore.traffic.sockets.has(id)):return Fracture.Hit.BLOCKED
+	var local:Vector3=r.pane.to_local(at)
+	var point:=Vector2(local.x,local.y)
+	if absf(point.x)>.985 or absf(point.y)>1.31:return Fracture.Hit.BLOCKED
+	if point.x<-.824 and absf(point.y+.55)<.073:return Fracture.Hit.BLOCKED
+	var scars:Array=r.state.get("scars",[])
+	var result:=Fracture.outcome(scars,point,chance,roll)
+	if result==Fracture.Hit.WEB:
+		var wound:={"point":point,"seed":seed_value,"side":1. if local.z>=0. else -1.}
+		scars.append(wound)
+		r.state.scars=scars
+		Relief.new().rebuild(r.pane.get_node("GlassSheet"),scars)
+		Fracture.Web.new().mount(r.pane.get_node("GlassSheet"),wound,true)
+	else:
+		r.state.shattered=true
+		r.state.erase("scars")
+		_clear_glass(r.pane)
 	memory[id]=r.state
-	_clear_glass(r.pane)
-	return true
+	return result
 
 func _clear_glass(pane:AnimatableBody3D):
-	pane.get_node("GlassSheet").hide()
+	var sheet:=pane.get_node("GlassSheet") as MeshInstance3D
+	sheet.hide()
+	Fracture.new().lip(pane,sheet.material_override,hash(pane.get_parent().position))
 	if pane.has_meta("break_pane"):pane.remove_meta("break_pane")
 	# Do not change the shared BoxShape. Replace only this sash's owner.
 	pane.remove_shape_owner(pane.get_shape_owners()[0])

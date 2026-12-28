@@ -2,6 +2,7 @@ extends "res://tests/ch01_blocks.gd"
 ## --fixed-fps 60 --script res://tests/ch01_breakables.gd -- test=blocks ch=1 docked=1 q=2
 ## Add stills=1 with a renderer to save the live route under qa/evidence/breakables.
 const C=preload("res://scripts/cargo_list.gd")
+const F=preload("res://scripts/fracture.gd")
 var bag
 var combat
 
@@ -60,7 +61,12 @@ func trial():
 	var id:Vector2i=room().id
 	var pane:=Vector3(B.WINDOW,1.71,0.)
 	check(occupied(basis_node,pane),"Closed glass blocks before damage")
-	check(not blocks._break_pane(basis_node.to_global(pane+Vector3.RIGHT*1.04),id),"Frame resists impact")
+	check(blocks._strike_pane(basis_node.to_global(pane+Vector3.RIGHT*1.04),1.,0.,0,id)==F.Hit.BLOCKED,"Frame resists impact")
+	var near:=[{"point":Vector2.ZERO}]
+	var far:=Vector2(.91,0.)
+	check(F.outcome([],far,.35,.12)==F.Hit.BROKEN and F.outcome([],far,.35,.47)==F.Hit.WEB,"First shot has two outcomes")
+	check(F.outcome(near,far,.35,.47)==F.Hit.BROKEN and F.outcome(near,far,.35,.93)==F.Hit.WEB,"Distant shot accumulates stress")
+	check(F.outcome(near,Vector2(.15,.1),.35,.99)==F.Hit.BROKEN and F.outcome(near+near,far,.35,.99)==F.Hit.BROKEN,"Close hit or third hit always breaks")
 	await key(KEY_1)
 	await create_timer(.55).timeout
 	await aim(basis_node.to_global(pane))
@@ -68,8 +74,37 @@ func trial():
 	await snapshot("01-pane")
 	var before:int=combat.clip[C.PISTOL]
 	await click()
+	await create_timer(.55).timeout
+	check(combat.clip[C.PISTOL]==before-1 and room().state.get("scars",[]).size()==1,"Pistol bullet stopped in laminate")
+	var sheet=room().pane.get_node("GlassSheet")
+	check(sheet.visible and sheet.has_node("Spiderweb") and occupied(basis_node,pane),"Spiderweb visible and solid")
+	check(bag.fragile.bursts.is_empty(),"Surviving pane holds its shards")
+	verify_profile(sheet,room().state.scars[0])
+	var plates=sheet.get_node("Spiderweb/RetainedGlass")
+	var data=plates.mesh.surface_get_arrays(0)
+	var slopes:={}
+	var highest:=.0305
+	var lowest:=.0305
+	for j in data[Mesh.ARRAY_VERTEX].size():
+		var q:Vector3=data[Mesh.ARRAY_VERTEX][j]
+		var normal:Vector3=data[Mesh.ARRAY_NORMAL][j]
+		if data[Mesh.ARRAY_TEX_UV][j].x<.1:slopes[normal.snappedf(.02)]=true
+		highest=maxf(q.z,highest)
+		lowest=minf(q.z,lowest)
+	check(slopes.size()>10 and highest>.035 and lowest<.03,"Outer pieces have independent faces, raised tips and deep side walls")
+	print("PLATES ",plates.get_meta("retained_count")," normals ",slopes.size()," max lift ",snappedf((highest-.0305)*1000.,.01)," mm")
+	await snapshot("01-web")
+	if DisplayServer.get_name()=="headless":
+		var old=room().state.get("scars",[]).duplicate(true)
+		await visit(elsewhere,entry)
+		check(not blocks.live.has(id),"Cracked storefront unloaded")
+		await visit(market,entry)
+		check(room().state.get("scars",[])==old and room().pane.has_node("GlassSheet/Spiderweb"),"Same web reconstructed on return")
+	await aim(basis_node.to_global(pane))
+	await create_timer(.68).timeout
+	await click()
 	await create_timer(.094).timeout
-	check(combat.clip[C.PISTOL]==before-1 and room().state.get("shattered",false),"Pistol breaks a real shop pane")
+	check(combat.clip[C.PISTOL]==before-2 and room().state.get("shattered",false),"A second shot to the web releases the pane")
 	check(not room().pane.get_node("GlassSheet").visible and not occupied(basis_node,pane),"Glass mesh and solid gone")
 	check(occupied(basis_node,pane+Vector3.RIGHT*1.04),"Sash still solid")
 	check(not bag.fragile.bursts.is_empty(),"Impact released shards")
@@ -83,7 +118,20 @@ func trial():
 	await visit(market,entry)
 	check(room().state.get("shattered",false) and not occupied(basis_node,pane),"Damage survives room reload")
 	await visit(wash,Vector3(B.WINDOW,0.,1.17))
-	check(occupied(basis_node,pane),"Other window shares mesh but stays intact")
+	check(occupied(basis_node,pane) and not room().pane.has_node("GlassSheet/Spiderweb"),"Other window shares mesh but stays intact")
+	if DisplayServer.get_name()=="headless":
+		# A second, distant shot can leave both raised regions on one sash.
+		for i in 2:
+			var side:=float(2*i-1)
+			var hit:Vector3=room().pane.to_global(Vector3(side*.33,.2,side*.0305))
+			check(blocks._strike_pane(hit,.35,.99,3712+i,room().id)==F.Hit.WEB,"Separate wound on side %d"%int(side))
+		var both:=room().pane.get_node("GlassSheet") as MeshInstance3D
+		check(both.get_child_count()==2 and occupied(basis_node,pane),"Two distinct fractures keep the sash solid")
+		for scar in room().state.get("scars",[]):verify_profile(both,scar)
+		for mark in both.get_children():
+			var retained=mark.get_node("RetainedGlass")
+			var other:Vector2=retained.material_override.get_shader_parameter("neighbour")
+			check(absf(other.x+mark.position.x)<.001 and absf(other.y-.2)<.001,"Retained edges meet at the neighbouring cut")
 	await key(KEY_7)
 	await create_timer(.52).timeout
 	await click()
@@ -135,7 +183,35 @@ func trial():
 		await snapshot("07-tonic")
 		await key(KEY_H)
 	await test_shelf()
+	if DisplayServer.get_name()=="headless":
+		await visit(elsewhere,entry)
+		await key(KEY_1)
+		await create_timer(.55).timeout
+		await aim(basis_node.to_global(pane))
+		bag.fragile.rng.seed=875
+		await click()
+		await create_timer(.15).timeout
+		check(room().state.get("shattered",false),"A fresh pane can still shatter in one pistol shot")
 	print("BREAKABLES ", "FAIL" if errors else "OK")
+
+func verify_profile(sheet:MeshInstance3D,scar:Dictionary):
+	# The impact must be cut into the main pane itself. An extra decal
+	# on a box would have no vertices at either end of the test segment.
+	var skin:PackedVector3Array=sheet.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var front:=-INF
+	var rear:=INF
+	var lips:=0
+	var filaments:=0
+	for v in skin:
+		var r:float=scar.point.distance_to(Vector2(v.x,v.y))
+		if r<.001:
+			front=maxf(front,v.z*scar.side)
+			rear=minf(rear,v.z*scar.side)
+		elif r<.075 and v.z*scar.side>.0306:lips+=1
+		elif r<.085 and v.z*scar.side<-.002:filaments+=1
+	check(front<.015 and rear>-.026 and front-rear>.005,"Recessed entry, rear spall and retained core")
+	check(lips>0 and filaments>0,"Uneven raised chip edges on the real pane")
+	print("PROFILE entry %.1f mm / rear %.1f mm / residual %.1f mm"%[(.0305-front)*1000.,(.0305+rear)*1000.,(front-rear)*1000.])
 
 func test_shelf():
 	# A small fixture on the existing street exercises the stacked batch,

@@ -2,6 +2,7 @@ extends Node3D
 ## Fragile cargo belongs to the current hold. Static stock stays instanced.
 ## Only a throw or an impact needs a simulation, with no per-shard bodies.
 const C=preload("res://scripts/cargo_list.gd")
+const Fracture=preload("res://scripts/fracture.gd")
 const TARGET_LAYER:=1<<11
 const TRACE_MASK:=1|TARGET_LAYER
 const MAX_BURSTS:=4
@@ -56,13 +57,24 @@ func _sync_layer(body:Area3D):
 	body.collision_layer=TARGET_LAYER if body.is_visible_in_tree() else 0
 
 # Called only on damaging contact, never by reticle, AI or camera queries.
-func impact(hit:Dictionary,direction:Vector3)->bool:
+const BREAK_CHANCE:={C.PISTOL:.35,C.SMG:.23,C.RIFLE:.45,C.BURST:.40,C.LMG:.52,C.REVOLVER:.74,C.MARKSMAN:.9}
+
+func impact(hit:Dictionary,direction:Vector3,weapon:=-1)->bool:
 	var body:=hit.get("collider") as CollisionObject3D
 	if not is_instance_valid(body) or not body.is_visible_in_tree():return false
 	if body.has_meta("break_pane"):
 		var open:Callable=body.get_meta("break_pane")
-		if not open.is_valid() or not open.call(hit.position):return false
-		_scatter(hit.position,direction,-1,body.global_transform)
+		if not open.is_valid():return false
+		var chance:float=BREAK_CHANCE.get(weapon,1.)
+		var result:int=open.call(hit.position,chance,rng.randf(),rng.randi())
+		if result==Fracture.Hit.BLOCKED:return false
+		if result==Fracture.Hit.WEB:
+			# A stopped round consumes the hit and sheds only fine grit.
+			var fx=bag.combat.fx
+			fx.spray(fx.SPLINTER,hit.position,hit.normal,7,1.42,.65,.009,.22,Color(.93,1.21,1.34),7.,1.4)
+			bag.combat.voice.at_any("ward",3,hit.position,-10.,1.77)
+			return true
+		_window(body,hit.position,direction)
 		return true
 	if not body.has_meta("fragile_stock"):return false
 	var group:Dictionary=bag.groups.get(body.get_meta("fragile_stock"),{})
@@ -173,66 +185,66 @@ func clear():
 	bursts.clear()
 	set_physics_process(false)
 
-# Unit triangle centred at its centroid. Mapping its two axes to a pair
-# of fracture edges lets one MultiMesh tile the entire pane exactly.
+# Small pottery and curved bottle wall fragments, with a cut rim.
 func _shard_mesh(china:bool)->Mesh:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var a:=Vector3(-1.,-1.,0.)/3.
-	var b:=a+Vector3.RIGHT
-	var c:=a+Vector3.UP
-	var points:=[a,b,c]
-	# The clear face and the freshly exposed bevel have very different
-	# transmission. A narrow cut catches the lamps even when seen edge-on.
-	var inset:=.91 if china else .963
-	st.set_normal(Vector3.BACK)
-	st.set_color(Color(.89,.88,.8) if china else Color(.38,.48,.53,.22))
-	for v:Vector3 in points:st.add_vertex(v*inset)
-	for i in 3:
-		var p:Vector3=points[i]
-		var q:Vector3=points[(i+1)%3]
-		var outer:=Vector3.FORWARD*(.045 if china else .003)
-		var x:=p+outer
-		var y:=q+outer
-		st.set_normal((Vector3.BACK+(p+q).normalized()*.8).normalized())
-		st.set_color(Color.WHITE)
-		for v:Vector3 in [p*inset,x,y,p*inset,y,q*inset]:st.add_vertex(v)
-	var mat:=StandardMaterial3D.new()
-	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
-	mat.vertex_color_use_as_albedo=true
-	mat.roughness=.36 if china else .088
-	if not china:
-		mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.metallic=.09
-		mat.rim_enabled=true
-		mat.rim=.74
-		mat.rim_tint=.22
-		mat.emission_enabled=true
-		mat.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
-		mat.emission=Color(.72,.84,.96)
-		mat.emission_energy_multiplier=.76
-	st.set_material(mat)
+	var ring:=[Vector3(-.50,-.25,-.066),Vector3(.22,-.59,0),Vector3(.45,.31,-.05),Vector3(-.18,.45,0)]
+	for i in ring.size():
+		var a:Vector3=ring[i]
+		var b:Vector3=ring[(i+1)%ring.size()]
+		var inner:=Vector3.FORWARD*.075
+		st.set_normal(a.cross(b).normalized())
+		st.set_uv(Vector2(0.,.04))
+		st.add_vertex(Vector3.ZERO)
+		st.set_uv(Vector2(.05,.002))
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.set_normal((a+b+Vector3.BACK*.27).normalized())
+		st.set_uv(Vector2(1.,.0))
+		for v:Vector3 in [a,b,b+inner,a,b+inner,a+inner]:st.add_vertex(v)
+	if china:
+		var mat:=StandardMaterial3D.new()
+		mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color=Color(.87,.8,.69)
+		mat.roughness=.43
+		st.set_material(mat)
+	else:
+		var mat:=Fracture.finish()
+		mat.set_shader_parameter("tint",Color(.23,.84,.65))
+		st.set_material(mat)
 	return st.commit()
 
-func _glint(tint:Color,normal:Vector3,view:Vector3)->Color:
-	# The two-sided shards share a material. Reflect more of the environment
-	# at grazing angles without making the entire sheet opaque.
-	var facing:=clampf(absf(view.dot(normal)),0.,1.)
-	tint.a=.52+.46*pow(1.-facing,3.)
-	return tint
-
-func _scatter(at:Vector3,dir:Vector3,id:int,pane:=Transform3D.IDENTITY):
-	var glass:=id<0
-	var china:=id in PORCELAIN
-	var up:Vector3=bag.p.up_direction
-	var count:=15 if china else 21
-	var cols:=5 if bag.game.quality>=2 else 4
-	var rows:=cols+1
-	if glass:count=2*cols*rows
+func _reserve():
 	if bursts.size()>=MAX_BURSTS:
 		var oldest:Dictionary=bursts.pop_front()
 		oldest.node.hide()
 		oldest.node.queue_free()
+
+func _window(body:Node3D,at:Vector3,dir:Vector3):
+	_reserve()
+	var surface:=body.get_node("GlassSheet") as MeshInstance3D
+	var optical:=Fracture.finish(surface.material_override as ShaderMaterial,true)
+	var sheet:=MeshInstance3D.new()
+	var contact:=body.to_local(at)
+	optical.set_shader_parameter("strike",Vector2(contact.x,contact.y))
+	var old_hits:=PackedVector2Array()
+	for scar:MeshInstance3D in surface.get_children():
+		old_hits.append(Vector2(scar.position.x,scar.position.y))
+		scar.queue_free()
+	sheet.mesh=Fracture.new().pane(contact,body.global_basis.inverse()*dir,rng.randi(),bag.game.quality>=2,old_hits)
+	sheet.material_override=optical
+	sheet.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sheet)
+	sheet.global_transform=body.global_transform
+	bursts.append({"node":sheet,"glass":optical,"t":0.,"clink":0})
+	_sound(at,dir,true,false)
+
+func _scatter(at:Vector3,dir:Vector3,id:int):
+	_reserve()
+	var china:=id in PORCELAIN
+	var up:Vector3=bag.p.up_direction
+	var count:=15 if china else 25
 	if china and not porcelain:porcelain=_shard_mesh(true)
 	if not china and not shard:shard=_shard_mesh(false)
 	var batch:=MultiMesh.new()
@@ -246,42 +258,20 @@ func _scatter(at:Vector3,dir:Vector3,id:int,pane:=Transform3D.IDENTITY):
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	node.global_position=at
-	var pieces:=[]
-	if glass:
-		var grid:=PackedVector3Array()
-		for y in rows+1:
-			for x in cols+1:
-				var u:=x+rng.randf_range(-.31,.31) if x>0 and x<cols else float(x)
-				var v:=y+rng.randf_range(-.31,.31) if y>0 and y<rows else float(y)
-				var pt:=Vector3((u/cols-.5)*1.97,(v/rows-.5)*2.62,0.)
-				grid.append(pane*pt-at)
-				if x==0 or y==0:continue
-				var i:=grid.size()-1
-				var a:=grid[i-cols-2]
-				var b:=grid[i-cols-1]
-				var c:=grid[i-1]
-				var d:=grid[i]
-				if (x+y)%2==0:pieces.append_array([[a,b,c],[b,d,c]])
-				else:pieces.append_array([[a,b,d],[a,d,c]])
 	var parts:=[]
-	var view:=at.direction_to(bag.p.cam.global_position)
 	for i in count:
 		var axis:=Vector3(rng.randfn(),rng.randfn(),rng.randfn()).normalized()
 		var pos:=Vector3.ZERO
 		var turn:=Basis(axis,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.017,.085))
-		if glass:
-			var tri:Array=pieces[i]
-			pos=(tri[0]+tri[1]+tri[2])/3.
-			turn=Basis(tri[1]-tri[0],tri[2]-tri[0],pane.basis.z)
 		var pose:=Transform3D(turn,pos)
-		var v:=axis*rng.randf_range(.44,2.37)+dir*rng.randf_range(.61,2.3)/(1.+pos.length())
-		v+=up*(.21 if glass else 1.55)
-		var tint:=Color("dceff1") if glass else (Color("ffe4b8") if china else Color("a1e6d4"))
-		tint=tint.lightened(rng.randf()*.52)
-		batch.set_instance_color(i,tint if china else _glint(tint,turn.z.normalized(),view))
+		var v:=axis*rng.randf_range(.44,2.37)+dir*rng.randf_range(.61,2.3)+up*1.55
+		batch.set_instance_color(i,Color.WHITE)
 		batch.set_instance_transform(i,pose)
-		parts.append({"pose":pose,"v":v,"spin":axis*rng.randf_range(7.,17.),"bounce":0,"tint":tint})
+		parts.append({"pose":pose,"v":v,"spin":axis*rng.randf_range(7.,17.),"bounce":0})
 	bursts.append({"node":node,"batch":batch,"parts":parts,"up":up,"t":0.,"clink":0,"china":china})
+	_sound(at,dir,false,china)
+
+func _sound(at:Vector3,dir:Vector3,glass:bool,china:bool):
 	# The existing capped weapon pool carries tiny splinters directly from
 	# the contact, separate from the heavier tumbling sections of the pane.
 	if not china:
@@ -293,7 +283,6 @@ func _scatter(at:Vector3,dir:Vector3,id:int,pane:=Transform3D.IDENTITY):
 
 func _debris(q:Dictionary,dt:float):
 	var at:Vector3=q.node.global_position
-	var view:=at.direction_to(bag.p.cam.global_position)
 	var up:Vector3=q.up
 	var k:=1.-smoothstep(1.14,1.62,q.t)
 	var trace:=PhysicsRayQueryParameters3D.create(at,at,1,[bag.p.get_rid()])
@@ -322,7 +311,6 @@ func _debris(q:Dictionary,dt:float):
 				pose.origin=trace.to-at
 				pose.basis=Basis(item.spin.normalized(),item.spin.length()*dt)*pose.basis
 			item.pose=pose
-		if not q.china:q.batch.set_instance_color(i,_glint(item.tint,pose.basis.z.normalized(),view))
 		pose.basis=pose.basis.scaled(Vector3.ONE*k)
 		q.batch.set_instance_transform(i,pose)
 
@@ -340,5 +328,10 @@ func _physics_process(dt:float):
 		if q.t>=1.62:
 			q.node.queue_free()
 			bursts.remove_at(i)
+		elif q.has("glass"):
+			q.glass.set_shader_parameter("age",q.t)
+			if q.clink<3 and q.t>.32+q.clink*.178:
+				bag.combat.voice.at_any("case",4,q.node.to_global(Vector3(0,-1.6,0)),-12.-q.clink*2.,rng.randf_range(1.38,1.82))
+				q.clink+=1
 		else:_debris(q,dt)
 	if bursts.is_empty() and flying.is_empty():set_physics_process(false)

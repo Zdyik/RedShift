@@ -105,6 +105,8 @@ Each residential deck combines ten room functions with two furnishing variants. 
 
 The inventory holds 129 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 21 weapons and pieces of armour. A new Chapter 1 session starts with 34 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
 
+Closed, unlocked shop windows can catch a round. A pistol has a 35% chance to break fresh glass outright. Otherwise the hit leaves a chipped depression, a wider cone on the opposite face and a persistent web of cracks. Small fragments tilt away from the laminate, so the image behind the glass shifts as you move. A second round within 27 cm of the first impact breaks the pane. More distant impacts can leave a second web, and a third solid hit releases the remaining sheet. The frame, handle and pressure hull stay intact.
+
 - Press **C** near a loose item with empty hands. Use **X** to inspect the next item, **E** to collect or **Q** to take it in hand. **Esc** or the right mouse button returns to play.
 - In the pack, **Space** opens a larger 3D inspection view. Drag to rotate, scroll to zoom, then use **A** and **D** to move between models. The dimensions come from the actual mesh.
 - **9** opens the supply market. Browse all 57 provisions and components anywhere. Visit a trade counter and press **F** to purchase one unit. Check the resale price before buying. Use **T** in your personal inventory to sell.

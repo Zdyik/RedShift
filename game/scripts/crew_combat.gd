@@ -694,7 +694,7 @@ func _shoot():
 				struck[a]=struck.get(a,0)+1
 				if height>-.018 and struck[a]==1:fx.crit(weapon,end)
 				if j<4:fx.strike(weapon,end,-direction,"shield" if warded else "body",i if pellets==1 else j)
-			elif not bag.fragile.impact(hit,direction):
+			elif not bag.fragile.impact(hit,direction,weapon):
 				var body=hit.collider
 				if body and body.is_in_group("city_vehicle"):
 					body.hull.strike(13.+float(stats[1])*.29)
