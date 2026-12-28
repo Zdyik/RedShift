@@ -1,4 +1,4 @@
-#include "res://shaders/relay_reflect.gdshaderinc"
+#include "res://shaders/relay_glass_optics.gdshaderinc"
 #ifdef FRACTURED_SKIN
 uniform sampler2D street_scene : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform vec3 strike_a=vec3(10.);
@@ -17,7 +17,7 @@ void vertex(){
 }
 void fragment(){
 	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
-	float fall=arch_fresnel(dot(NORMAL,VIEW));
+	float fall=sheet_fresnel(dot(NORMAL,VIEW));
 	// A low-iron pane, dark edge frit and a narrow safety etch. The room
 	// is geometrically present and remains visible through the sheet.
 	vec2 uv=local_p.xy;
@@ -42,10 +42,10 @@ void fragment(){
 	float toe=1.-smoothstep(.024,.36,UV.y+UV2.y);
 	float film=.5+.28*sin(uv.x*28.+uv.y*.93)+.22*sin(uv.x*59.-uv.y*2.1);
 	float residue=near*film*(toe+.34*(1.-smoothstep(.06,.18,d)));
-	float bow=.003+.021*(1.-smoothstep(.015,.185,d));
+	float bow=.0007+.010*(1.-smoothstep(.015,.185,d));
 	reflected.xy+=shape*bow*near;
-	float blur=clamp(.40+log2(1.+length(VERTEX)*.1)+1.32*residue,.4,3.8);
-	vec3 r=skylight(normalize(reflected),blur);
+	float blur=clamp(.05+log2(1.+length(VERTEX)*.065)+1.32*residue,.1,3.8);
+	vec3 r=glass_light(normalize(reflected),blur);
 	float stripe=1.-smoothstep(.004,.008+footprint.y*.55,abs(abs(uv.y-1.12)-.026));
 	float dash=1.-smoothstep(.317,.395+min(.21,footprint.x*3.),abs(fract(uv.x*7.-.14)-.5));
 	float etch=.31*stripe*mix(.72,dash,near)*.026/(.026+footprint.y);
@@ -54,14 +54,18 @@ void fragment(){
 	float cap=smoothstep(2.58,3.02,uv.y);
 	float dots=length(fract(uv*34.)-.5);
 	float frit=cap*mix(.24,1.-smoothstep(.195,.34,dots),1.-smoothstep(.004,.014,px));
-	float reflected_energy=dot(r,vec3(.27,.55,.18));
-	ALBEDO=vec3(.003,.012,.021)+vec3(.021,.027,.026)*residue;
-	METALLIC=.07;
-	SPECULAR=.118;
-	ROUGHNESS=.082+.16*residue+.155*edge;
-	EMISSION=r*vec3(.267,.375,.457)*(.57+.56*fall)*(1.-.68*edge)+vec3(.002,.006,.011)
-			+etch*vec3(.56,.64,.67)+vec3(.068,.102,.121)*(reveal+.27*residue);
-	ALPHA=clamp(.55+.16*cap+.247*frit+fall*.38+.37*edge+.087*reflected_energy+.31*etch+.054*residue,.22,.93);
+	// Straight through a clean pane most of the colour is the room's.
+	// Divide the reflected term by coverage for straight-alpha blending.
+	float coating=.176+.08*cap+.41*edge+.29*frit+.08*residue;
+	float coverage=clamp(coating+(1.-coating)*fall+.41*etch,.0,.955);
+	vec3 reflection=r*fall*(1.-.69*edge);
+	vec3 print_ink=etch*vec3(.37,.49,.51)+vec3(.044,.061,.067)*(reveal+.28*residue);
+	ALBEDO=vec3(.001,.002,.002)+vec3(.012,.018,.017)*residue;
+	METALLIC=.0;
+	SPECULAR=.154;
+	ROUGHNESS=.05+.21*residue+.16*edge;
+	EMISSION=(reflection+print_ink)/coverage;
+	ALPHA=coverage;
 #ifdef FRACTURED_SKIN
 	vec2 v0=local_p.xy-strike_a.xy;
 	vec2 v1=local_p.xy-strike_b.xy;
@@ -75,12 +79,9 @@ void fragment(){
 	// glazing keeps the same coating, safety print and reflection capture.
 	if(mask>0.){
 		vec3 normal=normalize(NORMAL);
-		vec3 through=refract(-VIEW,normal,1./1.522);
-		float cosi=clamp(dot(normal,VIEW),.0,1.);
 		float displaced=.0305-sign(face.z)*local_p.z;
-		float path=clamp(.061-displaced,.013,.061)/max(.34,abs(dot(normal,through)));
-		vec3 deviation=(through+VIEW)*path;
-		vec2 delta=(deviation.xy+deviation.z*VIEW.xy/max(.2,VIEW.z))*PROJECTION_MATRIX[1][1]*.5/max(.15,-VERTEX.z);
+		float path=clamp(.061-displaced,.013,.061);
+		vec2 delta=glass_offset(VIEW,normal,path)*PROJECTION_MATRIX[1][1]*.5/max(.15,-VERTEX.z);
 		delta.x*=VIEWPORT_SIZE.y/VIEWPORT_SIZE.x;
 		vec2 uv_bent=clamp(SCREEN_UV+delta*vec2(1.,-1.),vec2(.001),vec2(.999));
 		float grain=chips(floor(plane*1477.));
@@ -89,17 +90,17 @@ void fragment(){
 		float dust=(1.-smoothstep(wear*.37,wear,radial))*(.18+.82*grain);
 		float core=entry*smoothstep(.018,.034,displaced);
 		float shade=1.-.87*core;
-		float fres=.043+.957*pow(1.-cosi,5.);
+		float fres=fall;
 		vec3 transmitted=textureLod(street_scene,uv_bent,1.65*dust+.32*ridge).rgb;
-		vec3 light=skylight(reflected,.17+dust*.89);
+		vec3 light=r;
 		float spark=smoothstep(.5,.95,plane_tag)*ridge;
 		vec3 ice=vec3(.64,.87,.92);
-		vec3 glint=light*(.6+1.75*fres+spark)+ice*(.072+.42*spark)*dust;
-		vec3 clear=transmitted*mix(vec3(.94,.99,1.),vec3(.43,.61,.64),ridge);
+		vec3 glint=light*(.6+1.75*fres+spark)+ice*(.033+.32*spark)*dust;
+		vec3 clear=transmitted*mix(vec3(.94,.99,1.),vec3(.53,.79,.73),ridge);
 		float fold=clamp(.065+.6*fres+.36*ridge+.49*dust,.06,.96);
 		float shell=mask*clamp(.06+ridge*1.31+abs(displaced)*53.+dust,.0,1.);
 		EMISSION=mix(EMISSION,shade*mix(clear,glint,fold),shell);
-		ALBEDO+=ice*dust*.14*shade;
+		ALBEDO+=ice*dust*.068*shade;
 		ROUGHNESS=mix(ROUGHNESS,.089+dust*.23,shell);
 		SPECULAR=mix(SPECULAR,.154,shell);
 		ALPHA=mix(ALPHA,.92+.08*smoothstep(.43,.74,fold),shell);

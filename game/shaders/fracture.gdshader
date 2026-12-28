@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, blend_mix, depth_draw_never;
 
-#include "res://shaders/relay_reflect.gdshaderinc"
+#include "res://shaders/relay_glass_optics.gdshaderinc"
 uniform sampler2D scene_color : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform vec2 strike;
 varying vec2 sheet;
@@ -17,12 +17,14 @@ varying float cut;
 varying float edge;
 varying float fade;
 varying float stress;
+varying vec3 plate_axis;
 
 vec3 turn(vec3 p, vec3 axis, float a) {
 	float c = cos(a);
 	return p*c + cross(axis,p)*sin(a) + axis*dot(axis,p)*(1.-c);
 }
 void vertex(){
+	vec3 axis_z=vec3(0.,0.,1.);
 	sheet=VERTEX.xy-strike;
 	separated=1.;
 	cut=UV.x;
@@ -34,6 +36,7 @@ void vertex(){
 		// The parent stays aligned with the window's reflection capture.
 		int piece=int(CUSTOM0.w+.5);
 		mat4 pose=chip_frames[piece];
+		axis_z=pose[2].xyz;
 		contact=seated[piece];
 		if(cut<-.5){
 			VERTEX.xy*=contact;
@@ -64,12 +67,14 @@ void vertex(){
 		vec3 n=turn(NORMAL,axis,a);
 		float lie=smoothstep(0.,.078,rebound);
 		p=mix(p,vec3(VERTEX.x-pivot.x,VERTEX.z,pivot.y-VERTEX.y),lie);
+		axis_z=normalize(mix(turn(axis_z,axis,a),vec3(0.,1.,0.),lie));
 		NORMAL=normalize(mix(n,vec3(NORMAL.x,NORMAL.z,-NORMAL.y),lie));
 		fade=1.-smoothstep(1.14+radius*.23,1.61,age);
 		VERTEX=p*mix(1.,.1,1.-fade)+pivot+offset;
 		separated=smoothstep(.0,.081,t);
 		stress=(1.-smoothstep(.024,.099,t))*smoothstep(.0,.012,age);
 	}
+	plate_axis=mat3(MODELVIEW_MATRIX)*axis_z;
 }
 // A travelling tensile front leaves hairline branches on the pane. Original
 // sheet coordinates stay attached to the fragments as their normals turn.
@@ -86,49 +91,60 @@ float fissure(vec2 p,float width){
 	return (1.-smoothstep(.0005,.00125+width*.91,line*r*.41888))*travel*limit;
 }
 void fragment(){
+	vec3 axis=normalize(plate_axis);
 	vec3 n=normalize(NORMAL);
-	if(dot(n,VIEW)<0.) n=-n;
+	float bevel=step(.25,cut);
+	float wall=step(.76,cut);
+	float lip=bevel-wall;
+	float seam_width=ballistic?.00184+min(.004,fwidth(edge)):.00048+fwidth(edge)*.54;
+	float surface_line=(1.-smoothstep(.0001,seam_width,edge))*(1.-bevel);
+	// Conchoidal ripples live on the exposed section only. Their radiance
+	// comes from the reflected sky and signs, never a stroke along the edge.
+	float phase=dot(sheet,vec2(238.,-353.))+edge*4.1;
+	float resolve=1.-smoothstep(.62,3.1,fwidth(phase));
+	float ripple=sin(phase+1.63*sin(phase*.53));
+	n=normalize(n+bevel*resolve*ripple*(.042*axis+.022*cross(n,axis)));
+	if(dot(n,VIEW)<0.)n=-n;
 	NORMAL=n;
-	float ndv=clamp(dot(VIEW,n),0.,1.);
-	float fresnel=.043+.957*pow(1.-ndv,5.);
-	float bevel=smoothstep(.08,.95,cut);
-	float glint=1.-smoothstep(.001,.002+fwidth(edge)*.78,edge);
-	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,n));
-	vec3 radiance=skylight(reflected,.18+.75*bevel);
-	// A thin parallel slab displaces the view behind it by millimetres.
-	// Increase the optical path at grazing incidence and through the bevel.
-	float path=.007/max(.25,ndv);
-	vec2 shift=(n.xy+VIEW.xy*ndv)*path*PROJECTION_MATRIX[1][1]/max(.12,-VERTEX.z);
-	vec2 sample_uv=clamp(SCREEN_UV+vec2(-shift.x,shift.y)*(1.+bevel*1.5),vec2(.001),vec2(.999));
-	vec3 behind=textureLod(scene_color,sample_uv,.13+.69*bevel).rgb;
+	float facing=clamp(dot(n,VIEW),0.,1.);
+	float reflectance=sheet_fresnel(facing);
+	vec3 inside=refract(-VIEW,n,AIR_TO_GLASS);
+	float trapped=internal_return(inside,axis)*bevel;
+	float path=(loose?.0058:.0072)*mix(1.,2.7,bevel);
+	vec2 delta=glass_offset(VIEW,n,path);
+	delta*=vec2(PROJECTION_MATRIX[0][0],-PROJECTION_MATRIX[1][1])*.5/max(.09,-VERTEX.z);
+	vec2 sample_uv=clamp(SCREEN_UV+delta,vec2(.001),vec2(.999));
+	vec3 behind=textureLod(scene_color,sample_uv,.02+.24*wall).rgb;
+	vec3 direction=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,n));
+	float field=clamp(log2(1.+length(fwidth(direction))*108.),.0,3.6);
+	vec3 radiance=glass_light(direction,.07+(.45+field)*bevel);
 	float width=max(length(dFdx(sheet)),length(dFdy(sheet)));
 	float crack=ballistic ? fissure(sheet,width)*stress : 0.;
-	float seam=clamp(.86*bevel+.43*glint+crack,.0,1.);
-	vec3 transmitted=behind*mix(vec3(.982,1.,.997),tint,.09+.71*seam);
-	float reflectance=clamp(fresnel*1.8+.35*seam,0.,.94);
-	ALBEDO=tint*(.007+.043*seam);
-	SPECULAR=.245+.1*bevel;
-	ROUGHNESS=.107+.074*bevel;
-	METALLIC=.035;
-	vec3 split=mix(transmitted,radiance*1.58,reflectance);
-	vec3 intact=behind*.48+radiance*vec3(.126,.169,.202);
-	vec3 rim=(.056+.48*stress+.56*crack)*seam*tint;
-	if(loose){
-		// Chipped edges transmit some of the floor colour at rest. The
-		// bright line moves to faces catching the local environment.
-		float flash=smoothstep(.24,.92,abs(reflected.y));
-		float sparkle=(.022+.15*flash+.21*fresnel)*(1.-.52*contact);
-		rim=seam*sparkle*tint;
-		vec3 cut_glass=mix(transmitted*vec3(.64,.81,.85),radiance*.88,.16+.55*fresnel);
-		split=mix(split,cut_glass,.67*seam)*(1.-contact*(.14+.28*seam));
-		ALBEDO*=.58;
-	}
-	EMISSION=mix(intact,split,separated)+rim;
-	ALPHA=fade*clamp(.82+fresnel+seam,.0,1.);
+	float seam=clamp(.7*bevel+.27*surface_line+crack,.0,1.);
+	float travel=path+.032*trapped+.017*wall*(1.-edge);
+	vec3 absorption=cut_extinction(travel)*mix(vec3(1.),tint,.054+.32*seam);
+	vec3 clear=behind*absorption;
+	vec3 reflected=radiance*mix(vec3(1.),absorption,trapped);
+	float fold=reflectance+(1.-reflectance)*(.61*trapped+.18*lip+.15*surface_line);
+	// Where the ray is internally reflected, the bevel can switch from
+	// near-black to a bright mirror over only a few degrees of rotation.
+	vec3 glass=mix(clear,reflected,clamp(fold,.0,1.));
+	glass+=radiance*(.4*lip+.18*surface_line+.12*wall*resolve*ripple);
+	glass*=1.-contact*(.08+.19*seam);
+	vec3 intact=behind*.8+radiance*reflectance;
+	ALBEDO=vec3(.0008,.0016,.0015);
+	SPECULAR=.20;
+	ROUGHNESS=.034+.115*wall+.051*lip;
+	METALLIC=.0;
+	// The scattering front lasts only until each cell separates. Its
+	// width follows the pixel footprint at ordinary firing distance.
+	float scatter=(.62*stress+.39*crack)*max(seam,.67*surface_line);
+	EMISSION=mix(intact,glass,separated)+tint*scatter;
+	ALPHA=fade*clamp(.83+.15*seam+.17*reflectance,.0,.992);
 	if(cut<-.5){
 		ALBEDO=vec3(.0);
 		EMISSION=vec3(.0);
 		SPECULAR=.0;
-		ALPHA=.35*smoothstep(.0,.20,edge)*fade;
+		ALPHA=.31*smoothstep(.0,.20,edge)*fade;
 	}
 }

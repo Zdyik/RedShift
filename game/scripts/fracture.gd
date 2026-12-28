@@ -80,28 +80,57 @@ func _facet(poly: PackedVector2Array, hit: Vector2, force: Vector3, mobile: bool
 			_pt(center,0.,-1.,1.)
 			_pt(a.lerp(center,-.16),0.,-1.,0.)
 			_pt(b.lerp(center,-.16),0.,-1.,0.)
-		var bevel := minf(.29,(.00081 if chip>=0 else .00155)/d)
-		var ai := a.lerp(center,bevel)
-		var bi := b.lerp(center,bevel)
+		# Adjacent sections share their inset and break height. The thin
+		# lip varies along a split instead of forming a machined chamfer.
+		var va:=a-center
+		var vb:=b-center
+		var ka:=clampf(.00046/maxf(.002,va.length()),.002,.18)
+		var kb:=clampf(.00046/maxf(.002,vb.length()),.002,.18)
+		var ai:=a.lerp(center,ka)
+		var bi:=b.lerp(center,kb)
+		var za:=depth*(.78+.126*sin(va.x*337.+va.y*281.))
+		var zb:=depth*(.78+.126*sin(vb.x*337.+vb.y*281.))
 		mesh.set_normal(Vector3.BACK)
-		_pt(center,depth,.0,d)
-		_pt(ai,depth,.0,d*bevel)
-		_pt(bi,depth,.0,d*bevel)
-		# Each freshly split side has a different plane of incidence.
-		mesh.set_normal(Vector3(normal.x,normal.y,random.randf_range(.25,.94)).normalized())
-		_pt(ai,depth,.08)
-		_pt(a,0.,1.)
-		_pt(b,0.,1.)
-		_pt(ai,depth,.08)
-		_pt(b,0.,1.)
-		_pt(bi,depth,.08)
-		mesh.set_normal(Vector3(normal.x,normal.y,-.23).normalized())
-		_pt(a,0.,1.)
-		_pt(a,-depth,.75)
-		_pt(b,-depth,.75)
-		_pt(a,0.,1.)
-		_pt(b,-depth,.75)
-		_pt(b,0.,1.)
+		_pt(center,depth,0.,d)
+		_pt(ai,depth,0.,d*ka)
+		_pt(bi,depth,0.,d*kb)
+		if normal.dot(va)<0.:normal=-normal
+		mesh.set_normal(Vector3(normal.x,normal.y,random.randf_range(.22,1.35)).normalized())
+		_pt(ai,depth,.5,1.)
+		_pt(a,za,.5,0.)
+		_pt(b,zb,.5,0.)
+		_pt(ai,depth,.5,1.)
+		_pt(b,zb,.5,0.)
+		_pt(bi,depth,.5,1.)
+		if chip>=0:
+			# Let light run across a torn edge, breaking it only at a
+			# sharp corner. A different flat normal per nick looks tiled.
+			var prev:=(a-poly[i-1]).orthogonal().normalized()
+			var next:=(poly[(i+2)%poly.size()]-b).orthogonal().normalized()
+			if prev.dot(va)<0.:prev=-prev
+			if next.dot(vb)<0.:next=-next
+			var na:=(prev+normal).normalized() if prev.dot(normal)>.86 else normal
+			var nb:=(next+normal).normalized() if next.dot(normal)>.86 else normal
+			var left:=Vector3(na.x,na.y,(za-depth*.78)*285.).normalized()
+			var right:=Vector3(nb.x,nb.y,(zb-depth*.78)*285.).normalized()
+			mesh.set_normal(left)
+			_pt(a,za,1.,1.)
+			_pt(a,-depth,1.,0.)
+			mesh.set_normal(right)
+			_pt(b,-depth,1.,0.)
+			mesh.set_normal(left)
+			_pt(a,za,1.,1.)
+			mesh.set_normal(right)
+			_pt(b,-depth,1.,0.)
+			_pt(b,zb,1.,1.)
+		else:
+			mesh.set_normal(Vector3(normal.x,normal.y,(za-zb)*311.).normalized())
+			_pt(a,za,1.,1.)
+			_pt(a,-depth,1.,0.)
+			_pt(b,-depth,1.,0.)
+			_pt(a,za,1.,1.)
+			_pt(b,-depth,1.,0.)
+			_pt(b,zb,1.,1.)
 
 func _begin() -> void:
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -112,7 +141,22 @@ func _begin() -> void:
 func chips(parts:Array[PackedVector2Array],key:int) -> ArrayMesh:
 	_begin()
 	random.seed=key
-	for i in parts.size():_facet(parts[i],Vector2.ZERO,Vector3.ZERO,false,i)
+	# Only the handful of flying chips receive a jagged silhouette. Keep
+	# the weight and collision box of the original cell and one draw call.
+	for i in parts.size():
+		var outline:=PackedVector2Array()
+		var poly:=parts[i]
+		for j in poly.size():
+			var a:=poly[j]
+			var b:=poly[(j+1)%poly.size()]
+			outline.append(a)
+			var cuts:=mini(4,int(a.distance_to(b)/.011))
+			if not cuts:continue
+			var cross_edge:=a.direction_to(b).orthogonal()
+			for k in cuts:
+				var f:=(k+random.randf_range(.66,1.29))/(cuts+1.)
+				outline.append(a.lerp(b,f)+cross_edge*random.randf_range(-.00067,.00067))
+		_facet(outline,Vector2.ZERO,Vector3.ZERO,false,i)
 	var result:=mesh.commit()
 	result.custom_aabb=AABB(Vector3(-4.,-5.,-4.),Vector3(8.,8.,8.))
 	return result
