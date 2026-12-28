@@ -25,10 +25,9 @@ func resume_chapter() -> void:
 	tree.root.remove_child(surface)
 	surface.queue_free()
 	_restore()
-	# Leave the chapter paused until Resume. The returning click or R key
-	# cannot be mistaken for a shot or reload.
 	var game = tree.current_scene
-	game._pause_menu()
+	game._resume()
+	game.chapter.return_from_trip()
 
 func _restore() -> void:
 	var tree := get_tree()

@@ -233,7 +233,7 @@ func _fixtures():
 func _orrery():
 	var model:Node3D=shore.ri.holo
 	var spin:float=model.get_meta("spin",.15)
-	var names:=["Pause rotation" if spin!=0. else "Resume rotation","Enlarge projection" if model.scale.x<1.25 else "Restore projection","Locate the shuttle","Relay directory","Planet travel","Close"]
+	var names:=["Pause rotation" if spin!=0. else "Resume rotation","Enlarge projection" if model.scale.x<1.25 else "Restore projection","Locate the shuttle","Relay directory","Flight plan","Close"]
 	var steps:=[]
 	steps.append([{"call":func():model.set_meta("spin",0. if spin!=0. else .15)}])
 	steps.append([{"call":func():
@@ -257,7 +257,7 @@ func nearby(local:Vector3):
 		hud.show_hint("F   /   Board Pipit or link to a courier at Flight Ops.",7.)
 	if not seen.has("plaza") and local.distance_to(Vector3(0,-205,158))<12.:
 		seen.plaza=true
-		hud.show_hint("F   /   Planet travel and projection controls at the base.",5.)
+		hud.show_hint("F   /   Flight plan and projection controls at the base.",5.)
 
 func _phase(next:String,seconds:float):
 	phase=next

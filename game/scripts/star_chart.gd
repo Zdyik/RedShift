@@ -318,7 +318,7 @@ func _footer() -> void:
 	else:
 		_t(57,789,"LOCAL SYSTEM",23,Ui.TXT,Ui.head_wide)
 		_t(57,825,"01  RELAY    /    03  PLANETS",16,Ui.DATA,Ui.mono)
-		_button(TRAVEL,"P","PLANET TRAVEL",true,true)
+		_button(TRAVEL,"P","FLIGHT PLAN",true,true)
 		_button(NEXT,"ENTER","RETURN")
 	var hint := "LMB  Orbit     RMB  Pan     Wheel  Zoom     Tab  Focus     F  Waypoint"
 	_t(57,869,hint,16,Ui.TXT2,Ui.mono)

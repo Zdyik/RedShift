@@ -1,8 +1,8 @@
 extends "res://tests/surface_travel.gd"
 ## --script res://tests/planet_excursion.gd -- test=flight ch=0 q=2 docked=1
 ## Real menus, controls and scene transfers. The dock fixture only shortens the approach.
-## Append armed=1 to keep a drawn pistol across the transfer, hold the
-## Resume button, and check that only the subsequent shot spends ammo.
+## Append armed=1 to check the pistol and ammunition after docking.
+## Append free=1 without docked=1 for the title to orbit path.
 ## Append interrupt=1 for a separate unload test during resource loading.
 const Cargo = preload("res://scripts/cargo_list.gd")
 const TITLE := "res://scenes/main.tscn"
@@ -51,25 +51,19 @@ func _mouse(at: Vector2, pressed: bool) -> void:
 	Input.parse_input_event(event)
 	for i in 4: await process_frame
 
-func _interrupt(game) -> bool:
-	_key(KEY_P)
-	await process_frame
-	if not _check_here(is_instance_valid(game.planet_panel),"open before interrupt"): return false
-	_key(KEY_2)
-	_key(KEY_ENTER)
-	for tick in 30:
+func _interrupt(_game) -> bool:
+	Routes.launch(self,3,1)
+	await scene_changed
+	var f=current_scene
+	if not await _fly(f):return false
+	if not _check(f.waiting,"reader started"):return false
+	unload_current_scene()
+	var deadline:=Time.get_ticks_msec()+120000
+	while not auto_accept_quit:
+		if Time.get_ticks_msec()>deadline:return _check(false,"reader shutdown timeout")
+		OS.delay_msec(10)
 		await process_frame
-		if not is_instance_valid(game.planet_panel): break
-		if game.planet_panel.loader and game.planet_panel.loader.worker.is_alive():
-			var task: Node = game.planet_panel.loader
-			var deadline := Time.get_ticks_msec()+90000
-			unload_current_scene()
-			while is_instance_valid(task):
-				if Time.get_ticks_msec()>deadline: return _check(false,"reader shutdown timeout")
-				if DisplayServer.get_name()=="headless": OS.delay_msec(10)
-				await process_frame
-			return _check_here(not current_scene and not root.disable_3d and auto_accept_quit,"interrupted transfer cleaned up")
-	return _check(false,"missed active reader")
+	return _check_here(not current_scene and not root.disable_3d and auto_accept_quit,"interrupted transfer cleaned up")
 
 func _tour() -> bool:
 	if change_scene_to_file(TITLE) != OK or not await _menu(): return false
@@ -94,18 +88,16 @@ func _tour() -> bool:
 	if not _check_here(game.planet_panel != null and game.chart == null,"chart travel"): return false
 	_key(KEY_1)
 	await _snap("vesper")
-	_click(game.planet_panel._frame()*Routes.CONFIRM.get_center())
-	if not await _landed(0): return false
-	_key(KEY_P)
+	if OS.get_cmdline_user_args().has("free=1"):
+		_click(game.planet_panel._frame()*Routes.SET.get_center())
+		for frame in 6000:
+			await process_frame
+			if game.chapter and game.chapter.leg:break
+		if not _check_here(game.chapter and game.chapter.leg,"title launches live Kestrel"):return false
+		if not await _fly(game.chapter.leg):return false
+		return await _landed(0)
+	_key(KEY_ESCAPE)
 	await process_frame
-	var panel = current_scene.hud.get_node_or_null("PlanetRoutes")
-	if not _check_here(is_instance_valid(panel),"P opens directly on Vesper"): return false
-	_key(KEY_3)
-	await _snap("brumere")
-	_key(KEY_R)
-	if not await _menu(): return false
-	game = current_scene
-	_check_here(not paused and game.chapter==null,"return to title with no leftover chapter")
 	_click(game.menu_root._item_rect(0).get_center())
 	for frame in 6000:
 		await process_frame
@@ -124,7 +116,6 @@ func _tour() -> bool:
 	var rounds: int = combat.clip[Cargo.PISTOL]
 	var rig = combat.visuals.view
 	var step: int = ch.step
-	var where: Vector3 = pl.global_position
 	var old_camera := root.get_camera_3d()
 	var old_aa := [root.use_taa,root.msaa_3d,root.screen_space_aa,root.mesh_lod_threshold]
 	await _snap("before")
@@ -143,44 +134,70 @@ func _tour() -> bool:
 	if not _check_here(is_instance_valid(game.planet_panel),"pause travel"): return false
 	_key(KEY_3)
 	await _snap("leave_chapter")
-	var clock: float = ch.t
 	_key(KEY_ENTER)
-	if not _check_here(game.planet_panel.departing,"departure to Brumere confirmed"): return false
-	if not await _landed(2): return false
-	_check_here(not game.is_inside_tree() and not paused and ch.t==clock,"chapter suspended")
-	if not await _transfer(2,1): return false
+	for frame in 3:await process_frame
+	if not _check_here(ch.flight_target==2 and ch.on_foot and not paused and not root.disable_3d,"P only sets course"):return false
 	_key(KEY_P)
 	await process_frame
-	panel = current_scene.overlay.get_node_or_null("PlanetRoutes")
-	if not _check_here(is_instance_valid(panel),"direct return desk on Jinglan"): return false
-	await _snap("return")
-	_click(panel._frame()*Routes.RETURN.get_center())
-	for i in 480:
+	_key(KEY_X)
+	for frame in 4:await process_frame
+	if not _check_here(ch.flight_target<0 and not ch.trip_helm.on,"clear restores story"):return false
+	_key(KEY_P)
+	await process_frame
+	_key(KEY_3)
+	_key(KEY_ENTER)
+	for frame in 3:await process_frame
+	pl.global_position=ch.trip_helm.pos
+	pl.face(rad_to_deg(ch.ship.global_basis.get_euler().y)+180.)
+	for frame in 3:await process_frame
+	if not _check_here(game.cur_interact==ch.trip_helm,"pilot seat interaction "+game.hud.prompt_txt):return false
+	_hold(KEY_F,true)
+	for frame in 4:await process_frame
+	_hold(KEY_F,false)
+	for frame in 2600:
 		await process_frame
-		if current_scene==game: break
-	if not _check_here(current_scene==game and paused and game.menu_root.visible,"chapter pause restored"): return false
-	_check_here(game.chapter==ch and ch.pl==pl and ch.t==clock and ch.step==step,"same player, time and objective")
-	_check_here(root.get_camera_3d()==old_camera and pl.global_position.distance_to(where)<.2,"pose and camera retained")
+		if ch.leg:break
+	if not _check_here(ch.leg!=null and ch.boarded==pl and not ch.on_foot,"real hangar launch"):return false
+	_key(KEY_P)
+	await process_frame
+	_key(KEY_ESCAPE)
+	await process_frame
+	if not _check_here(not game.paused and ch.leg.target==2,"cancel retarget at helm"):return false
+	if not await _fly(ch.leg):return false
+	if not await _landed(2):return false
+	var clock:float=ch.t
+	if not _check_here(not game.is_inside_tree() and not paused and ch.step==step,"chapter suspended"):return false
+	if not await _transfer(2,1):return false
+	_key(KEY_P)
+	await process_frame
+	var panel=current_scene.overlay.get_node_or_null("PlanetRoutes")
+	if not _check_here(is_instance_valid(panel),"plot on Jinglan"): return false
+	_key(KEY_R)
+	await process_frame
+	if not _check_here(panel.selected==3 and ch.t==clock,"R selects station only"):return false
+	await _snap("return")
+	_click(panel._frame()*Routes.SET.get_center())
+	await process_frame
+	if not await _board(1,3):return false
+	for i in 5600:
+		await process_frame
+		if current_scene==game and ch.on_foot:break
+	if not _check_here(current_scene==game and ch.on_foot and not paused,"relay landing"):return false
+	for i in 48:await physics_frame
+	_check_here(game.chapter==ch and ch.pl==pl and ch.step==step,"same player and objective")
+	_check_here(root.get_camera_3d()==old_camera,"walk camera retained")
 	_check_here([root.use_taa,root.msaa_3d,root.screen_space_aa,root.mesh_lod_threshold]==old_aa,"native screen settings restored")
-	if not _check_here(is_instance_valid(rig) and rig==combat.visuals.view and rig.get_parent()==pl.cam,"weapon rig retained"): return false
+	if not _check_here(is_instance_valid(rig) and rig==combat.visuals.view and rig.get_parent()==pl.cam,"weapon rig retained"):return false
 	if armed:
-		# The new menu has to draw once to calculate its scale. parse_input_event
-		# expects window pixels, unlike push_input(..., true) above.
-		for i in 5: await process_frame
-		var resume: Vector2 = root.get_final_transform()*game.menu_root._item_rect(0).get_center()
-		await _mouse(resume,true)
-		if paused: return _check(false,"Resume did not unpause")
-		await create_timer(.32).timeout
-		await _mouse(resume,false)
-		_check_here(not paused and combat.weapon==Cargo.PISTOL and combat.clip[Cargo.PISTOL]==rounds,"holding Resume does not shoot")
-		await create_timer(.5).timeout
+		_check_here(combat.clip[Cargo.PISTOL]==rounds,"no accidental shot while boarding")
+		if not combat.active or combat.weapon!=Cargo.PISTOL:
+			_key(KEY_1)
+			await create_timer(.85).timeout
 		await _mouse(root.size*.5,true)
 		await _mouse(root.size*.5,false)
 		_check_here(combat.clip[Cargo.PISTOL]==rounds-1,"next click fires exactly once")
 		_key(KEY_H)
 		await create_timer(.65).timeout
-	else:
-		_key(KEY_ESCAPE)
 	for i in 15: await physics_frame
 	_check_here(not paused and ch.t>clock and ch.step==step and pl.is_on_floor(),"walking resumed")
 	await _snap("resumed")
@@ -202,7 +219,7 @@ func _tour() -> bool:
 		Input.parse_input_event(event)
 		await process_frame
 	for frame in 3: await process_frame
-	var choice: int = game.hud.choices.find("Planet travel")
+	var choice: int = game.hud.choices.find("Flight plan")
 	if not _check_here(choice >= 0,"route is offered by the projection"): return false
 	await _snap("projection")
 	_key(KEY_1+choice)

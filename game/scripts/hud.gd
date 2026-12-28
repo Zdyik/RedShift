@@ -25,6 +25,7 @@ var side: Array = []             # optional side jobs / finds: [text, done]
 var obj_flash := 0.0
 var obj_args := {}
 var compact_mission := false
+var planned_port := ""
 # compass / marker / radar
 var heading := 0.0                 # degrees, 0 = north (-Z)
 var marker = null                  # {pos, label, dist, unit}
@@ -88,6 +89,7 @@ func reset() -> void:
 	choice_cb = Callable()
 	seq_wait = 0.
 	compact_mission = false
+	planned_port = ""
 	opening_alpha = 0.0
 	fly = {"throttle": 0.0, "speed": 0.0, "stick": Vector2.ZERO}
 	obj_title = ""; obj_keys = []; obj_done = []; marker = null; blips = []; side = []
@@ -289,6 +291,7 @@ func _draw_objectives(s: Vector2) -> void:
 	Ui.diamond(cv, Vector2(x + 5.0 * K, y), 5.0 * K, Ui.ACC, true)
 	var tag := Loc.t(obj_title).to_upper()
 	if compact_mission: tag = "01   /   " + tag
+	if collapsed and planned_port!="":tag="FLIGHT PLAN   /   "+planned_port
 	_txt(Vector2(x + 20.0 * K, y + 6.0 * K), tag, 16, Color(Ui.TXT2, 0.95), Ui.head_wide)
 	cv.draw_line(Vector2(x, y + 20.0 * K), Vector2(x + 34.0 * K, y + 20.0 * K), Ui.ACC, 2.0 * K)
 	cv.draw_line(Vector2(x + 38.0 * K, y + 20.0 * K), Vector2(x + 330.0 * K, y + 20.0 * K), Color(Ui.TXT, 0.14), 1.0)
@@ -301,6 +304,7 @@ func _draw_objectives(s: Vector2) -> void:
 	if act >= 0:
 		cv.draw_rect(Rect2(x, yy - 20.0 * K, 3.0 * K, 26.0 * K), Ui.ACC)
 		var goal := _obj_text(act)
+		if collapsed and planned_port!="":goal="Take the helm aboard Kestrel" if mode=="tp" else "Clearing the hangar"
 		if compact_mission and mode == "fly" and fly.get("departing", false):
 			goal = Loc.t("c1_outbound")
 		_txt(Vector2(x + 16.0 * K, yy), goal, 23, Ui.TXT, Ui.body_m)
@@ -308,7 +312,8 @@ func _draw_objectives(s: Vector2) -> void:
 			_txt(Vector2(x + 16.0 * K, yy - 30.0 * K), "OBJECTIVE UPDATED", 13, Color(Ui.ACC, clampf(obj_flash * 2.0, 0, 1)), Ui.head_wide)
 		yy += 40.0 * K
 	if collapsed:
-		Ui.keyhint(cv, Vector2(x, yy - 7.0 * K), "Tab", Loc.t("c1_log"), K * 0.9, 0.87)
+		if planned_port!="":Ui.keyhint(cv,Vector2(x,yy-7.*K),"P","Flight plan",K*.9,.87)
+		else:Ui.keyhint(cv, Vector2(x, yy - 7.0 * K), "Tab", Loc.t("c1_log"), K * 0.9, 0.87)
 		return
 	# remaining and completed, compact
 	for i in obj_keys.size():
@@ -492,6 +497,7 @@ func _draw_tp(s: Vector2) -> void:
 func _draw_fly(s: Vector2) -> void:
 	# input legend, top right
 	var hints := [["Esc", Loc.t("p_menu")]]
+	if fly.get("view_allowed", true): hints.push_front(["P", "Flight plan"])
 	if fly.get("view_allowed", true): hints.push_front(["V", Loc.t("p_view")])
 	for i in hints.size():
 		var y := (58.0 + i * 38.0) * K

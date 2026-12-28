@@ -37,6 +37,7 @@ const StarChart = preload("res://scripts/star_chart.gd")
 var chart: StarChart
 const PlanetRoutes = preload("res://scripts/planet_routes.gd")
 var planet_panel: PlanetRoutes
+var launch_target := -1
 var directory
 var chart_unlocked := false
 var chart_target := 0
@@ -66,7 +67,12 @@ func _ready() -> void:
 	# the shadows when resuming the same chapter.
 	tree_exiting.connect(_restore_project_shadows)
 	tree_entered.connect(_apply_chapter_shadows)
-	if test_mode != "" and targs.has("fromtitle"):
+	if get_tree().root.has_meta("relay_arrival"):
+		get_tree().root.remove_meta("relay_arrival")
+		launch_target=3
+		_prepare_chapter()
+		start_chapter(0)
+	elif test_mode != "" and targs.has("fromtitle"):
 		# test the real path: title screen first, then the chapter (like pressing New Game)
 		show_title()
 		get_tree().create_timer(1.5).timeout.connect(func(): start_chapter(int(targs.get("ch", "1")) - 1))
@@ -191,6 +197,7 @@ func _input(e: InputEvent) -> void:
 			_open_directory()
 			return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_M and not paused and not transitioning:
+		if chapter and chapter.get("leg"):return
 		if (not chapter and menu_root and menu_root.screen == "title") or (chapter and chart_unlocked and not chapter.busy and hud.mode in ["tp", "fly"] and not hud.dialogue_active() and not ui_mouse):
 			get_viewport().set_input_as_handled()
 			open_chart()
@@ -233,8 +240,24 @@ func _can_visit() -> bool:
 	if not chapter: return true
 	# During the docking and helm fades the player is being replaced by
 	# scene-tree timers. Wait for control to return before parking the chapter.
-	if chapter.get("dock_state") == "docked" and not chapter.get("on_foot"): return false
+	if not chapter.has_method("plot_course") or chapter.jumping or chapter.outbound or chapter.opening:return false
+	if chapter.dock_state not in ["","docked"] or chapter.returning:return false
+	if chapter.leg and not chapter.leg.can_plan():return false
+	if chapter.dock_state=="docked" and (not chapter.on_foot or not chapter.pl or not chapter.pl.control):return false
 	return not chapter.busy and not hud.dialogue_active() and hud.mode in ["tp","fly"] and hud.fade_target <= 0.0
+
+func route_origin() -> int:return 3
+func route_target() -> int:return chapter.flight_target if chapter else -1
+func allow_clear() -> bool:return true
+
+func plot_course(id:int) -> void:
+	planet_panel=null
+	if chapter:
+		_resume()
+		chapter.plot_course(id)
+	else:
+		launch_target=id
+		start_chapter(0)
 
 # A cancelled trip goes back to the menu or gameplay that opened it.
 func open_planets() -> void:
@@ -307,6 +330,7 @@ func start_chapter(i: int) -> void:
 	# The HUD keeps running during a transition. Retire old dialogue callbacks
 	# before the first await so they cannot act on the departing chapter.
 	hud.reset()
+	hud.show()
 	sfx.drive()
 	_clear_menu()
 	hud.fade_target = 1.0
@@ -344,7 +368,11 @@ func start_chapter(i: int) -> void:
 	set_ui_mouse(chapter.mode == "map")
 	await get_tree().process_frame
 	hud.fade = 1.0; hud.fade_target = 0.0
-	hud.show_card(Loc.t("chapter") % _num(i + 1), chapter.chapter_name(), chapter.time_away())
+	if launch_target>=0:
+		if launch_target==3:chapter.relay_entry()
+		else:chapter.plot_course(launch_target)
+		launch_target=-1
+	else:hud.show_card(Loc.t("chapter") % _num(i + 1), chapter.chapter_name(), chapter.time_away())
 	transitioning = false
 
 func _num(n: int) -> String:
@@ -412,7 +440,7 @@ func _process(delta: float) -> void:
 				sp = vs * 0.5 + (sp - vs * 0.5).normalized() * vs.length()
 			hud.marker_screen = sp
 			hud.marker_behind = behind
-	_interact(delta)
+	if not chapter.get("leg"):_interact(delta)
 	if test_mode == "flow": _flow(delta)
 
 func _interact(delta: float) -> void:
@@ -570,7 +598,7 @@ func _new_menu(kind: String, blur := false) -> UiMenu:
 func show_title() -> void:
 	_clear_menu()
 	if chapter: chapter.queue_free(); chapter = null
-	hud.reset(); hud.mode = "menu"; hud.fade_target = 0.0
+	hud.show(); hud.reset(); hud.mode = "menu"; hud.fade_target = 0.0
 	get_tree().paused = false; paused = false
 	ui_mouse = true
 	if test_mode == "": Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -584,7 +612,7 @@ func show_title() -> void:
 	_prepare_chapter()
 	m.set_items([
 		{"label": Loc.t("m_new"), "desc": "Start the voyage from Chapter 1: a courier run to the High Council relay.", "cb": func(): start_chapter(0)},
-		{"label": "Planet travel", "desc": "Land on Vesper, Jinglan or Brumere.  [P]", "cb": open_planets},
+		{"label": "Free flight", "desc": "Plot a course and pilot Kestrel from relay orbit.  [P]", "cb": open_planets},
 		{"label": Loc.t("m_chapters"), "desc": "Replay any chapter of the vertical slice.", "cb": _chapter_menu},
 		{"label": "Star map", "desc": "Browse the High Council relay and three nearby worlds.  [M]", "cb": open_chart},
 		{"label": Loc.t("m_settings"), "desc": "Controls, graphics quality, audio and display.", "cb": func(): _settings_menu(show_title)},
@@ -642,7 +670,7 @@ func _pause_menu() -> void:
 	var m := _new_menu("pause", true)
 	m.set_items([
 		{"label": Loc.t("m_resume"), "cb": _resume},
-		{"label": "Planet travel", "desc": "Visit a planet and return to this chapter.  [P]" if _can_visit() else "Available when flight or walking controls return.", "cb": open_planets, "enabled": _can_visit()},
+		{"label": "Flight plan", "desc": "Fly a route and return to the relay.  [P]" if _can_visit() else "Available when flight or walking controls return.", "cb": open_planets, "enabled": _can_visit()},
 		{"label": Loc.t("m_settings"), "cb": func(): _settings_menu(_pause_menu)},
 		{"label": Loc.t("m_restart"), "cb": func(): _clear_menu(); paused = false; get_tree().paused = false; start_chapter(chapter_idx)},
 		{"label": Loc.t("m_title"), "cb": func(): paused = false; show_title()},

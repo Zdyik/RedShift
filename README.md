@@ -29,9 +29,12 @@ Godot manages the graphics pipeline cache. REDSHIFT keeps a warmup record for ea
 
 ## Explore the three planets
 
-Start the game with **F5** or `Run_Game.bat`. Choose **Planet travel** on the title screen to explore immediately. Select a destination with the mouse, arrows or **1–3**, then confirm with **Enter** or **Travel**. On the surface, **P** opens the same flight board. Press **R** there to return to the title.
+Choose **Free flight** on the title screen or press **P** during Chapter 1 when you have control. The pause menu and the concourse planet projection also offer **Flight plan**. In the chart, use the mouse, arrows or **1–3** for a world and **4** or **R** for the relay. **Enter** sets a course. **Esc** cancels the edit. On the ground, **P** then **X** clears a planned departure.
 
-To take an excursion within Chapter 1, use **P** during free flight or walking, **Esc → Planet travel**, or the planet projection controls in the station concourse. The chapter stays in memory during the trip, including onward connections. Open **P → R** on a planet and choose **Resume** to pick up where you left off. The suspended chapter is lost if you quit the application. During a docking handover or scripted dialogue, finish the sequence first.
+1. At the station, return to Kestrel’s pilot seat and press **F** to release the clamps. On a planet, return on foot to the marked arrival point and press **F** within 8 m to board. Launch and final descent use automatic guidance.
+2. In flight, steer with the mouse or arrow keys. **W / S** raise and lower thrust, **A / D** roll, **V** switches cameras. Align the nose with the amber marker to within 4.5 degrees. Reach 320 m/s along the route and hold **Space** for 2.2 seconds while aligned. Release to bleed off charge.
+3. After breakout, approach the illuminated gate. Within 2.2 km, reduce speed to 180 m/s or less, align within 10 degrees and press **F** for final approach. If you overshoot, turn towards the edge marker and make another pass.
+4. From any surface, plot the relay and fly the return leg. If you left the hangar on a Chapter 1 excursion, Kestrel docks again at Bay 3. The session keeps your player, inventory and objectives in memory until the game closes. A trip begun in free flight during a mission returns to that flight. The story jump still uses the original controls when no optional course is set.
 
 The following standalone entry points remain available for testing.
 

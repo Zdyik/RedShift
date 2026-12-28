@@ -239,7 +239,7 @@ func _map() -> void:
 	_label(info+Vector2(0,54),"滚轮缩放   ·   点选标记   ·   再选取消",17,IVORY)
 	var ward: String = WARDS[atlas.sites[here].style]
 	_label(info+Vector2(0,90),"4  澄江长桥   ·   5  " + ward,17,IVORY)
-	_label(info+Vector2(0,126),"P  星球   ·   G  俯瞰   ·   F1  隐藏   ·   M  返回",16,GOLD)
+	_label(info+Vector2(0,126),"P  航线   ·   G  俯瞰   ·   F1  隐藏   ·   M  返回",16,GOLD)
 	draw_line(paper.end+Vector2(-span/8,30),paper.end+Vector2(0,30),GOLD,2.0)
 	_label(paper.end+Vector2(-span/8-58,35),"%d km" % int(8/zoom),15,IVORY)
 

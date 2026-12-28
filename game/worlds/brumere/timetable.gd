@@ -169,7 +169,7 @@ func _map() -> void:
 	draw_rect(paper.grow(10),Color(GOLD,.47),false,1.)
 	_rose(paper.position+Vector2(span-52,53),30,0.)
 	_type(corner+Vector2(0,18),"B R U M E R E     •     I I I",18,GOLD,true)
-	_type(corner+Vector2(297,18),"P   Planets",17,GOLD,true)
+	_type(corner+Vector2(297,18),"P   Flight",17,GOLD,true)
 	_type(corner+Vector2(-2,89),"Railway Guide",47,PAPER,true)
 	draw_line(corner+Vector2(0,122),corner+Vector2(400,122),GOLD,1.)
 	slots.clear()

@@ -112,9 +112,15 @@ func _nav() -> void:
 	_frame("NAV  ·  %s" % data.get("nav_target", "HIGH COUNCIL RELAY"))
 	var d: float = data.get("dist", 0.0)
 	var v: float = data.get("speed", 0.0)
-	_t(Vector2(18, 70), "RANGE", 13, Color(C, 0.7)); _t(Vector2(18, 102), ("%.2f KM" % (d / 1000.0)) if d > 1000 else ("%d M" % int(d)), 30, Color.WHITE)
+	var vector:=data.has("vector_error")
+	var reading:=("%.2f KM"%(d*.001)) if d>1000. else "%d M"%int(d)
+	if vector:reading="%.1f°"%data.vector_error
+	_t(Vector2(18,70),"OFFSET" if vector else "RANGE",13,Color(C,.7))
+	_t(Vector2(18,102),reading,30,Color.WHITE)
 	_t(Vector2(18, 134), "VELOCITY", 13, Color(C, 0.7)); _t(Vector2(18, 162), "%d M/S" % int(v), 24, Color.WHITE)
-	_t(Vector2(18, 192), "ETA", 13, Color(C, 0.7)); _t(Vector2(18, 218), ("%ds" % int(d / maxf(v, 1.0))) if v > 1.0 else "--", 20, Color.WHITE)
+	_t(Vector2(18,192),"CHARGE" if vector else "ETA",13,Color(C,.7))
+	var eta:=("%ds"%int(d/maxf(v,1.))) if v>1. else "--"
+	_t(Vector2(18,218),"%d%%"%int(100.*data.jump_charge) if vector else eta,20,Color.WHITE)
 	# docking alignment cross
 	var c := Vector2(size.x * 0.7, size.y * 0.52)
 	var rr := size.y * 0.32
@@ -245,12 +251,14 @@ func _main() -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -14), c + Vector2(10, 10), c + Vector2(0, 4), c + Vector2(-10, 10)]), C)
 	# right: target body + readouts
 	_globe(Vector2(W * 0.8, H * 0.42), H * 0.17, Color(0.55, 0.62, 0.7), tt * 0.05)
-	_t(Vector2(W * 0.88, H * 0.27), "TGT", 14, Color(C, 0.7))
+	_t(Vector2(W * 0.88, H * 0.27), "OFFSET" if data.has("vector_error") else "TGT", 14, Color(C, 0.7))
 	var d: float = data.get("dist", 0.0)
 	var distance_text := ("%.1f km" % (d / 1000.0)) if d > 1000 else ("%d m" % int(d))
+	if data.has("vector_error"):distance_text="%.1f°"%data.vector_error
 	_t(Vector2(W * 0.88, H * 0.38), distance_text, 32, Color.WHITE)
 	_t(Vector2(W * 0.88, H * 0.48), "%d m/s" % int(data.get("speed", 0.0)), 24, Color(C, 0.9))
-	for i in 4: _bar(Vector2(W * 0.7, H * 0.68 + i * 18), W * 0.24, [0.7, 0.45, 0.85, 0.3][i], Color(C, 0.8))
+	var vals:Array=data.get("power",[.7,.45,.85,.3])
+	for i in 4:_bar(Vector2(W*.7,H*.68+i*18),W*.24,vals[i],Color(C,.8))
 	_rows(Vector2(36, H - 60), 4, W * 0.18, 3)
 	_rows(Vector2(W * 0.7, H - 60), 4, W * 0.2, 9)
 

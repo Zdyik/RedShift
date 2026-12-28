@@ -47,15 +47,8 @@ func _wait_for_scene(path: String) -> bool:
 	while not current_scene or current_scene.scene_file_path != path:
 		var elapsed := Time.get_ticks_msec()-start
 		if elapsed > report:
-			var board := root.find_child("PlanetRoutes",true,false)
-			var status := "between scenes"
-			if board and board.get_script() == Routes:
-				if board.error: return _check(false,"asset load failed: "+path)
-				status = "waiting for input"
-				if board.departing:
-					status = "loading resources" if board.loader and board.loader.worker.is_alive() else "switching scenes"
-			print("Transfer ",path," +",elapsed," ms, ",status)
-			report = elapsed+15000
+			print("Transfer ",path," +",elapsed," ms")
+			report=elapsed+15000
 		if elapsed > limit: return _check(false,"scene transfer timed out: "+path)
 		if headless: OS.delay_msec(10)
 		await process_frame
@@ -70,7 +63,7 @@ func _landed(i: int) -> bool:
 		var world = current_scene
 		if not _check(world.get_script()!=null and world.get_script().can_instantiate(),"world script compiled"): return false
 		var loading: bool = world.loading if i == 0 else world.arriving
-		if loading: continue
+		if loading or world.get_node("SurfacePort").handoff:continue
 		for tick in 28: await physics_frame
 		var player: PlayerTP = world.player if i == 0 else world.walker
 		if not _check(is_instance_valid(player),"player created on "+Routes.WORLDS[i]): return false
@@ -105,7 +98,7 @@ func _transfer(i: int, target: int) -> bool:
 	_key(KEY_1+i)
 	_key(KEY_ENTER)
 	for f in 4: await process_frame
-	if not _check(current_scene==scene and not panel.departing,"current world cannot reload"): return false
+	if not _check(current_scene==scene and is_instance_valid(panel),"current world cannot reload"): return false
 	_key(KEY_ESCAPE)
 	await process_frame
 	_check(not hud.has_node("PlanetRoutes") and (hud.open if i==0 else hud.show_map),"cancel to local map")
@@ -117,11 +110,12 @@ func _transfer(i: int, target: int) -> bool:
 		_click(panel._frame()*panel._row(target).get_center())
 	else:
 		_key(KEY_1+target)
-	if not _check(panel.selected==target and not panel.departing,"select before confirming"): return false
+	if not _check(panel.selected==target and is_instance_valid(panel),"select before confirming"): return false
 	if i == 0: await _picture("planet_routes")
-	if i == 1: _click(panel._frame()*Routes.CONFIRM.get_center())
+	if i == 1: _click(panel._frame()*Routes.SET.get_center())
 	else: _key(KEY_ENTER)
-	if not _check(panel.departing,"transfer confirmed"): return false
+	await process_frame
+	if not await _board(i,target):return false
 	return await _landed(target)
 
 func _run() -> void:
@@ -140,3 +134,107 @@ func _run() -> void:
 	for tick in 10: await process_frame
 	print("SURFACE TRAVEL ","FAIL" if failed else "PASS")
 	quit(1 if failed else 0)
+
+func _hold(key:Key, on:bool) -> void:
+	if Input.is_physical_key_pressed(key)==on:return
+	var evt:=InputEventKey.new()
+	evt.keycode=key
+	evt.physical_keycode=key
+	evt.pressed=on
+	Input.parse_input_event(evt)
+	Input.flush_buffered_events()
+
+func _steer(f) -> void:
+	var local:Vector3=f.ship.global_basis.inverse()*f.route
+	_hold(KEY_RIGHT,local.x>.045 or local.z>0.)
+	_hold(KEY_LEFT,local.x<-.045 and local.z<=0.)
+	_hold(KEY_UP,local.y>.04)
+	_hold(KEY_DOWN,local.y<-.04)
+
+func _center() -> void:
+	for k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_W,KEY_S,KEY_SPACE]:_hold(k,false)
+
+func _fly(f) -> bool:
+	var pos:Vector3=f.ship.global_position
+	_hold(KEY_SPACE,true)
+	_hold(KEY_W,true)
+	for j in 32:await process_frame
+	if not _check(f.charge==0. and f.miss>4.5 and f.ship.global_position.distance_to(pos)>1.,"thrust moves the ship but cannot charge off course"):return false
+	_hold(KEY_SPACE,false)
+	_key(KEY_V)
+	for j in 5:await process_frame
+	if not _check(f.chase.current,"external camera"):return false
+	_key(KEY_V)
+	for j in 200:
+		_steer(f)
+		await process_frame
+		if f.jump_ok:break
+	_center()
+	print("VECTOR ",f.miss," speed ",f.speed," target ",f.target)
+	if not _check(f.jump_ok and f.cam.current,"lock requires speed and angle"):return false
+	_hold(KEY_SPACE,true)
+	for j in 15:await process_frame
+	if not _check(f.charge>0.,"charge starts"):return false
+	_hold(KEY_SPACE,false)
+	for j in 28:await process_frame
+	if not _check(f.charge==0.,"released charge dissipates"):return false
+	_hold(KEY_SPACE,true)
+	for j in 360:
+		_steer(f)
+		await process_frame
+		if f.phase==f.Phase.BURN:break
+	_center()
+	if not _check(f.phase==f.Phase.BURN,"entered jump"):return false
+	if OS.get_cmdline_user_args().has("interrupt=1"):return true
+	for j in 300:
+		await process_frame
+		if f.phase==f.Phase.APPROACH:break
+	if not _check(f.phase==f.Phase.APPROACH and f.speed>400.,"emerge in planetary orbit"):return false
+	_key(KEY_F)
+	await process_frame
+	if not _check(f.phase==f.Phase.APPROACH,"cannot skip approach"):return false
+	for j in 640:
+		_steer(f)
+		if f.distance<=2170.:break
+		await process_frame
+	_key(KEY_F)
+	await process_frame
+	if not _check(f.speed>180. and f.distance<2200. and f.phase==f.Phase.APPROACH,"high-speed capture refused"):return false
+	_hold(KEY_S,true)
+	for j in 146:
+		_steer(f)
+		await process_frame
+		if f.capture_ok:break
+	_center()
+	print("FIX ",f.miss," speed ",f.speed," range ",f.distance)
+	if not _check(f.capture_ok,"braking into entry envelope"):return false
+	var until:=Time.get_ticks_msec()+120000
+	while f.waiting:
+		_steer(f)
+		_hold(KEY_S,true)
+		if Time.get_ticks_msec()>until:return _check(false,"port read timeout")
+		if DisplayServer.get_name()=="headless":OS.delay_msec(10)
+		await process_frame
+	_center()
+	if not _check(not f.error and f.capture_ok,"loaded and in range"):return false
+	_key(KEY_F)
+	await process_frame
+	await process_frame
+	return _check(f.phase==f.Phase.DESCENT,"pilot hands off to landing control")
+
+func _board(i:int,target:int) -> bool:
+	var world=current_scene
+	var port=world.get_node("SurfacePort")
+	if not _check(port.target==target and not root.disable_3d,"plot leaves pilot on ground"):return false
+	var anchor:Vector3=port.anchor
+	port.anchor+=Vector3(180,0,0)
+	_key(KEY_F)
+	await process_frame
+	if not _check(not port.handoff,"no remote boarding"):return false
+	port.anchor=anchor
+	_key(KEY_F)
+	if not _check(port.handoff,"board at port "+str(i)+" range "+str(port._range())+" control "+str(port.walker.control)):return false
+	if not await _wait_for_scene(Routes.ORBIT):return false
+	for frame in 6:await process_frame
+	if not _check(current_scene.source==i and current_scene.target==target,"correct flight plan"):return false
+	return await _fly(current_scene)

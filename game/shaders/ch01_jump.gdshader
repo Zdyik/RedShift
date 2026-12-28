@@ -3,6 +3,7 @@ render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, fog_disable
 
 // The field is projected on a plane ahead of the windshield, so console
 // silhouettes occlude it and the convergence point follows the flight axis.
+uniform float veil = 1.0;
 uniform float elapsed = 0.0;
 uniform float charge = 0.0;
 varying vec2 slope;
@@ -55,6 +56,6 @@ void fragment() {
 		light += ice * (core + .24 * flare) * accel;
 		light += vec3(.53,.77,1.) * burst * (3.2 * exp(-r * 1.8) + .18) * (1. + dust * .33);
 	}
-	ALBEDO = light;
+	ALBEDO = light * veil;
 	ALPHA = 1.0;
 }

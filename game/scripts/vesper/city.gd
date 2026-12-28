@@ -5,6 +5,7 @@ const Plan = preload("res://scripts/vesper/plan.gd")
 const RADIUS := 7
 const TOTAL := (2 * RADIUS + 1) * (2 * RADIUS + 1)
 var street := preload("res://scripts/vesper/streetscape.gd").new()
+var port:=preload("res://scripts/surface_port.gd").new()
 var weather := preload("res://scripts/vesper/weather.gd").new()
 var transit := preload("res://scripts/vesper/transit.gd").new()
 var crowd := preload("res://scripts/vesper/crowd.gd").new()
@@ -104,6 +105,7 @@ func _ready() -> void:
 	layer.add_child(visits)
 	hud.map_changed.connect(_map_changed)
 	arrive(Plan.STOPS[0])
+	add_child(port)
 
 func _map_changed(open: bool) -> void:
 	player.control = not open and not hud.aerial
@@ -252,8 +254,11 @@ func _process(delta: float) -> void:
 	visits.update(self,delta)
 	weather.rain.visible = not hud.aerial and not visits.inside
 	var lens := overlook if hud.aerial else player.cam
+	var flying:bool=port.handoff and is_instance_valid(port.view) and port.view.current
+	if flying:lens=port.view
 	street.update_profiles(blocks,center,lens.global_position)
 	weather.follow(player.position,lens,origin,delta,visits.inside)
+	if flying:weather.env.fog_sky_affect=.98
 	if quality>0:
 		if not hud.aerial and not visits.inside: water.update(delta)
 		_footfalls(delta)

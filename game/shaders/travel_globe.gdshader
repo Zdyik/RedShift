@@ -1,61 +1,69 @@
 shader_type canvas_item;
 render_mode unshaded;
+#include "res://shaders/kestrel_world.gdshaderinc"
+uniform int destination=0;
+uniform vec2 screen=vec2(1600.,900.);
+uniform vec2 drift=vec2(0.);
+uniform float reveal=1.;
+uniform bool preview=false;
 
-// These stamps only cover the three small route selectors. Lighting is
-// kept in screen space, like the local-system display on the flight deck.
-uniform int destination = 0;
-
-float noise2d(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f*f*(3.0-2.0*f);
-	vec2 stride = vec2(17., 71.);
-	vec4 key = dot(i,stride)+vec4(.0,17.,71.,88.);
-	vec4 w = fract(sin(mod(key,4096.))*1137.523);
-	return mix(mix(w.x,w.y,f.x),mix(w.z,w.w,f.x),f.y);
+float stars(vec2 p,float scale,float cutoff) {
+	vec2 z=p*scale;
+	vec2 cell=floor(z);
+	float a=hash12(cell);
+	vec2 d=fract(z)-(.17+.66*hash22(cell));
+	return smoothstep(cutoff,1.,a)*exp(-dot(d,d)*95.);
 }
-
-void fragment() {
-	bool ringed = destination == 0;
-	vec2 p = (UV-.5)*(ringed ? 3.5 : 2.68);
-	float r = length(p);
-	float d = fwidth(r);
-	float disk = 1.-smoothstep(1.-d*.6,1.+d*.6,r);
-	vec3 n = vec3(p,sqrt(max(0.,1.-r*r)));
-	vec2 axis = mat2(vec2(.95,.312),vec2(-.312,.95))*p;
-	vec2 projection = axis/(.74+.54*n.z);
-	if (destination == 2) projection += vec2(7.4,2.8);
-	float texture_a = noise2d(projection*4.5);
-	float texture_b = noise2d(projection*11. + 3.*texture_a);
-	float wind = noise2d(projection*vec2(5.,24.)+texture_a*1.8);
-	float density = .59*texture_a+.25*texture_b+.16*wind;
-	vec3 base;
-	vec3 sky;
-	if (ringed) {
-		float belts = sin(38.*axis.y+wind*1.3+texture_a*3.)*.18+.32*wind+.52;
-		base = mix(vec3(.06,.22,.45),vec3(.65,.96,1.),belts);
-		sky = vec3(.35,.82,1.);
-	} else {
-		bool river = destination == 1;
-		vec3 ocean = river?vec3(.025,.26,.32):vec3(.135,.25,.37);
-		vec3 land = river?vec3(.4,.73,.44):vec3(.86,.52,.24);
-		sky = river?vec3(.41,.91,.8):vec3(1.,.79,.53);
-		base = mix(ocean, land, smoothstep(.42,.54,density));
-		float cloud = .45*texture_b+.32*wind+.23*noise2d(projection*17.);
-		base = mix(base,vec3(.98,.98,.92),smoothstep(.50,.77,cloud)*.94);
+void fragment(){
+	vec2 p=(UV-.5)*screen+vec2(800.,450.);
+	vec2 uv=p/900.;
+	vec2 at=vec2(1090.,419.)+drift;
+	float scale=destination==0 ? 248.:272.;
+	vec2 k=preview?(UV-.5)*2.62:(p-at)/(scale*mix(.94,1.,reveal));
+	k.y=-k.y;
+	float r=length(k);
+	vec3 air=air_color(destination);
+	vec3 sun=normalize(vec3(-.83,.66,.19));
+	vec3 color=vec3(.004,.008,.017);
+	if(!preview){
+		vec2 u=uv+drift*.00026;
+		float mist=fbm2(u*4.7+vec2(2.,fbm2(u*3.,4)),6);
+		float band=exp(-abs(u.x+u.y*1.44-1.94+.36*mist)*2.);
+		color+=air*(.021+.56*mist*mist*band)*.38;
+		color+=vec3(.13,.055,.024)*smoothstep(.43,.85,fbm2(u*6.9,5))*band;
+		color+=vec3(.58,.73,.88)*(stars(u,136.,.88)*.52+stars(u,72.,.936)*1.25+stars(u,39.,.962)*1.43);
+		color*=.11+.89*smoothstep(.18,1.,uv.x);
 	}
-	float light = max(0.,dot(n,normalize(vec3(-.77,-.56,.46))));
-	float rim = pow(1.-n.z,3.)*(.23+.68*light);
-	vec3 color = base*(.105+.98*sqrt(light))+sky*rim;
-	float alpha = disk + (1.-disk)*.44*exp(-max(0.,r-1.)*12.);
-	color = mix(sky,color,disk);
-	if (ringed) {
-		float orbit = length(axis*vec2(1.,4.45));
-		float aa = max(.015,.5*fwidth(orbit));
-		float band = smoothstep(1.12-aa,1.12+aa,orbit)*(1.-smoothstep(1.68-aa,1.68+aa,orbit));
-		band *= (.6+.26*cos(orbit*37.))*(axis.y>0.?1.:1.-disk);
-		color = mix(color,vec3(.68,.88,1.),band);
-		alpha = max(alpha,band);
+	float illum=clamp(.48+.52*dot(k,sun.xy),.03,1.);
+	color+=air*illum*(.16*exp(-5.6*abs(r-1.))+.49*exp(-62.*abs(r-1.)));
+	vec3 n=vec3(k,sqrt(max(0.,1.-r*r)));
+	float tilt=.31;
+	float incline=.262;
+	vec3 pole=normalize(vec3(-sin(tilt),cos(tilt),incline));
+	vec3 right=vec3(cos(tilt),sin(tilt),0.);
+	mat3 frame=transpose(mat3(right,pole,cross(right,pole)));
+	if(r<1.){
+		vec3 m=marble(frame*n,frame*sun,frame*vec3(0.,0.,1.),destination,TIME*.021+.74);
+		color=mix(color,pow(m,vec3(.6))*1.21,smoothstep(.0,preview?.04:.006,1.-r));
 	}
-	COLOR = vec4(color,alpha);
+	if(destination==0){
+		vec3 plane=vec3(k,-dot(pole.xy,k)/pole.z);
+		float rad=length(plane);
+		float span=fwidth(rad);
+		if(rad>1.19 && rad<2. && (r>1. || plane.z>n.z)){
+			float shadow=smoothstep(.96,1.06,length(plane-min(0.,dot(plane,sun))*sun));
+			float dust=sampled_dust(rad,span);
+			vec3 rock=mix(vec3(.23,.34,.49),vec3(.98,.93,.83),smoothstep(.28,.83,dust));
+			color=mix(color,rock*(.13+.91*shadow),dust);
+		}
+	}
+	if(!preview){
+		vec2 spark=k-vec2(-.737,.691);
+		float spot=length(spark);
+		color+=vec3(.87,.91,1.)*(.52*exp(-spot*9.)+1.08*exp(-spot*95.)+.25*exp(-abs(spark.y)*366.-abs(spark.x)*2.8));
+		color*=1.-.838*smoothstep(654.,860.,p.y);
+		color*=1.-.79*(1.-smoothstep(0.,260.,p.x));
+		color*=.71+.29*reveal;
+	}
+	COLOR=vec4(color,preview?1.-smoothstep(1.,1.3,r):1.);
 }

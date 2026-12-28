@@ -153,7 +153,7 @@ func _draw() -> void:
 		if hint_time < 12. or aerial:
 			var x := size.x - 421.
 			draw_rect(Rect2(x,size.y-64.,393.,36.), Color(.01,.04,.07,.77))
-			var hint := "[TAB] DOORS  [M] MAP  [P] PLANETS  [V] VIEW"
+			var hint := "[TAB] DOORS  [M] MAP  [P] FLIGHT  [V] VIEW"
 			if indoor: hint = "[TAB] FLOOR PLAN   [F] LIFT   [V] VIEW   [H] HUD"
 			if aerial: hint = "[B] STREET    WHEEL  ALTITUDE    [H] HIDE HUD"
 			_label(x+14.,size.y-41.,hint,13,SOFT)
@@ -187,7 +187,7 @@ func _draw() -> void:
 	draw_colored_polygon([pin+arrow*11.,pin+arrow.rotated(2.3)*9.,pin+arrow.rotated(-2.3)*9.],Color.WHITE)
 	_label(109,672,"YOU   /   E %+.2f   N %+.2f KM" % [here.x*.001,-here.y*.001],16,SOFT)
 	_label(712,90,"CITY LANDMARKS",35,Color.WHITE,TEXT)
-	_label(971,87,"[P] PLANETS",15,BLUE)
+	_label(971,87,"[P] FLIGHT",15,BLUE)
 	_label(712,131,"[1-6] SELECT   /   [ENTER] MARK OR CLEAR",15,SOFT)
 	for i in 6:
 		var rect := _section(i)
