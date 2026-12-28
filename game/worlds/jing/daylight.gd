@@ -1,4 +1,4 @@
-extends WorldEnvironment
+extends "res://scripts/planet_environment.gd"
 
 signal period_changed(index: int)
 const TaskLighting = preload("res://scripts/task_lighting.gd")
@@ -34,106 +34,77 @@ func set_period(index: int) -> void:
 	e.sky.sky_material.set_shader_parameter("hour",index)
 
 func _ready() -> void:
-	var e := Environment.new()
-	e.background_mode = Environment.BG_SKY
-	e.sky = Sky.new()
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("sky.gdshader")
 	if photo:
 		sky_mat.shader = preload("photo_sky.gdshader")
-		sky_mat.set_shader_parameter("day",load("res://worlds/jing/materials/kloppenheim_03_puresky_2k.hdr"))
-		sky_mat.set_shader_parameter("evening",load("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))
-	e.sky.sky_material = sky_mat
-	e.sky.process_mode = Sky.PROCESS_MODE_QUALITY
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		sky_mat.set_shader_parameter("day",preload("res://worlds/jing/materials/kloppenheim_03_puresky_2k.hdr"))
+		sky_mat.set_shader_parameter("evening",preload("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))
+	var style := Profile.JINGLAN_PHOTO if photo else Profile.JINGLAN
+	var e := build_profile(style, 2, sky_mat, sun)
 	e.ambient_light_sky_contribution = 0.76
 	e.ambient_light_color = Color("a2b0bd")
 	e.ambient_light_energy = 0.54
-	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 0.82
 	e.tonemap_white = 5.5
-	e.fog_enabled = true
 	e.fog_density = 0.00057
 	e.fog_light_color = Color("9bc7d4")
 	e.fog_light_energy = 0.79
 	e.fog_sky_affect = 0.045
 	e.fog_sun_scatter = 0.16
-	e.ssao_enabled = true
 	e.ssao_radius = 1.25
 	e.ssao_intensity = 2.8
 	e.ssao_light_affect = 0.34
-	e.ssr_enabled = true
-	e.ssr_max_steps = 56
-	e.glow_enabled = true
 	e.glow_intensity = 0.21
 	e.glow_hdr_threshold = 1.19
-	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.08
 	e.adjustment_contrast = 1.055
 	environment = e
 	sun.name = "CelestialLight"
 	sun.light_color = Color("ffdfb1")
 	sun.light_energy = 2.81
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 355.0
-	sun.directional_shadow_fade_start = 0.81
-	sun.directional_shadow_split_1 = 0.085
-	sun.directional_shadow_split_2 = 0.22
-	sun.directional_shadow_split_3 = 0.51
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.035
-	sun.shadow_normal_bias = 0.78
 	sun.light_angular_distance = 0.48
 	add_child(sun)
 	set_period(0)
-	if RenderingServer.get_rendering_device():
-		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-		get_viewport().use_taa = true
+
+static func sun_vector(index: int) -> Vector3:
+	var altitude := deg_to_rad([31.5,10.55,33.,10.55][index])
+	var azimuth := deg_to_rad([108.,-53.,19.,49.][index])
+	return Vector3(sin(azimuth)*cos(altitude),sin(altitude),-cos(azimuth)*cos(altitude))
 
 func _natural_light(index: int) -> void:
 	var e := environment
 	var sky_mat: ShaderMaterial = e.sky.sky_material
-	# Pull the day disc down the meridian in photo_sky, preserving the
-	# horizon. The lower sidelight catches the tile rolls and eaves.
-	var altitude := deg_to_rad([35.,10.55,33.,10.55][index])
-	var azimuth := deg_to_rad([108.,-53.,19.,49.][index])
-	var from_sun := Vector3(sin(azimuth)*cos(altitude),sin(altitude),-cos(azimuth)*cos(altitude))
+	var from_sun := sun_vector(index)
 	sun.look_at(-from_sun)
-	sun.light_color = Color(["ffedd3","ffb475","b7cef0","ffe2bb"][index])
-	sun.light_energy = [3.24,2.59,.34,1.32][index]
-	sun.light_angular_distance = [.54,.74,.59,1.42][index]
-	sun.shadow_normal_bias = .39
-	sun.shadow_bias = .021
-	sun.directional_shadow_max_distance = 344.
-	sun.directional_shadow_split_1 = .043
-	sun.directional_shadow_split_2 = .148
-	sun.directional_shadow_split_3 = .40
+	sun.light_color = Color(["fff2df","ffc28b","b7cef0","ffe6c9"][index])
+	sun.light_energy = [3.47,2.88,.34,1.64][index]
+	sun.light_angular_distance = [.51,.69,.59,1.12][index]
 	sky_mat.set_shader_parameter("hour",index)
 	sky_mat.set_shader_parameter("sunward",from_sun)
-	sky_mat.set_shader_parameter("azimuth",azimuth)
-	e.tonemap_mode = Environment.TONE_MAPPER_AGX
+	sky_mat.set_shader_parameter("azimuth",atan2(from_sun.x,-from_sun.z))
 	e.tonemap_white = 7.5
-	e.ambient_light_sky_contribution = [.81,.72,.72,.85][index]
-	e.ambient_light_color = Color(["98b3cc","919bbd","50637d","98a8af"][index])
-	e.ambient_light_energy = [.63,.66,.65,.79][index]
-	e.fog_light_color = Color(["93aebe","cf9a7b","3c526d","b8cbc9"][index])
-	e.fog_light_energy = [.87,.66,.48,.93][index]
-	e.fog_sun_scatter = [.10,.18,.04,.21][index]
+	e.ambient_light_sky_contribution = [.75,.63,.72,.76][index]
+	e.ambient_light_color = Color(["859fb9","8499bd","50637d","86a5b9"][index])
+	e.ambient_light_energy = [.57,.69,.77,.64][index]
+	e.fog_light_color = Color(["91adbf","c6977d","3c526d","9eb9c2"][index])
+	e.fog_light_energy = [.78,.58,.47,.78][index]
+	# Let the lower slopes catch the haze without bleaching ridge tops.
+	e.fog_height = [17.,24.,23.,29.][index]
+	e.fog_height_density = [.00047,.00097,.0008,.0011][index]
+	e.fog_sun_scatter = [.086,.17,.04,.125][index]
 	e.fog_sky_affect = .016
 	e.volumetric_fog_enabled = index in [1,3] and RenderingServer.get_rendering_device()!=null
-	e.volumetric_fog_density = .00125 if index==3 else .00057
+	e.volumetric_fog_density = .00068 if index==3 else .00034
 	e.volumetric_fog_albedo = Color("ece6db")
-	e.volumetric_fog_length = 87.
-	e.volumetric_fog_anisotropy = .54
+	e.volumetric_fog_length = 116.
+	e.volumetric_fog_anisotropy = .55 if index==1 else .46
 	e.volumetric_fog_ambient_inject = .24
-	e.ssao_intensity = 2.64
-	e.ssao_light_affect = .37
-	e.ssao_sharpness = .91
-	e.ssil_enabled = true
+	e.ssao_intensity = 2.68
+	e.ssao_light_affect = .36
+	e.ssao_sharpness = .87
 	e.ssil_radius = 2.4
 	e.ssil_intensity = .79
-	e.ssr_max_steps = 86
 	e.glow_intensity = [.074,.14,.168,.105][index]
 	e.glow_hdr_threshold = [2.18,1.87,1.52,2.03][index]
 	last_eye = Vector3.INF
@@ -141,11 +112,14 @@ func _natural_light(index: int) -> void:
 
 func _grade() -> void:
 	var e := environment
-	e.tonemap_exposure = [1.065,1.09,1.48,1.08][period]*(1.+.058*street-.052*coast-.032*altitude_mix)
-	e.ssao_radius = 1.17-.51*street-.21*coast+.22*altitude_mix
-	e.adjustment_saturation = [.97,.945,.96,.925][period]-.036*street+.022*coast
-	e.adjustment_contrast = [1.102,1.081,1.045,1.086][period]-.013*street+.012*altitude_mix
-	e.fog_density = [.000363,.00059,.00061,.00113][period]*(1.+.14*coast-.13*altitude_mix)
+	e.tonemap_exposure = [.988,.973,1.40,.996][period]*(1.+.083*street-.032*coast-.018*altitude_mix)
+	# A short radius holds the shadow under pebbles and stems while
+	# leaving daylight between tree crowns. Widen the footprint in flight.
+	e.ssao_radius = .59+.044*street+.12*coast+.73*altitude_mix
+	# Output-space contrast around 0.5 used to clip deep eaves and roots.
+	e.adjustment_saturation = [.919,.891,.938,.917][period]+.009*street+.016*coast
+	e.adjustment_contrast = [1.047,1.042,.973,1.047][period]-.016*street+.006*altitude_mix
+	e.fog_density = [.000423,.00068,.00057,.00135][period]*(1.+.13*coast-.14*altitude_mix-.076*street)
 
 func _process(dt: float) -> void:
 	if not photo or not RenderingServer.get_rendering_device(): return

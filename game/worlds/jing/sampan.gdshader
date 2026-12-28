@@ -4,15 +4,32 @@ render_mode cull_disabled;
 varying vec3 local;
 uniform sampler2D planks : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D grain_rough : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rush : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D lamp_paper : source_color, repeat_disable, filter_linear_mipmap;
+uniform sampler2D flake : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform bool photo = false;
+uniform bool underway = false;
 uniform float lamplight = 0.;
 varying flat int kind;
+varying flat float vessel;
 varying vec3 pigment;
 
 void vertex() {
 	local = VERTEX;
 	kind = int(COLOR.a*255.+.5);
+	// Stay on the same cut of reed when sailing, turning or rebasing.
+	vessel = underway ? 17. : float(INSTANCE_ID);
 	pigment = pow(COLOR.rgb, vec3(2.2));
+}
+
+vec3 silk_paint(vec2 st, float design) {
+	// Do not let a coarser mip borrow the adjacent lantern's painting.
+	vec2 size = vec2(textureSize(lamp_paper,0))/vec2(1.,3.);
+	float span = max(length(dFdx(st)*size),length(dFdy(st)*size));
+	float level = log2(clamp(span,1.,size.y*.0625));
+	vec2 pad = (1.5*exp2(ceil(level))+.5)/size;
+	vec2 chart = (clamp(st,pad,1.-pad)+vec2(0.,design))/vec2(1.,3.);
+	return textureLod(lamp_paper,chart,level).rgb;
 }
 
 void fragment() {
@@ -22,28 +39,63 @@ void fragment() {
 	float relief = 0.;
 	if (photo && dot(NORMAL,VIEW)<0.) NORMAL = -NORMAL;
 	if (kind == 5) {
-		vec2 strands = vec2(local.z*64.,atan(local.y-.49,local.x)*89.);
-		vec2 cross_weave = sin(3.14159*strands);
-		float twill = cross_weave.x*cross_weave.y;
-		float splint = pow(abs(cross_weave.x),6.);
-		c *= .72+.41*vnoise2(strands*.11) + (.35*twill+.24*splint)*fine;
-		relief = .0026*(twill+splint);
-		gloss = .47;
 		if (photo) {
-			vec2 cane = vec2(local.z,atan((local.y-.49)/1.43,local.x/1.07))*vec2(27.,68.);
-			float over = mod(floor(cane.x)+floor(cane.y),2.);
-			float fade = 1.-smoothstep(.35,1.35,length(fwidth(cane)));
-			float arc = sin(PI*mix(fract(cane.y),fract(cane.x),over));
-			float gap = min(fract(cane.x),fract(cane.y));
-			float twill_shade = (.52+.63*arc+.24*hash12(floor(cane)))*(.63+.37*smoothstep(.0,.12,gap));
-			float tar = texture(planks,cane*.013).g;
-			c = vec3(.043,.04,.031)*(.46+2.37*tar)*mix(.88,twill_shade,fade);
-			gloss = .6+.17*arc*fade;
-			relief = .003*arc*fade;
+			// Each mat is a single non-tiling cut. Choose a different
+			// orientation and offset at the bound edges, never mid-mat.
+			vec2 piece = floor(UV*.5+.25);
+			vec2 st = UV-piece*2.;
+			float id = piece.x+piece.y*3.+vessel*13.;
+			vec2 metres = vec2(piece.x==1. ? 1.258 : 1.064,
+				abs(piece.y-1.5)>1. ? 1.076 : .896);
+			vec2 extent = metres/vec2(1.39,1.32)*(.95+.054*hash11(id+.53));
+			vec2 off = vec2(hash11(id+.23),hash11(id+2.71));
+			vec2 chart = .013+(.974-extent)*off+st*extent;
+			if (mod(id,2.)> .5) chart = chart.yx;
+			if (mod(id,4.)>1.5) chart.x = 1.-chart.x;
+			if (mod(id,8.)>3.5) chart.y = 1.-chart.y;
+			vec3 cane = texture(rush,chart).rgb;
+			float fibre = dot(cane,vec3(.28,.62,.10));
+			float ridge = smoothstep(.006,.138,fibre);
+			// Rope and cane touch the mat along the battens. The damp
+			// oil coat near the gunwale reflects more than the dry crown.
+			vec2 margin = min(st,1.-st)*metres;
+			float binding = min(min(margin.x,margin.y),abs(st.x-.5)*metres.x);
+			binding = min(binding,abs(abs(local.z+.27)-1.43));
+			float shade = .51+.49*smoothstep(.006,.062,binding);
+			float dry = smoothstep(.56,1.17,local.y+.12*fibre);
+			float age = hash11(id+4.34);
+			c = cane*shade*(.64+.26*dry+.12*age);
+			gloss = clamp(.53+.21*dry-.17*ridge+.08*age,.36,.85);
+			relief = (.0028*ridge+.0018*min(.6,fibre))*shade;
+		} else {
+			vec2 strands = vec2(local.z*64.,atan(local.y-.49,local.x)*89.);
+			vec2 cross_weave = sin(3.14159*strands);
+			float twill = cross_weave.x*cross_weave.y;
+			float splint = pow(abs(cross_weave.x),6.);
+			c *= .72+.41*vnoise2(strands*.11) + (.35*twill+.24*splint)*fine;
+			relief = .0026*(twill+splint);
+			gloss = .47;
 		}
 	} else if (kind == 8) {
-		if (photo) c = vec3(.49,.067,.021)*(.81+.15*sin(local.y*153.));
-		EMISSION = (c+vec3(.12,.065,.013))*(1.82+.26*sin(local.y*152.))*(photo ? lamplight : 1.);
+		if (photo) {
+			// Six ordered bow/stern pairings from the three lamp papers.
+			float bow_step = 1.+step(3.,mod(vessel,6.));
+			float design = mod(vessel+step(.0,local.z)*bow_step,3.);
+			vec3 paper = silk_paint(UV,design);
+			float join = smoothstep(.0,.018,min(UV.x,1.-UV.x));
+			float shade = smoothstep(.0,.2,min(UV.y,1.-UV.y));
+			float rib = pow(abs(cos(PI*16.*UV.y)),9.)*fine;
+			float stay = pow(abs(cos(PI*12.*UV.x)),32.)*fine;
+			float density = (.66+.34*shade)*(1.-.24*rib-.21*stay);
+			c = mix(vec3(.145,.014,.006),paper,join)*density;
+			relief = .0014*rib+.0009*stay+.00044*paper.g;
+			gloss = .71+.13*(1.-shade)-.12*paper.g;
+			float core = pow(max(0.,dot(NORMAL,VIEW)),1.4);
+			EMISSION = (c*vec3(1.52,1.22,.74)+vec3(.128,.068,.017)*density)
+				*lamplight*(.71+.67*core);
+		} else {
+			EMISSION = (c+vec3(.12,.065,.013))*(1.82+.26*sin(local.y*152.));
+		}
 	} else if (kind == 7) {
 		METALLIC = .67;
 		gloss = .36;
@@ -75,6 +127,14 @@ void fragment() {
 		if (kind==0) c *= .62;
 		relief = .008*board.g-(kind<=1 ? .005*joint : 0.);
 		gloss = .31+.52*texture(grain_rough,chart).r;
+		if (kind==2 || kind==3) {
+			vec2 trim = vec2(local.z*.51,(local.x+local.y)*1.43);
+			float lost = 1.-texture(flake,trim).r;
+			float exposed = smoothstep(.07,.88,lost+.19*board.g)*fine;
+			c = mix(c,vec3(.23,.128,.062)*(.4+board.g*3.7),exposed*.82);
+			relief -= .002*exposed;
+			gloss = mix(gloss,.85,exposed);
+		}
 	}
 	NORMAL = bump_dd(VERTEX,NORMAL,relief,fine);
 	ROUGHNESS = mix(.24,gloss,smoothstep(.08,.32,local.y));

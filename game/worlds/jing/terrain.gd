@@ -14,8 +14,12 @@ var pending: Array[Vector3i] = []
 var indices := PackedInt32Array()
 var border := PackedInt32Array()
 var ground_indices := PackedInt32Array()
+var ledges := Atlas._noise(19293,.083,3)
 var offset := Vector2.ZERO
-var water := MeshInstance3D.new()
+var water := preload("res://scripts/planet_water.gd").new()
+var litter := preload("trail_litter.gd").new()
+var pressure := preload("soil_pressure.gd").new()
+var groundcover := preload("groundcover.gd").new()
 
 func setup(data: Atlas) -> void:
 	atlas = data
@@ -28,10 +32,10 @@ func setup(data: Atlas) -> void:
 	surface.set_shader_parameter("cliff_rough",preload("materials/mossy_rock_rough_1k.jpg"))
 	if atlas.photo:
 		surface.set_shader_parameter("photo",true)
-		surface.set_shader_parameter("wall",load("res://worlds/jing/materials/rock_face_diff_2k.jpg"))
-		surface.set_shader_parameter("wall_n",load("res://worlds/jing/materials/rock_face_nor_gl_2k.jpg"))
-		surface.set_shader_parameter("wall_rough",load("res://worlds/jing/materials/rock_face_rough_2k.jpg"))
-		surface.set_shader_parameter("turf_n",load("res://assets/surfaces/sparse_grass_nor_gl_1k.jpg"))
+		surface.set_shader_parameter("wall",preload("res://worlds/jing/materials/rock_face_diff_2k.jpg"))
+		surface.set_shader_parameter("wall_n",preload("res://worlds/jing/materials/rock_face_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("wall_rough",preload("res://worlds/jing/materials/rock_face_rough_2k.jpg"))
+		surface.set_shader_parameter("turf_n",preload("res://assets/surfaces/sparse_grass_nor_gl_1k.jpg"))
 		surface.set_shader_parameter("stone",preload("materials/scans/stone_pathway_diff_2k.jpg"))
 		surface.set_shader_parameter("detail",preload("materials/scans/stone_pathway_nor_gl_2k.jpg"))
 		surface.set_shader_parameter("paving_arm",preload("materials/scans/stone_pathway_arm_2k.jpg"))
@@ -41,6 +45,22 @@ func setup(data: Atlas) -> void:
 		surface.set_shader_parameter("mulch",preload("materials/scans/mud_forest_diff_2k.jpg"))
 		surface.set_shader_parameter("mulch_n",preload("materials/scans/mud_forest_nor_gl_2k.jpg"))
 		surface.set_shader_parameter("mulch_arm",preload("materials/scans/mud_forest_arm_2k.jpg"))
+		surface.set_shader_parameter("thatch",preload("materials/forest/forrest_ground_01_diff_2k.jpg"))
+		surface.set_shader_parameter("thatch_n",preload("materials/forest/forrest_ground_01_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("thatch_arm",preload("materials/forest/forrest_ground_01_arm_2k.jpg"))
+		surface.set_shader_parameter("stones_diff",preload("materials/forest/stony_dirt_path_diff_2k.jpg"))
+		surface.set_shader_parameter("stones_n",preload("materials/forest/stony_dirt_path_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("stones_arm",preload("materials/forest/stony_dirt_path_arm_2k.jpg"))
+		surface.set_shader_parameter("leaves_col",preload("res://worlds/brumere/nature/ground/forest_leaves_02_diffuse_2k.jpg"))
+		surface.set_shader_parameter("leaves_n",preload("res://worlds/brumere/nature/ground/forest_leaves_02_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("leaves_arm",preload("res://worlds/brumere/nature/ground/forest_leaves_02_arm_2k.jpg"))
+		surface.set_shader_parameter("earth",preload("materials/forest/brown_mud_03_diff_2k.jpg"))
+		surface.set_shader_parameter("earth_n",preload("materials/forest/brown_mud_03_nor_gl_2k.jpg"))
+		surface.set_shader_parameter("earth_arm",preload("materials/forest/brown_mud_03_arm_2k.jpg"))
+		surface.set_shader_parameter("earth_depth",preload("materials/forest/brown_mud_03_disp_2k.jpg"))
+		groundcover.setup(surface)
+		litter.setup()
+		pressure.setup(surface,groundcover,litter)
 	for y in N:
 		for x in N:
 			var k := x + y * STEP
@@ -57,30 +77,30 @@ func setup(data: Atlas) -> void:
 		indices.append_array(PackedInt32Array([border[i], a, b, border[i], b, border[j]]))
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("water.gdshader")
-	if atlas.photo: mat.shader = preload("photo_water.gdshader")
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(10500, 10500)
-	plane.material = mat
-	water.mesh = plane
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
-	# The deepest stretches can be forded at waist height.
-	var ford := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
-	shape.position.y = -0.83
-	ford.add_child(shape)
-	add_child(ford)
+	if atlas.photo:
+		mat.shader = preload("photo_water.gdshader")
+		# Only the two river towns have cutwaters. Bind their real atlas
+		# anchors once so water stays registered through origin shifts.
+		var a: Vector2 = atlas.sites[Atlas.CITIES[0]].pos + Vector2(0.,Atlas.RIVER_Z)
+		var b: Vector2 = atlas.sites[Atlas.CITIES[1]].pos + Vector2(0.,Atlas.RIVER_Z)
+		mat.set_shader_parameter("bridge_anchors",Vector4(a.x,a.y,b.x,b.y))
+	water.install(self, mat, 10500., 0, .83)
 
 func rebase(new_offset: Vector2) -> void:
 	offset = new_offset
+	if atlas.photo: pressure.rebase(offset)
 	surface.set_shader_parameter("origin", offset)
-	water.mesh.material.set_shader_parameter("origin", offset)
+	water.rebase(offset)
 	for k: Vector3i in tiles:
 		tiles[k].position = Vector3(k.x - offset.x, 0, k.y - offset.y)
 
 func plan(at: Vector2) -> void:
-	water.position = Vector3(at.x - offset.x, 0, at.y - offset.y)
+	if atlas.photo:
+		# A survey camera can fly beyond the live 256 m forest atlas.
+		surface.set_shader_parameter("wood_center",at-offset)
+		for layer in [groundcover.tuft,groundcover.midslope]:
+			layer.surface_get_material(0).set_shader_parameter("wood_center",at-offset)
+	water.centre_on(at)
 	wanted.clear()
 	pending.clear()
 	var start := Vector2i(((at - Vector2.ONE * 4352) / ROOT).floor())
@@ -103,7 +123,12 @@ func planned_resolution(p: Vector2) -> int:
 func _visit(x: int, z: int, size: int, at: Vector2) -> void:
 	var dx := maxf(0, absf(at.x - x - size * 0.5) - size * 0.5)
 	var dz := maxf(0, absf(at.y - z - size * 0.5) - size * 0.5)
-	var refine := 3.04 if atlas.photo and size in [512,1024] else 1.18
+	# Hold one more ring of intermediate terrain on slopes seen from flight.
+	# The collision grid and the 64 m foreground stay unchanged.
+	var refine := 1.18
+	if atlas.photo:
+		if size in [512,1024]: refine = 3.72
+		elif size==256: refine = 2.31
 	if size > LOW and dx * dx + dz * dz < size * size * refine:
 		var half := size >> 1
 		_visit(x, z, half, at)
@@ -122,6 +147,54 @@ func advance() -> void:
 			if not wanted.has(key):
 				tiles[key].queue_free()
 				tiles.erase(key)
+
+# Split only steep 2 m cells into four triangles around their old diagonal.
+# An interior vertex leaves all four edges intact, also at LOD boundaries.
+func _fracture(inst: MeshInstance3D, tile: Vector3i, v: PackedVector3Array,
+		n: PackedVector3Array, uv: PackedVector2Array, land: PackedVector2Array,
+		tint: PackedColorArray) -> PackedInt32Array:
+	var fans := PackedInt32Array()
+	var lift := PackedFloat32Array()
+	var cursor := 0
+	for j in N:
+		for i in N:
+			var a := j*STEP+i
+			if v[a].y<9. or uv[a].x<25. or uv[a].y!=0. or land[a].x>.0: continue
+			var b := a+1
+			var c := a+STEP
+			var d := c+1
+			var dx := (v[b].y+v[d].y-v[a].y-v[c].y)*.25
+			var dz := (v[c].y+v[d].y-v[a].y-v[b].y)*.25
+			var grade2 := dx*dx+dz*dz
+			if grade2<1.21 or minf(uv[b].x,minf(uv[c].x,uv[d].x))<22.: continue
+			if maxf(land[b].x,maxf(land[c].x,land[d].x))>0. or absf(uv[b].y)+absf(uv[c].y)+absf(uv[d].y)>0.: continue
+			var q := (v[b]+v[c])*.5
+			var p := Vector2(tile.x+q.x,tile.y+q.z)
+			var pitch := sqrt(grade2)
+			var folded := q.y+.13*p.x-.19*p.y
+			var bed := ledges.get_noise_3d(p.x*.59,folded*1.39,p.y*.59)
+			var split := ledges.get_noise_3d(p.x*1.87,folded*.36,p.y*1.87)
+			var cut := .32*smoothstep(.12,.46,bed)-.45*(1.-smoothstep(.0,.14,absf(split)))
+			var residual := (atlas.sample(p).x-q.y)/pitch
+			var shift := clampf(.53*residual+.35*split+cut,-.47,.41)*minf(5.,pitch)*smoothstep(1.1,2.,pitch)
+			if absf(shift)<.018: continue
+			if lift.is_empty(): lift.resize(N*N)
+			lift[j*N+i] = shift
+			q.y += shift
+			var center := v.size()
+			v.append(q)
+			n.append(Vector3(-dx,1.,-dz).normalized())
+			uv.append((uv[b]+uv[c])*.5)
+			land.append((land[b]+land[c])*.5)
+			tint.append(tint[b].lerp(tint[c],.5))
+			var at := (j*N+i)*6
+			if cursor<at: fans.append_array(ground_indices.slice(cursor,at))
+			fans.append_array(PackedInt32Array([a,b,center,b,d,center,d,c,center,c,a,center]))
+			cursor = at+6
+	if lift.is_empty(): return ground_indices
+	inst.set_meta("relief",lift)
+	if cursor<ground_indices.size(): fans.append_array(ground_indices.slice(cursor))
+	return fans
 
 func _build(k: Vector3i) -> void:
 	var stride := k.z / float(N)
@@ -151,7 +224,7 @@ func _build(k: Vector3i) -> void:
 			var field := atlas.field(site,p,data.y)
 			var level := atlas.terrace(p-site.pos) if field > 0. else 0.
 			fields[idx] = Vector2(field,level)
-			colors[idx] = Color(0.5 + atlas.woods.get_noise_2d(p.x, p.y) * 0.48, smoothstep(4000, 18000, -p.x), 0.)
+			colors[idx] = Color(0.5 + atlas.woods.get_noise_2d(p.x, p.y) * 0.48, smoothstep(4000, 18000, -p.x), 0., 0.)
 	for j in STEP:
 		for i in STEP:
 			var idx := (j + 1) * (STEP + 2) + i + 1
@@ -162,6 +235,20 @@ func _build(k: Vector3i) -> void:
 				# exposed crests. Use the padded border at terrain seams too.
 				var lap := heights[idx-1] + heights[idx+1] + heights[idx-STEP-2] + heights[idx+STEP+2] - 4.*heights[idx]
 				colors[j * STEP + i].b = clampf(.5 + .74*lap/stride,0.,1.)
+	# Keep atlas road vectors separate from paddy levels and vegetation masks.
+	# Only the closest ring ever needs to resolve a sub-metre wheel groove.
+	var tracks := PackedFloat32Array()
+	var inst := MeshInstance3D.new()
+	if k.z == LOW and atlas.photo:
+		tracks.resize(vcount*2)
+		for i in STEP*STEP:
+			if masks[i].x>7. or masks[i].y!=0.: continue
+			var shift := atlas.track_offset(Vector2(k.x+verts[i].x,k.y+verts[i].z))
+			tracks[i*2] = shift.x
+			tracks[i*2+1] = shift.y
+		# Write the vegetation coverage to vertex alpha before uploading.
+		groundcover.plant(inst,Vector2(k.x,k.y),atlas,verts,masks,fields,colors,STEP)
+		litter.scatter(inst,Vector2(k.x,k.y),atlas,verts,masks,fields,colors,STEP)
 	# Overlapping skirts only in the render mesh. No vertical collision ridges.
 	for j in border.size():
 		var i := STEP * STEP + j
@@ -170,6 +257,10 @@ func _build(k: Vector3i) -> void:
 		masks[i] = masks[border[j]]
 		fields[i] = fields[border[j]]
 		colors[i] = colors[border[j]]
+	var ground := ground_indices
+	if k.z==LOW and atlas.photo:
+		ground = _fracture(inst,k,verts,normals,masks,fields,colors)
+		tracks.resize(verts.size()*2)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -177,18 +268,25 @@ func _build(k: Vector3i) -> void:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = masks
 	arrays[Mesh.ARRAY_TEX_UV2] = fields
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var inst := MeshInstance3D.new()
+	arrays[Mesh.ARRAY_INDEX] = indices if ground.size()==ground_indices.size() else ground+indices.slice(ground_indices.size())
 	inst.mesh = ArrayMesh.new()
-	inst.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var flags := 0
+	if not tracks.is_empty():
+		for j in border.size():
+			var i := STEP*STEP+j
+			tracks[2*i] = tracks[2*border[j]]
+			tracks[2*i+1] = tracks[2*border[j]+1]
+		arrays[Mesh.ARRAY_CUSTOM0] = tracks
+		flags = Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	inst.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays,[],{},flags)
 	inst.material_override = surface
 	inst.position = Vector3(k.x - offset.x, 0, k.y - offset.y)
 	inst.name = "Land_%d_%d_%d" % [k.x, k.y, k.z]
 	inst.set_meta("h", heights)
 	if k.z == LOW:
 		var triangles := PackedVector3Array()
-		triangles.resize(ground_indices.size())
-		for i in ground_indices.size(): triangles[i] = verts[ground_indices[i]]
+		triangles.resize(ground.size())
+		for i in ground.size(): triangles[i] = verts[ground[i]]
 		var shape := CollisionShape3D.new()
 		shape.shape = ConcavePolygonShape3D.new()
 		shape.shape.set_faces(triangles)
@@ -210,8 +308,13 @@ func height(p: Vector2) -> float:
 			var uv := sub - sub.floor()
 			var idx := (int(sub.y) + 1) * (STEP + 2) + int(sub.x) + 1
 			var h: PackedFloat32Array = tiles[key].get_meta("h")
+			# Tent weight of the inserted vertex in each of the four fans.
+			var extra := 0.
+			if tiles[key].has_meta("relief"):
+				var lift: PackedFloat32Array = tiles[key].get_meta("relief")
+				extra = 2.*minf(minf(uv.x,uv.y),1.-maxf(uv.x,uv.y))*lift[int(sub.y)*N+int(sub.x)]
 			if uv.x + uv.y < 1.0:
-				return h[idx] * (1 - uv.x - uv.y) + h[idx+1] * uv.x + h[idx+STEP+2] * uv.y
-			return h[idx+STEP+3] * (uv.x + uv.y - 1) + h[idx+1] * (1 - uv.y) + h[idx+STEP+2] * (1 - uv.x)
+				return extra + h[idx] * (1 - uv.x - uv.y) + h[idx+1] * uv.x + h[idx+STEP+2] * uv.y
+			return extra + h[idx+STEP+3] * (uv.x + uv.y - 1) + h[idx+1] * (1 - uv.y) + h[idx+STEP+2] * (1 - uv.x)
 		size *= 2
 	return atlas.sample(p).x

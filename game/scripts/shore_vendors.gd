@@ -24,8 +24,8 @@ static func _sign(parent:Node3D,f:F,caption:String,w:float,pt:Vector3,reverse:bo
 		f.paint(GOLD,.27,.57)
 		f.rod(pt+X*(w*.5-.082)*s+Z*.058,pt+X*(w*.5-.082)*s+Z*.064,.022,-1.,10)
 	var pose:=Basis(Y,PI) if reverse else Basis.IDENTITY
-	var label:=Kit.label(parent,caption,pose*(pt+Z*.062),55,Color("ffe2ad"),1.27,Vector3(0,180 if reverse else 0,0),Ui.head)
-	label.pixel_size=minf(.004,(w-.34)/(Ui.head.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,55).x+1))
+	var label:=Kit.label(parent,caption,pose*(pt+Z*.059),72,Color("ffe2ad"),1.,Vector3(0,180 if reverse else 0,0),Kit.Type.ROMAN,"brass")
+	label.pixel_size=minf(.003,(w-.34)/(label.font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,72).x+1))
 	label.visibility_range_end=74.
 
 # Pell keeps seed drawers in the middle, stock bags under the worktop
@@ -166,7 +166,10 @@ static func _awning(f:F):
 		f.paint(WARM,.28,.06,1.8)
 		f.rod(q-Y*.144,q-Y*.134,.084,-1.,12)
 
-static func seeds(parent:Node3D):
+static func _tray(j:int) -> Transform3D:
+	return Transform3D(Basis(Y,.041*sin(j*3.1+.7)),Vector3((j-1)*1.027,1.10,.354+.034*sin(j*4.)))
+
+static func seeds(parent:Node3D) -> MeshInstance3D:
 	Kit.col_box(parent,Vector3(4.6,1.1,1.6),Y*.55)
 	var f:=F.new()
 	_nursery(f)
@@ -180,25 +183,12 @@ static func seeds(parent:Node3D):
 			f.rod(post+Y*r,post+Y*(r+.093),.058,-1.,12)
 	_sign(parent,f,"PELL'S SEEDS    /    CUTTINGS   +   SOIL",3.68,Vector3(0,2.552,.946),true,GREEN)
 	for j in 3:
-		f.at=Transform3D(Basis(Y,.041*sin(j*3.1+.7)),Vector3((j-1)*1.027,1.10,.354+.034*sin(j*4.)))
+		f.at=_tray(j)
 		S.tray(f,Vector3.ZERO,.981,.654,.108,WOOD)
 		S.board(f,Vector3(0,.111,-.124),Vector3(.91,.169,.274),GREEN)
 		S.board(f,Vector3(0,.207,-.009),Vector3(.908,.043,.014),WOOD)
-		# Keep the same twelve draws in the same order. All extra offset
-		# and tilt variation comes from the existing sample and cell index.
-		for k in 4:
-			var n:=k+4*j
-			var tilt:=randf()
-			var x:=(k-1.5)*.224
-			var roll:=.085*sin(n*2.57)+.069*(tilt-.5)
-			var lean:=.098+.346*tilt
-			var yaw:=.121*cos(n*3.3)+.16*(tilt-.5)
-			var rear:=Basis(Y,-yaw)*Basis(X,-.243-.141*cos(4.*n))*Basis(Z,-roll)
-			var near:=Basis(Y,yaw)*Basis(X,-lean)*Basis(Z,roll)
-			S.packet(f,Vector3(x+.007*cos(n),.196+rear.y.y*.145,-.097+.039*sin(n*2.03)),n+4,rear)
-			S.packet(f,Vector3(x,.026+near.y.y*.145,.167+.043*cos(3.*n)),n,near)
-			if k<3:
-				S.board(f,Vector3(x+.112,.062,.153),Vector3(.009,.078,.284),WOOD)
+		for k in 3:
+			S.board(f,Vector3((k-1.5)*.224+.112,.062,.153),Vector3(.009,.078,.284),WOOD)
 		S.tag(f,Vector3(.089*sin(j*1.57),.069,.337),j*4%8,.078,.101)
 	f.at=Transform3D.IDENTITY
 	for s:float in [-1.,1.]:
@@ -216,6 +206,29 @@ static func seeds(parent:Node3D):
 	seeds.rotation.y=PI
 	Task.mount(seeds,seeds.material_override,Vector3(-1.43,2.232,.82),Vector3(-.36,1.088,.18),
 		Color("ffdda8"),1.86,3.66,53.,.074,Color("c27c44"),1.68)
+
+	return seeds
+
+# The nursery and its detailed LODs are already built. Only the packet
+# tilts depend on the random stream at the instant of disembarkation.
+static func fill_trays(seeds:MeshInstance3D):
+	var f:=F.new()
+	for j in 3:
+		f.at=_tray(j)
+		# Keep the same twelve draws in the same order. All extra offset
+		# and tilt variation comes from the existing sample and cell index.
+		for k in 4:
+			var n:=k+4*j
+			var tilt:=randf()
+			var x:=(k-1.5)*.224
+			var roll:=.085*sin(n*2.57)+.069*(tilt-.5)
+			var lean:=.098+.346*tilt
+			var yaw:=.121*cos(n*3.3)+.16*(tilt-.5)
+			var rear:=Basis(Y,-yaw)*Basis(X,-.243-.141*cos(4.*n))*Basis(Z,-roll)
+			var near:=Basis(Y,yaw)*Basis(X,-lean)*Basis(Z,roll)
+			S.packet(f,Vector3(x+.007*cos(n),.196+rear.y.y*.145,-.097+.039*sin(n*2.03)),n+4,rear)
+			S.packet(f,Vector3(x,.026+near.y.y*.145,.167+.043*cos(3.*n)),n,near)
+	f.place(seeds,"SeedPackets",seeds.material_override,178.,true)
 
 # Charcoal is a three-zone commercial hot line with air intakes,
 # three ash drawers and a suspended grease hood.

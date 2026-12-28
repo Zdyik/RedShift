@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>REDSHIFT · 场景文字实机对照</title>
+<style>
+*{box-sizing:border-box}body{background:#131718;color:#f1eee6;margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(100%,1780px);margin:auto;padding:2vh 3.6% 28px}header,nav,footer,.left{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{border-bottom:1px solid #454a47;padding-bottom:16px;justify-content:space-between}
+h1{font:500 24px/1.4 Georgia,serif;letter-spacing:1px;margin:0 20px 0 0}small,b,output{font:13px/1.3 monospace;letter-spacing:1.2px;color:#deb68a}
+h1 small{display:block;letter-spacing:4px;font-size:12px;margin-bottom:4px}
+nav,footer{margin:15px 0}button,select,a{font:inherit;padding:7px 13px;border-radius:4px;border:1px solid #434c4b;background:#1c2324;color:inherit;cursor:pointer;text-decoration:none}
+button[aria-pressed="true"]{background:#efcf9e;color:#1d2424;border-color:transparent}button:hover,select:hover,a:hover{border-color:#e7c899}
+select{width:min(520px,64vw);text-overflow:ellipsis}output{margin-left:auto}a{color:#d1dbd3}
+figure{position:relative;margin:auto;width:min(100%,120vh);aspect-ratio:16/9;overflow:hidden;background:#090e10;box-shadow:0 0 0 1px #414a47;touch-action:none;cursor:ew-resize;user-select:none;--p:50%}
+img,#prior{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}#prior{clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+.zoom img{transform:scale(2.65);transform-origin:var(--aim,50% 50%)}.solo{cursor:zoom-in}.solo.zoom{cursor:zoom-out}
+#divide{position:absolute;pointer-events:none;left:var(--p);top:0;bottom:0;width:1px;background:#fff4de;box-shadow:0 0 3px #0009}
+#divide:before{content:"↔";position:absolute;top:50%;left:0;transform:translate(-50%,-50%);background:#161c1fe6;border:1px solid #ebd4ae;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#ffe5b8}
+#compare{display:flex;align-items:center;gap:10px;flex:1;max-width:730px}input{accent-color:#eac294;flex:1;min-width:40px}#hint{margin-left:auto;font-size:13px;color:#afb9b6}
+[hidden]{display:none!important}#err{position:absolute;top:1em;left:1em;background:#171a1ced;color:#fedaa3;padding:12px}p{color:#a9b6b1;font-size:13px;line-height:1.7;margin:0}
+@media(max-width:820px){main{padding:18px 12px}header,nav,footer,.left{gap:6px}h1{width:100%;margin-bottom:10px;font-size:21px}button,select,a{padding:7px 9px;font-size:14px}select{width:100%}#hint{width:100%}#compare{min-width:97%}figure{width:100%}}
+</style>
+<main>
+<header><h1><small>REDSHIFT　/　FIELD NOTES</small>场景文字与材质</h1><div id="groups" class="left"></div></header>
+<nav><select id="scene" aria-label="检查位置"></select><button id="back" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><output id="count"></output><button id="zoom" aria-pressed="false">放大检查</button><a id="source" target="_blank" rel="noopener">原图 ↗</a></nav>
+<figure id="stage">
+<img id="current" alt="改后"><div id="prior"><img id="old" alt="改前"></div>
+<div id="divide"></div><div id="err" hidden>没有找到实拍文件。请将本页与项目的 qa/evidence 目录一起使用。</div>
+</figure>
+<footer><div id="compare"><button id="before">左 · 改前</button><input type="range" id="mix" min="0" max="100" value="50" aria-label="显示改前画面的比例"><button id="after">右 · 改后</button></div><span id="hint">拖动画面比较　·　单击放大　·　空格切换　·　方向键翻页</span></footer>
+<p id="note"></p>
+</main>
+<script>
+const catalog={
+  "station": "countdown 站台时钟 · 从居中点排到牌框外的文字已收回\npub Last Light · 柚木店招与手写金字\narrivals 抵达航班 · 丝印表头与背光班次\ndepart 出发航班 · 斜看油墨与灯板\nmfd 飞船驾驶位 · 导航目标、状态及玻璃反光\nexit 货舱出口 · 透光绿字与金属外框\ncaution 释放手柄 · 磨损警示漆\naddress 住宅楼下 · 橱窗竖框与门牌\nplaque D0 甲板 · 斜杠零与橙色漆\nlift 室内导视 · 电梯与楼梯\nstoreys 楼层灯牌 · 住址副行\natrium 跨层走廊 · 双向导视\ntransfer 出租艇入口 · 侧视横梁\nplatform 循环水系统 · 灯箱压边与玻璃\ndock 三号泊位 · 远处的控制廊\nhall 海关气闸 · 门楣导视\nport 机库侧墙 · 观察广告牌与立柱\nbridge 驾驶舱远眺 · 机库文字尺度\nfolio 桌上读物 · 票面及封皮",
+  "brumere": "portal 雾铎总站 · 镂花铸字\ntimetable 时刻表 · 米色票纸与衬线印刷\nsignal 北岔信号站 · 钢板字\ndestination 目的地牌 · 地名与发车时间\nplatform 雨棚下的站台牌\ntrade 药铺招牌 · 观察暗部\ncoast 海边灯塔 · 铭牌与托座\nbaggage 箱包吊签 · 打字机字迹\nkiosk 售票亭 · 外檐\nbooking 售票处 · 柜台全景\npharmacy 药柜 · 瓶签与分区牌\ntea 茶店 · 罐身标签\nbill 户外印刷海报\nfascia 商铺街面 · 木底店招\nbrass 顾客铃与小铭牌\nplaten 柜台票据压印机\nclock 钟面 · 罗马数字\nmap 铁路地图界面 · 可读性复核\nloading 到达画面 · 可读性复核",
+  "jing": "tablet 澄江府 · 移开护栏与石碑刻字\ntablet_side 沿碑面斜看填金\nmountain 雁回关 · 黄昏侧光\ntemple 太虚宫 · 山门石碑\nvillage 村落碑 · 毛笔字与石材\nshop 书铺 · 木纹中的手书金箔\nshop_dusk 同一书铺的黄昏\nslips 茶罐 · 纸签吸墨\nstall 街市 · 茶字木牌\npier 河埠头 · 双面匾额\nedge 码头匾额侧边\nreverse 码头匾额背面 · 保持正读\ntea 茶舍外匾\ntea_in 茶舍内匾\ngate 城门大匾\npier_base 基础版 · 码头正面\nreverse_base 基础版 · 码头背面\ntablet_base 基础版 · 城门石碑\ngate_base 基础版 · 主城匾额",
+  "vesper": "gallery 馆内导视 · 避开天花板管道\ndesk 接待处 · 柜面字与房间目录\ngate 玻璃市场 · 架空入口招牌\nnumber 门牌 · 底板内的字形\nplaza 广场 · 金属衬线字\nsuite 房间 · 斜入射的反光\nentry 街边入口与门楣\nindex 展品铭牌 · 小字号近看\nlobby 接待大厅 · 悬挂灯牌\nlift 升降梯导视\nposter 巷口海报与边框\nfascia 茶铺招牌\ntraffic 街面整体光照\nscreen 楼宇巨幕与夜景",
+  "extra": "vesper/directory 前台目录 · 与楼层房间对应\nvesper/taxi 出租车 · 灯箱遮光\nvesper/poster_case 街边海报箱\nvesper/lift_front 升降梯正面\nvesper/level 楼层显示\nvesper/ret 三十层回程\nstation/deck0 D0 · Concourse\nstation/deck1 D1 · Dock Control\nstation/deck2 M2 · Trade Canyon\nstation/deck3 R3 · Cedar Rise\nstation/deck4 R4 · Tideglass\nstation/deck5 R5 · Ember Mesa\nstation/deck6 R6 · Aurora Vale\nstation/desk0 运营柜台 · 门板铭牌\nstation/desk3 住家橱柜 · 门板铭牌\nstation/stair 玻璃幕墙 · 楼梯标识与支架"
+};
+const names={station:'空间站与飞船',brumere:'布雾星',jing:'镜岚',vesper:'维斯珀',extra:'补充近景'};
+const descriptions={station:'留意字面与承托物之间的距离、反光与明暗。列车发车状态、驾驶舱信息和室外交通会随时间变化。',brumere:'观察实体铸字的侧边、纸签的吸墨与时刻表的字距。末两项为界面可读性复核。',jing:'对比护栏、碑面凹槽和金箔变化。基础版与摄影版均使用当地原有地名。',vesper:'观察金属字的侧面、门牌底纹和玻璃下的背光。街区中的车辆与行人仍在移动。',extra:'这些是改后的追加检查位置，没有配对的旧版画面。点击放大可检查字形边缘与接缝。'};
+const $=id=>document.getElementById(id);
+const lists=Object.fromEntries(Object.entries(catalog).map(([k,v])=>[k,v.split('\n').map(line=>[line.split(' ')[0],line.slice(line.indexOf(' ')+1)])]));
+function file(group,id,side){
+ if(group==='extra'){
+   const [site,shot]=id.split('/');
+   return '../qa/evidence/type/'+site+'/'+(site==='vesper'?'extra':'after')+'/'+shot+'.png'
+ }
+ if(group==='station'&&id==='mfd')return '../qa/evidence/lighting/type_mfd_'+(side==='before'?'before':'final')+'_cockpit.jpg';
+ return '../qa/evidence/type/'+group+'/'+side+'/'+id+'.png';
+}
+const buttons={};let active='',idx=0,drag=null,zoom=false;
+for(const [key,text] of Object.entries(names)){
+ let b=document.createElement('button');b.textContent=text+'  ·  '+lists[key].length;
+ b.onclick=()=>select(key,0);$('groups').append(b);buttons[key]=b;
+}
+function mix(n){
+ const v=Math.max(0,Math.min(100,Math.round(n)));
+ $('mix').value=v;$('stage').style.setProperty('--p',v+'%');$('divide').hidden=active==='extra'||v===0||v===100;
+}
+function magnify(on){
+ zoom=on;$('stage').classList.toggle('zoom',zoom);$('zoom').setAttribute('aria-pressed',zoom);$('zoom').textContent=on?'还原倍率':'放大检查'
+}
+function select(group,i){
+ if(!Object.hasOwn(lists,group))group='station';
+ const list=lists[group];idx=(i+list.length)%list.length;
+ if(active!==group){
+   active=group;for(const [k,b] of Object.entries(buttons))b.setAttribute('aria-pressed',k===active);
+   $('scene').replaceChildren(...list.map(([id,t])=>new Option(t,id)));
+ }
+ const [id,title]=list[idx],solo=active==='extra';
+ $('scene').selectedIndex=idx;$('count').textContent=String(idx+1).padStart(2,'0')+' / '+list.length;
+ $('note').textContent=descriptions[active];$('err').hidden=true;
+ $('source').href=$('current').src=file(active,id,'after');$('current').alt=title;
+ $('stage').classList.toggle('solo',solo);$('prior').hidden=$('compare').hidden=solo;
+ if(!solo)$('old').src=file(active,id,'before');
+ $('hint').textContent=solo?'单击放大　·　方向键翻页':'拖动画面比较　·　单击放大　·　空格切换　·　方向键翻页';
+ mix(50);magnify(false);$('stage').style.setProperty('--aim','50% 50%');
+ const hash='#'+active+'/'+id;if(location.hash!==hash)location.replace(hash);
+}
+function aim(e){
+ const r=$('stage').getBoundingClientRect(),x=100*(e.clientX-r.left)/r.width,y=100*(e.clientY-r.top)/r.height;
+ $('stage').style.setProperty('--aim',x+'% '+y+'%')
+}
+$('stage').onpointerdown=e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,moved:false};$('stage').setPointerCapture(e.pointerId)};
+$('stage').onpointermove=e=>{
+ if(!drag){if(zoom)aim(e);return}
+ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;
+ if(drag.moved){
+  if(active==='extra'){aim(e);return}
+  const r=$('stage').getBoundingClientRect();mix(100*(e.clientX-r.left)/r.width);
+ }
+};
+$('stage').onpointerup=e=>{if(drag&&!drag.moved){aim(e);magnify(!zoom)}drag=null};
+$('stage').onpointercancel=()=>drag=null;
+$('mix').oninput=e=>mix(+e.target.value);
+$('before').onclick=()=>mix(100);$('after').onclick=()=>mix(0);
+$('zoom').onclick=()=>magnify(!zoom);
+$('scene').onchange=()=>select(active,$('scene').selectedIndex);
+$('back').onclick=()=>select(active,idx-1);$('next').onclick=()=>select(active,idx+1);
+$('current').onerror=$('old').onerror=()=>{$('err').hidden=false};
+window.onkeydown=e=>{
+ if(e.key==='Escape')magnify(false);
+ if(e.key===' '&&active!=='extra'&&[document.body,$('mix')].includes(e.target)){e.preventDefault();mix(+$('mix').value>50?0:100)}
+ if(['SELECT','INPUT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')$('back').onclick();if(e.key==='ArrowRight')$('next').onclick();
+}
+const [key,...rest]=location.hash.slice(1).split('/');
+const start=Object.hasOwn(lists,key)?key:'station';
+select(start,Math.max(0,lists[start].findIndex(([n])=>n===rest.join('/'))));
+</script></html>

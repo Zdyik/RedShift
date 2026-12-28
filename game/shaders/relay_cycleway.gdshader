@@ -3,6 +3,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_sweepings.gdshaderinc"
 uniform sampler2D asphalt_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D asphalt_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D asphalt_01_r : repeat_enable, filter_linear_mipmap;
@@ -48,6 +49,7 @@ void fragment(){
 	float salt=texture(asphalt_01_r,road_uv).r-.7704;
 	float stone_r=texture(concrete_floor_r,stone_uv).r-.83;
 	vec2 normal_xy=mix(texture(asphalt_01_n,road_uv).rg,texture(concrete_floor_n,stone_uv).rg,verge);
+	Sweepings debris=sweepings(p,vec2(.053,.34),px);
 	float chips=clamp(grain*18.+salt*11.,-1.,1.);
 	float split=min(edge.x,edge.y)+chips*.003;
 	float gap=(1.-smoothstep(.002,.009+px,split))*.018/(.018+px);
@@ -82,15 +84,41 @@ void fragment(){
 		float arrow=link_dist(vec2(x,abs(z-1.19)),vec2(2.28,0.),vec2(1.85,.44));
 		symbol=max(symbol,(1.-smoothstep(.056,.073+px,arrow))*detail);
 	}
-	float loss=smoothstep(.041,.53,abs(rock)*2.2+chips*.54+wide*.55);
+	// Service cuts end just before the tactile tiles. Some have been
+	// resealed in bitumen, leaving a dark, irregular bead around the fill.
+	float section=floor((p.x+3.4)/8.64);
+	vec2 seed=hash22(vec2(section,sign(p.y)));
+	float lateral=abs(mod(p.x+3.4,8.64)-3.21-1.47*seed.x);
+	vec2 trench=vec2(lateral-.26-.32*seed.y,abs(z-1.75)-.62-1.04*seed.x);
+	float cut=max(trench.x,trench.y)+.019*debris.stone+.052*wide;
+	float fill=(1.-smoothstep(-.004,.009+px,cut))*detail;
+	float tar=(1.-smoothstep(.014,.034+px,abs(cut)))*detail*.04/(.04+px);
+	float strip=1.-smoothstep(.19,.63+px,abs(z-2.31)+.36*wide);
+	float drift=smoothstep(.24,.74,vnoise2(p*vec2(.72,2.7))+.24*debris.stone);
+	float stain=strip*(.36+.64*drift)*detail;
+	float leaf=debris.leaf*clamp(.21+1.24*stain+.54*outer,0.,1.);
+	float grit=detail*(.78-.49*tread);
+	road*=1.+grit*debris.stone;
+	road=mix(road,vec3(.032,.036,.042)*(1.+debris.stone+.26*chips),fill*.88);
+	road=mix(road,vec3(.014,.012,.011),tar);
+	float loss=smoothstep(.041,.53,abs(rock)*2.2+chips*.54+wide*.55-.51*debris.stone*detail);
 	float ink=max(max(stripe,divider),max(crossing,symbol))*(.85-.74*loss)*(.4+.6*detail);
+	ink*=1.-.63*fill;
 	road=mix(road,vec3(.625,.585,.472),ink);
 	float rough=mix(.783-.105*tread+clamp(salt*7.,-.113,.113)-.17*ink,.75+.68*stone_r+.067*gap,verge);
 	float height=verge*(.003*run*rib-.005*gap)-.005*seam+.00062*ink;
+	float binder=tar*(1.-verge);
+	height+=.0021*binder-.0032*fill*(1.-verge)+.0008*leaf;
+	float rough_grit=max(leaf,max(.67*stain,grit*(1.-verge)))*(1.-.69*ink);
+	rough=mix(rough,.66+clamp((debris.roughness-.875)*4.9,-.16,.16),rough_grit);
+	rough=mix(rough,.41,binder);
+	normal_xy=mix(normal_xy,debris.normal_xy,.79*rough_grit);
 	NORMAL=bump_dd(VERTEX,NORMAL,height,detail);
 	NORMAL=relief_normal(VERTEX,NORMAL,p,normal_xy,detail*mix(1.04,.88,verge)*(1.-ink*.62));
 	float sun_break=smoothstep(116.,354.,length(VERTEX));
-	ALBEDO=mix(road,stone,verge)*(1.-.77*seam)*(1.-sun_break*.59);
+	vec3 bed=mix(road,stone,verge)*(1.-.77*seam);
+	bed*=1.-vec3(.38,.45,.52)*stain*(.88-debris.stone*.61);
+	ALBEDO=mix(bed,debris.colour,leaf)*(1.-sun_break*.59);
 	EMISSION=vec3(.008,.013,.017)*sun_break;
 	AO=1.-.52*max(seam,gap*verge);
 	AO_LIGHT_AFFECT=.57;

@@ -21,6 +21,13 @@ var max_health:=100.
 var shield:=0.
 var shield_limit:=0.
 var stagger:=0.
+var shove:Tween
+var impact_time:=0.
+var impact_length:=0.
+var impact_turn:=Vector3.ZERO
+var impact_weight:=0.
+var impact_high:=false
+var neck_rest:=Vector3.ZERO
 var down_time:=0.
 var exposed:=0.
 var trailing:=100.
@@ -258,7 +265,7 @@ func _process(delta: float) -> void:
 		return
 	# Distant residents keep their travel, dialogue and clocks at full rate.
 	# Only evaluate their joint transforms as often as the silhouette needs.
-	if spec.get("resident",false) and not speaking:
+	if spec.get("resident",false) and not speaking and impact_length<=0.:
 		var camera:=get_viewport().get_camera_3d()
 		if camera:
 			var range2:=global_position.distance_squared_to(camera.global_position)
@@ -283,8 +290,51 @@ func _process(delta: float) -> void:
 			J.hips.position.y = 0.98 * spec.get("height", 1.75) / 1.75 + cur.x
 		elif J.has(jn):
 			J[jn].rotation_degrees = cur
+	if impact_length>0.:
+		impact_time+=delta
+		if impact_time>=impact_length:
+			impact_length=0.
+		else:
+			neck_rest=to_local(J.neck.global_position)
+			_impact_pose()
 	if hair_tail:
 		hair_tail.rotation_degrees = Vector3(-10 + sin(tt * 2.0) * 4.0 - speed * 3.0, 0, sin(tt * 1.3 + seed) * 6.0 + sin(phase) * speed * 2.0)
+
+## Keep the critical-hit plane still through a flurry or a shotgun volley.
+func hit_neck()->Vector3:
+	return to_global(neck_rest) if impact_length>0. else J.neck.global_position
+
+## Apply on the contact frame, after locomotion. A slash carries the shoulders
+## along the edge, while a shot twists them around the point of entry.
+func react_to_hit(at:Vector3,incoming:Vector3,edge:Vector3,force:float,high:bool):
+	if model or blend.is_empty():return
+	if impact_length<=0.:neck_rest=to_local(J.neck.global_position)
+	var local:=global_basis.inverse()
+	var d:=local*incoming.normalized()
+	if not edge.is_zero_approx():d=d.lerp(local*edge.normalized(),.78).normalized()
+	var offset:Vector3=local*(at-J.chest.global_position)
+	var twist:=clampf(offset.cross(d).y*4.5,-1.,1.)
+	var same_frame:=impact_length>0. and impact_time==0.
+	impact_weight=minf(1.25,force+(.72*impact_weight if same_frame else 0.))
+	impact_high=high or (same_frame and impact_high)
+	impact_time=0.
+	impact_length=.20+.14*impact_weight
+	impact_turn=Vector3(21.*d.z+17.*d.y,31.*twist,-26.*d.x)*impact_weight
+	_impact_pose()
+
+func _impact_pose():
+	var u:=impact_time/impact_length
+	# Punch in, hold the silhouette, recoil past rest, then settle.
+	var swing:=(.72+.28*smoothstep(0.,.14,u))*(1.-smoothstep(.21,.69,u))
+	swing-=.13*smoothstep(.50,.71,u)*(1.-smoothstep(.71,1.,u))
+	var lag:=smoothstep(.02,.26,u)*(1.-smoothstep(.29,.92,u))
+	var turn:=impact_turn*swing
+	J.spine.rotation_degrees=blend.spine+turn*.33
+	J.chest.rotation_degrees=blend.chest+turn*.67
+	J.head.rotation_degrees=blend.head+impact_turn*((.65 if impact_high else -.43)*swing+.51*lag)
+	var brace:=impact_weight*(.38*swing+.62*lag)
+	J.sh_l.rotation_degrees=blend.sh_l+Vector3(22.*brace+turn.y*.44,0.,-19.*brace)
+	J.sh_r.rotation_degrees=blend.sh_r+Vector3(22.*brace-turn.y*.44,0.,19.*brace)
 
 func _pose(delta: float) -> Dictionary:
 	var br := sin(tt * 1.7 + seed) # breathing
@@ -433,7 +483,7 @@ func _pose(delta: float) -> Dictionary:
 		p.el_r.x=99.
 		p.spine.x=18.
 		p.head.x=16.
-	if stagger>0.:
+	if stagger>0. and impact_length<=0.:
 		p.chest.x-=stagger*92.
 		p.head.z+=stagger*49.
 	if down_time>0.:

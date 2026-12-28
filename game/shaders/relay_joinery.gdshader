@@ -3,6 +3,8 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_bar_wear.gdshaderinc"
+#include "res://shaders/relay_mill.gdshaderinc"
 uniform sampler2D wood_table_001_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D wood_table_001_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D wood_table_001_r : repeat_enable, filter_linear_mipmap;
@@ -65,9 +67,13 @@ void fragment(){
 		xy=textureGrad(wood_table_001_n,uv,dx,dy).rg;
 		float pores=textureGrad(wood_table_001_r,uv,dx,dy).r-.234;
 		float grain=clamp(dot(sample_c,vec3(12.,31.,15.)),.21,2.2);
-		base*=(.35+.65*grain)*(.88+.22*cut.x+.08*fract(board*.42));
+		// Face veneer, cut with the length of the beam. Keep the finer
+		// pores from the existing normal scan beneath its polished coat.
+		vec3 walnut=mill_cut(p.yx/vec2(2.14,1.08),hash22(vec2(board,veneer)+cut));
+		float warm=mill_finish(walnut,.74*(1.-smoothstep(.022,.13,px)),base,r);
+		base*=(.68+.32*grain)*(.88+.22*cut.x+.08*fract(board*.42));
 		base*=1.-.47*seam;
-		h=.00031*(grain-1.)-.002*seam;
+		h=.00021*(grain-1.)+.00024*warm-.002*seam;
 		r+=.86*pores+.091*seam;
 		cavity=.41*seam;
 		relief=1.25;
@@ -142,6 +148,26 @@ void fragment(){
 		h-=.0019*seam;
 		cavity=seam*.52;
 		relief=.68;
+		// Only Last Light's 1.7 m service slab. Elbows polish the front
+		// lip at stool centres. Trays slide toward the guest across the
+		// service bays. Veining stays visible through worn sealant.
+		if(axis.y>.94 && abs(point.y-.04)<.002 && abs(point.x)<.86 && px<.04){
+			float stool=mod(point.z+12.7,3.4)-1.7;
+			float hand=mod(point.z+1.91,3.82)-1.91;
+			float lane=1.-smoothstep(.25,.91,abs(stool));
+			float service=1.-smoothstep(.15,.89,abs(hand));
+			float edge=max(.85-point.x,0.);
+			float handoil=(1.-smoothstep(.03,.244,edge))*(.44+.52*lane);
+			float marbling=vnoise2(point.xz*vec2(6.7,15.5));
+			float rub=handoil*(.41+.88*marbling);
+			float slides=smoothstep(.17,.63,point.x)*(.29+.71*service);
+			float scratch=slides*(rub_lines(p,px)+.69*rub_lines(p+vec2(-.078,.312),px));
+			float glass=rubbed_ring(vec2(point.x-.672,stool-.143),.045,px);
+			float shadow=1.-smoothstep(.002,.034,edge);
+			base*=1.-.27*shadow+.12*rub+.39*glass+.67*scratch;
+			r+=.079*(marbling-.5)-.066*rub+.142*glass+.24*scratch;
+			h-=.00048*scratch+.0002*glass;
+		}
 	}
 	float detail=1.-smoothstep(.014,.11,px);
 	ALBEDO=base;

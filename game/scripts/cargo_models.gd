@@ -19,6 +19,51 @@ const W:=Color("a56239")
 const G:=Color("6d9b64")
 const L:=Color("395779")
 var shapes:={}
+var bases:={}
+
+# Cache the sole and the colour of its lower rim while the CPU mesh is
+# available. Never read the mesh back from the renderer per instance.
+static func measure_base(builder:F)->Dictionary:
+	var points:=builder._pos
+	var bottom:=INF
+	for pt in points:bottom=minf(bottom,pt.y)
+	# Suspended items and multi-level props need an authored support.
+	if absf(bottom)>.005:return {}
+	var low:=Vector2(INF,INF)
+	var high:=-low
+	var total:=Vector3.ZERO
+	var n:=0
+	var colour:=Vector3.ZERO
+	var band:=PackedVector2Array()
+	for i in points.size():
+		var pt:=points[i]
+		var c:=builder._col[i]
+		var linear:=c.srgb_to_linear()
+		colour+=Vector3(linear.r,linear.g,linear.b)*(1.-float(builder._pay[4*i+1])/255.)
+		if pt.y>bottom+.014:continue
+		total+=Vector3(c.r,c.g,c.b)
+		n+=1
+		if pt.y>bottom+.0026:continue
+		var q:=Vector2(pt.x,pt.z)
+		band.append(q)
+		low=low.min(q)
+		high=high.max(q)
+	if n==0:return {}
+	var rgb:=total/n
+	var result:={"pigment":Color(rgb.x,rgb.y,rgb.z).srgb_to_linear()}
+	colour/=points.size()
+	result.diffuse=Color(colour.x,colour.y,colour.z)
+	var halfsize:=(high-low)*.5
+	if band.size()<4 or minf(halfsize.x,halfsize.y)<.006:return result
+	var centre:=(high+low)*.5
+	var corner:=0.
+	for v in band:
+		corner=maxf(corner,((v-centre)/halfsize).length())
+	var minor:=minf(halfsize.x,halfsize.y)
+	var curve:=minor*clampf((1.414214-corner)/.414214,.06,1.)
+	result.foot=Color(halfsize.x,halfsize.y,curve,.74)
+	result.offset=Vector3(centre.x,0.,centre.y)
+	return result
 var f:F
 
 ## Weapons carry their own finish. Everything else shares one.
@@ -34,6 +79,7 @@ func get_mesh(id:int)->Mesh:
 		elif C.is_arm(id):
 			preload("res://scripts/arsenal_models.gd").new().build(f,id)
 		else:_model(id)
+		bases[id]=measure_base(f)
 		shapes[id]=f.mesh()
 		f=null
 	return shapes[id]
@@ -161,10 +207,37 @@ func _instrument(id:int):
 		box(D,-.073,.165,.072,.076,.041,.037)
 		box(T,-.073,.165,.093,.056,.026,.006,.4)
 
+# The potter's pull leaves the opening slightly oval and the lip uneven.
+# Deform the decal and the bands along with the body, keeping the liquid
+# level and the foot flat. The last few degrees of the handle flatten at
+# the thumb rest. These adjustments are applied once to the cached mesh.
+func _shape_mug(first:int,handle:int):
+	for i in range(first,f._pos.size()):
+		var v:=f._pos[i]
+		var n:=f._nor[i]
+		var a:=atan2(v.z,v.x)
+		var flare:=smoothstep(.012,.153,v.y)
+		var oval:=(.0086*cos(a*2.+.64)+.0038*sin(a*3.))*flare
+		var rim:=smoothstep(.1635,.17,v.y)
+		var ripple:=.00094*sin(a*3.+.24)+.00043*cos(a*5.)
+		var tangent:=Vector3(-sin(a),0,cos(a))
+		var radial:=Vector3(cos(a),0,sin(a))
+		v+=Vector3(v.x,0,v.z)*oval+Y*ripple*rim
+		var slope:=(-.0172*sin(a*2.+.64)+.0114*cos(a*3.))*flare
+		n-=tangent*(slope*radial.dot(n)+rim*n.y*(.00282*cos(a*3.+.24)-.00215*sin(a*5.))/.068)
+		if i>=handle:
+			var thumb:=smoothstep(.094,.117,v.y)*smoothstep(.074,.092,v.x)
+			v.z*=1.+thumb*.24
+			v.y-=thumb*.0024
+			n.z/=1.+thumb*.24
+		f._pos[i]=v
+		f._nor[i]=n.normalized()
+
 func _model(id:int):
 	match id:
 		C.SCAN,C.LAMP,C.DRIVE,C.CAMERA:_instrument(id)
 		C.TEA:
+			var first:=f._pos.size()
 			# A continuous wheel-thrown profile. Adjacent glaze bands meet
 			# on the same rings instead of overlapping two tapered cups.
 			Field.surface(f,Color("9b7252"),Field.PAPER)
@@ -184,16 +257,20 @@ func _model(id:int):
 			for y in [.037,.134]:
 				f.ball(Vector3(.064,y,0),Vector3(.017,.015,.018),18,8)
 			# Open inner rim and a shallow concave meniscus.
+			f.pivot=Vector2(983.,1000.)
 			Field.surface(f,D,Field.GLAZE)
 			f.turned(Vector3.ZERO,[Vector2(.072,.154),Vector2(.073,.165),Vector2(.072,.17)],48)
 			Field.surface(f,P,Field.GLAZE)
 			f.turned(Vector3.ZERO,[Vector2(.062,.155),Vector2(.062,.171)],48,Basis.IDENTITY,true)
-			f.ring(Y*.171,Y,.068,.006,48,7)
+			f.ring(Y*.171,Y,.068,.006,64,12)
 			Field.surface(f,Color("733516"),Field.TEA)
 			f.rod(Y*.157,Y*.161,.059,.059,48)
 			f.turned(Vector3.ZERO,[Vector2(.0589,.161),Vector2(.061,.1616),Vector2(.0622,.1632)],48,Basis.IDENTITY,true)
 			Field.surface(f,Color("325650"),Field.GLAZE)
-			f.ring(Vector3(.065,.085,0),Z,.049,.01,28,8,PI-1.84,PI+1.73)
+			var handle:=f._pos.size()
+			f.ring(Vector3(.065,.085,0),Z,.049,.01,34,12,PI-1.84,PI+1.73)
+			f.pivot=Vector2.INF
+			_shape_mug(first,handle)
 		C.BOTTLE,C.TONIC:
 			preload("res://scripts/prop_cellar.gd").bottle(f,Vector3.ZERO,0 if id==C.BOTTLE else 1,.061,.325 if id==C.BOTTLE else .245)
 		C.TIN:
@@ -242,11 +319,21 @@ func _model(id:int):
 			var h:=.113 if soup else .037
 			Field.surface(f,Color("224857") if soup else P,Field.GLAZE)
 			f.turned(Vector3.ZERO,[Vector2(0.,.006),Vector2(.051,.005),Vector2(.054,0),
-				Vector2(.062,0),Vector2(.065,.01),Vector2(.083,h*.28+.007),
-				Vector2(.137,h*.71+.003),Vector2(.156,h-.007),Vector2(.159,h)],48)
+				Vector2(.062,0),Vector2(.065,.01),Vector2(.083,h*.28+.007 if soup else .0104),
+				Vector2(.097,.0503 if soup else .012),Vector2(.137,h*.71+.003 if soup else .027),
+				Vector2(.156,h-.007),Vector2(.159,h)],48)
 			Field.surface(f,Color("eadfbf"),Field.GLAZE)
-			f.turned(Vector3.ZERO,[Vector2(0.,.014),Vector2(.06,.014),Vector2(.081,h*.28+.014),
-				Vector2(.131,h*.71+.011),Vector2(.15,h),Vector2(.155,h+.001)],48,Basis.IDENTITY,true)
+			if soup:
+				f.turned(Vector3.ZERO,[Vector2(0.,.014),Vector2(.06,.014),Vector2(.081,h*.28+.014),
+					Vector2(.131,h*.71+.011),Vector2(.15,h),Vector2(.155,h+.001)],48,Basis.IDENTITY,true)
+			else:
+				# Recessed well and two raised shoulders under the underglaze.
+				f.pivot=Vector2(985.,1000.)
+				f.turned(Vector3.ZERO,[Vector2(0.,.014),Vector2(.071,.014),Vector2(.089,.015),
+					Vector2(.096,.017),Vector2(.102,.021),Vector2(.11,.027),Vector2(.116,.029),
+					Vector2(.121,.0297),Vector2(.136,.0331),Vector2(.142,.0356),
+					Vector2(.146,.0356),Vector2(.15,h),Vector2(.155,h+.001)],64,Basis.IDENTITY,true)
+				f.pivot=Vector2.INF
 			rim(Color("c99555"),Y*h,Y,.156,.0035)
 			for j in 2:rim(Color("35636d"),Y*(h-.002-j*.001),Y,.149-.004*j,.001)
 			if soup:
@@ -408,5 +495,4 @@ func _model(id:int):
 			cyl(M,Y*.046+X*.244,X*.009,.018,.013,0.,6)
 			cyl(B,Y*.046+X*.253,X*.016,.009,-1.,0.,6)
 		C.PILLOW:
-			preload("res://scripts/relay_furniture.gd").pad(f,Y*.097,Vector3(.7,.194,.522),Basis.IDENTITY,Color("7a98ac"),.112,Field.CLOTH)
-			box(P,.141,.103,.263,.062,.024,.006,0.,Basis.IDENTITY,Field.CLOTH)
+			preload("res://scripts/relay_bedding.gd").pillow(f,Field.CLOTH)

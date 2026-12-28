@@ -7,16 +7,17 @@ const Furniture=preload("res://scripts/relay_furniture.gd")
 const Devices=preload("res://scripts/shop_devices.gd")
 var loose:=[]
 var fittings:=[]
+var _building := false
+var _seats: Array = []
 var contacts:Forge
 var contact_mesh:Mesh
 var contact_height:=.0095
 
 # Static contact with the supporting floor, even when the ceiling wash
 # is out of shadow range. Movable goods have a separate dynamic pass.
-func contact(p:Vector3,size:Vector2,soft:float,amount:float,roundness:=.4,turn:=Basis.IDENTITY):
+func contact(p:Vector3,size:Vector2,soft:float,amount:float,roundness:=.4,turn:=Basis.IDENTITY,height:=contact_height,pigment:=Color("694c36")):
 	if not contacts:contacts=Forge.new()
-	contacts.paint(Color(0.,0.,0.,amount),soft,roundness)
-	contacts.panel(Vector3(p.x,contact_height,p.z),size+Vector2.ONE*soft*2.,turn*Basis(Vector3.RIGHT,-PI*.5))
+	contacts.support_patch(Vector3(p.x,height,p.z),size,turn*Basis(Vector3.RIGHT,-PI*.5),soft,amount,roundness,pigment)
 
 func install_contacts(parent:Node3D):
 	if not contact_mesh:
@@ -40,7 +41,26 @@ const SEATS:=["res://assets/furniture/ArmChair_01/ArmChair_01_1k.gltf","res://as
 
 # One imported mesh per design. Map the actual foot plane and envelope
 # onto this floor's furniture plan, keeping the collider in the same frame.
-func seating(kind_id:int,foot:Vector3,size:Vector3,orientation:=Basis.IDENTITY):
+func seating(kind_id:int,foot:Vector3,size:Vector3,orientation:=Basis.IDENTITY,loaded:=false):
+	if _building:
+		# Loading a scene or reading the shared material cache must wait
+		# for the main thread. Reserve the original slot in painter order.
+		_seats.append([fittings.size(),kind_id,foot,size,orientation,loaded])
+		fittings.append(null)
+	else:
+		fittings.append(_seat(kind_id,foot,size,orientation,loaded))
+	collider(foot+orientation.y*size.y*.48,size*Vector3(.975,.96,.966),orientation)
+	# Foot centres in normalised mesh bounds, measured on the lowest
+	# eight millimetres of the two imported frames.
+	contact(foot,Vector2(size.x*.72,size.z*.57),.39,.245,.85,orientation)
+	var shoes:=[Vector2(.46,.45),Vector2(.34,-.36)] if kind_id==0 else [Vector2(.484,.445),Vector2(.465,-.343)]
+	for s in [-1.,1.]:
+		for shoe:Vector2 in shoes:
+			var at:=foot+orientation*Vector3(shoe.x*s*size.x,0.,shoe.y*size.z)
+			contact(at,Vector2(.052,.052),.128,.75,1.,orientation,foot.y+.00085,Color("36251c"))
+		if kind_id==1:contact(foot+orientation.z*size.z*(.47 if s>0. else -.41),Vector2(.036,.036),.121,.67,1.)
+
+func _seat(kind_id:int,foot:Vector3,size:Vector3,orientation:Basis,loaded:bool)->Array:
 	var path:String=SEATS[kind_id]
 	if not Mats.cache.has(path):
 		var scene:Node3D=load(path).instantiate()
@@ -48,28 +68,29 @@ func seating(kind_id:int,foot:Vector3,size:Vector3,orientation:=Basis.IDENTITY):
 		Mats.cache[path]=part.mesh
 		scene.free()
 	var model:Mesh=Mats.cache[path]
+	if loaded:
+		var id:=path+"#reading"
+		if not Mats.cache.has(id):
+			Mats.cache[id]=preload("res://scripts/relay_seat.gd").new().loaded(model)
+		model=Mats.cache[id]
 	var box:=model.get_aabb()
 	var bottom:=Vector3(box.get_center().x,box.position.y,box.get_center().z)
 	var frame:=orientation*Basis.from_scale(size/box.size)
-	fittings.append([model,Transform3D(frame,foot-frame*bottom)])
-	collider(foot+orientation.y*size.y*.48,size*Vector3(.975,.96,.966),orientation)
-	# Foot centres in normalised mesh bounds, measured on the lowest
-	# eight millimetres of the two imported frames.
-	contact(foot,Vector2(size.x*.72,size.z*.57),.35,.33,.85,orientation)
-	var shoes:=[Vector2(.46,.45),Vector2(.34,-.36)] if kind_id==0 else [Vector2(.484,.445),Vector2(.465,-.343)]
-	for s in [-1.,1.]:
-		for shoe:Vector2 in shoes:
-			var at:=foot+orientation*Vector3(shoe.x*s*size.x,0.,shoe.y*size.z)
-			contact(at,Vector2(.048,.048),.135,.71,1.)
-		if kind_id==1:contact(foot+orientation.z*size.z*(.47 if s>0. else -.41),Vector2(.036,.036),.121,.67,1.)
+	return [model,Transform3D(frame,foot-frame*bottom)]
 
 func install(parent:Node3D):
 	install_contacts(parent)
 	for item in fittings:
 		var m:=MeshInstance3D.new()
 		m.mesh=item[0]
+		if m.mesh.get_blend_shape_count()==2 and m.mesh.get_blend_shape_name(0)==&"SeatLeft":
+			m.name="SoftSeat"
 		m.transform=item[1]
 		m.lod_bias=.54
+		if item.size()>2:
+			m.visibility_range_end=item[2]
+			m.visibility_range_end_margin=.7
+			m.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
 		parent.add_child(m)
 const Works = preload("res://scripts/relay_works.gd")
 const H := 3.8
@@ -127,14 +148,14 @@ func surface(c:Color,p:Vector3,s:Vector3,solid:=false,finish:=31):
 # Positions refer to the exposed face, metres, with the room on +Z.
 func _switch(p:Vector3,turn:=Basis.IDENTITY):
 	shell.paint(TRIM,.46,.37,0.,32)
-	shell.bevel(p+turn.z*.005,Vector3(.199,.204,.015),turn,.006)
+	shell.soft_box(p+turn.z*.005,Vector3(.199,.204,.015),.005,turn)
 	shell.paint(INK,.31,.6,0.,32)
 	shell.bevel(p+turn.z*.009,Vector3(.174,.171,.023),turn,.005)
 	for s in [-1.,1.]:
 		var cap:=p+turn*Vector3(.036*s,0,.024)
 		var tilt:=turn*Basis(Vector3.RIGHT,.073*s)
 		shell.paint(SILVER,.35,.54,0.,32)
-		shell.bevel(cap,Vector3(.068,.128,.016),tilt,.003)
+		shell.soft_box(cap,Vector3(.068,.128,.016),.004,tilt)
 		var screw:=p+turn*Vector3(.086*s,.089*s,.012)
 		shell.rod(screw,screw+turn.z*.003,.006,.005,8)
 		shell.paint(INK,.5,.2,0.,32)
@@ -178,6 +199,9 @@ func curtain(a:float,b:float):
 		surface(TRIM,Vector3((a+b)*.5,y,0),Vector3(b-a,.088,.29),false,32)
 
 func collider(p:Vector3,s:Vector3,basis:=Basis.IDENTITY) -> void:
+	if _building:
+		shapes.append([s,Transform3D(basis,p)])
+		return
 	var b:=BoxShape3D.new()
 	b.size=s
 	shapes.append([b,Transform3D(basis,p)])
@@ -193,7 +217,8 @@ func post(a:Vector3,b:Vector3,r:float,c:=SILVER) -> void:
 func plant(p:Vector3,h:float) -> void:
 	preload("res://scripts/relay_botany.gd").pot(f,p,h,maxi(0,district-3))
 
-func make(residential:bool,theme:int,ground:bool,top:bool,size:Vector2,exits:=0,deck:=3,variant:=0,storefront:=false):
+func make(residential:bool,theme:int,ground:bool,top:bool,size:Vector2,exits:=0,deck:=3,variant:=0,storefront:=false,bake_only:=false):
+	_building=bake_only
 	district=deck
 	home=residential
 	kind=theme
@@ -283,8 +308,38 @@ func make(residential:bool,theme:int,ground:bool,top:bool,size:Vector2,exits:=0,
 		_register(Vector3(-3.84,3.566,-6.29))
 	if home:preload("res://scripts/relay_apartments.gd").new().build(self,deck,variant)
 	else:_shop_decor()
+	# The maker's plate fits one door. It cannot bridge a moving joint.
+	var seat:=desk+Vector3(-.29,-.50,.5785 if home else .5715)
+	shell.paint(GOLD,.35,.58,0.,32)
+	shell.bevel(seat+Vector3.BACK*.005,Vector3(.497,.156,.011),Basis.IDENTITY,.005)
+	shell.paint(Color("dfd0a9"),.54,.04,0.,32)
+	shell.box(seat+Vector3.BACK*.011,Vector3(.478,.138,.003))
+	shell.paint(INK,.48,.17,0.,32)
+	if not home:
+		# Service legend across the fixed counter edge, above the drawers.
+		shell.box(desk+Vector3(0,-.06,.613),Vector3(1.94,.096,.009))
 	_finish(ground,top)
 	if deck>3:_district(deck,top)
+	if bake_only:
+		for part in [f,shell,panes,contacts]:
+			if part:part.prepare_lods()
+		return self
+	return finish_build()
+
+func _finish_shapes(records:Array):
+	for shape in records:
+		var box:=BoxShape3D.new()
+		box.size=shape[0]
+		shape[0]=box
+
+func finish_build():
+	if _building:
+		for seat in _seats:
+			fittings[seat[0]]=_seat(seat[1],seat[2],seat[3],seat[4],seat[5])
+		_seats.clear()
+		_finish_shapes(shapes)
+		_building=false
+	var deck:=district
 	mesh=f.mesh()
 	finish_mesh=shell.mesh()
 	shell=null
@@ -385,10 +440,36 @@ func _entry(deck:int) -> void:
 		block(INK,Vector3(-1.,3.19,.65),Vector3(6.26,.13,1.38))
 		block(accent,Vector3(-1.,3.21,1.34),Vector3(6.32,.21,.12))
 		block(IVORY,Vector3(-1.,3.1,1.2),Vector3(5.85,.04,.09),false,1.2)
-	surface(INK,Vector3(-3.5,1.97,.147),Vector3(2.55,.81,.09),false,32)
-	for y in [1.56,2.38]:surface(SILVER,Vector3(-3.5,y,.15),Vector3(2.55,.025,.084),false,32)
+	# The glazing bead reaches .1935 m. The full sign case, including
+	# the weather seal, has to clear it, not just the lettering.
+	surface(TRIM,Vector3(-3.5,1.97,.149),Vector3(2.38,.67,.101),false,32)
+	surface(INK,Vector3(-3.5,1.97,.224),Vector3(2.55,.81,.052),false,32)
+	for y in [1.56,2.38]:surface(SILVER,Vector3(-3.5,y,.208),Vector3(2.55,.025,.09),false,32)
+	for side in [-1.,1.]:
+		surface(GOLD,Vector3(-3.5+side*.931,1.786,.251),Vector3(.287,.006,.003),false,32)
+	for x in [-4.77,-2.23]:
+		surface(TRIM,Vector3(x,1.97,.224),Vector3(.021,.808,.062),false,32)
+		for y in [1.59,2.35]:
+			shell.paint(SILVER,.36,.61,0.,32)
+			shell.rod(Vector3(x,y,.254),Vector3(x,y,.262),.013,.011,6)
 	if home:
-		surface(Color("575758"),Vector3(ENTRY,.14,.42),Vector3(1.8,.18,.84),true)
+		# Conceal the plinth clearance without changing the player step.
+		# The replaceable tread, folded nosing and dimples are visual only.
+		var step_at:=Vector3(ENTRY,.14,.42)
+		collider(step_at,Vector3(1.8,.18,.84))
+		shell.paint(INK,.62,.13,0.,32)
+		shell.box(Vector3(ENTRY,.029,.423),Vector3(1.764,.066,.790))
+		shell.paint(Color("88847b"),.67,.02,0.,4)
+		shell.bevel(step_at,Vector3(1.8,.18,.84),Basis.IDENTITY,.011)
+		shell.paint(TRIM,.44,.64,0.,32)
+		shell.bevel(Vector3(ENTRY,.213,.804),Vector3(1.792,.044,.087),Basis.IDENTITY,.005)
+		for z in [.487,.563,.639,.715]:
+			shell.box(Vector3(ENTRY,.231,z),Vector3(1.72,.006,.021))
+		shell.paint(SILVER,.37,.68,0.,32)
+		shell.box(Vector3(ENTRY,.193,.847),Vector3(1.763,.008,.004))
+		for x in [-.829,-.387,.387,.829]:
+			var stud:=Vector3(ENTRY+x,.212,.846)
+			shell.rod(stud,stud+Vector3.BACK*.006,.01,.008,6)
 		block(OAK,Vector3(-4.7,.46,.7),Vector3(1.9,.14,.54),true)
 		for x in [-5.45,-3.95]: block(INK,Vector3(x,.21,.7),Vector3(.15,.42,.44),true)
 		plant(Vector3(2.4,0,.55),1.56)
@@ -559,6 +640,7 @@ func _finish(ground:bool,top:bool) -> void:
 		surface(SILVER,Vector3(-wide+.24+j*.11,1.59,.117),Vector3(.032,3.15,.083),false,32)
 	if not compact:
 		surface(INK,Vector3(6.21,1.91,.213),Vector3(1.35,1.43,.186),false,32)
+		if not ground:surface(INK,Vector3(6.222,2.093,.326),Vector3(.583,.55,.036),false,32)
 		for y in [1.18,2.64]:surface(SILVER,Vector3(6.21,y,.239),Vector3(1.35,.035,.17),false,32)
 		block(tint,Vector3(5.61,1.91,.314),Vector3(.017,1.29,.022),false,.67)
 		for x in [-5.98,-4.61,-3.24,-1.87,-.5, .87,2.24]:
@@ -572,6 +654,12 @@ func _finish(ground:bool,top:bool) -> void:
 		for j in 8:
 			block(tint,Vector3(5.294,1.1+j*.32,-1.7-j*.54),Vector3(.028,.079,.52),false,.83)
 		block(INK,Vector3(-1.03,3.06,-5.51),Vector3(2.65,.64,.08))
+		# The stair landing looks onto a clear pane. Clamp the enamel
+		# identifier to two short returns instead of painting the air.
+		for side in [-1.,1.]:
+			surface(SILVER,Vector3(4.24+side*.403,1.66,-.024),Vector3(.034,1.,.208),false,32)
+		surface(INK,Vector3(4.24,1.66,-.145),Vector3(1.04,1.044,.048),false,32)
+		surface(GOLD,Vector3(4.24,1.554,-.169),Vector3(.69,.011,.003),false,32)
 		for z in [-1.19,-4.22]:
 			block(INK,Vector3(4.26,3.46,z),Vector3(1.47,.27,.44))
 			block(ICE,Vector3(4.26,3.309,z),Vector3(1.35,.03,.35),false,.97)

@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀星 · 珠母城雨夜实机对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bright:#96ebda;--sub:#a0b2bc;--rule:#2c383e}
+body{margin:0;background:#0b0f11;color:#edf3f3;font:15px/1.6 "Microsoft YaHei UI",system-ui,sans-serif}
+main{max-width:1610px;margin:auto;padding:0 clamp(14px,3.6vw,62px) 26px}
+header,.row,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{height:58px;border-bottom:1px solid var(--rule);color:var(--sub)}
+b,.seq,small{font:600 12px/1.2 Consolas,monospace;letter-spacing:.09em}
+header b{color:var(--bright);letter-spacing:.18em}
+.row{margin:17px 0;gap:10px}
+h1{font-size:clamp(18px,2.3vw,27px);margin:0;letter-spacing:.03em;font-weight:600}
+.seq{color:var(--bright);display:inline-block;margin-right:12px}
+button,select{font:inherit;color:inherit;background:#141b20;border:1px solid var(--rule);border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover,select:hover{border-color:var(--bright)}
+button:focus-visible,select:focus-visible,.stage:focus-within{outline:2px solid var(--bright);outline-offset:2px}
+.controls{display:flex;gap:9px;align-items:center;font-size:14px}
+.controls span{color:var(--sub)}
+.stage{--split:44%;width:min(100%,120vh);margin:auto;position:relative;aspect-ratio:16/9;isolation:isolate;overflow:hidden;background:#161d21;user-select:none}
+.stage img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#clip{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.stage img{transform:var(--crop,none);transform-origin:0 0}
+#zoom[aria-pressed=true]{background:#16423e;color:var(--bright);border-color:var(--bright)}
+#handle{position:absolute;left:var(--split);top:0;bottom:0;transform:translateX(-50%);width:2px;background:white;filter:drop-shadow(0 0 3px #0008)}
+#handle:after{content:"‹  ›";font:bold 21px/34px Arial,sans-serif;background:white;color:#102223;border-radius:50%;width:34px;height:34px;text-align:center;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);white-space:pre}
+.stage input{appearance:none;-webkit-appearance:none;cursor:ew-resize;position:absolute;width:100%;height:100%;top:0;left:0;margin:0;opacity:0;touch-action:pan-y}
+.stage input::-webkit-slider-thumb{-webkit-appearance:none;width:1px;height:45px}
+.stage input::-moz-range-thumb{width:1px}
+#issue{position:absolute;inset:0;place-content:center;text-align:center;background:#141b20;color:var(--bright)}
+nav{margin:12px 0 18px;gap:7px}
+p{margin:0}
+a{text-decoration:none;color:var(--bright);font-size:14px}
+a:hover{text-decoration:underline}
+.tools{display:flex;align-items:center;gap:18px;font-size:13px}
+#strip{display:flex;overflow-x:auto;gap:10px;padding:3px 2px 12px;scrollbar-color:#4c6269 #101719;scrollbar-width:thin}
+#strip button{flex:none;display:block;width:153px;padding:0 0 5px;text-align:left;overflow:hidden;border-radius:4px;color:var(--sub);background:transparent;font-size:12px}
+#strip img{width:100%;display:block;aspect-ratio:16/9;margin-bottom:5px;opacity:.78}
+#strip span{padding-left:7px}
+#strip [aria-current=true]{border-color:var(--bright);color:var(--bright);background:#132826}
+#strip [aria-current=true] img,#strip button:hover img{opacity:1}
+footer{padding-top:15px;font-size:12px;color:var(--sub)}
+.closeups{margin-top:17px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(210px,45%),1fr))}
+.closeups a{display:block;font-size:14px;letter-spacing:.03em;color:var(--sub)}
+.closeups img{display:block;width:100%;aspect-ratio:16/9;margin-bottom:6px;border:1px solid var(--rule);border-radius:4px}
+.closeups a:hover img{border-color:var(--bright)}
+h2{font-weight:500;letter-spacing:.04em;font-size:16px;margin:21px 0 0;border-top:1px solid var(--rule);padding-top:18px}
+h2 small{color:var(--sub);margin-left:10px;font-weight:400}
+@media(max-width:720px){header{height:43px;font-size:11px}.controls{font-size:12px;gap:5px}select,button{padding:5px}.tools{gap:12px}#strip button{width:130px}main{font-size:13px}nav{align-items:flex-start}header b,.seq{font-size:11px}.stage{width:100%}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main>
+<header><b>VESPER &nbsp;/&nbsp; NACRE</b><span>雨夜实机对照　·　1600 × 900　/　高画质</span></header>
+<div class="row">
+<h1><span class="seq" id="seq"></span><span id="place"></span></h1>
+<div class="controls">
+<span>左</span><select aria-label="左侧版本" id="left"></select>
+<span>右</span><select aria-label="右侧版本" id="right"></select>
+<button type="button" id="prev" aria-label="上一处">←</button><button type="button" id="next" aria-label="下一处">→</button>
+</div></div>
+<div class="stage" id="stage">
+<img id="new" alt=""><div id="clip"><img id="old" alt=""></div><div id="handle"></div>
+<input id="wipe" type="range" min="0" max="100" step=".1" value="44" aria-label="拖动分隔线，调节左侧画面占比">
+<div id="issue" hidden>未能读取实机图。请将此页与 qa/vesper/photo 目录保存在同一项目中。</div>
+</div>
+<nav>
+<p id="note" aria-live="polite"></p>
+<div class="tools"><button id="zoom" aria-pressed="false">放大细节</button><button id="reset">居中对照</button><a href="维斯珀广告图册.html">广告图册 ↗</a><a id="scan">第五轮标注 ↗</a><a target="_blank" rel="noopener" id="before">左图原尺寸 ↗</a><a target="_blank" rel="noopener" id="after">右图原尺寸 ↗</a></div>
+</nav>
+<div id="strip" aria-label="机位"></div>
+<footer><span>拖动白线比较画面，按 ← → 换地点，按 Z 放大细节。默认左侧为第八轮，右侧为第九轮。前 9 个近景可对照七版，其他 28 个机位可对照十版。</span>
+<span>Godot 4.8 · 动态雨丝、行人和车流随拍摄时刻变化</span></footer>
+<h2>第九轮 · 临街外墙 <small><a href="四地材质图鉴.html">打开 144 幅材质与实拍 ↗</a></small></h2>
+<div class="closeups" data-round="patina">
+<a href="四地材质图鉴.html#vesper_0"><img src="qa/vesper/photo/patina_close/fan0.jpg" alt="金属护网">市集 · 外挂机</a>
+<a href="四地材质图鉴.html#vesper_1"><img src="qa/vesper/photo/patina_close/mezzanine0.jpg" alt="窗框后的工坊">市集 · 夹层工坊</a>
+<a href="四地材质图鉴.html#vesper_2"><img src="qa/vesper/photo/patina_close/shutter4.jpg" alt="青色卷帘">雨庭 · 旧卷帘</a>
+<a href="四地材质图鉴.html#vesper_3"><img src="qa/vesper/photo/patina_close/vine4.jpg" alt="高层露台">雨庭 · 上层花槽</a>
+<a href="四地材质图鉴.html#vesper_0-view1"><img src="qa/vesper/photo/patina_close/fan1.jpg" alt="窑港检修架">窑港 · 检修架</a>
+</div>
+<h2>第八轮 · 从街区到室内 <small><a href="全地图材质对照.html">四张地图的实机对照 ↗</a></small></h2>
+<div class="closeups" data-round="finishes">
+<a href="#square1"><img src="qa/vesper/photo/finishes/square1.jpg" alt="圆筒炉身与检修栏杆">窑港 · 九座炉塔</a>
+<a href="#square2"><img src="qa/vesper/photo/finishes/square2.jpg" alt="塔身拼板和设备开口">天顶区 · 尖塔</a>
+<a href="#counter"><img src="qa/vesper/photo/finishes/counter.jpg" alt="菜单后的汤锅和厨具">夜面 · 后厨</a>
+<a href="#gallery"><img src="qa/vesper/photo/finishes/gallery.jpg" alt="脚下的碎石镶带">楼上 · 回廊</a>
+<a href="#library"><img src="qa/vesper/photo/finishes/library.jpg" alt="书架两侧的嵌饰">书房 · 两面漆画</a>
+</div>
+<h2>第七轮 · 珠母城的广告 <small>点击查看广告特写</small></h2>
+<div class="closeups" data-round="ads">
+<a href="#towers"><img src="qa/vesper/photo/ads/towers.jpg" alt="义体与饮品广告">门楼 · 两块巨屏</a>
+<a href="#crossing"><img src="qa/vesper/photo/ads/crossing.jpg" alt="雨中的店铺招牌">横街 · 店面灯箱</a>
+<a href="#counter"><img src="qa/vesper/photo/ads/counter.jpg" alt="外卖餐档桌牌">夜面 · 柜台小招</a>
+<a href="#atrium"><img src="qa/vesper/photo/ads/atrium.jpg" alt="大堂两侧的海报">首层 · 海报墙</a>
+<a href="#street4"><img src="qa/vesper/photo/ads/street4.jpg" alt="植物与呼吸广告">雨庭 · 主街</a>
+</div>
+<h2>第六轮 · 物件如何落地 <small>点击查看接触处特写</small></h2>
+<div class="closeups">
+<a href="#standard"><img src="qa/vesper/photo/contact/standard.jpg" alt="灯杆底板与地砖">市集 · 灯杆底座</a>
+<a href="#worktop"><img src="qa/vesper/photo/contact/worktop.jpg" alt="调味瓶、托盘和台面">夜面 · 调料托盘</a>
+<a href="#kerbstone"><img src="qa/vesper/photo/contact/kerbstone.jpg" alt="铸铁框和沥青">街口 · 雨水箅子</a>
+<a href="#view"><img src="qa/vesper/photo/contact/view.jpg" alt="木板上的杯底和相机">高层 · 长凳</a>
+<a href="#walk"><img src="qa/vesper/photo/contact/walk.jpg" alt="靴底与石板路">广场 · 脚下的阴影</a>
+</div>
+</main>
+<script>
+const sites = [
+["substation","后巷 · 配电架","比较右侧表盘、管箍和墙脚，留意背板百叶及混凝土水痕。"],
+["railing","街口 · 护栏","看上横杆的圆弧反光，以及下方补强套和两侧螺栓。"],
+["kerbstone","雨水口 · 预制路缘","看雨水口两端黄漆的磨损和缺角。画面下方仍有几块光照均匀的沥青。"],
+["worktop","夜面 · 工作台","台前木板有深浅不同的换件，灶台和挡油板留有擦洗痕迹。"],
+["standard","路灯 · 检修座","对照灯座侧面的掉漆、邻近的护栏端头和路缘。"],
+["drain","近景 · 排水口","观察路漆、铸铁箅子与湿地的材质区别。"],
+["delivery","夜面 · 备餐区","看台下的检修盖、排水槽和地砖。最大平色块在左侧地面，柜底另有几片阴影。"],
+["vendor","行星仪广场 · 夜宵摊","看灯光下餐车金属的边缘和广场立招。"],
+["commuter","玻璃市集 · 通勤者","行人会移动。可对照身后的店面、扶手和地砖。"],
+["gate","玻璃市集 · 街口","留意左侧店招上方的深色墙板和右侧人行道，路面暗部可结合霓虹倒影判断。"],
+["counter","夜面餐档","看排烟罩、挂勺、点单机和台面下方的收纳。"],
+["curb","排水沟与盲道","看白线两侧的轮迹、接缝和沥青。连续反光仍可能被标成平色。"],
+["view","高层观景窗","对照窗楣的回风格栅和木顶。左上方木顶进入暗部，需和普通平色一起看。"],
+["arrival","初抵珠母城","比较左侧门楣、店铺灯光与积水。行人位置随实机拍摄时刻变化。"],
+["sidewalk","沿街夜铺","留意檐下的干区、店铺陈列和路缘亮度。"],
+["alley","檐下步道","看右侧转角的立管、护角与检修灯，再比较橱窗外的雨棚接缝。"],
+["crossing","横街看铺面","比较两侧近处的湿路面。倒影边缘仍有连片平色，路面中央可看到修补纹理。"],
+["car","充能车位","观察车灯周围的光晕、路面反光和车底暗部。"],
+["rain","雨夜车道","暗部主要集中在车道前景。对照高光边缘、积水、井盖及车辙。"],
+["rail","高架线下","上方云层与近处湿路面都会触发标注，可沿高架梁底检查接缝和灯具。"],
+["towers","仰望门楼","检查高亮广告边缘、楼顶设备及云层。"],
+["skyline","行星仪上空","对照行星仪周边的八座玻璃雨棚、树冠、展亭及地面光斑。"],
+["door","Ion Exchange 入口","对照门牌、人物、滑门和入口灯箱的亮度。"],
+["atrium","首层大堂","看吊灯下的地面、展柜和绿植根部的阴影。"],
+["arcade","商铺连廊","比较近处两侧的检修盖、压接片和读卡器磨损，再看吊顶和灯槽的分段。"],
+["library","阅览室","查看书架物件、茶几和座椅的落地阴影。"],
+["gallery","高层回廊","查看墙脚、门洞与重复顶灯的过渡。"],
+["walk","行星仪步道","留意雨棚覆盖下的干湿交界和湿砖骨料，剩余平色集中在脚下及右侧步道。"],
+["square0","玻璃市集 · 行星仪","观察广场入口干湿过渡和雨棚边缘的灯光。"],
+["square1","窑港 · 九座炉塔","观察暖雾中炉塔与远处楼窗的分离。"],
+["street1","窑港 · 主街","看琥珀色天光和交通灯光在湿地上的分布。"],
+["square2","天顶区 · 北方尖塔","看浅色塔身与远处楼群的亮度差。"],
+["street2","天顶区 · 主街","对照楼体设备层、蓝灰色雾和广告补光。"],
+["square3","余晖区 · 脉冲剧场","看紫色灯带对附近雨棚与地面的影响。"],
+["square4","雨庭 · 集雨器","检查绿色玻璃的接缝、树池层次和湿地反光。"],
+["street4","雨庭 · 主街","近景路面仍有大片天光反射，左侧店招上方新增一条可疑直边。"],
+["square5","黄铜旧城 · 日轮门","看日轮亮部细节、雨棚和低层天际线。"]];
+const versions = {original:"优化前", station:"第一轮", camera:"第二轮",field:"第三轮",wear:"第四轮",detail:"第五轮",contact:"第六轮",ads:"第七轮",finishes:"第八轮",patina:"第九轮"};
+const patinaViews={
+  crossing:[477,203,2.6,"留意横招上方的夹层窗、检修设备和两侧店铺。下方图鉴里另有高处近景。"],
+  street1:[371,228,2.4,"对比窑港街面两侧楼上的空调护网、窗后灯光和卷帘。"],
+  street4:[312,284,2.3,"留意树池上方的花槽、叶片与老化的卷闸。"],
+  gate:[417,284,2.1,"查看沿街商铺上方的玻璃窗，窗框和室内分层绘制。"]
+};
+const finishes = {
+  square1:[806,383,2.55,"比较炉身收口、圆筒反光、立管卡箍与三层检修平台。远处的天空仍有大片雾色。"],
+  square2:[809,412,2.36,"看高塔的金属护板、竖向接缝和内嵌设备层。"],
+  crossing:[440,375,2.95,"对面玻璃内侧的陈设随店面变化。门框、招牌和橱窗反光在前景。"],
+  counter:[1197,321,2.42,"看菜单右侧的铜锅、瓷砖、挂勺和前景锅柄，留意真实器具与后墙的分界。"],
+  sidewalk:[1127,396,2.15,"近处酒瓶仍是立体模型，背景换成了带瓶架和杯具的店铺内墙。"],
+  atrium:[821,717,2.48,"比较大厅地面贝壳碎片和黄铜圈边，远处是拉丝电梯门。"],
+  gallery:[485,653,2.13,"侧墙嵌板与门间的深色地带用了不同材质。看灯下磨石中的浅色骨料。"],
+  library:[221,378,2.42,"书架两侧各有一幅不同的嵌饰。左边是百合，右边是山脉。"],
+  delivery:[459,694,2.1,"注意柜台底部的深色铺地、烹饪区背墙与灯下的金属。"],
+  walk:[1120,712,2.34,"对比雨棚边界两侧的铺地，积水较深时石粒被水面反光覆盖。"],
+  arrival:[298,235,2.03,"留意二层以上的窗景、外墙机房和一层店铺的陈设。"]
+};
+const adverts = {
+  towers:[348,385,1.86,"MORROW 的耳部义体和 TIDAL 罐身水珠都来自新画稿。注意屏边压片和门楼的遮挡。"],
+  arrival:[1330,200,2.1,"右边的细长侧招展示杯中饮品，转过街角才能看清横招上的店名。"],
+  gate:[418,494,2.24,"看街对面 LIQUOR 的水平店招、竖版产品照和灯光在积水中的颜色。"],
+  crossing:[928,260,1.69,"看 SPLIT 与 PEARL 的横幅在雨中如何透光。门店玻璃保留街区原有的冷色反射。"],
+  counter:[1044,452,3.36,"柜台的 HOT POT 使用食物特写。后墙的 NIGHT MARKET 是原有餐牌。"],
+  worktop:[1061,320,2.64,"留意横招在不锈钢台面上的反光，灯箱背后仍有蒸汽。"],
+  vendor:[745,375,2.8,"餐车的招牌换成汤面照片，灯光压到檐下，避免盖住店名。"],
+  atrium:[1310,486,2.64,"大堂的画稿按门牌编排。每栋楼有八张不同海报，避开本区入口的两幅巨屏广告。"],
+  street1:[612,260,2.15,"窑港把面向铸造工人的面罩和夜班热食放在主街入口。"],
+  street2:[526,236,2.04,"天顶区的机械腕表和医疗广告，门楼后方可见玻璃上的光泽。"],
+  street4:[568,264,2.16,"温室花卉和便携供氧面罩是雨庭的主广告。"]
+};
+// Pixel coordinates on the original 1600 × 900 viewport. A common
+// transform is applied inside both sides of the wipe, never to the divider.
+const joints = {
+  standard:[797,617,2.85,"沿灯杆底板看灌浆边、锚栓垫片、贴地暗带和砖面反射。"],
+  worktop:[709,310,3.1,"看三只调味瓶、托盘四边和灯箱支脚。托盘下方的暗边随轮廓变化。"],
+  kerbstone:[870,573,2.65,"检查沥青垫层、排水箅子铸框和路缘缝里的泥水。"],
+  delivery:[1250,592,2.3,"看周转箱底与地砖的接触，以及挂杆和箱沿之间的净空。"],
+  substation:[1073,615,2.7,"比较右侧管脚的密封圈、柜底垫脚及台座投在地砖上的阴影。"],
+  walk:[688,751,3.15,"分别观察双脚和湿地相接的位置，鞋底最暗，向外迅速变浅。"],
+  view:[540,598,3.35,"看相机、杯底和木长凳的接触。木板缝隙保留了深度。"],
+  library:[703,642,3.3,"检查杯底、书脊与桌面的贴合，以及沙发底座下的阴影。"],
+  curb:[755,604,2.2],drain:[744,668,2.3],vendor:[774,557,2.4],
+  atrium:[246,565,2.6],railing:[1192,455,2.5],sidewalk:[1214,608,2.4],
+  counter:[828,510,2.3],alley:[1332,629,2.1],door:[758,628,2.2]
+};
+const $ = id => document.getElementById(id);
+const bench = new Set(["substation","railing","kerbstone","worktop","standard"]);
+const path = (ver,key) => "qa/vesper/photo/"+(ver==="field"&&bench.has(key)?"bench":ver)+"/"+key+".jpg";
+let index = Math.max(0,sites.findIndex(item=>item[0]===(location.hash.slice(1)||"arrival")));
+let zoomed=false;
+function zoom(){
+  const key=sites[index][0];
+  const [x,y,k]=($("right").value==="patina"&&patinaViews[key])||($("right").value==="finishes"&&finishes[key])||($("right").value==="ads"&&adverts[key])||joints[key]||[800,510,1.9];
+  const offset=(v,n)=>Math.min(0,Math.max(1-k,.5-k*v/n))*100;
+  $("stage").style.setProperty("--crop",zoomed?"translate("+offset(x,1600)+"%,"+offset(y,900)+"%) scale("+k+")":"none");
+  $("zoom").textContent=zoomed?"还原全图":"放大细节";
+  $("zoom").setAttribute("aria-pressed",String(zoomed));
+}
+$("zoom").onclick=()=>{zoomed=!zoomed;zoom()};
+for(const id of ["left","right"]){
+  for(const [key,label] of Object.entries(versions)) $(id).add(new Option(label,key));
+  $(id).onchange=()=>show(index);
+}
+$("left").value="finishes";
+$("right").value="patina";
+for(const [i,[key,name]] of sites.entries()){
+  const button=document.createElement("button"), img=new Image(), title=document.createElement("span");
+  img.alt="";
+  img.src=path("patina",key);
+  title.textContent=name;
+  button.append(img,title);
+  button.onclick=()=>show(i);
+  $("strip").append(button);
+}
+function show(n){
+  index=(n+sites.length)%sites.length;
+  const [key,name,note]=sites[index];
+  $("place").textContent=name;
+  $("note").textContent=($("right").value==="finishes"&&finishes[key]?.[3])||($("right").value==="ads"&&adverts[key]?.[3])||(["ads","contact"].includes($("right").value)&&joints[key]?.[3])||note;
+  if($("right").value==="patina"&&patinaViews[key]) $("note").textContent=patinaViews[key][3];
+  zoom();
+  $("scan").href="qa/vesper/photo/inspection/index.html#"+key;
+  $("seq").textContent=String(index+1).padStart(2,"0")+" / "+sites.length;
+  $("issue").hidden=true;
+  for(const [side,pic,link] of [["left","old","before"],["right","new","after"]]){
+    const menu=$(side);
+    const recent=["field","wear","detail","contact","ads","finishes","patina"];
+    for(const option of menu.children) option.disabled=index<9&&!recent.includes(option.value);
+    if(index<9&&!recent.includes(menu.value)) menu.value=side==="left"?"finishes":"patina";
+    const v=$(side).value;
+    $(pic).onerror=()=>{$("issue").hidden=false;};
+    $(pic).alt=name+" · "+versions[v];
+    $(pic).src=$(link).href=path(v,key);
+  }
+  const strip=$("strip");
+  Array.from(strip.children).forEach((el,i)=>el.setAttribute("aria-current",String(i===index)));
+  const current=strip.children[index];
+  strip.scrollLeft=current.offsetLeft-strip.firstElementChild.offsetLeft-(strip.clientWidth-current.offsetWidth)/2;
+  if(location.hash!=="#"+key) location.replace("#"+key);
+}
+$("wipe").oninput=()=>$("stage").style.setProperty("--split",$("wipe").value+"%");
+$("reset").onclick=()=>{$("wipe").value=50;$("wipe").oninput();};
+$("prev").onclick=()=>show(index-1);
+$("next").onclick=()=>show(index+1);
+window.addEventListener("keydown",e=>{
+  if(e.target.matches("select,input") || e.altKey || e.ctrlKey || e.metaKey) return;
+  if(e.key.toLowerCase()==="z"&&!e.repeat)$("zoom").onclick();
+  if(e.key==="ArrowRight" || e.key==="ArrowLeft"){
+    e.preventDefault();
+    show(index+(e.key==="ArrowRight"?1:-1));
+  }
+});
+for(const link of document.querySelectorAll(".closeups a")){
+  if(link.parentElement?.dataset.round==="patina") continue;
+  link.onclick=e=>{
+    e.preventDefault();
+    zoomed=true;
+    const version=link.parentElement?.dataset.round||"contact";
+    $("left").value=({finishes:"ads",ads:"contact",contact:"detail"})[version];
+    $("right").value=version;
+    show(sites.findIndex(row=>"#"+row[0]===link.hash));
+    $("reset").onclick();
+    $("stage").scrollIntoView({block:"center"});
+  };
+}
+window.addEventListener("hashchange",()=>{
+  const n=sites.findIndex(item=>item[0]===location.hash.slice(1));
+  if(n>=0 && n!==index) show(n);
+});
+show(index);
+</script></body></html>

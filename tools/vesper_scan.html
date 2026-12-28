@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>珠母城 · 平色与直边复查</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--fg:#e6eae8;--sub:#a1b2be;--edge:#2c3943;--ice:#8ce8d8;--amber:#ffd38f}
+body{margin:0;color:var(--fg);background:#0b1014;font:14px/1.6 'Microsoft YaHei UI',sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1760px;margin:auto;padding:0 3vw 32px}
+header,.row,nav,footer,.bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{padding:16px 0;border-bottom:1px solid var(--edge)}header b{font:600 12px Consolas,monospace;color:var(--ice);letter-spacing:.14em}
+a{color:var(--ice);text-decoration:none}a:hover{text-decoration:underline}
+h1{font-size:clamp(19px,1.5vw,25px);margin:0}h2{font-size:16px;margin:0}
+.row{margin:14px 0 8px}nav,.bar{justify-content:flex-start}
+#totals,footer,#note,.bar,p,summary{color:var(--sub)}#totals b{padding:0 14px 0 4px;color:var(--fg)}
+button,select{font:inherit;border:1px solid var(--edge);background:#151f27;color:var(--fg);border-radius:5px;padding:5px 11px;cursor:pointer}
+button:hover,button:focus-visible,select:hover,button[aria-current=true]{border-color:var(--ice);color:var(--ice)}
+button[aria-current=true]{background:#143332}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:21px;align-items:start}
+.stage{position:relative;overflow:hidden;aspect-ratio:var(--aspect,16/9);background:#172026;--split:50%;user-select:none}
+.stage:focus-within{outline:2px solid var(--ice)}
+.stage img,.stage input,.stage svg{width:100%;height:100%;position:absolute;inset:0;margin:0}
+#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.stage input{opacity:0;cursor:ew-resize;touch-action:pan-y;appearance:none}
+.stage input::-webkit-slider-thumb{appearance:none;width:1px;height:50px}
+.stage input::-moz-range-thumb{width:1px}
+#handle{position:absolute;left:var(--split);height:100%;width:2px;background:#fff;filter:drop-shadow(0 0 3px #000)}
+#handle::after{content:"‹  ›";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:white;color:#0b1014;border-radius:50%;width:30px;text-align:center;font:bold 20px/30px Arial;white-space:pre}
+#focus{pointer-events:none;filter:drop-shadow(0 0 3px #000)}
+.bar{gap:8px 15px;font-size:13px;margin:8px 0}.bar span::before{content:"";display:inline-block;width:.72em;height:.72em;margin-right:5px;background:var(--color);border-radius:2px}
+#note{min-height:1.6em;margin-bottom:9px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid var(--edge);text-align:right;padding:5px 0}
+th{font-weight:400;color:var(--sub)}td:last-child{color:var(--ice);font-weight:600}th:first-child{text-align:left}
+#flags{color:var(--amber);padding:10px 0}
+summary{cursor:pointer}details{margin:13px 0;border-top:1px solid var(--edge);padding-top:10px}
+#marks{max-height:235px;overflow:auto;margin-top:6px}#marks button{display:block;width:100%;padding:6px 8px;font-size:12px;text-align:left;margin:3px 0}
+#list{display:flex;overflow:auto;gap:7px;margin:11px 0;padding-bottom:9px}#list button{min-width:156px;padding:0 0 6px;overflow:hidden;text-align:left}
+#list img{display:block;width:100%;aspect-ratio:var(--aspect,16/9)}#list strong,#list small{display:block;font-size:12px;padding:4px 7px 0;white-space:nowrap}#list small{color:var(--sub);padding-top:0}#list .warn{color:var(--amber)}
+footer{font-size:12px}p{margin:5px 0}.sub{font-size:12px;color:var(--sub)}
+@media(max-width:960px){.grid{grid-template-columns:1fr;gap:7px}#marks{max-height:140px}#totals{font-size:12px}#totals b{display:inline-block}button,select{padding:5px 7px}nav{gap:6px}aside{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+@media(max-width:590px){aside{display:block}.bar{font-size:11px}.row{margin:10px 0}header{padding:10px 0}#totals{display:grid;grid-template-columns:1fr 1fr}}
+</style>
+<main>
+<header><b>VESPER　/　NACRE　05</b><div id="totals"></div><a id="gallery">街拍对照 ↗</a></header>
+<div class="row"><h1 id="name"></h1>
+<nav>
+<button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button>
+<button id="left">看上轮</button><button id="half">居中</button><button id="right">看本轮</button>
+<button id="mode">切换实机图</button>
+</nav></div>
+<div id="note"></div>
+<div class="grid">
+<section>
+<div class="stage" id="stage">
+<img id="new" alt="本轮"><img id="old" alt="上轮"><div id="handle"></div>
+<svg id="focus" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="white" stroke-width="3" aria-hidden="true"></svg>
+<input type="range" min="0" max="100" value="50" id="wipe" aria-label="上轮在左，本轮在右，拖动对照">
+</div>
+<div class="bar"><span style="--color:#fc472b">平色</span><span style="--color:#8b8cdb">暗部或高光</span>
+<span style="--color:#ffd820">长边邻近平色</span><span style="--color:#1cc0f9">其余长边</span><span style="--color:#ff40c1">等距重复</span>
+<a id="raw1" target="_blank" rel="noopener">上轮原图 ↗</a><a id="raw2" target="_blank" rel="noopener">本轮原图 ↗</a></div>
+</section>
+<aside>
+<table><thead><tr><th>同机位实测</th><th>左 · 上轮</th><th>右 · 本轮</th></tr></thead><tbody id="numbers"></tbody></table>
+<section><div id="flags"></div>
+<nav><select id="side" aria-label="定位版本"><option value="after">本轮</option><option value="before">上轮</option></select>
+<select id="type" aria-label="定位对象"><option value="body">平色区域</option><option value="edge">可疑长边</option><option value="shade">暗部和高光</option><option value="all">全部长边</option></select></nav>
+<div class="sub">点选画面中的位置，再拖动白线核对两版</div>
+<div id="marks"></div></section>
+</aside></div>
+<div class="row"><h2 id="heading"></h2>
+<nav><select id="order" aria-label="机位排序"><option value="">按街拍顺序</option><option value="share">本轮平色最多</option><option value="length">本轮可疑边最长</option><option value="dark">本轮暗区最多</option><option value="gain">平色改善最多</option><option value="loss">平色增加最多</option><option value="risk">优先复查</option></select>
+<a href="comparison.csv">表格 ↓</a><a href="comparison.json">全部坐标 ↓</a></nav></div>
+<div id="list"></div>
+<details><summary>检测规则与复查标准</summary><p id="rules"></p>
+<p>同色按八邻域连通。限制与中位色的距离后再分割，剔除细带和缓慢变色的渐变。L* 低于 8 或高于 96 的大片区域单列。表中暗区和高光只统计满足平色标准的区域。</p>
+<p>直线按画面像素检测。每隔约两像素沿线取样，检查两侧对比和各自的平滑度。至少四条近似等距平行线记为一组。百叶、栏杆和接缝需要结合实物复查。</p>
+<p>单块达到画面 1%、累计达到 8%、可疑边至少 6 条或累计长度达到画幅宽的 85%、任一长边两侧都平滑、暗区或高光单项达到 10%，均提示优先复查。顺序和颜色不代表真实感评分。天空、雾、玻璃和背光处可有合理的大面积同色。</p></details>
+<footer><span>左侧上轮，右侧本轮。箭头换景。标号按所有区域面积排序，图中显示前 12 块。</span><span>实机截帧 · 动态雨丝、车流与人物可能不同</span></footer>
+</main>
+<script>
+const data=__REPORT__;
+const $=id=>document.getElementById(id), {shots,totals,rules:r}=data;
+const pct=n=>n.toFixed(2)+"%", fmt=n=>n.toLocaleString("zh-CN"), fill=n=>pct(100*n/r.width/r.height);
+let keys=Object.keys(shots), current=Object.hasOwn(shots,location.hash.slice(1))?location.hash.slice(1):"alley", annotated=true;
+const dir={before:"wear",after:"detail"};
+const metric=[["平色占比","share",pct],["平色区域","regions"],["最大块 px","largest"],["暗区占比","dark",fill],["高光占比","hot",fill],["全部长边","long_edges"],["可疑长边","candidates"],["双侧平滑","both"],["可疑总长 px","length"],["等距线组","repeats"]];
+$("totals").innerHTML=[["平色","share",pct],["可疑长边","candidates",fmt],["双侧平滑","both",fmt]].map(([label,k,f])=>"<span>"+label+"<b>"+f(totals.before[k])+" → "+f(totals.after[k])+"</b></span>").join("");
+$("heading").textContent=keys.length+" 个机位 · 优先复查 "+totals.before.priority+" → "+totals.after.priority;
+$("rules").textContent=r.width+" × "+r.height+"。平色区域至少 "+fmt(r.area)+" 像素，内切直径至少 "+r.width_min+" 像素，ΔE76 ≤ "+r.delta+"。"+r.small+" 和 "+r.large+" 像素窗口的波动上限分别为 1.35 和 2.65。长边至少 "+r.line+" 像素，沿线 72% 的取样处两侧色差至少 "+r.contrast+"，至少一侧平滑采样达到 "+r.side+"% 才标为可疑。";
+$("stage").style.setProperty("--aspect",r.width+"/"+r.height);
+$("focus").setAttribute("viewBox","0 0 "+r.width+" "+r.height);
+function split(n){$("wipe").value=n;$("stage").style.setProperty("--split",n+"%")}
+function images(){
+  for(const [side,img,link] of [["before","old","raw1"],["after","new","raw2"]]){
+    const path="../"+dir[side]+"/"+current+".jpg";
+    $(link).href=path;$(img).src=annotated?side+"/"+current+".jpg":path;
+  }
+  $("mode").textContent=annotated?"切换实机图":"切换标注图";
+}
+function marks(){
+  const version=$("side").value, t=$("type").value, shot=shots[current][version];
+  const box=$("marks"), edge=t==="edge"||t==="all";box.replaceChildren();$("focus").replaceChildren();
+  (edge?shot.edges:shot.areas).forEach((a,i)=>{
+    if(edge?(t==="edge"&&!a.suspect):((a.zone==="body")!==(t==="body")))return;
+    const b=document.createElement("button");
+    let tag;
+    if(edge){
+      const [x,y,u,v]=a.xy;
+      tag='<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke-width="8" stroke-opacity=".8"/>';
+      b.textContent=fmt(a.length)+" px　两侧 "+a.sides.map(n=>Math.round(n*100)+"%").join(" / ");
+      b.title=a.xy.join(", ")+"　对比达标 "+pct(a.support*100);
+    }else{
+      const [x,y,w,h]=a.box;
+      tag='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'"/>';
+      b.textContent="#"+(i+1)+"　"+fmt(a.pixels)+" px　"+w+" × "+h;
+      b.title="中心 "+a.center.join(", ")+"　L* "+a.L;
+    }
+    b.onclick=()=>{
+      const active=b.getAttribute("aria-current")==="true";
+      for(const other of box.children)other.setAttribute("aria-current","false");
+      b.setAttribute("aria-current",String(!active));$("focus").innerHTML=active?"":tag;
+      if(!active)split(version==="before"?100:0);
+    };
+    box.append(b);
+  });
+  if(!box.children.length)box.textContent="这个机位没有符合条件的记录";
+  box.scrollTop=0;
+}
+function show(key){
+  current=key;const row=shots[key];
+  $("name").textContent=row.name;$("note").textContent=row.note;
+  $("gallery").href="../../../../维斯珀街拍对照.html#"+key;
+  $("numbers").innerHTML=metric.map(([label,k,f=fmt])=>"<tr><th>"+label+"</th><td>"+f(row.before.stats[k])+"</td><td>"+f(row.after.stats[k])+"</td></tr>").join("");
+  $("flags").textContent=row.after.flags.join(" · ")||"本轮未触发优先复查条件";
+  for(const [i,b] of Array.from($("list").children).entries())b.setAttribute("aria-current",String(keys[i]===key));
+  const tile=$("list").children[keys.indexOf(key)];
+  $("list").scrollLeft=tile.offsetLeft-$("list").firstElementChild.offsetLeft-($("list").clientWidth-tile.offsetWidth)/2;
+  images();marks();
+  if(location.hash!=="#"+key)location.replace("#"+key);
+}
+function strip(){
+  const t=$("order").value;
+  const weight=k=>{const a=shots[k].after,b=shots[k].before,d=b.stats.area-a.stats.area;
+    return t==="gain"?d:t==="loss"?-d:t==="risk"?a.flags.length:a.stats[t]||0};
+  keys=Object.keys(shots).sort((a,b)=>weight(b)-weight(a));$("list").replaceChildren();
+  for(const k of keys){
+    const row=shots[k],s=row.after.stats,b=document.createElement("button"),img=new Image();
+    img.src="../detail/"+k+".jpg";img.alt="";img.loading="lazy";b.append(img);
+    const title=document.createElement("strong"),numbers=document.createElement("small");
+    title.textContent=row.name;numbers.textContent=pct(s.share)+"　"+s.candidates+" 条"+(row.after.flags.length?"　复查":"");
+    if(row.after.flags.length)numbers.className="warn";
+    b.append(title,numbers);b.onclick=()=>show(k);$("list").append(b);
+  }
+  show(t?keys[0]:current);
+}
+function move(n){show(keys[(keys.indexOf(current)+keys.length+n)%keys.length])}
+$("wipe").oninput=()=>split($("wipe").value);
+$("left").onclick=()=>split(100);$("half").onclick=()=>split(50);$("right").onclick=()=>split(0);
+$("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);
+$("mode").onclick=()=>{annotated=!annotated;images()};
+$("order").onchange=strip;$("side").onchange=$("type").onchange=marks;
+window.addEventListener("hashchange",()=>{const k=location.hash.slice(1);if(k!==current&&Object.hasOwn(shots,k))show(k)});
+window.addEventListener("keydown",e=>{
+  if(e.target.matches("input,select")||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(["ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();move(e.key==="ArrowRight"?1:-1)}
+});
+strip();
+</script>
+</html>

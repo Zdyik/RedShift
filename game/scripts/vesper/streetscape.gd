@@ -1,50 +1,175 @@
 extends RefCounted
 const Plan = preload("res://scripts/vesper/plan.gd")
+const Avenue = preload("res://scripts/vesper/avenue.gd")
 const Batch = preload("res://scripts/vesper/batch.gd")
 const Access = preload("res://scripts/vesper/access.gd")
 const Portal = preload("res://scripts/vesper/portal.gd")
 const INK := Color("1f2934")
 const IRON := Color("697887")
-const BOARD_COLORS := [Color("ff393c"),Color("49fcff"),Color("ed5fda"),Color("ffc33d")]
+const BOARD_COLORS := [
+	Color("ff584c"),Color("56bfff"),Color("ffc683"),
+	Color("ffa747"),Color("ff894e"),Color("7fb4d0"),
+	Color("f8bd73"),Color("cbe0ff"),Color("ff6140"),
+	Color("ff7639"),Color("48e3e1"),Color("fa4089"),
+	Color("ff9478"),Color("ade9cb"),Color("ffd89a"),
+	Color("ed993e"),Color("ff9975"),Color("ffbf57"),
+	Color("a7dcff"),Color("80b4ed"),Color("f7d043"),
+	Color("eb8c56"),Color("50dce7"),Color("ffc23a"),
+]
+# Pages in each row belong to one parity of the persistent block address.
+# The first two district posters are reserved on the west and northwest
+# approaches to each Plan.STOPS entry. No row shares a page with another.
+const BOARD_PAGES := [
+	[3,6,9,12,2,18],
+	[0,15,5,11,19,20],
+	[4,7,10,13,17,21],
+	[1,16,8,14,22,23],
+]
 var towers := preload("res://scripts/vesper/architecture.gd").new()
 var shops := preload("res://scripts/vesper/street.gd").new()
 var squares := preload("res://scripts/vesper/squares.gd").new()
-var avenue := preload("res://scripts/vesper/avenue.gd").new()
+var avenue := Avenue.new()
+var drainage := preload("res://scripts/vesper/gutter.gd").new()
+var kerb := preload("res://scripts/vesper/kerb.gd").new()
+var returns := preload("res://scripts/vesper/alley_return.gd").new()
 var deck := ShaderMaterial.new()
 var poster := ShaderMaterial.new()
 var palette := {}
+var quality := 2
+var spray := FogMaterial.new()
+var pending: Batch
+var frontage := 0
+var sign_map := Image.create(384,72,false,Image.FORMAT_RGBAH)
+var sign_texture := ImageTexture.create_from_image(sign_map)
+var sign_center := Vector2i.MAX
+const BIN_SIZE := Batch.GroundContacts.SIZE
+var receivers := Image.create(BIN_SIZE.x,BIN_SIZE.y*9,false,Image.FORMAT_RGBAH)
+var receiver_texture := ImageTexture.create_from_image(receivers)
+var last_eye := Vector3.INF
+
+# A two-ring near zone holds up to 25 blocks. Only the four closest can
+# resolve a 2 cm rounding. Swapping the shared mesh leaves the instance
+# transforms, wear seed and collisions untouched.
+func update_profiles(blocks: Dictionary, center: Vector2i, eye: Vector3) -> void:
+	if last_eye.distance_squared_to(eye)<36.: return
+	last_eye = eye
+	for z in range(-2,3):
+		for x in range(-2,3):
+			var block: Node3D = blocks.get(center+Vector2i(x,z))
+			if not block or not block.has_meta("casework"): continue
+			var fittings: MultiMesh = block.get_meta("casework")
+			var at := (eye-block.position-Plan.CENTRE).abs()
+			var close := maxf(at.x,at.z)<Plan.MID+(77. if fittings.mesh==Batch.profile() else 64.)
+			var stock: Mesh = Batch.profile() if close else palette.cube
+			if fittings.mesh!=stock: fittings.mesh=stock
+
+func reflect_signs(blocks: Dictionary, center: Vector2i, origin: Vector2i) -> void:
+	if sign_center == center: return
+	sign_center = center
+	# Only the inner 3x3 are needed. All of those already have the full
+	# frontage geometry when a street boundary is crossed.
+	sign_map.fill(Color(0,0,0,0))
+	receivers.fill(Color(0,0,0,0))
+	for y in 3:
+		for x in 3:
+			var node: Node3D = blocks.get(center+Vector2i(x-1,y-1))
+			if node and node.has_meta("frontages"):
+				sign_map.blit_rect(node.get_meta("frontages"),Rect2i(0,0,384,8),Vector2i(0,(y*3+x)*8))
+			if node and node.has_meta("supports"):
+				receivers.blit_rect(node.get_meta("supports"),Rect2i(Vector2i.ZERO,BIN_SIZE),Vector2i(0,(y*3+x)*BIN_SIZE.y))
+	sign_texture.update(sign_map)
+	receiver_texture.update(receivers)
+	deck.set_shader_parameter("map_cell",Vector2(center-origin))
 
 func _init() -> void:
+	spray.density = .017
+	spray.edge_fade = .71
+	spray.albedo = Color("b7c1cd")
+	spray.emission = Color("212438")
 	var glow := ShaderMaterial.new()
 	glow.shader = preload("res://shaders/vesper/luminous.gdshader")
+	glow.set_shader_parameter("diffuser",preload("res://assets/finishes/luminaire.png"))
 	var shell := ShaderMaterial.new()
 	shell.shader = preload("res://shaders/vesper/hardscape.gdshader")
+	shell.set_shader_parameter("baked_paint",preload("res://assets/finishes/vesper_0.png"))
 	shell.set_shader_parameter("grain",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	shell.set_shader_parameter("coat",preload("res://assets/surfaces/metal_plate_02_nor_gl_1k.jpg"))
-	shell.set_shader_parameter("rust",preload("res://assets/surfaces/rusty_metal_sheet_diff_1k.jpg"))
+	Avenue.bind_wear(shell)
+	Avenue.bind_plinth(shell)
 	shell.set_shader_parameter("timber",preload("res://assets/botanical/wood_table_001_diff_1k.jpg"))
 	palette = {"glow":glow, "shell":shell, "cube":BoxMesh.new(), "shapes":{}}
 	deck.shader = preload("res://shaders/vesper/pavement.gdshader")
-	deck.set_shader_parameter("tar", preload("res://assets/surfaces/asphalt_01_diff_1k.jpg"))
-	deck.set_shader_parameter("grit", preload("res://assets/surfaces/asphalt_01_nor_gl_1k.jpg"))
-	deck.set_shader_parameter("cement", preload("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
-	deck.set_shader_parameter("stone", preload("res://assets/surfaces/concrete_floor_nor_gl_1k.jpg"))
-	deck.set_shader_parameter("binder",preload("res://assets/surfaces/asphalt_01_rough_1k.jpg"))
-	deck.set_shader_parameter("cast_rough",preload("res://assets/surfaces/concrete_floor_rough_1k.jpg"))
+	deck.set_shader_parameter("sign_map",sign_texture)
+	deck.set_shader_parameter("supports",receiver_texture)
+	deck.set_shader_parameter("asphalt_ao",preload("res://assets/vesper/paving/asphalt_04_ao_2k.jpg"))
+	deck.set_shader_parameter("paving_ao",preload("res://assets/vesper/paving/concrete_pavement_02_ao_2k.jpg"))
+	deck.set_shader_parameter("signs",preload("res://assets/vesper/adverts/shops.png"))
+	deck.set_shader_parameter("tar",preload("res://assets/vesper/paving/asphalt_04_diff_2k.jpg"))
+	deck.set_shader_parameter("grit",preload("res://assets/vesper/paving/asphalt_04_nor_gl_2k.jpg"))
+	deck.set_shader_parameter("binder",preload("res://assets/vesper/paving/asphalt_04_rough_2k.jpg"))
+	deck.set_shader_parameter("road_level",preload("res://assets/vesper/paving/asphalt_04_disp_2k.jpg"))
+	deck.set_shader_parameter("cement",preload("res://assets/vesper/paving/concrete_pavement_02_diff_2k.jpg"))
+	deck.set_shader_parameter("inclusions",preload("res://assets/finishes/ceramic.png"))
+	deck.set_shader_parameter("stone",preload("res://assets/vesper/paving/concrete_pavement_02_nor_gl_2k.jpg"))
+	deck.set_shader_parameter("cast_rough",preload("res://assets/vesper/paving/concrete_pavement_02_rough_2k.jpg"))
+	deck.set_shader_parameter("paver_level",preload("res://assets/vesper/paving/concrete_pavement_02_disp_2k.jpg"))
+	deck.set_shader_parameter("worn",preload("res://assets/surfaces/worn_asphalt_diff_1k.jpg"))
+	deck.set_shader_parameter("aggregate_level",preload("res://assets/surfaces/worn_asphalt_disp_1k.jpg"))
 	deck.set_shader_parameter("alloy",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	poster.shader = preload("res://shaders/vesper/skyboard.gdshader")
-	poster.set_shader_parameter("atlas", preload("res://assets/vesper/skyboards.png"))
+	poster.set_shader_parameter("atlas",preload("res://assets/vesper/adverts/wall.png"))
+	poster.set_shader_parameter("residue",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
+	poster.set_shader_parameter("scratches",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
+
+func discard_pending() -> void:
+	if pending:
+		pending.root.free()
+		pending = null
+
+# A new near block is several hundred metres away. Keep the old LOD
+# visible while assembling the next one off-tree, one frontage at a time.
+func stream(cell: Vector2i, lod: int, transit: Node3D) -> Node3D:
+	if lod != 0 or Plan.square(cell): return build(cell,lod,transit)
+	var district := Plan.district(cell)
+	if not pending:
+		pending = _base(cell,district,lod)
+		frontage = 0
+		return null
+	if frontage < 4:
+		shops.build(pending,cell,district,lod,frontage,1)
+		frontage += 1
+		return null
+	var b := pending
+	pending = null
+	return _finish(b,cell,district,lod,transit)
 
 func build(cell: Vector2i, lod: int, transit: Node3D) -> Node3D:
-	var b := Batch.new(palette)
 	var district := Plan.district(cell)
+	var b := _base(cell,district,lod)
+	if not Plan.square(cell): shops.build(b,cell,district,lod)
+	return _finish(b,cell,district,lod,transit)
+
+func _base(cell: Vector2i, district: int, lod: int) -> Batch:
+	var b := Batch.new(palette)
+	b.fabrication_key = float(hash(cell)%65521)/65521.
 	b.root.name = "Block_%d_%d_%d" % [cell.x,cell.y,lod]
 	var slab := Plan.BLOCK-16.
 	var pigment := Color(Plan.INK[district],.5 if Plan.square(cell) else 1.)
+	# The four awnings alternate sides according to the same low bits in
+	# Concourse.build. Preserve that layout in the ground material at any LOD.
+	if cell == Plan.STOPS[district]+Vector2i.UP:
+		pigment.a = (32.+float(hash(cell)&15))/255.
 	b.box(Plan.CENTRE-Vector3.UP*.25,Vector3(Plan.BLOCK,.5,Plan.BLOCK),pigment,deck)
-	b.box(Plan.CENTRE+Vector3.UP*.05,Vector3(slab,.14,slab),pigment,deck)
+	# Recess the support below the chipped edge. The original collider
+	# stays continuous, including at joints between neighbouring moulds.
+	var paving := slab
 	if lod == 0:
+		paving -= kerb.WIDTH*2.
+		b.box(Plan.CENTRE+Vector3.UP*.04,Vector3(slab-.034,.137,slab-.034),pigment,deck)
+		kerb.build(b.root,cell)
 		b.solid(Plan.CENTRE+Vector3.UP*.01,Vector3(slab,.22,slab))
+	b.box(Plan.CENTRE+Vector3.UP*.05,Vector3(paving,.14,paving),pigment,deck)
+	if lod==0: b.ground = Batch.GroundContacts.new()
 	if Plan.square(cell):
 		squares.build(b,cell,district,lod)
 	else:
@@ -58,15 +183,51 @@ func build(cell: Vector2i, lod: int, transit: Node3D) -> Node3D:
 			var door := Portal.new()
 			door.build(palette,cell,open)
 			b.root.add_child(door)
-		shops.build(b,cell,district,lod)
-		if lod == 0:
-			for i in 4:
-				if i != open:
-					b.solid(Access.centre(i)+Vector3.UP*4.5,Vector3(Plan.LOT,9.,Plan.LOT))
+	return b
+
+func _finish(b: Batch, cell: Vector2i, district: int, lod: int, transit: Node3D) -> Node3D:
+	if lod == 0 and not Plan.square(cell):
+		returns.install(b,cell)
+		var open := Access.public_corner(cell)
+		for i in 4:
+			b.ground.walls(cell,i,i==open)
+			if i != open:
+				b.solid(Access.centre(i)+Vector3.UP*4.5,Vector3(Plan.LOT,9.,Plan.LOT))
+	if b.ground:
+		b.root.set_meta("supports",b.ground.data)
+		b.ground = null
 	transit.build(b,cell,district,lod)
 	avenue.build(b,cell,district,lod)
+	if lod==0:
+		drainage.build(b.root,cell)
+		if quality>0:
+			# A patch of spray at the open junction, below the railway.
+			var mist := FogVolume.new()
+			mist.name = "Crossing spray"
+			mist.size = Vector3(30.,7.6,31.)
+			mist.position = Vector3(0.,1.6,0.)
+			mist.material = spray
+			b.root.add_child(mist)
+			if Plan.STOPS.has(cell):
+				for side: float in [-1.,1.]:
+					_bounce(b.root,Vector3(side*7.56,7.06,34.),Avenue.LANTERN[district],7.,9.)
 	if lod < 2: _edge(b,cell)
 	return b.finish(lod == 0)
+
+static func board_page(c: Vector2i, district: int, side: int) -> int:
+	# A 2x2 neighbourhood uses four disjoint pools, including across
+	# district boundaries. Rotate the entire block to reserve a hero panel,
+	# never override just one side and accidentally duplicate another.
+	var pages: Array = BOARD_PAGES[posmod(c.x,2)+2*posmod(c.y,2)]
+	var offset := c-Vector2i(Plan.STOPS[district])
+	var key := hash(Vector3i(c.x,743,c.y))
+	var step := -1 if key&128 else 1
+	var phase := posmod(key,6)
+	if offset==Vector2i.LEFT:
+		phase = pages.find(district*3)-step
+	elif offset==Vector2i(-1,-1):
+		phase = pages.find(district*3+1)
+	return pages[posmod(phase+side*step,6)]
 
 func _screens(b, c: Vector2i, district: int, lod: int, upper, open: int) -> void:
 	var anchor: Vector2i = Plan.STOPS[district]
@@ -78,29 +239,67 @@ func _screens(b, c: Vector2i, district: int, lod: int, upper, open: int) -> void
 		var x := -43.5 if (key & 8) else 43.5
 		var at := Plan.CENTRE + axes * Vector3(x,0.,Plan.MID-11.7)
 		if c == anchor + Vector2i(-1,0) and side == 1:
-			_board(upper if upper and open==1 else b,Vector3(Plan.BLOCK-11.,21.3,24.),yaw-.27,12.,district%4,lod)
+			_board(upper if upper and open==1 else b,Vector3(Plan.BLOCK-11.,21.3,24.),yaw-.27,12.,board_page(c,district,side),lod)
 		elif c == anchor + Vector2i(-1,-1) and side == 0:
-			_board(upper if upper and open==3 else b,Vector3(Plan.BLOCK-12.3,27.,Plan.BLOCK-12.3),PI*.25,16.,(district+2)%4,lod)
+			_board(upper if upper and open==3 else b,Vector3(Plan.BLOCK-12.3,27.,Plan.BLOCK-12.3),PI*.25,16.,board_page(c,district,side),lod)
 		elif c == anchor + Vector2i(-1,-1) and side == 1:
 			continue
 		elif key % 10 < (5 if district in [0,3] else 2):
 			var w := 11. + float((key>>6)%9)
 			var corner := int(at.x>Plan.MID)+2*int(at.z>Plan.MID)
-			_board(upper if upper and open==corner else b,at+Vector3.UP*(w+10.),yaw,w,(key>>4)%4,lod)
+			_board(upper if upper and open==corner else b,at+Vector3.UP*(w+10.),yaw,w,board_page(c,district,side),lod)
 
 func _board(b, at: Vector3, yaw: float, w: float, index: int, lod: int) -> void:
 	var axes := Basis(Vector3.UP,yaw)
 	var tint: Color = BOARD_COLORS[index]
 	b.box(at,Vector3(w+.67,w*2.+.7,.74),INK,null,yaw)
-	b.box(at+axes.z*.39,Vector3(w,w*2.,.1),Color(1.,1.,1.,index/3.),poster,yaw)
-	if lod == 0:
-		for side: float in [-1.,1.]:
-			var edge := at+axes.x*(w*.5+.24)*side
-			b.box(edge+axes.z*.39,Vector3(.07,w*2.,.07),tint,b.glow,yaw)
-			for i in 5:
-				var support := at+axes.y*(i-2)*w*.46+axes.x*(w*.31*side)
-				b.box(support-axes.z*4.,Vector3(.44,.46,8.),IRON,null,yaw)
-				b.beam(support-axes.y*2.,support-axes.z*4.,.25,.25,INK)
+	b.box(at+axes.z*.39,Vector3(w,w*2.,.1),Color(tint,(index+.5)/32.),poster,yaw)
+	if lod != 0: return
+	# This lamp stands in for light *from* the screen. A specular image of
+	# the bulb on the screen itself would burn through the printed title.
+	if quality>0: _bounce(b.root,at+axes.z*2.4-axes.y*w*.49,tint,21.,minf(w*1.12,at.y-.49*w+1.8),0.)
+	# Folded rain hood, a return at the sill and the bottom driver housing.
+	var sill := at-axes.y*w
+	b.box(at+axes.y*(w+.17)+axes.z*.21,Vector3(w+.83,.17,1.23),IRON,null,yaw)
+	b.box(sill-axes.y*.084+axes.z*.379,Vector3(w+.46,.19,.42),IRON,null,yaw)
+	b.box(sill-axes.y*.43+axes.x*w*.28,Vector3(2.43,.46,.65),INK,null,yaw)
+	# Only the podium is guaranteed to exist behind the screen. Seat the
+	# steel ties on its real wall planes below the minimum 29 m roofline.
+	var wall := Plan.MID-Access.centre(0).x+preload("res://scripts/vesper/architecture.gd").PODIUM*.5
+	for side: float in [-1.,1.]:
+		var spine := at+axes.x*(w*.287*side)-axes.z*.49
+		b.box(spine,Vector3(.37,2.*w-.18,.32),IRON,null,yaw)
+		var gap := (spine-Plan.CENTRE).abs()-Vector3.ONE*wall
+		var dx := gap.x/maxf(.001,absf(axes.z.x))
+		var dz := gap.z/maxf(.001,absf(axes.z.z))
+		var plate := Vector3(.23,.93,.69) if dx>dz else Vector3(.69,.93,.23)
+		for y: float in [13.4,19.8,26.1]:
+			var joint := Vector3(spine.x,y,spine.z)
+			var foot := joint-axes.z*maxf(dx,dz)
+			b.box(foot,plate,IRON)
+			b.beam(foot,joint,.34,.38,IRON)
+			b.beam(foot,joint+axes.y*2.35,.19,.22,INK)
+		# Individual service clips pinch the edge seal. Short active
+		# sections replace the continuous neon outline of the old hoarding.
+		var edge := at+axes.x*(w*.5+.067)*side+axes.z*.401
+		b.box(edge,Vector3(.176,w*2.,.145),Color("151c23"),null,yaw)
+		for i in 5:
+			var clasp := edge+axes.y*((i-2)*w*.447)
+			b.box(clasp+axes.x*.065*side,Vector3(.372,.232,.258),IRON,null,yaw)
+			if (i+index+int(side>0.))%3==0:
+				var lift := -.84 if i==4 else .84
+				b.box(clasp+axes.x*.154*side+axes.y*lift,Vector3(.069,1.466,.113),tint,b.glow,yaw)
+	for i in 3:
+		b.box(at+axes.y*(i-1)*w*.83-axes.z*.424,Vector3(w*.96,.21,.19),IRON,null,yaw)
+
+func _bounce(parent: Node3D, at: Vector3, tint: Color, energy: float, reach: float, specular:=.21) -> void:
+	var lamp := Kit.omni(parent,at,tint,energy,reach)
+	lamp.light_specular = specular
+	lamp.light_size = 1.4
+	lamp.light_volumetric_fog_energy = 1.45
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 43.
+	lamp.distance_fade_length = 24.
 
 func _edge(b, c: Vector2i) -> void:
 	# The last avenue faces the breakwater. Leave the central routes open.

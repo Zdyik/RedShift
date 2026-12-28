@@ -170,7 +170,7 @@ func routes():
 		for channel in (["wood_table_001_d","wool_boucle_d"] if target=="relay_joinery" else ["wood_table_001_d"]):
 			var diffuse=material.get_shader_parameter(channel)
 			check(diffuse is Texture2D and diffuse.get_width()==1024 and (DisplayServer.get_name()=="headless" or diffuse.get_image().has_mipmaps()),target+" "+channel)
-	var atlas:=preload("res://assets/ui/signs/campaign.png")
+	var atlas:=preload("res://assets/ui/prints/campaign.png")
 	check(atlas.get_size()==Vector2(1536,1024) and (DisplayServer.get_name()=="headless" or atlas.get_image().has_mipmaps()),"Campaign atlas 3 x 4 with mipmaps")
 	var textile:=preload("res://assets/ui/signs/festival.png")
 	check(textile.get_size()==Vector2(1536,1024) and (DisplayServer.get_name()=="headless" or textile.get_image().has_mipmaps()),"Street banner triptych with mipmaps")

@@ -29,12 +29,14 @@ var target:Dictionary={}
 var pin={}
 var old_marker
 
-func build(s):
+func prepare(s, loading):
 	shore=s
 	name="OpenRelay"
-	Walks.new().build(self)
+	await Walks.new().build(self, loading)
 	add_child(line)
-	line.build(s)
+	await line.build(s, loading)
+
+func open():
 	_catalogue()
 	_animate(0.)
 

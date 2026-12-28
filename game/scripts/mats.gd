@@ -19,7 +19,6 @@ const SCANS := {
 	"relay_home":["concrete"],
 	"relay_habitat":["concrete_floor"],
 	"relay_banner":["rough_linen"],
-	"bank_stone":["concrete_floor"],
 	"relay_prop":["metal_plate_02","wood_table_001","rough_linen","fabric_leather_01"],
 	"relay_joinery":["wood_table_001","wool_boucle","white_plaster_02","marble_01"],
 	"relay_fleet":["metal_plate_02"],
@@ -35,7 +34,7 @@ const SCANS := {
 	"relay_paving":["concrete_floor"],
 	"relay_plaza":["concrete_floor"],
 	"relay_cycleway":["asphalt_01","concrete_floor"],
-	"relay_floor":["concrete_floor"],
+	"relay_floor":["asphalt_01"],
 	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles","rough_linen"],
 	"relay_rainscreen":["red_brick_03","sandstone_blocks_05"]}
 # Shaders that read the sculpted relief arrays (shaders/relief.gdshaderinc, assets/relief).
@@ -55,11 +54,23 @@ static func sm(name: String, params := {}) -> ShaderMaterial:
 			m.set_shader_parameter(id+"_n",_scan(id,"nor_gl"))
 			m.set_shader_parameter(id+"_r",_scan(id,"rough"))
 			if id in DIFFUSE:m.set_shader_parameter(id+"_d",_scan(id,"diff"))
+	if name=="relay_leaf" and params.get("mode",0)==0:
+		m.set_shader_parameter("branch_atlas",preload("res://assets/botanical/boughs.png"))
+	if name=="relay_meadow":
+		m.set_shader_parameter("litter_d",preload("res://worlds/jing/materials/forest/forrest_ground_01_diff_2k.jpg"))
+		m.set_shader_parameter("litter_n",preload("res://worlds/jing/materials/forest/forrest_ground_01_nor_gl_2k.jpg"))
+		m.set_shader_parameter("litter_arm",preload("res://worlds/jing/materials/forest/forrest_ground_01_arm_2k.jpg"))
+	if name=="bank_stone":
+		m.set_shader_parameter("stone_d",preload("res://worlds/jing/materials/mossy_rock_diff_1k.jpg"))
+		m.set_shader_parameter("stone_n",preload("res://worlds/jing/materials/mossy_rock_nor_gl_1k.jpg"))
+		m.set_shader_parameter("stone_r",preload("res://worlds/jing/materials/mossy_rock_rough_1k.jpg"))
 	if name in RELIEF:
 		m.set_shader_parameter("relief_n",_relief("normal"))
 		m.set_shader_parameter("relief_m",_relief("mask"))
 	if name in ["cargo_finish","relay_prop","relay_clad"]:
-		m.set_shader_parameter("print_sheet",preload("res://assets/ui/prop_print.png"))
+		m.set_shader_parameter("print_sheet",preload("res://assets/ui/prints/stock.png"))
+	if name=="cargo_finish":
+		m.set_shader_parameter("hairlines",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 	if name=="relay_prop":
 		m.set_shader_parameter("panel_faces",preload("res://assets/ui/panel_faces.png"))
 	if name=="relay_prop" or name=="relay_joinery":

@@ -23,6 +23,7 @@ var port_mat: ShaderMaterial
 var lane_mats: Array[ShaderMaterial] = []
 var turn := 0.0
 var locked := 0.0
+var _drive_hold := -1.
 
 func build(station: Station, loading = null) -> Node3D:
 	st = station
@@ -42,6 +43,21 @@ func build(station: Station, loading = null) -> Node3D:
 	return root
 
 # ------------------------------------------------------------------ surfaces
+# Only the space-facing instances get the larger service modules. Several
+# pedestrian-scale meshes reuse the same shaders inside the station.
+static func _yard(name: String, params := {}) -> ShaderMaterial:
+	var m := Mats.sm(name,params)
+	m.set_shader_parameter("orbital_finish",true)
+	m.set_shader_parameter("yard_hull",preload("res://assets/exterior/hull.png"))
+	m.set_shader_parameter("yard_heat",preload("res://assets/exterior/heat.png"))
+	m.set_shader_parameter("yard_orbital",preload("res://assets/exterior/orbital.png"))
+	if name=="relay_port":
+		m.set_shader_parameter("yard_alloy",preload("res://assets/exterior/alloy.png"))
+	if name=="relay_shell":
+		m.set_shader_parameter("yard_city",preload("res://assets/exterior/city.png"))
+		m.set_shader_parameter("carry",2.25)
+	return m
+
 func _mi(mesh: Mesh, mat: Material, title: String, parent: Node3D = null, solid := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -120,7 +136,7 @@ static func swell(y0: float, y1: float, base: float, rise: float, face: float, p
 
 ## Closed rings of points, each [half width, half height, z, squareness, y], lofted into one surface.
 ## UV is metres on the wall unless 'around' is set, when UV.x is the share of the way round.
-static func loft(rings: Array, around := true, segs := 128, under := false) -> ArrayMesh:
+static func loft(rings: Array, around := true, segs := 128, under := false, station_uv := false) -> ArrayMesh:
 	var pos := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array()
@@ -138,6 +154,17 @@ static func loft(rings: Array, around := true, segs := 128, under := false) -> A
 			pos.append(Vector3(p.x,p.y,q[2]))
 			uv.append(Vector2(float(j)/segs,run) if around else p)
 			uv2.append(Vector2(width,run/width))
+	# A superellipse advances very unevenly with angle around its four axes.
+	# Use the centre course as a common distance reference so panels and
+	# guidance lamps remain aligned through the whole flared entrance.
+	if station_uv and around:
+		var ref := (rows >> 1)*cols
+		var arc := PackedFloat32Array([0.])
+		for j in range(1,cols):
+			arc.append(arc[j-1]+pos[ref+j].distance_to(pos[ref+j-1]))
+		for i in rows:
+			for j in cols:
+				uv[i*cols+j].x=arc[j]/arc[segs]
 	var nor := _normals(pos,rows,cols,true)
 	if under:                    # seen from the other side
 		for k in nor.size(): nor[k] = -nor[k]
@@ -214,12 +241,12 @@ static func rim(phi: float) -> Transform3D:
 func _skin():
 	# Front and back wear the same coat. The front lower bands stop at the Bay 3 fairing.
 	var gap := (PORT_X-7.)/4000.       # runs under the claw beside the fairing
-	var dock := Mats.sm("relay_shell",{"belt":Vector2(.05,.95),"deck":21.,"life":.95,"glow":Color(.40,.76,1.),"glow_b":Color(.62,.42,1.),"neon":Color(.1,.9,.8)})
-	var trade := Mats.sm("relay_shell",{"belt":Vector2(.03,.97),"deck":16.,"life":1.6,"glow":Color(1.,.58,.30),"glow_b":Color(1.,.20,.52),"neon":Color(1.,.06,.46)})
-	var living := Mats.sm("relay_shell",{"belt":Vector2(.27,.70),"deck":11.,"life":1.1,"plate":48.,"glow":Color(.66,.50,1.),"glow_b":Color(.24,.78,1.)})
-	var conduit := Mats.sm("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.5,-1),"plate":40.})
-	var twin := Mats.sm("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.34,.66),"plate":54.,"flow":-540.})
-	var edge := Mats.sm("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.72,-1),"plate":70.})
+	var dock := _yard("relay_shell",{"belt":Vector2(.05,.95),"deck":21.,"life":.95,"glow":Color(.40,.76,1.),"glow_b":Color(.62,.42,1.),"neon":Color(.1,.9,.8)})
+	var trade := _yard("relay_shell",{"belt":Vector2(.03,.97),"deck":16.,"life":1.6,"glow":Color(1.,.58,.30),"glow_b":Color(1.,.20,.52),"neon":Color(1.,.06,.46)})
+	var living := _yard("relay_shell",{"belt":Vector2(.27,.70),"deck":11.,"life":1.1,"plate":48.,"glow":Color(.66,.50,1.),"glow_b":Color(.24,.78,1.)})
+	var conduit := _yard("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.5,-1),"plate":40.})
+	var twin := _yard("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.34,.66),"plate":54.,"flow":-540.})
+	var edge := _yard("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.72,-1),"plate":70.})
 	for face in [1.,-1.]:
 		var out := Vector2(0,face)
 		var a := gap if face>0. else 0.
@@ -245,8 +272,8 @@ func _skin():
 		_mi(sweep(lip,Vector2(-.5,face*.5),a,b),conduit,tag+"Lip")
 	# The inner skin, facing the relay: a shoulder each side of the terrace roof. Homes and parks show through
 	# the roof itself. The bottom of the ring keeps its clear glass: that is the terrace you can walk (RingCity).
-	var garden := Mats.sm("relay_shell",{"belt":Vector2(.02,.98),"deck":37.,"life":1.1,"glow":Color(1.,.80,.5),"neon":Color(.05,.75,.34)})
-	var shoulder := Mats.sm("relay_shell",{"belt":Vector2(.56,.86),"rails":Vector2(.3,-1),"deck":20.,"life":1.,"plate":76.})
+	var garden := _yard("relay_shell",{"belt":Vector2(.02,.98),"deck":37.,"life":1.1,"glow":Color(1.,.80,.5),"neon":Color(.05,.75,.34)})
+	var shoulder := _yard("relay_shell",{"belt":Vector2(.56,.86),"rails":Vector2(.3,-1),"deck":20.,"life":1.,"plate":76.})
 	for band in [[588.,852.],[270.,-31.]]:
 		var inner := PackedVector2Array()
 		for k in 13:
@@ -263,7 +290,7 @@ func _skin():
 	for k in 15:
 		var t := .5-.5*cos(PI*k/14.)
 		keel.append(Vector2(4003.+10.*pow(1.-pow(absf(2.*t-1.),2.6),1./2.6),lerpf(-30.,851.,t)))
-	_mi(sweep(keel,Vector2(1,0)),Mats.sm("relay_shell",{"belt":Vector2(.40,.60),"rails":Vector2(.2,.8),"deck":26.,"life":.7,"plate":90.}),"Keel")
+	_mi(sweep(keel,Vector2(1,0)),_yard("relay_shell",{"belt":Vector2(.40,.60),"rails":Vector2(.2,.8),"deck":26.,"life":.7,"plate":90.}),"Keel")
 
 func _ribs():
 	# Claws every 7.5 degrees clamp the shells and carry current from the conduits in to the relay.
@@ -284,12 +311,12 @@ func _ribs():
 		var f := rim(deg_to_rad(3.75+7.5*k))
 		at.append(f)
 		at.append(f*Transform3D(Basis(Vector3(-1,0,0),Vector3(0,1,0),Vector3(0,0,-1)),Vector3(0,0,-901)))
-	_many(mesh,Mats.sm("relay_arc",{"scales":14.,"drive":.5,"comets":1.,"speed":.22,"energy_b":Color(1.,.08,.55)}),at,"Ribs")
+	_many(mesh,_yard("relay_arc",{"scales":14.,"drive":.5,"comets":1.,"speed":.22,"energy_b":Color(1.,.08,.55)}),at,"Ribs")
 
 func _locks():
 	# Freight locks: the same mouth as Bay 3 at a third of the size, in plain white light. No lane colours.
 	var rings := [[40,22,20,7.],[41,23,25,6.],[45,26,33,5.],[53,32,41,3.6],[63,40,45,3.],[72,47,42,2.8],[76,50,32,2.7],[77,51,14,2.7]]
-	var mesh := loft(rings,true,72)
+	var mesh := loft(rings,true,72,false,true)
 	var at := []
 	var bays := []
 	for k in range(1,48):
@@ -298,7 +325,7 @@ func _locks():
 			if face<0.: f = f*Transform3D(Basis(Vector3(-1,0,0),Vector3(0,1,0),Vector3(0,0,-1)),Vector3(0,0,-901))
 			at.append(f*Transform3D(Basis.IDENTITY,Vector3(0,88,0)))
 			bays.append(f*Transform3D(Basis.from_scale(Vector3(80,44,1)),Vector3(0,88,23.5)))
-	_many(mesh,Mats.sm("relay_port",{"lanes":false,"drive":.25}),at,"FreightLocks")
+	_many(mesh,_yard("relay_port",{"lanes":false,"drive":.25}),at,"FreightLocks")
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	_many(quad,Mats.sm("relay_lock",{"size":Vector2(80,44)}),bays,"FreightBays")
@@ -350,7 +377,7 @@ func _radiators():
 			for z in [-120.,-450.,-780.]:
 				var f := rim(phi)
 				at.append(f*Transform3D(Basis.from_scale(Vector3(1,long,1)),Vector3(0,-6,z)))
-	var mat := Mats.sm("relay_radiator",{"heat":1.})
+	var mat := _yard("relay_radiator",{"heat":1.})
 	_many(front,mat,at,"Radiators")
 
 func _relay():
@@ -377,7 +404,7 @@ func _relay():
 	var mesh := blade(path,face,wide,thick,28)
 	var at := []
 	for k in 10: at.append(Transform3D(Basis(Vector3(0,0,1),TAU*k/10.),Vector3.ZERO))
-	var mi := Kit.multi(relay,mesh,Mats.sm("relay_arc",{"scales":26.,"drive":1.3,"comets":2.,"speed":.16,"energy_b":Color(1.,.08,.55)}),at,false)
+	var mi := Kit.multi(relay,mesh,_yard("relay_arc",{"scales":26.,"drive":1.3,"comets":2.,"speed":.16,"energy_b":Color(1.,.08,.55)}),at,false)
 	mi.name = "RelayArcs"
 	# Energy crosses the gap to the claws.
 	var pos := PackedVector3Array()
@@ -439,20 +466,21 @@ func _port():
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var fairing := ArrayMesh.new()
 	fairing.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	_mi(fairing,Mats.sm("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.055,.21),"plate":68.,"flow":-420.}),"Fairing")
+	_mi(fairing,_yard("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.055,.21),"plate":68.,"flow":-420.}),"Fairing")
 	_brow()
 	# The funnel.
-	port_mat = Mats.sm("relay_port",{"lanes":true,"drive":.6})
+	port_mat = _yard("relay_port",{"lanes":true,"drive":.6})
 	var rings := [[62.4,30.4,-4,9.],[63.2,31.2,4,8.],[67,35,13,6.5],[74,41,24,5.2],[86,49,36,4.2],[102,60,47,3.6],[122,72,56,3.2],[144,84,63,2.9],[166,95,66,2.8],[184,103,63,2.7],[197,109,54,2.7],[204,112,38,2.7],[206,112,6,2.7]]
-	var funnel := _mi(loft(rings,true,160),port_mat,"Funnel")
+	var funnel := _mi(loft(rings,true,160,false,true),port_mat,"Funnel")
 	funnel.position = mouth
+	preload("res://scripts/relay_port_fittings.gd").fit(root,funnel,161)
 	# Port control: a dark canopy over the mouth, and the backing for the number.
 	var visor := []
 	for k in 10:
 		var t := k/9.
 		var s := cos(PI*.5*t)
 		visor.append([maxf(.5,212.*s),maxf(.5,146.*s),12.+32.*sin(PI*.5*t),lerpf(2.8,2.2,t),424.-PORT_Y])
-	var canopy := _mi(loft(visor,false,128),Mats.sm("relay_shell",{"belt":Vector2(.045,2.),"deck":15.,"life":.16}),"Canopy")
+	var canopy := _mi(loft(visor,false,128),_yard("relay_shell",{"belt":Vector2(.045,2.),"deck":15.,"life":.16}),"Canopy")
 	canopy.position = mouth
 	# 03, large enough to read from orbit.
 	var quad := QuadMesh.new()
@@ -465,6 +493,9 @@ func _port():
 	beacon.size = Vector2(1200,960)
 	var mark := _mi(beacon,Mats.sm("relay_holo",{"art":load("res://assets/ui/signs/holo_03.png"),"energy":1.7,"lines":170.,"depth":.01,"far_only":Vector2(3300,4600)}),"OrbitNumber",null,false)
 	mark.position = Station.ring_at(0,4660,930)
+	# Exterior cameras retain the distant sign. The pilot uses the in-visor
+	# tracker on the actual portal, so a second 03 must not cover the sight.
+	mark.layers = 2
 	_arcs(mouth)
 	_streams()
 
@@ -482,7 +513,7 @@ func _brow():
 		var body := pow(sin(PI*clampf(t,.01,.99)),.5)
 		wide.append(2.+7.5*body)
 		thick.append(1.2+3.6*body)
-	var mat := Mats.sm("relay_arc",{"scales":16.,"drive":.6,"comets":1.,"speed":.3,"energy_b":Color(1.,.08,.55)})
+	var mat := _yard("relay_arc",{"scales":16.,"drive":.6,"comets":1.,"speed":.3,"energy_b":Color(1.,.08,.55)})
 	arc_mats.append(mat)
 	var right := blade(path,face,wide,thick)
 	for i in path.size():
@@ -514,7 +545,7 @@ func _arcs(mouth: Vector3):
 			face.append(Vector3(0,0,.86)-d*.5)
 			wide.append((4.+15.*body) if set==0 else (1.6+4.*body))
 			thick.append((1.6+3.8*body) if set==0 else (.8+1.4*body))
-		var mat := Mats.sm("relay_arc",{"scales":9. if set==0 else 5.,"drive":.4,"comets":1.,"speed":.4 if set==0 else -.5,"energy_b":Color(1.,.10,.55)})
+		var mat := _yard("relay_arc",{"scales":9. if set==0 else 5.,"drive":.4,"comets":1.,"speed":.4 if set==0 else -.5,"energy_b":Color(1.,.10,.55)})
 		arc_mats.append(mat)
 		var at := []
 		for k in 4: at.append(Transform3D(Basis(Vector3(0,0,1),TAU*k/4.+PI*.25*(1. if set==0 else 0.)),Vector3.ZERO))
@@ -587,7 +618,7 @@ static func skiff(seed: int) -> Node3D:
 		plume.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		_skiff["trail"] = plume
 		_skiff["wake"] = Mats.sm("relay_beam",{"form":1,"tint":Color(.25,.65,1.),"power":3.})
-		_skiff["skins"] = [Color(.17,.55,1.),Color(1.,.42,.12),Color(.1,.9,.7)].map(func(c): return Mats.sm("relay_arc",{"scales":5.,"comets":1.,"speed":.8,"drive":.8,"energy":c}))
+		_skiff["skins"] = [Color(.17,.55,1.),Color(1.,.42,.12),Color(.1,.9,.7)].map(func(c): return _yard("relay_arc",{"scales":5.,"comets":1.,"speed":.8,"drive":.8,"energy":c}))
 	var s := Node3D.new()
 	for part in [[_skiff.hull,_skiff.skins[seed%3],Vector3.ZERO,Vector3.ONE],[_skiff.trail,_skiff.wake,Vector3.ZERO,Vector3.ONE],
 			[_skiff.burn,_skiff.fire,Vector3(-1.45,.1,8.),Vector3(1.5,.9,.7)],[_skiff.burn,_skiff.fire,Vector3(1.45,.1,8.),Vector3(1.5,.9,.7)]]:
@@ -612,6 +643,8 @@ func tick(delta: float):
 		var a := turn*(1. if i==0 else -1.7)
 		var rest := snappedf(a,PI*.5)
 		arcs[i].rotation.z = lerp_angle(a,rest,hold)
+	if hold == _drive_hold: return
+	_drive_hold = hold
 	for m in arc_mats: m.set_shader_parameter("drive",lerpf(.4,1.9,hold))
 	port_mat.set_shader_parameter("drive",lerpf(.55,1.3,hold))
 	for m in lane_mats: m.set_shader_parameter("power",lerpf(.7,1.25,hold))

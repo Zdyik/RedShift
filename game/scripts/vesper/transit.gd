@@ -40,12 +40,36 @@ var _stands: Array[Transform3D] = []
 var _liveries: Array[Color] = []
 var _park_center := Vector2i.MAX
 var _park_origin := Vector2i.MAX
+static var _roof_ink: ImageTexture
 
 
 func _init() -> void:
 	_surface.shader = FINISH
 	_surface.set_shader_parameter("patina",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	_surface.set_shader_parameter("brushing",preload("res://assets/surfaces/metal_plate_02_nor_gl_1k.jpg"))
+	if not _roof_ink: _roof_ink = _taxi_mark()
+	_surface.set_shader_parameter("roof_ink",_roof_ink)
+
+
+# One small monochrome print shared by the entire cab fleet. Set the
+# letters directly into the lamp diffuser, including its weathering.
+static func _taxi_mark() -> ImageTexture:
+	var stock: FontFile = preload("res://assets/fonts/world/Rajdhani.ttf")
+	var size := Vector2i(134,0)
+	var rid: RID = stock.get_rids()[0]
+	var server := TextServerManager.get_primary_interface()
+	var sheet := Image.create_empty(512,128,false,Image.FORMAT_LA8)
+	for i in 4:
+		var glyph := server.font_get_glyph_index(rid,size.x,"TAXI".unicode_at(i),0)
+		stock.render_glyph(0,size,glyph)
+		var page := stock.get_glyph_texture_idx(0,size,glyph)
+		var rect := Rect2i(stock.get_glyph_uv_rect(0,size,glyph))
+		var image := stock.get_texture_image(0,size,page).get_region(rect)
+		image.convert(Image.FORMAT_LA8)
+		var mid := Vector2i(127+i*90,64)
+		sheet.blit_rect(image,Rect2i(Vector2i.ZERO,image.get_size()),mid-image.get_size()/2)
+	sheet.generate_mipmaps()
+	return ImageTexture.create_from_image(sheet)
 
 
 func build(batch, cell: Vector2i, district: int, lod: int) -> void:
@@ -126,14 +150,28 @@ func _group(label: String, geometry: Mesh, material: Material, count: int) -> Mu
 	return pool
 
 
+# Build one group under the transfer panel. Pools have zero visible
+# instances until update_view supplies real poses, and the clock stays put.
+var _cars: Fleet.Models
+var _model_index := 0
+
+func warm_next() -> void:
+	if _parked: return
+	if _model_index < Fleet.TYPES.size()*2:
+		if not _cars: _cars=Fleet.Models.new()
+		_cars.build(Fleet.TYPES[_model_index/2],0,_model_index%2==1)
+		_model_index+=1
+	elif not _fleet:
+		_fleet = Fleet.new(_group,_surface,_cars)
+		_cars=null
+	elif not _metro: _metro = _group("InductionExpress", _saloon(), _surface, 72)
+	elif not _cabs: _cabs = _group("CabFairings", _nose(), _surface, 24)
+	elif not _express: _express = _group("Line03", _rail.coach(COACH), _surface, 18)
+	elif not _fairings: _fairings = _group("Streamliners", _rail.cab(), _surface, 6)
+	else: _parked = _group("ChargingBays", _berth(), _surface, 100)
+
 func update_view(local_player: Vector3, origin_cell: Vector2i, delta: float) -> void:
-	if not _fleet:
-		_fleet = Fleet.new(_group,_surface)
-		_metro = _group("InductionExpress", _saloon(), _surface, 72)
-		_cabs = _group("CabFairings", _nose(), _surface, 24)
-		_express = _group("Line03", _rail.coach(COACH), _surface, 18)
-		_fairings = _group("Streamliners", _rail.cab(), _surface, 6)
-		_parked = _group("ChargingBays", _berth(), _surface, 100)
+	while not _parked: warm_next()
 	var at := Plan.cell_at(local_player, origin_cell)
 	if _park_center != at or _park_origin != origin_cell:
 		_park_center = at

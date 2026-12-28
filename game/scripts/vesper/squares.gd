@@ -9,12 +9,22 @@ const Z := Vector3.BACK
 const BRASS := Color("c59357")
 var sphere := SphereMesh.new()
 var globe := ShaderMaterial.new()
+var facade := ShaderMaterial.new()
+var stacks := ShaderMaterial.new()
+var boilers := {}
 var concourse := preload("res://scripts/vesper/concourse.gd").new()
 
 func _init() -> void:
 	sphere.radius = 7.
 	sphere.height = 14.
 	globe.shader = preload("res://shaders/vesper/orb.gdshader")
+	for mat: ShaderMaterial in [facade,stacks]:
+		mat.shader = preload("res://shaders/vesper/plant.gdshader")
+		mat.set_shader_parameter("brass",preload("res://assets/finishes/vesper_2.png"))
+		mat.set_shader_parameter("steel",preload("res://assets/finishes/vesper_0.png"))
+		mat.set_shader_parameter("machinery",preload("res://assets/finishes/windows.png"))
+		mat.set_shader_parameter("oxide",preload("res://assets/vesper/wear/rusty_metal_03_diff_2k.jpg"))
+	stacks.set_shader_parameter("lathe",true)
 
 func build(b, cell: Vector2i, district: int, lod: int) -> void:
 	concourse.build(b,cell,district,lod)
@@ -52,7 +62,7 @@ func _local_court(b, cell: Vector2i, tint: Color, lod: int) -> void:
 		var axis := Basis(UP,PI*.5*i)
 		var corner := BASE+axis*Vector3(span,0.,span)
 		var rise := height+((code>>(i*3))%5)*1.8
-		b.box(corner+UP*rise*.5,Vector3(3.,rise,3.),INK)
+		b.box(corner+UP*rise*.5,Vector3(3.,rise,3.),INK,facade)
 		b.box(corner+UP*.76,Vector3(4.,1.52,4.),ALLOY)
 		if lod == 0:
 			b.solid(corner+UP*.76,Vector3(4.,1.52,4.))
@@ -85,7 +95,7 @@ func _orrery(b, tint: Color, lod: int) -> void:
 		Kit.mi(b.root,sphere,globe,centre,Vector3(14.,8.,-24.),Vector3.ONE,false)
 	for i in 4:
 		var arm := Basis(UP,PI*.5*i)*Vector3(8.,0.,8.)
-		b.beam(BASE+arm,centre+arm*.42-UP*(16.),2.7,3.,ALLOY)
+		b.beam(BASE+arm,centre+arm*.42-UP*(16.),2.7,3.,ALLOY,facade)
 		b.beam(BASE+arm*1.1,centre+arm*.62-UP*(16.),.32,.4,tint,b.glow)
 	for j in 3:
 		var axis := Basis(UP,PI*.33+j*PI*.25) * Basis(Vector3.RIGHT,.48*j-.37)
@@ -105,36 +115,74 @@ func _ring(b, at: Vector3, r: float, width: float, tint: Color, n: int, axis := 
 		var v := axis*X.rotated(UP,TAU*(i+1)/n)
 		b.beam(at+a*r,at+v*r,width,width,tint,b.glow)
 
+func _boilers(lod: int) -> ArrayMesh:
+	if boilers.has(lod): return boilers[lod]
+	var f := preload("res://scripts/relay_forge.gd").new()
+	var sides: int = [40,20,12][lod]
+	for i in 9:
+		var p := Vector3(i%3-1,0.,floori(i/3.)-1)*6.
+		var top := 50.+(i*17)%37
+		var first := f._pos.size()
+		f.paint(Color(BRASS.darkened(.07*(i%4)),(i+.5)/9.))
+		f.turned(p,[Vector2(2.35,2.3),Vector2(2.35,3.04),Vector2(2.32,3.16),
+			Vector2(2.11,3.61),Vector2(2.06,3.82),Vector2(2.04,4.1),
+			Vector2(2.04,top-9.),Vector2(2.01,top-8.5),Vector2(1.78,top-7.),
+			Vector2(1.74,top-6.4),Vector2(1.74,top)],sides)
+		# Exactly four sections per course, including along the tapered neck.
+		for k in range(first,f._pos.size()):
+			f._uv[k].x = 12.8*((k-first)%(sides+1))/sides
+	boilers[lod] = preload("res://scripts/vesper/batch.gd").near_mesh(f)
+	return boilers[lod]
+
 func _furnace(b, tint: Color, lod: int) -> void:
-	# Nine induction stacks inside a gantry and service galleries.
+	var tanks := MeshInstance3D.new()
+	tanks.name = "Induction stacks"
+	tanks.mesh = _boilers(lod)
+	tanks.material_override = stacks
+	tanks.position = BASE
+	if lod>0: tanks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	b.root.add_child(tanks)
 	for i in 9:
 		var p := BASE+Vector3(i%3-1,0.,floori(i/3.)-1)*6.
 		var top := 3.+(47.+(i*17)%37)
-		b.box(p+UP*top*.5,Vector3(4.,top,4.),BRASS)
 		b.box(p+UP*top,Vector3(4.4,2.,4.4),INK)
 		b.box(p+UP*(top+1.),Vector3(3.8,.45,3.8),tint,b.glow)
 		if lod == 0:
 			for k in 5:
 				b.box(p+UP*(top-1.7-k*1.35),Vector3(4.1,.35,4.1),tint,b.glow)
 			for j in [-1.,1.]:
-				b.box(p+Vector3(1.44*j,top*.46,2.1),Vector3(.32,top*.9,.32),ALLOY)
+				var riser := p+Vector3(1.44*j,0.,1.62)
+				b.box(riser+UP*(top*.5-2.),Vector3(.23,top-7.,.23),ALLOY)
+				for k in range(6,int(top-5.),7):
+					b.box(riser+UP*k,Vector3(.54,.24,.52),INK)
+			for k in range(6,int(top-7.),7):
+				b.box(p+UP*k,Vector3(4.23,.18,4.23),INK)
+				b.box(p+UP*(k+.14),Vector3(4.16,.073,4.16),BRASS)
 	for i in 3:
 		var floor_at := BASE+UP*(10.+14.*i)
 		b.box(floor_at,Vector3(21.,1.4,21.),INK)
 		b.box(floor_at+UP*.69,Vector3(21.2,.16,21.2),tint,b.glow)
+		if lod == 0:
+			for side in 4:
+				var axis := Basis(UP,PI*.5*side)
+				var edge := floor_at+axis.z*10.34+UP*.74
+				for j in 11:
+					b.box(edge+axis.x*((j-5)*2.06)+UP*.57,Vector3(.084,1.16,.084),ALLOY)
+				for h in [.52,1.14]:
+					b.beam(edge+UP*h-axis.x*10.34,edge+UP*h+axis.x*10.34,.087,.087,BRASS)
 		for s in [-1.,1.]:
 			b.beam(floor_at+Vector3(-9.,0.,9.8*s),floor_at+Vector3(9.,14.,9.8*s),.63,.77,ALLOY)
 			b.beam(floor_at+Vector3(9.8*s,0.,9.),floor_at+Vector3(9.8*s,14.,-9.),.63,.77,ALLOY)
 	_ring(b,BASE+UP*42.,15.,.35,tint,36)
 
 func _spire(b, tint: Color, lod: int) -> void:
-	b.box(BASE+UP*84.,Vector3(3.,168.,3.),ALLOY)
+	b.box(BASE+UP*84.,Vector3(3.,168.,3.),ALLOY,facade)
 	for i in 8:
 		var angle := i*TAU/8.
 		var axis := Basis(UP,angle)
 		var top := (110.+21.*cos(angle*2.))
 		var p := BASE+axis.z*7.7
-		b.beam(p,p+UP*top-axis.z*4.1,3.8,2.9,ALLOY)
+		b.beam(p,p+UP*top-axis.z*4.1,3.8,2.9,ALLOY,facade)
 		b.beam(p+axis.z*2.,p+UP*top-axis.z*2.1,.42,.4,tint,b.glow)
 		if lod < 2:
 			for j in 12:
@@ -152,7 +200,7 @@ func _pulse(b, tint: Color, lod: int) -> void:
 			var t := i/float(stages)
 			var axis := X.rotated(UP,angle+t*TAU*1.3)
 			var q := BASE+axis*(7.+sin(t*PI)*14.)+UP*(2.+64.*t)
-			b.beam(p,q,1.75,1.82,INK)
+			b.beam(p,q,1.75,1.82,INK,facade)
 			b.beam(p+UP,q+UP,.62,.62,tint if j != 2 else Color("6234ff"),b.glow)
 			p = q
 	_ring(b,BASE+UP*66.,7.,.84,tint,32)
@@ -165,7 +213,7 @@ func _grove(b, tint: Color, lod: int) -> void:
 		var h := (31.+i%3*10. if i < 6 else 65.)
 		var p := BASE+direction*7.
 		var q := BASE+direction*15.+UP*h
-		b.beam(p,q,1.8,1.8,ALLOY)
+		b.beam(p,q,1.8,1.8,ALLOY,facade)
 		b.beam(p+direction,q+direction,.35,.35,tint,b.glow)
 		var n := 20 if lod == 0 else 10
 		for j in n:
@@ -181,7 +229,7 @@ func _gate(b, tint: Color, lod: int) -> void:
 	var center := BASE+UP*26.
 	for sign_v: float in [-1.,1.]:
 		var p := BASE+axes.x*sign_v*9.
-		b.box(p+UP*10.,Vector3(4.,20.,6.),BRASS,null,-PI*.25)
+		b.box(p+UP*10.,Vector3(4.,20.,6.),BRASS,facade,-PI*.25)
 		for h in [5.,10.,15.]:
 			b.box(p+UP*h,Vector3(4.5,.32,6.6),tint,b.glow,-PI*.25)
 	var plane := axes*Basis(X,PI*.5)

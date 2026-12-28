@@ -17,6 +17,7 @@ func build(palette: Dictionary, cell: Vector2i, corner: int) -> void:
 	name = "Portal"
 	transform = Access.entry(cell,corner)
 	var b := Batch.new(palette)
+	b.exposure = .41
 	var accent: Color = Plan.INK[Plan.district(cell)]
 	var width := Access.WIDTH
 	var half := Access.DEPTH
@@ -29,6 +30,7 @@ func build(palette: Dictionary, cell: Vector2i, corner: int) -> void:
 		_wall(b,Vector3((half-.15)*s,top*.5,-half),Vector3(.3,top,width-.6))
 		_wall(b,Vector3((half-wing*.5)*s,top*.5,-.15),Vector3(wing,top,.3))
 		var leaf := Batch.new(palette)
+		leaf.exposure = .26
 		var x := s*Access.DOOR*.5
 		leaf.box(Vector3(x,1.62,0),Vector3(1.6,3.24,.11),INSET)
 		leaf.solid(Vector3(x,1.62,0),Vector3(1.6,3.24,.11))

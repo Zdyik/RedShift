@@ -1,5 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/kestrel_sheet.gdshaderinc"
 
 instance uniform float fold = 0.0;
 instance uniform float drive = 0.0;
@@ -29,6 +32,14 @@ void fragment(){
 	ALBEDO *= 1.-.77*seam;
 	METALLIC = mix(.018+.14*dark,.945,trim);
 	ROUGHNESS = mix(.379+.114*dark+.066*rib,.327,trim)+.18*seam;
+	// The UVs belong to the bones of the flexible spar, so no panel
+	// or fastener slides as the foil rises into its collar.
+	vec2 skin=vec2(s*3.57+.14*side,side*(.947-.42*s)+.024);
+	vec4 course=sheet_cut(skin,false);
+	float relief=sheet_finish(course,false,.97-.52*max(trim,dark),ALBEDO,ROUGHNESS);
+	NORMAL=bump_dd(VERTEX,NORMAL,relief-.012*seam,1.);
+	AO=1.-.34*max(seam,course.a);
+	ROUGHNESS=filtered_roughness(ROUGHNESS,NORMAL);
 	CLEARCOAT = .263*(1.-max(max(trim,dark),seam));
 	CLEARCOAT_ROUGHNESS = .264;
 	vec3 reflection = mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL);

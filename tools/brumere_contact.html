@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>布雾星 · 物体接触与受光实机画册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101617;color:#edf1e8;font:15px/1.45 system-ui,"Microsoft Yahei",sans-serif}main{max-width:1780px;margin:auto;padding:20px 3%}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #495150;padding-bottom:16px}h1{font:normal 27px/1.2 Georgia,serif;margin:0 25px 0 0}h1 small{color:#9dbdb0;font:13px system-ui;letter-spacing:3px;display:block;margin-top:6px}a{color:#bbd9cd;text-decoration:none}button,select{font:inherit;color:inherit;cursor:pointer;padding:8px 12px;border:1px solid #465557;background:#192222;border-radius:3px}button:hover,select:hover{border-color:#8fb49c}button[aria-pressed=true]{background:#b9d2bc;color:#161b1b}select{max-width:95%}nav{margin:15px 0}span{color:#abbbb8}#count{margin-left:auto;font:16px Georgia,serif;letter-spacing:1px}
+figure{margin:0;position:relative;background:#080d0e;overflow:hidden;outline:1px solid #353b37}img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}#view{height:min(70vh,52.5vw)}#view.zoom img{cursor:zoom-out;transform:scale(2.6);transform-origin:var(--at,50% 50%)}#prior{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--mix)) 0 0);pointer-events:none}#edge{position:absolute;left:var(--mix);height:100%;top:0;width:1px;background:#f0d09a;pointer-events:none}
+[hidden]{display:none!important}footer{padding:15px 0}#compare{display:flex;align-items:center;gap:10px;flex:1;max-width:850px}input{accent-color:#87b8a1;min-width:80px;flex:1}#note{color:#afbbb9;margin-left:auto;font-size:13px}#err{position:absolute;top:1em;left:1em;background:#252323;padding:12px}kbd{color:#edd6ae}a:hover{text-decoration:underline}@media(max-width:780px){main{padding:14px}h1{width:100%;font-size:23px}#view{height:56vw}#note{margin-left:0}#count{font-size:13px}select{max-width:100%;width:100%}button{padding:6px 9px}}
+</style>
+<main>
+<header><h1>BRUMERE <small>布雾星 · 物体接触与受光</small></h1>
+<button id="paired">前后对照 · 40</button><button id="scene">高画质 · 45</button><button id="medium">中画质 · 45</button><button id="low">低画质 · 45</button><button id="study">遮蔽测试 · 6</button>
+<span id="count"></span></header>
+<nav><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><select id="list" aria-label="选择画面"></select><a id="full" target="_blank" rel="noopener">原尺寸查看 ↗</a></nav>
+<figure id="view"><img id="current" alt=""><div id="prior" hidden><img id="old" alt="改前"></div><div id="edge" hidden></div><div id="err" hidden>文件暂缺，请先采集本地实机画面。</div></figure>
+<footer><div id="compare" hidden><button id="before">左侧 · 改前</button><input aria-label="前后对比" id="mix" type="range" min="0" max="100" value="50"><button id="after">右侧 · 改后</button></div><span id="note">点击放大　空格对比　<kbd>← →</kbd> 切换</span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const parse=s=>s.split('\n').map(x=>x.split(/ (.+)/).slice(0,2));
+const paired=parse(`fishplate 铁路 · 接头、夹板与轨腰
+chair 铁路 · 铁垫板、扣件与枕木
+fastener 铁路 · 螺栓和垫圈
+track 铁路 · 碎石与木枕边缘
+ties 铁路 · 轨枕埋深
+line 铁路 · 站台远眺
+lamp_foot 街道 · 暖灯下的铸铁底座
+kerb 街道 · 栏桩与铺石
+curb 街道 · 路缘、水迹与落叶
+corner 街道 · 人行道转角
+east 建筑 · 墙基与勒脚
+skirt 建筑 · 柱脚与橱窗底座
+wall 建筑 · 沿墙看铺石
+shop 建筑 · 雨水与檐下
+tea_rim 柜台 · 杯底、茶匙和托盘
+teashop 橱窗 · 茶具与层板
+apothecary 橱窗 · 药瓶和天平
+books 橱窗 · 书脊与搁板
+telegraph 橱窗 · 包裹与木架
+brass 车站 · 柜台铜铃
+platen 车站 · 压票机
+sill 车站 · 售票口台沿
+rim 店铺 · 铜件与边框
+bench_foot 车站 · 座椅的两只铸铁脚
+bench_end 车站 · 扶手端头
+cab 广场 · 蒸汽车与湿石板
+tyre 广场 · 轮辐与轮圈
+axle 广场 · 车轴
+flank 货运 · 行李车侧面
+plaza 广场 · 远景
+roots 林地 · 根系与针叶层
+root_edge 林地 · 贴地的根须
+rock_edge 林地 · 石脚与湿土
+boulder 林地 · 苔石落点
+stone 林地 · 斜坡上的山石
+stump 林地 · 树桩与腐殖层
+scree 林地 · 蕨叶与碎石
+deadwood 林地 · 倒木与泥土
+windfall 林地 · 倒木下方的空隙
+verge 林地 · 草茎与裸土`);
+const extra=parse(`lantern 货运 · 箱盖、提灯和篮筐
+studs 货运 · 皮箱底钉
+trolley 货运 · 支架与运单
+wheel 货运 · 手推车轮
+saddle 广场 · 蒸汽车轮的接地点`);
+const scene=[...extra,...paired];
+const study=parse(`masked 林下 · 开关几何遮蔽与湿土过渡
+rebased 林下 · 世界原点平移 512 米
+wheel_on 手推车 · 轮胎与石板
+saddle_on 蒸汽车 · 金属轮缘
+bench_on 车站 · 长椅双脚
+bell_on 柜台 · 黄铜铃座`);
+const groups={paired,scene,medium:scene,low:scene,study};
+let rows,mode,zoom=false;
+function mix(value){
+ $('mix').value=value;
+ $('view').style.setProperty('--mix',value+'%');
+ $('edge').hidden=$('compare').hidden||value==0||value==100;
+}
+function enlarge(on){
+ zoom=on;$('view').classList.toggle('zoom',on)
+}
+function aim(e){
+ const r=$('view').getBoundingClientRect();
+ $('view').style.setProperty('--at',100*(e.clientX-r.left)/r.width+'% '+100*(e.clientY-r.top)/r.height+'%');
+}
+function draw(i){
+ i=(i+rows.length)%rows.length;
+ const [file,title]=rows[i],proof=mode==='paired'||mode==='study';
+ $('err').hidden=true;
+ $('list').selectedIndex=i;
+ $('count').textContent=String(i+1).padStart(2,'0')+'  /  '+rows.length;
+ const pad=mode==='study'&&file.endsWith('_on');
+ const folder=pad?'pads':mode==='medium'||mode==='low'?mode:'after';
+ $('current').alt=title;
+ $('full').href=$('current').src='../qa/evidence/brumere/contact/'+folder+'/'+file+'.png';
+ $('prior').hidden=$('compare').hidden=!proof;
+ if(proof) {
+   const study=mode==='study';
+   const old=pad?'pads/'+file.replace('_on','_off'):study?(file==='masked'?'after/unmasked':'after/masked'):'before/'+file;
+   $('old').src='../qa/evidence/brumere/contact/'+old+'.png';
+   $('before').textContent=study?((file==='masked'||pad)?'左侧 · 关闭':'左侧 · 平移前'):'左侧 · 改前';
+   $('after').textContent=study?((file==='masked'||pad)?'右侧 · 开启':'右侧 · 平移后'):'右侧 · 改后';
+ }
+ mix(50);enlarge(false);
+ const hash='#'+mode+'/'+file;
+ if(location.hash!==hash)location.replace(hash)
+}
+function change(key,name){
+ mode=key;rows=groups[key];
+ for(const k of Object.keys(groups))$(k).setAttribute('aria-pressed',k===key);
+ $('list').replaceChildren(...rows.map(([id,title])=>new Option(title,id)));
+ draw(Math.max(0,rows.findIndex(([id])=>id===name)));
+}
+for(const key of Object.keys(groups))$(key).onclick=()=>change(key,$('list').value);
+$('mix').oninput=e=>mix(+e.target.value);
+$('before').onclick=()=>mix(100);$('after').onclick=()=>mix(0);
+$('list').onchange=()=>draw($('list').selectedIndex);
+$('prev').onclick=()=>draw($('list').selectedIndex-1);$('next').onclick=()=>draw($('list').selectedIndex+1);
+$('view').onclick=e=>{aim(e);enlarge(!zoom)};
+$('view').onpointermove=e=>{if(zoom)aim(e)};
+$('current').onerror=$('old').onerror=()=>{$('err').hidden=false};
+window.onkeydown=e=>{
+ if(e.key==='Escape')enlarge(false);
+ if(e.key===' '&&!$('compare').hidden&&[document.body,$('mix')].includes(e.target)){e.preventDefault();mix(+$('mix').value>50?0:100)}
+ if(['SELECT','INPUT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')$('prev').onclick();
+ if(e.key==='ArrowRight')$('next').onclick();
+};
+let [key,name]=location.hash.slice(1).split('/');
+change(Object.hasOwn(groups,key)?key:'paired',name);
+</script>
+</html>

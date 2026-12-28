@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>四地实录 · REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101213;color:#f1f0ea;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(94vw,1460px);margin:0 auto;padding:18px 0 36px}header,nav,.row,.group{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{color:#abc0c2;font-size:12px;letter-spacing:.1em;border-bottom:1px solid #394244;padding-bottom:14px}header b{letter-spacing:.2em;color:#f9c184}a{color:#c7e6e7;text-underline-offset:4px}nav{justify-content:start;gap:22px;margin-top:18px}button{font:inherit;cursor:pointer;background:none;border:1px solid #4b5356;border-radius:5px;color:inherit;padding:5px 13px}nav button{font-weight:600;border:0;border-bottom:2px solid transparent;color:#acb0b0;border-radius:0;padding:4px 0}button:hover,button[aria-pressed=true]{color:#ffce92;border-color:#ffbd73}h1{font-size:clamp(20px,2.2vw,29px);margin:14px 0}.row{margin-bottom:3px}.group{justify-content:start;gap:6px}small,#index{color:#b3bec1}#index{margin-right:12px;font:14px monospace}figure{--cut:50%;position:relative;margin:0 auto;width:min(100%,112vh);overflow:hidden;background:black;isolation:isolate}figure img,#clip,figure input{width:100%;height:100%;position:absolute;inset:0}figure img{object-fit:contain;transform:var(--zoom,none)}#clip{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}figure input{margin:0;cursor:ew-resize;opacity:0;z-index:3;touch-action:pan-y}figure:focus-within{outline:2px solid #ffe299}figure:after{content:"";position:absolute;height:100%;left:var(--cut);border-left:2px solid white;box-shadow:0 0 9px black}#knob{position:absolute;top:50%;left:var(--cut);transform:translate(-50%,-50%);background:#faf7ed;color:#111;border-radius:22px;padding:5px 10px;font-size:18px;z-index:2}figure label{position:absolute;bottom:10px;left:12px;padding:3px 10px;background:#080a0bc9;font-size:12px;border-radius:3px}figure label:last-of-type{left:auto;right:12px}p{margin:12px 0;color:#e6e3d9}section{display:flex;gap:12px;overflow:auto;padding:8px 0 16px}section button{flex:0 0 160px;border:0;padding:0;overflow:hidden;border-radius:0;text-align:left;color:#c4c7c7;font-size:13px}section img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;margin-bottom:6px;border-bottom:3px solid transparent}section button[aria-pressed=true] img{border-color:#ffbd73}footer{border-top:1px solid #3a4041;padding-top:12px;color:#96a1a5;font-size:13px}#fault{color:#ffb36f}#detail{font-size:13px;white-space:nowrap}
+@media(max-width:740px){.group{margin-bottom:7px}header{font-size:11px}nav{gap:18px}main{padding-top:10px}figure label{bottom:5px;font-size:10px}#knob{font-size:13px}section button{flex-basis:125px}}
+</style></head>
+<body><main>
+<header><b>REDSHIFT　 /　 FIELD NOTES</b><a href="四地材质图鉴.html">新一轮 · 144 幅材质与实拍 ↗</a><a href="维斯珀街拍对照.html#square1">维斯珀全部 37 个机位 ↗</a></header>
+<nav id="places" aria-label="选择地图"></nav>
+<div class="row"><h1 id="place"></h1><div class="group"><span id="index"></span><button id="previous" aria-label="上一处">←</button><button id="next" aria-label="下一处">→</button><button id="zoom">放大细节</button><button id="center">居中</button></div></div>
+<figure id="frame">
+<img id="fresh" alt="本轮实机"><div id="clip"><img id="prior" alt="此前存档"></div>
+<label>此前存档</label><label>本轮实机</label><span id="knob">↔</span>
+<input id="split" type="range" min="0" max="100" value="50" step=".1" aria-label="左侧旧图百分比">
+</figure>
+<div class="row"><p id="caption" aria-live="polite"></p><div id="detail"><a id="left" target="_blank" rel="noopener">旧图原尺寸 ↗</a>　　 <a id="right" target="_blank" rel="noopener">新图原尺寸 ↗</a></div></div>
+<div id="fault" hidden>图片读取失败，请将本页放回带有 qa 目录的项目根目录。</div>
+<section id="film" aria-label="同一地图的其他机位"></section>
+<footer>拖动白线对照，按 ← → 换机位，按 Z 放大。左图取自各地图此前的实机存档，右图为本轮 Godot 复拍。灯光、雨丝、交通与其他同期改动可能不同。</footer>
+</main>
+<script>
+const shots=[["square1","维斯珀","窑港的九座炉塔","沿炉身向上看，堆叠的方柱已换成收口圆筒，平台边沿加了立管、卡箍与护栏。","vesper/photo/ads/square1.jpg","vesper/photo/finishes/square1.jpg",[0.49,0.36]],
+["library","维斯珀","高层书房","灯下的漆画换成两幅不同的金属嵌饰。画芯按墙框比例裁切。","vesper/photo/ads/library.jpg","vesper/photo/finishes/library.jpg",[0.19,0.42]],
+["counter","维斯珀","深夜餐档","前景的锅具保留三维轮廓，后墙换成铜器、瓷砖和厨具。","vesper/photo/ads/counter.jpg","vesper/photo/finishes/counter.jpg",[0.74,0.38]],
+["square2","维斯珀","天顶区尖塔","看发光圆环之间的塔柱。塔面现在能看到分段外板与凹进的机房。","vesper/photo/ads/square2.jpg","vesper/photo/finishes/square2.jpg",[0.5,0.42]],
+["gallery","维斯珀","客房回廊","石子、碎贝壳和铜色镶边沿回廊铺开，顶灯照亮各块石板的不同磨损。","vesper/photo/ads/gallery.jpg","vesper/photo/finishes/gallery.jpg",[0.32,0.71]],
+["crossing","维斯珀","街角橱窗","看对面橱窗内的架子和货物。玻璃反光与店内陈设分层绘制。","vesper/photo/ads/crossing.jpg","vesper/photo/finishes/crossing.jpg",[0.28,0.43]],
+["cabin","空间站","舱内连廊","对比舱壁、地面和顶棚各自的磨痕。","evidence/surfaces/vector_photo_after/cabin.jpg","evidence/surfaces/finishes/cabin.jpg",[0.18,0.4]],
+["valve","空间站","咖啡机","放大看咖啡机下方的小瓷杯和磨砂金属背板。","evidence/surfaces/wear_after/valve.jpg","evidence/surfaces/finish_items/valve.jpg",[0.66,0.74]],
+["street","空间站","站内街道","看路面反光里的颗粒，以及摊位和楼体之间的明暗变化。","evidence/surfaces/vector_photo_after/street.jpg","evidence/surfaces/finishes/street.jpg",[0.52,0.66]],
+["tea","空间站","茶桌","对比杯耳和杯碟外缘。曲面随灯光转折，近看能看到木面纹理。","evidence/surfaces/wear_after/tea.jpg","evidence/surfaces/finish_items/tea.jpg",[0.47,0.69]],
+["knocker","镜岚","门环与漆木","旧漆覆盖在不同走向的木纹上，门环周围保留了斑驳的铜色。","evidence/jing_photo/knocker_photo.png","finishes/jing/knocker.png",[0.52,0.5]],
+["tea_table","镜岚","松风茶舍","看茶壶壶盖与出水口的弧度，以及茶案下的木纹。","evidence/jing_photo/tea_table_photo.png","finishes/jing/tea_table.png",[0.51,0.44]],
+["tiled_eave","镜岚","水市檐口","看瓦面、檐下木梁与沿街立柱，留意瓦端的厚度。","evidence/jing_photo/tiled_eave_photo.png","finishes/jing/tiled_eave.png",[0.51,0.31]],
+["river","镜岚","拱桥","看石桥栏端、桥灯与岸边屋顶的轮廓。","evidence/jing_photo/river_photo.png","finishes/jing/river.png",[0.45,0.47]],
+["teashop","布雾星","茶具橱窗","放大看下层瓷壶，尤其是把手的回弯、壶嘴开口与壶腹。","evidence/brumere/contact/after/teashop.png","finishes/brume/teashop.png",[0.51,0.68]],
+["apothecary","布雾星","药铺货柜","比较第一排药瓶由肩部收至瓶颈时的轮廓和高光。","evidence/brumere/contact/after/apothecary.png","finishes/brume/apothecary.png",[0.55,0.33]],
+["wall","布雾星","街边墙脚","木框和石材受雨水影响的程度不同，檐下保留暗部。","evidence/brumere/contact/after/wall.png","finishes/brume/wall.png",[0.24,0.6]],
+["cab","布雾星","车站前的马车","留意车厢表面、车灯周围的漆木和旧皮革。","evidence/brumere/contact/after/cab.png","finishes/brume/cab.png",[0.55,0.53]]];
+const $=id=>document.getElementById(id);
+let at=0, zoom=false;
+const tabs=[...new Set(shots.map(a=>a[1]))].map(name=>{
+ const b=document.createElement('button');b.textContent=name;
+ b.onclick=()=>openShot(shots.findIndex(a=>a[1]===name));$('places').append(b);return b;
+});
+function focusDetail(){
+ const [x,y]=shots[at][6], k=2.55;
+ const offset=p=>Math.min(0,Math.max(1-k,.5-k*p))*100;
+ $('frame').style.setProperty('--zoom',zoom?'translate('+offset(x)+'%,'+offset(y)+'%) scale('+k+')':'none');
+ $('zoom').textContent=zoom?'还原':'放大细节';$('zoom').setAttribute('aria-pressed',zoom);
+}
+function openShot(n){
+ at=(n+shots.length)%shots.length;
+ const [key,map,name,note,left,right]=shots[at];
+ $('place').textContent=name;$('caption').textContent=note;
+ $('index').textContent=String(at+1).padStart(2,'0')+' / '+shots.length;
+ $('frame').style.aspectRatio=map==='空间站'?'5/3':'16/9';
+ $('fault').hidden=true;
+ $('prior').src=$('left').href='qa/'+left;
+ $('fresh').src=$('right').href='qa/'+right;
+ tabs.forEach(b=>b.setAttribute('aria-pressed',b.textContent===map));
+ $('film').replaceChildren();
+ shots.forEach(([id,world,label,,,src],i)=>{
+  if(map!==world)return;
+  const button=document.createElement('button'),img=new Image();
+  img.src='qa/'+src;img.alt='';button.append(img,label);button.onclick=()=>openShot(i);
+  button.setAttribute('aria-pressed',i===at);$('film').append(button);
+  if(i===at)$('film').scrollLeft=button.offsetLeft-$('film').offsetLeft;
+ });
+ if(location.hash!=='#'+key) location.replace('#'+key);
+ focusDetail();$('center').onclick();
+}
+$('prior').onerror=$('fresh').onerror=()=>{$('fault').hidden=false};
+$('split').oninput=()=>$('frame').style.setProperty('--cut',$('split').value+'%');
+$('center').onclick=()=>{$('split').value=50;$('split').oninput()};
+$('zoom').onclick=()=>{zoom=!zoom;focusDetail()};
+$('next').onclick=()=>openShot(at+1);$('previous').onclick=()=>openShot(at-1);
+window.addEventListener('keydown',e=>{
+ if(e.target.matches('input')||e.ctrlKey||e.altKey||e.metaKey)return;
+ if(e.key==='ArrowLeft')openShot(at-1);
+ if(e.key==='ArrowRight')openShot(at+1);
+ if(e.key.toLowerCase()==='z'&&!e.repeat)$('zoom').onclick();
+});
+function route(){return Math.max(0,shots.findIndex(a=>'#'+a[0]===location.hash))}
+window.addEventListener('hashchange',()=>{if(at!==route())openShot(route())});
+openShot(route());
+</script></body></html>

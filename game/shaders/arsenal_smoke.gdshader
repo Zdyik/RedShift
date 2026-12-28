@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode blend_mix, cull_disabled, depth_draw_never, shadows_disabled, specular_disabled, diffuse_lambert_wrap, skip_vertex_transform, vertex_lighting;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform sampler2D plume : filter_linear_mipmap, repeat_disable;
 varying flat vec4 info;
 varying flat vec4 tint;
 varying flat float dense;
@@ -27,9 +28,11 @@ void vertex() {
 }
 void fragment() {
 	float r = length(at);
-	float n = vnoise2(at * 1.9 + info.w * 37. + vec2(0., t)) * .6 + vnoise2(at * 4.7 + info.w * 11. - vec2(t * 1.5, 0.)) * .4;
-	float body = smoothstep(.0, .55, (1. - r) * 1.15 + (n - .5) * .95 - t * .55);
-	ALBEDO = tint.rgb;
+	float n = vnoise2(at * 3.4 + info.w * 37. + vec2(0., t));
+	vec2 uv = UV + vec2(n - .5, .5 - n) * (.06 + t * .14);
+	float cloud = texture(plume, uv).a;
+	float body = smoothstep(.01, .73, cloud * 1.08 + (n - .5) * .24 - t * .28);
+	ALBEDO = tint.rgb * (.64 + .58 * cloud);
 	EMISSION = tint.rgb * tint.a * (1. - t) * (1. - t) * 3.;
 	ALPHA = clamp(body * dense * (1. - t) * smoothstep(1., .82, r) * smoothstep(.05, .5, -VERTEX.z), 0., 1.);
 }

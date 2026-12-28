@@ -16,23 +16,26 @@ const MINT:=Color("46e4ca")
 const PAPER:=Color("d7f5ff")
 const RADIUS:=19.8
 
-func build(inside:Node3D,frame:Transform3D):
+func build(inside:Node3D,frame:Transform3D,loading = null):
 	var room:=Node3D.new()
 	room.name="TransferGardens"
 	room.transform=frame
 	inside.add_child(room)
 	var greenery:=[]
-	_balconies(room,greenery)
-	_boards(room)
-	_atrium(room,greenery)
+	_balconies(room,greenery,loading)
+	if loading: await loading.step()
+	_boards(room,loading)
+	if loading: await loading.step()
+	_atrium(room,greenery,loading)
+	if loading: await loading.step()
 	var tree:=G.tree(2,11)
-	var leaf:=Mats.sm("relay_leaf",{"tint":Color("a0edbf"),"petals":.095,"petal":Color("ffc583")})
+	var leaf:=G.Canopy.material({"tint":Color("a0edbf"),"petals":.095,"petal":Color("ffc583")})
 	F.many(room,"Orchard",tree[0],G.bark_material(),greenery,[],105.,false,0.,100.)
 	F.many(room,"Crown",tree[1],leaf,greenery,[],105.,false,1.,100.)
 
-func _balconies(room:Node3D,greenery:Array):
+func _balconies(room:Node3D,greenery:Array,loading):
 	# Two crescents of planted skywalk, carried on stayed crossheads.
-	var f:=F.new()
+	var f:=F.new(loading,"airside_skywalks")
 	var poses:=[]
 	for side in 2:
 		var turn:=Basis(Y,PI*side)
@@ -92,8 +95,8 @@ func _balconies(room:Node3D,greenery:Array):
 		f.box(p-Y*.372,Vector3(8.68,.08,.27))
 	F.many(room,"Skywalks",f.mesh(),W.lit([]),poses,[],135.,false,0.,97.)
 
-func _boards(room:Node3D):
-	var f:=F.new()
+func _boards(room:Node3D,loading):
+	var f:=F.new(loading,"airside_boards")
 	# Printed flight strips. This is static scenery, independent of the
 	# interactive lift directory and its live destinations behind the globe.
 	for side in [-1.,1.]:
@@ -126,7 +129,7 @@ func _boards(room:Node3D):
 		f.bevel(Vector3(0,2.163,.452),Vector3(12.2,.09,.42),Basis.IDENTITY,.019)
 		f.paint(tint,.38,.03,.94)
 		f.box(Vector3(0,2.119,.543),Vector3(11.87,.019,.057))
-		_type(room,face,"ARRIVALS      /      IN" if inbound else "DEPARTURES      /      OUT",Vector3(-5.61,1.651,.399),.839,INK,Ui.head)
+		_type(room,face,"ARRIVALS      /      IN" if inbound else "DEPARTURES      /      OUT",Vector3(-5.61,1.651,.377),.839,INK,Kit.Type.DIN)
 		var lines:Array=["KV 307   SHUTTLE     A1","LT 402   COURIER     A3","RW 125   LINER       B7","TK 082   TANKER      C4"] if inbound else ["KS 440   EXPRESS     B2","HL 711   SHUTTLE     A5","SC 318   MAIL        C2","NW 256   FREIGHT     C8"]
 		for k in 4:
 			var y:float=.699-k*.77
@@ -134,7 +137,7 @@ func _boards(room:Node3D):
 			f.box(Vector3(0,y-.373,.339),Vector3(11.856,.024,.022))
 			f.paint(tint,.35,.12,1.67)
 			f.box(Vector3(-5.852,y,.363),Vector3(.084,.45,.028))
-			_type(room,face,lines[k],Vector3(-5.58,y,.372),.653,PAPER,Ui.mono)
+			_type(room,face,lines[k],Vector3(-5.58,y,.327),.695,PAPER,Kit.Type.DATA)
 			var color:Color=MINT if k<2 else AMBER
 			f.paint(color,.35,.12,1.41)
 			for b in 4:
@@ -164,18 +167,18 @@ func _boards(room:Node3D):
 		f.bevel(Vector3(0,-2.348,0),Vector3(11.84,.101,.372),Basis.IDENTITY,.024)
 		f.paint(PAPER,.42,.08,.82)
 		for k in 8:f.box(Vector3((k-3.5)*1.428,-2.407,0),Vector3(1.394,.042,.255))
-	f.place(room,"FlightBoards",W.lit([]),122.)
+	f.place(room,"FlightBoards",W.lit([]),122.,false,loading)
 
 func _type(room:Node3D,face:Transform3D,text:String,p:Vector3,size:float,tint:Color,font:Font):
-	var label:=Kit.label(room,text,face*p,96,tint,1.,Vector3.ZERO,font)
+	var label:=Kit.label(room,text,face*p,96,tint,1.,Vector3.ZERO,font,"ink" if font==Kit.Type.DIN else "glass")
 	label.basis=face.basis
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	label.pixel_size=size/96.
 	label.visibility_range_end=79.
 	label.visibility_range_end_margin=4.
 
-func _atrium(room:Node3D,greenery:Array):
-	var f:=F.new()
+func _atrium(room:Node3D,greenery:Array,loading):
+	var f:=F.new(loading,"airside_rim")
 	for i in 4:
 		var rot:=Basis(Y,PI*.25+i*PI*.5)
 		var p:=rot*Vector3(0,1.179,4.761)
@@ -199,7 +202,7 @@ func _atrium(room:Node3D,greenery:Array):
 		f.paint(COPPER,.42,.39)
 		for z in [-1.92,1.92]:
 			f.box(Vector3(20.6,.022,z),Vector3(14.,.038,.162))
-	f.place(room,"GardenRim",W.lit([]),99.)
+	f.place(room,"GardenRim",W.lit([]),99.,false,loading)
 
 func _planter(f:F,p:Vector3,rot:Basis,seed_index:int):
 	# Recessed plinth, thrown ceramic, rolled rim and a drip line just

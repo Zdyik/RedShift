@@ -23,7 +23,14 @@ void sky() {
 		// Cap it in the diffuse/reflection convolution to avoid counting it twice.
 		float peak = max(.0001,max(radiance.g,max(radiance.r,radiance.b)));
 		radiance *= min(1.,(AT_CUBEMAP_PASS ? 3.2 : 72.)/peak);
-		radiance *= vec3(1.07,1.12,1.165);
+		// Retain the texture in the exposed cloud banks. Keep the panorama
+		// used for indirect light separate from the bright solar halo.
+		radiance *= vec3(1.02,1.10,1.19);
+		if (!AT_CUBEMAP_PASS) {
+			float corona = pow(sun,18.);
+			radiance *= .92+.18*corona;
+			radiance += vec3(.106,.096,.078)*pow(sun,92.);
+		}
 	} else if (hour==2) {
 		vec3 cloud = texture(evening,vec2(u+.08,view_v)).rgb;
 		radiance = vec3(.008,.019,.04)*(.5+cloud.b*.28)+vec3(.021,.049,.098)*pow(sun,48.);
@@ -32,7 +39,12 @@ void sky() {
 	} else {
 		radiance = texture(evening,vec2(u+.6084,view_v)).rgb;
 		radiance *= hour==1 ? vec3(.48,.37,.29) : vec3(.49,.50,.49);
-		if (hour==3) radiance = mix(radiance,vec3(.77,.79,.76),.41);
+		if (hour==3) {
+			float blush = pow(sun,6.);
+			vec3 cool = radiance*vec3(.68,.96,1.17);
+			radiance = mix(cool,vec3(.58,.69,.77),.39);
+			radiance += vec3(.39,.216,.086)*blush;
+		}
 		if (!AT_CUBEMAP_PASS) radiance += vec3(1.,.65,.43)*smoothstep(.99996,.99999,sun)*12.;
 	}
 	// A high, faint neighbouring planet keeps the setting alien. Haze washes

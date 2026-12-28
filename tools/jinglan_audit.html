@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜岚 · 色块与直边复核</title>
+<style>
+:root{--ink:#27261e;--paper:#f4efe4;--muted:#706755;--rule:#cec2ab;--copper:#884820;--green:#275849;--brass:#e1b27c}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#24251e;border-bottom:3px solid #a47242;color:var(--paper)}
+main,.mast{max-width:1720px;margin:auto;padding:0 clamp(14px,3vw,60px)}
+.mast,.row,.bar,.pair{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.mast,.bar{justify-content:space-between}
+.mast{padding-block:14px}.mast svg{width:66px;stroke:var(--brass);fill:none;stroke-width:1.9}
+h1,h2,h3{margin:0;font:600 24px/1.35 "Songti SC","STSong","SimSun",serif;letter-spacing:.05em}
+h1{font-size:22px}h3{font-size:18px}.tag{color:var(--brass);letter-spacing:.1em;font-size:12px}
+small,.sub,summary,.note{font-size:13px;color:var(--muted)}small{letter-spacing:.04em}a,summary{color:var(--copper);text-underline-offset:3px}
+button,select{font:inherit;color:inherit;background:#fbf8f1;cursor:pointer;border:1px solid #bfb299;border-radius:3px;padding:6px 11px;min-height:34px;max-width:100%}
+button:hover,select:hover{border-color:var(--copper);color:var(--copper)}
+button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+button:disabled{cursor:default;opacity:.42}button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #bf6137;outline-offset:3px}
+.pair{gap:0}.pair button{border-radius:0}.pair button+button{margin-left:-1px}.pair button:first-child{border-radius:3px 0 0 3px}.pair button:last-child{border-radius:0 3px 3px 0}
+nav{padding:15px 0;border-bottom:1px solid var(--rule)}
+#select{font-weight:600;min-width:min(230px,100%)}.count{font-size:12px;line-height:1.4;letter-spacing:.08em;color:var(--copper)}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(305px,24vw,376px);gap:clamp(16px,2vw,30px);padding-top:16px}
+article,aside{min-width:0}
+#stage{position:relative;overflow:hidden;background:#221f1b;aspect-ratio:16/9;isolation:isolate;--cut:50%}
+#stage img,#cut,#focus{position:absolute;inset:0;width:100%;height:100%;margin:0;user-select:none;pointer-events:none}
+#a{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#cut{opacity:0;cursor:col-resize;pointer-events:auto;touch-action:pan-y}
+#stage:focus-within{outline:2px solid var(--copper);outline-offset:3px}
+#divider{position:absolute;top:0;bottom:0;left:var(--cut);border-left:2px solid #fff8e5;box-shadow:0 0 4px #0009}
+#divider:after{content:"‹　›";position:absolute;white-space:nowrap;text-align:center;background:#24241ee8;border:1px solid #f3e6cb;top:50%;left:-19px;color:#fff;font:16px/36px sans-serif;width:36px;border-radius:50%;transform:translateY(-50%)}
+#stage b,.crop b{position:absolute;left:11px;top:11px;background:#171912db;color:white;font-size:12px;font-weight:400;padding:4px 9px;border-radius:2px}
+#stage #right{right:11px;left:auto}#focus{filter:drop-shadow(0 0 2px #000)}
+#legend{margin:11px 0 6px;font-size:13px;gap:6px 15px}
+.dot{display:inline-block;border-radius:50%;width:9px;height:9px;margin-right:5px;box-shadow:0 0 0 1px #0002}
+#note{margin:6px 0 10px;color:#575143;font-size:13px}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:13px}
+td,th{padding:4px;border-bottom:1px solid #d9cfbd;font-weight:400}td:first-child,th:first-child{text-align:left}th{color:var(--muted);background:#e9e1d1}
+td:last-child{font-weight:600;color:var(--green)}
+tr:first-child td{font-size:15px;color:var(--copper);font-weight:600}
+#inspect{margin-top:17px}.choices{margin:9px 0;gap:6px}
+.choices button,.choices select{font-size:13px;padding:5px 9px;min-height:32px}
+#list{max-height:clamp(212px,32vh,345px);overflow:auto;border-block:1px solid var(--rule);overscroll-behavior:contain}
+#list button{display:block;width:100%;text-align:left;border:none;background:transparent;border-bottom:1px solid #ded5c3;padding:8px 6px}
+#list button:hover{background:#eae0ce}#list button[aria-pressed=true]{background:#dce4da;box-shadow:inset 3px 0 var(--green);color:var(--green)}
+#list small{font-size:12px;letter-spacing:0;display:block;margin-top:3px;color:#61594d}
+#list strong{font-weight:500}#list p{margin:12px;color:var(--muted)}
+#lens{margin-top:16px;border-top:1px solid var(--rule);padding-top:12px}
+#xy{color:var(--muted);font:13px/1.5 Consolas,monospace}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:10px}
+.crop{position:relative;height:clamp(122px,13vw,212px);overflow:hidden;background:#25241f;cursor:crosshair;touch-action:pan-y}
+.crop img{position:absolute;max-width:none;pointer-events:none;user-select:none}.crop b{pointer-events:none}
+#hint{margin:5px 0}#err{color:#912116}
+details{margin:18px 0 30px;padding-top:14px;border-top:1px solid var(--rule)}summary{cursor:pointer;font-weight:600}
+details p{max-width:1100px;color:#605745;margin:9px 0}
+@media(max-width:1000px){section{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:18px}#inspect{margin:0}#list{max-height:330px}.mast svg{width:47px}.mast{padding-block:10px}button,select{padding:6px 9px}}
+@media(max-width:660px){body{font-size:13px}aside{display:block}#inspect{margin-top:18px}h1{font-size:18px}.mast .tag{font-size:11px}.mast{gap:4px}.mast svg{width:40px}#stage b,.crop b{top:5px;left:5px;padding:2px 5px}nav{padding:10px 0}nav>.row:first-child{width:100%}#select{min-width:0;flex:1}#legend{font-size:12px;gap:4px 10px}section{padding-top:10px}#note{margin:6px 0 9px}#lens{margin-top:9px}#list{max-height:310px}.choices button,.choices select,button,select{padding:5px 7px}}
+</style></head>
+<body>
+<header><div class="mast"><div class="row"><svg viewBox="0 0 80 42" aria-hidden="true"><path d="M2 34L18 19 24 23 40 3 54 23 61 15 78 34M12 34L27 27 41 13 36 26 46 22 62 34M24 39H68M3 39H18"/><circle cx="66" cy="6" r="4" fill="#d3935d" stroke="none"/></svg><h1>镜岚　色块与直边复核</h1></div><span class="tag" id="stats"></span></div></header>
+<main>
+<nav class="bar" aria-label="机位与图层">
+<div class="row"><div class="pair"><button id="prev" aria-label="上一机位">←</button><button id="next" aria-label="下一机位">→</button></div><select id="select" aria-label="选择机位"></select>
+<select id="scope" aria-label="检测范围"><option value="near">近景实物 · 45 米内</option><option value="frame">全画面 · 含天空水面</option></select>
+<select id="sort" aria-label="机位排序"><option value="rank">巡查顺序</option><option value="share">第七轮同色占比 ↓</option><option value="largest">最大色块 ↓</option><option value="small">小块数量 ↓</option><option value="length">候选总长 ↓</option><option value="repeats">重复组数 ↓</option><option value="rise">同色占比增幅 ↓</option></select>
+<select id="filter" aria-label="筛选第七轮机位"><option value="all">全部机位</option><option value="regions">有大块</option><option value="small">有小块</option><option value="candidates">有候选边</option><option value="repeats">间距重复</option><option value="rise">同色占比上升</option><option value="none">无近景采样</option></select></div>
+<div class="row"><div class="pair"><button id="raw">原图</button><button id="marks">检测标记</button><button id="depth">距离分区</button></div><div class="pair"><button id="onlyA">第六轮</button><button id="split">滑动对照</button><button id="onlyB">第七轮</button></div></div>
+</nav>
+<p id="empty" hidden>此筛选下没有机位。<button id="reset">显示全部</button></p>
+<section id="content">
+<article>
+<div id="stage">
+<img id="b" alt="第七轮"><img id="a" alt="第六轮">
+<div id="divider"></div><b id="left">第六轮</b><b id="right">第七轮</b>
+<svg id="focus" aria-hidden="true" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="9 5"></svg>
+<input type="range" id="cut" min="0" max="100" step=".25" value="50" aria-label="拖动分界线显示第六轮的比例">
+</div>
+<p id="err" role="alert" hidden>截图未找到，请检查资料目录。</p>
+<div id="legend" class="row"></div>
+<div class="bar sub"><span>移动或轻触画面查看局部。方向键切换机位。</span><div class="row"><a id="srcA" target="_blank" rel="noopener">第六轮原图 ↗</a><a id="srcB" target="_blank" rel="noopener">第七轮原图 ↗</a></div></div>
+<div id="lens">
+<div class="bar"><div class="row"><h3>局部原图</h3><span id="xy"></span></div><div class="pair"><button id="one">1 ∶ 1</button><button id="two">放大两倍</button></div></div>
+<div class="crops"><div class="crop"><img id="cropA" alt="第六轮局部"><b>第六轮</b></div><div class="crop"><img id="cropB" alt="第七轮局部"><b>第七轮</b></div></div>
+</div>
+</article>
+<aside>
+<div><div class="count" id="count"></div><h2 id="title"></h2><p id="note"></p>
+<table><thead><tr><th>检测项</th><th>第六轮</th><th>第七轮</th></tr></thead><tbody id="metrics"></tbody></table></div>
+<div id="inspect"><div class="bar"><h3>逐处定位</h3><span class="sub" id="total"></span></div>
+<div class="row choices"><div class="pair"><button id="listA">第六轮</button><button id="listB">第七轮</button></div>
+<select id="type" aria-label="选择检测类别"><optgroup label="色块"><option value="areas">全部色块</option><option value="body">大块</option><option value="compact">小块</option><option value="exposure">极暗或极亮</option></optgroup><optgroup label="直边"><option value="edges">全部长边</option><option value="foreground">近景长边</option><option value="suspect">候选边</option><option value="both">双侧平坦</option><option value="periodic">间距重复</option></optgroup></select>
+</div>
+<div id="list"></div><p id="hint" class="sub">点选条目查看位置和同坐标原图。</p></div>
+</aside>
+</section>
+<details><summary>检测依据、距离范围与判读说明</summary>
+<p>切换“全画面”可查看天空、水面和远景的色块、短小平面与直线。这个模式对全部像素使用相同标准，灯光、云雾和水面的自然留白也会被标记。默认的近景模式仅统计相机附近的实物。整组同色占比按像素数加权。</p>
+<p>同一机位使用一张参考距离图，绿色表示离镜头 45 米内的近景，红色表示水面遮挡范围，蓝色表示远景和天空。近景向内收约 2 像素避开边界。画面中飞鸟、薄雾和动态物体可能偏移。横线“—”表示没有可用分母。</p>
+<p>同色占比只计算近景大块的像素数除以有效近景像素数。1600 × 900 下，大块至少 2,625 像素，内部能放下直径 23 像素的圆。轻度平滑后以约 11、27 像素两级窗口检测 Lab 均方根色差，阈值 1.35 与 2.65。按八连通分区后再筛去距中位色 ΔE76 大于 4 的像素。L* 低于 8 或高于 96 的块单列。</p>
+<p>小块只在剩余近景中检测，至少 900 像素，内接圆直径至少 15 像素。13 像素窗口的波动不超过 0.82，95% 像素与参考色相差不超过 2.5。大、小块分开统计，标记图按检测顺序标注前十二个编号。</p>
+<p>长边至少约 186 像素。对比支撑率指沿边两侧色差达到 6 的采样比例，至少需 72%。在两侧距边约 7、13、21 像素处取样，至少一侧有 60% 的样本既平滑又在近景中时列为候选。至少四条近似等距平行线会标记重复间距，角度容差 2.5°，重合度至少 55%，节距容差 14%。</p>
+<p>以上长度按分辨率比例缩放，面积按比例平方缩放。标记图只画近景长边，可在“全部长边”中定位远处的线。规整木作、真实拼缝和自然留白需要结合原图判断。色块框显示左上角和宽高，线段显示起点和终点，单位均为原图像素。</p>
+</details>
+</main>
+<script>
+'use strict';
+const pairs=__REPORT__;
+let data=pairs,wide=false;
+const $=id=>document.getElementById(id), el=(tag,msg)=>{const n=document.createElement(tag);n.textContent=msg;return n};
+const press=(id,yes)=>$(id).setAttribute('aria-pressed',String(yes));
+const num=(x,d=0)=>x==null?'—':x.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=x=>x==null?'—':num(100*x,1)+'%';
+const shades={body:['大块','#fc472b'],compact:['小块','#ff8e19'],dark:['极暗','#7e80d6'],hot:['极亮','#7e80d6'],suspect:['候选长边','#ffd820'],normal:['其他近景长边','#1cc0f9'],periodic:['重复间距','#ff40c1']};
+let rows=[],idx=0,v,side='b',mode='marks',zoom=1,x=0,y=0;
+function dot(c){let swatch=el('i','');swatch.className='dot';swatch.style.background=c;return swatch}
+function cut(val){
+ $('cut').value=val;$('stage').style.setProperty('--cut',val+'%');
+ const z=mode==='depth';$('divider').hidden=z||val==0||val==100;
+ $('left').hidden=!z&&val<15;$('right').hidden=z||val>85;$('left').textContent=z?'参考距离':'第六轮';
+ press('onlyA',!z&&val==100);press('onlyB',!z&&val==0);press('split',!z&&val>0&&val<100);
+}
+function render(layer){
+ mode=layer;
+ for(const id of ['raw','marks','depth'])press(id,id===mode);
+ for(const id of ['a','b']){
+  const src=mode==='depth'?v.zones:v[id][mode==='marks'?'mask':'src'];
+  if($(id).getAttribute('src')!==src)$(id).src=src;
+ }
+ $('legend').replaceChildren();
+ const keys=mode==='depth'?[['近景','#1a9c3c'],['水域','#ce2621'],['远景','#3157cf']]:
+ [shades.body,shades.compact,['极暗与极亮','#7e80d6'],shades.suspect,shades.normal,shades.periodic];
+ if(mode!=='raw')for(const [key,color] of keys){let label=el('span',wide&&mode!=='depth'?key.replace('近景',''):key);label.prepend(dot(color));$('legend').append(label)}
+ cut(+$('cut').value)
+}
+function lens(px=x,py=y){
+ if(!v)return;
+ const {width:w,height:h}=v.a.stats;
+ x=Math.min(w-1,Math.max(0,Math.round(px)));y=Math.min(h-1,Math.max(0,Math.round(py)));
+ $('xy').textContent='X '+x+'  Y '+y;
+ for(const id of ['cropA','cropB']){
+  const img=$(id),box=img.parentNode;
+  img.style.width=w*zoom+'px';img.style.height=h*zoom+'px';
+  img.style.left=Math.round(box.clientWidth/2-x*zoom)+'px';img.style.top=Math.round(box.clientHeight/2-y*zoom)+'px';
+ }
+ press('one',zoom===1);press('two',zoom===2);
+}
+function locate(row,btn){
+ if(mode==='depth')render('marks');
+ cut(side==='a'?100:0);
+ const edge=!!row.xy,shape=document.createElementNS('http://www.w3.org/2000/svg',edge?'line':'rect');
+ const coords=edge?row.xy:row.box;
+ (edge?['x1','y1','x2','y2']:['x','y','width','height']).forEach((k,i)=>shape.setAttribute(k,coords[i]));
+ const box=$('focus');box.replaceChildren(shape);
+ if(edge)lens((coords[0]+coords[2])/2,(coords[1]+coords[3])/2);else lens(...row.center);
+ for(const child of $('list').children)child.setAttribute('aria-pressed',String(child===btn));
+ if($('stage').getBoundingClientRect().bottom<120)$('stage').scrollIntoView({block:'start'});
+}
+function list(k){
+ side=k;press('listA',k==='a');press('listB',k==='b');
+ const type=$('type').value,edge=!['areas','body','compact','exposure'].includes(type),all=v[k][edge?'edges':'areas'];
+ const host=$('list');host.replaceChildren();$('focus').replaceChildren();host.scrollTop=0;
+ all.forEach((r,i)=>{
+  if(edge&&type!=='edges'&&!r[type])return;
+  if(!edge&&type!=='areas'&&(type==='exposure'?!['hot','dark'].includes(r.zone):type!==r.zone))return;
+  let [label,tone]=shades[edge?r.suspect?'suspect':'normal':r.zone];
+  if(wide)label=label.replace('近景','');
+  const btn=el('button',''),head=el('div','');head.className='bar';
+  if(edge&&!r.foreground){label='非近景长边';tone='#9b9389'}
+  if(edge&&r.both)label='双侧候选边';
+  let title=el('strong',String(i+1).padStart(2,'0')+'　'+label);
+  title.prepend(dot(tone));head.append(title,el('span',edge?num(r.length,1)+' px':num(r.pixels)+' 像素'));btn.append(head);
+  if(edge){
+   const [a,b,c,d]=r.xy;
+   btn.append(el('small',a+', '+b+' → '+c+', '+d+'　支撑率 '+pct(r.support)),
+     el('small','两侧平坦率 '+r.sides.map(pct).join(' / ')+(r.periodic?'　节距 '+num(r.periodic,1):'')));
+  }else{
+   const [a,b,w,h]=r.box;
+   btn.append(el('small','框 ('+a+', '+b+')　'+w+' × '+h+'　L* '+num(r.L,1)));
+  }
+  btn.onclick=()=>locate(r,btn);host.append(btn)
+ });
+ $('total').textContent=host.children.length+' / '+all.length;
+ if(!host.children.length)host.append(el('p','该分类没有达到阈值的记录。'))
+}
+function show(i){
+ if(!rows.length)return;
+ idx=(i+rows.length)%rows.length;v=rows[idx];
+ const {width:w,height:h}=v.a.stats;
+ $('select').value=v.id;$('count').textContent='机位 '+(idx+1)+' / '+rows.length+'　 '+v.id.toUpperCase();
+ $('title').textContent=v.name;$('note').textContent=v.info||'';
+ $('err').hidden=true;$('stage').style.aspectRatio=w+' / '+h;$('focus').setAttribute('viewBox','0 0 '+w+' '+h);
+ for(const t of ['a','b']){$('src'+t.toUpperCase()).href=v[t].src;$('crop'+t.toUpperCase()).src=v[t].src}
+ $('metrics').replaceChildren();
+ for(const [id,key,d] of [['share','近景同色占比',3],['near','有效近景像素'],['area','大块像素'],['regions','大块数量'],['largest','最大块像素'],['small','小块数量'],['small_area','小块像素'],['excluded','极暗亮排除像素'],['long_edges','全部长边'],['foreground','近景长边'],['candidates','候选长边'],['both','双侧候选'],['length','候选总长 px',1],['repeats','重复线组']]){
+  if(wide && id==='foreground')continue;
+  const tr=el('tr','');tr.append(el('td',wide?key.replace('近景','全图'):key));
+  for(const k of ['a','b']){
+   const n=v[k].stats[id];tr.append(el('td',num(n,d)+(id==='share'&&n!=null?'%':'')));
+  }$('metrics').append(tr)
+ }
+ render(mode);list(side);lens(w/2,h/2);
+ try{history.replaceState(null,'','#'+v.id)}catch{}
+}
+function refresh(id){
+ const filter=$('filter').value,sort=$('sort').value;
+ const delta=r=>r.a.stats.share==null||r.b.stats.share==null?null:r.b.stats.share-r.a.stats.share;
+ const value=r=>(sort==='rise'?delta(r):r.b.stats[sort])??-Infinity;
+ rows=data.filter(r=>filter==='all'||(filter==='none'?!r.b.stats.near:filter==='rise'?delta(r)>0:r.b.stats[filter]>0));
+ if(sort!=='rank')rows.sort((a,b)=>value(b)-value(a));
+ $('select').replaceChildren();
+ rows.forEach((r,i)=>{let o=el('option',(i+1)+' / '+rows.length+'　'+r.name);o.value=r.id;$('select').append(o)});
+ $('empty').hidden=!!rows.length;$('content').hidden=!rows.length;
+ for(const k of ['prev','next','select','raw','marks','depth','onlyA','split','onlyB'])$(k).disabled=!rows.length;
+ show(Math.max(0,rows.findIndex(r=>r.id===id)))
+}
+for(const k of ['raw','marks','depth'])$(k).onclick=()=>render(k);
+for(const [k,val] of [['onlyA',100],['onlyB',0],['split',50]])$(k).onclick=()=>{
+ if(mode==='depth')render('marks');cut(val);if(val!==50)list(val?'a':'b')
+};
+for(const k of ['a','b']){
+ $('list'+k.toUpperCase()).onclick=()=>list(k);
+ $(k).onerror=()=>{$('err').hidden=false};
+}
+$('type').onchange=()=>list(side);
+$('cut').oninput=e=>cut(+e.target.value);
+function track(e){
+ const r=$('stage').getBoundingClientRect();
+ lens((e.clientX-r.left)/r.width*v.a.stats.width,(e.clientY-r.top)/r.height*v.a.stats.height)
+}
+$('cut').onpointermove=track;$('cut').onpointerdown=track;
+document.querySelectorAll('.crop').forEach(c=>c.onclick=e=>{
+ const b=c.getBoundingClientRect();lens(x+(e.clientX-b.left-b.width/2)/zoom,y+(e.clientY-b.top-b.height/2)/zoom)
+});
+$('one').onclick=()=>{zoom=1;lens()};$('two').onclick=()=>{zoom=2;lens()};
+window.addEventListener('resize',()=>lens());
+$('sort').onchange=$('filter').onchange=()=>refresh();
+$('reset').onclick=()=>{$('filter').value='all';refresh()};
+$('select').onchange=e=>show(rows.findIndex(r=>r.id===e.target.value));
+$('prev').onclick=()=>show(idx-1);$('next').onclick=()=>show(idx+1);
+document.addEventListener('keydown',e=>{
+ if(['SELECT','INPUT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')show(idx-1);if(e.key==='ArrowRight')show(idx+1)
+});
+function totals(){
+ const sum=(t,k)=>data.reduce((n,row)=>n+row[t].stats[k],0);
+ const share=t=>sum(t,'near')===0?'—':num(100*sum(t,'area')/sum(t,'near'),2)+'%';
+ $('stats').textContent=(wide?'全画面':'近景')+'　'+data.length+' 组　/　同色 '+share('a')+' → '+share('b')+'　/　候选边 '+sum('a','candidates')+' → '+sum('b','candidates');
+}
+$('scope').onchange=()=>{
+ const keep=v?.id;wide=$('scope').value==='frame';
+ data=wide?pairs.map(p=>({...p,...p.wide,info:'全画面统计包含自然留白。核对原图与距离分区后判断。'})):pairs;
+ $('filter').value='all';$('type').value='areas';
+ $('filter').querySelector('option[value="none"]').disabled=wide;
+ $('type').querySelector('option[value="foreground"]').disabled=wide;
+ totals();refresh(keep)
+};
+totals();
+refresh(location.hash.slice(1));
+</script>
+</body>
+</html>

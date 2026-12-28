@@ -2,7 +2,9 @@ extends Node3D
 ## The railway supplies a local frame at each car centre. The railhead is
 ## y = 0, down the line is -Z. The separate drawbars let the consist bend.
 const Batch = preload("batch.gd")
+const Type = preload("rail_type.gd")
 const Instruments = preload("instruments.gd")
+const Forge = preload("res://scripts/relay_forge.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -182,7 +184,11 @@ func _chassis(b: Batch) -> void:
 			b.rod(chest + Z * end * .738, chest + Z * end * .816, .238, GUN, "iron")
 			b.box(Vector3(s * 1.063, RADIUS + .208 * end, -2.962), Vector3(.113, .065, 1.58), STEEL, "iron")
 		b.rod(chest + .37 * Y, Vector3(1.063 * s, 1.95, -4.834), .155, COPPER, "brass")
-		b.box(Vector3(s * 1.34, 1.907, 0), Vector3(.081, .083, 12.92), GOLD, "brass")
+		# Individual lengths of folded nosing. The expansion joints line up
+		# with the fishplates fitted under the deck at the inspection end.
+		for j in 10:
+			var edge := Vector3(s*1.34,1.907,(j-4.5)*1.292)
+			b.part("formed",edge,Vector3(.081,.083,1.283),GOLD.darkened(.12+.063*sin(j*7.1)),"brass")
 		b.rod(Vector3(s * .98, 1.671, -1.76), Vector3(s * .98, 1.671, 2.209), .096, COPPER, "brass")
 		for i in 5:
 			var x := s * (.16 + i * .216)
@@ -191,8 +197,16 @@ func _chassis(b: Batch) -> void:
 
 func _boiler(b: Batch) -> void:
 	var axis := Y * 3.066
-	b.rod(axis - 3.89 * Z, axis + 3.972 * Z, 1.08, _paint, "iron")
-	b.rod(axis - 5.934 * Z, axis - 3.846 * Z, 1.085, SOOT, "iron")
+	if not b.palette.has("express_jacket"):
+		var jacket := ShaderMaterial.new()
+		jacket.shader = preload("express_jacket.gdshader")
+		jacket.set_shader_parameter("oxide",preload("wear/rusty_metal_06_diff_1k.jpg"))
+		jacket.set_shader_parameter("pitting",preload("wear/rusty_metal_06_nor_gl_1k.jpg"))
+		jacket.set_shader_parameter("film",preload("wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
+		jacket.set_shader_parameter("iron",preload("res://assets/surfaces/rusty_metal_sheet_diff_1k.jpg"))
+		b.palette.express_jacket = jacket
+	b.part("pipe",axis+Z*.041,Vector3(2.16,7.862,2.16),_paint,"express_jacket",END)
+	b.part("pipe",axis-Z*4.89,Vector3(2.17,2.088,2.17),Color("393b3b"),"express_jacket",END)
 	for z: float in [-5.901, -3.888, -2.636, -1.384, -.132, 1.12, 2.372, 3.624]:
 		b.rod(axis + z * Z, axis + (z + .117) * Z, 1.126, GUN, "iron")
 		b.rod(axis + (z + .028) * Z, axis + (z + .086) * Z, 1.138, GOLD, "brass")
@@ -240,30 +254,15 @@ func _boiler(b: Batch) -> void:
 			b.rod(Vector3(1.16 * s, y, -.575), Vector3(1.16 * s, y, 3.803), .048, COPPER, "brass")
 
 func _fittings(b: Batch, serial: int) -> void:
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Georgia", "Cambria", "Liberation Serif", "Times New Roman"])
-	font.font_weight = 700
 	for s: float in SIDES:
 		# Cast builder's plate with raised rim, corner screws and fleet number.
 		var plate := Vector3(s * 1.101, 3.086, -4.894)
-		b.box(plate, Vector3(.122, .491, 1.253), GOLD, "brass")
-		b.box(plate + X * s * .069, Vector3(.029, .432, 1.192), Color("4d1712"), "iron")
+		b.part("formed",plate,Vector3(.122,.491,1.253),GOLD,"brass",Basis.IDENTITY,Batch.Wear.FOUNDRY)
+		b.part("formed",plate+X*s*.069,Vector3(.029,.432,1.192),Color("4d1712"),"enamel")
 		for d: float in SIDES:
 			var screw := plate + Z * d * .534 + X * s * .079
 			b.rod(screw, screw + X * s * .035, .036, GOLD, "brass")
-		var number := Label3D.new()
-		number.font = font
-		number.font_size = 96
-		number.pixel_size = .00412
-		number.text = str(serial)
-		number.position = plate + X * s * .092
-		number.rotation.y = s * PI * .5
-		number.modulate = IVORY
-		number.outline_size = 0
-		number.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-		number.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		number.visibility_range_end = 64.
-		b.root.add_child(number)
+		Type.cast(b,plate+X*s*.0835,Basis(Y,s*PI*.5),str(serial),Type.TITLE,.935,.261,.012,IVORY)
 		# Ribbed air pumps, feed line, steam tap and hand wheel.
 		var pump := Vector3(s * 1.227, 2.085, -3.227)
 		b.rod(pump, pump + Y * 1.235, .186, GUN, "iron")
@@ -291,9 +290,9 @@ func _fittings(b: Batch, serial: int) -> void:
 			b.rod(end,end-X*s*.419,.096,COPPER,"brass")
 			b.rod(end-Z*.063,end+Z*.063,.108,STEEL,"iron")
 		# Jacketing straps, steam lines and footplate edge rivets.
-		for k in 45:
-			var bolt := Vector3(s * 1.359, 2., .283 * k - 6.237)
-			b.rod(bolt, bolt + X * s * .043, .034, STEEL, "iron")
+		for k in 40:
+			var bolt := Vector3(s*1.359,2.,.323*k-6.2985)
+			b.part("stud",bolt+X*s*.01,Vector3(.047,.061,.061),STEEL.darkened(.21),"iron")
 		for k in 7:
 			var z := .563 * k + .036
 			b.box(Vector3(s * 1.21, 2.283, z), Vector3(.055, .497, .067), STEEL, "iron")
@@ -323,6 +322,8 @@ func _inspection(b: Batch) -> void:
 	# assembly above the running board, with an amber inspection lamp.
 	for s: float in SIDES:
 		var out := X*s
+		_running_board(b,s)
+		_washout(b,s)
 		var gauge := Vector3(s*1.343,2.802,-3.829)
 		var elbow := gauge-Y*.513
 		b.rod(gauge-out*.111,elbow-out*.111,.046,COPPER,"brass")
@@ -363,6 +364,86 @@ func _inspection(b: Batch) -> void:
 		lantern.distance_fade_begin = 13.
 		lantern.distance_fade_length = 12.
 		b.root.add_child(lantern)
+
+func _running_board(b: Batch, s: float) -> void:
+	# Reuse a single cast bracket at each span. The curved web leaves a
+	# clear opening for the brake pipe above the leading truck.
+	if not b.palette.meshes.has("pacific_bracket"):
+		var f := Forge.new()
+		f.paint(Color.WHITE)
+		f.bevel(Y*.328,Vector3(.286,.077,.713),Basis.IDENTITY,.009)
+		f.ring(Vector3.ZERO,X,.306,.038,16,7,PI,TAU)
+		for d: float in SIDES:
+			f.rod(Y*.317+Z*.286*d,Z*.306*d,.062,.04,8)
+			f.bevel(Y*.01+Z*.306*d,Vector3(.155,.103,.124),Basis.IDENTITY,.012)
+			f.ring(Y*.243+Z*.224*d,X,.058,.012,10,5)
+		b.palette.meshes.pacific_bracket = f.mesh()
+	var out := X*s
+	for k in 4:
+		var splice := Vector3(1.386*s,1.959,-5.168+k*1.292)
+		b.part("formed",splice,Vector3(.054,.224,.157),GUN,"iron",Basis.IDENTITY,Batch.Wear.FOUNDRY)
+		b.part("formed",splice+Y*.108-out*.098,Vector3(.243,.031,.164),STEEL.darkened(.25),"iron")
+		for h: float in [-.063,.056]:
+			var pin := splice+out*.032+Y*h
+			b.part("shaft",pin,Vector3(.054,.025,.054),STEEL,"iron",SIDE)
+			b.part("stud",pin+out*.013,Vector3(.016,.027,.027),GUN,"iron")
+	for k in 5:
+		var rib := Vector3(1.049*s,1.568,-5.717+.696*k)
+		b.part("pacific_bracket",rib,Vector3.ONE,Color("68655b"),"iron")
+		b.rod(rib-out*.472+Y*.019,rib+out*.011+Y*.019,.046,GUN,"iron")
+		var pivot := rib+out*.089+Z*.306+Y*.009
+		b.part("shaft",pivot,Vector3(.064,.049,.064),STEEL,"iron",SIDE)
+	var pipe := out*1.144+Y*1.526
+	b.rod(pipe-Z*5.975,pipe-Z*2.279,.032,COPPER,"brass")
+	for z: float in [-5.975,-2.279]:
+		var bend := pipe+Z*z
+		b.rod(bend,bend-out*.554,.032,COPPER,"brass")
+		b.part("stud",bend,Vector3.ONE*.098,STEEL,"iron")
+	for z: float in [-5.411,-4.719,-3.998,-3.32,-2.615]:
+		var joint := pipe+Z*z
+		b.rod(joint-Z*.044,joint+Z*.044,.049,GUN,"iron")
+		b.part("shaft",joint+Z*.041,Vector3(.105,.021,.105),STEEL,"iron",END)
+
+func _washout(b: Batch, s: float) -> void:
+	var out := X*s
+	# Handhole bosses seat on the barrel's actual radius. Keep the
+	# copper line clear of the fleet number and the lubricator.
+	var barrel := Y*3.066
+	for z: float in [-5.38,-4.42,-2.062,-.826]:
+		var chamber := z< -3.89
+		var axis := (out-Y*(.666 if chamber else .02)).normalized()
+		var base := barrel+Z*z+axis*1.073
+		var rot := Basis(Quaternion(Y,axis))
+		var radius := .186 if chamber else .11
+		b.rod(base-axis*.034,base+axis*.051,radius,GUN,"iron")
+		b.rod(base+axis*.049,base+axis*.074,radius*.796,STEEL.darkened(.27),"iron")
+		b.rod(base+axis*.072,base+axis*.087,radius*.61,SOOT,"iron")
+		b.part("shaft",base+axis*.103,Vector3(radius*.73,.054,radius*.73),GOLD.darkened(.24),"brass",rot)
+		for j in 6:
+			var nut := base+axis*.058+Z.rotated(axis,j*TAU/6.)*radius*.88
+			b.part("shaft",nut,Vector3(.031,.023,.031),STEEL,"iron",rot)
+	# The return runs back into the shell. The inspection end drops
+	# through the deck beside the cylinder.
+	var joint := out*1.066+Y*2.217-Z*4.913
+	var drain := joint-Z*.662
+	var feed := joint+Z*.913
+	b.rod(drain,feed,.031,COPPER,"brass")
+	b.rod(drain,drain-Y*.161,.031,COPPER,"brass")
+	b.rod(feed,feed-out*.441,.031,COPPER,"brass")
+	for bend: Vector3 in [drain,feed]:
+		b.part("stud",bend,Vector3.ONE*.083,GUN,"iron")
+	for z: float in [-.585,.534]:
+		var clamp := joint+Z*z
+		b.rod(clamp-Z*.037,clamp+Z*.037,.052,STEEL,"iron")
+		b.rod(clamp,clamp-Y*.151,.027,STEEL,"iron")
+		b.part("formed",clamp-Y*.133,Vector3(.148,.052,.134),GUN,"iron")
+	for z: float in [-5.195,-4.173,-3.013,-2.053]:
+		for h: float in [2.765,3.412]:
+			var sleeve := Vector3(s*(1.122 if h<3. else 1.133),h,z)
+			var r := .078 if h<3. else .051
+			b.rod(sleeve-Z*.054,sleeve+Z*.054,r,GUN,"iron")
+			b.part("shaft",sleeve+Z*.037,Vector3(r*2.4,.045,r*2.4),STEEL,"iron",END)
+			b.rod(sleeve,sleeve-out*.191,.021,GUN,"iron")
 
 func _headlights(b: Batch) -> void:
 	var centre := Vector3(0, 4.485, -5.955)
@@ -494,6 +575,13 @@ func _passenger(b: Batch) -> void:
 	b.box(Y * 3.94, Vector3(1.37, .369, 14.094), Color("ad6f3c"), "glow")
 	b.part("cylinder", Y * 4.115, Vector3(1.724, 14.534, .324), SOOT, "iron", END)
 	for i in 15: b.box(Vector3(0, 4.016, i - 7.), Vector3(1.41, .241, .085), SOOT, "iron")
+	# The coach roof ventilators sit on the clerestory rather than
+	# clipping through the window rails.
+	for z: float in [-5.98,-3.57,-1.23,1.23,3.57,5.98]:
+		var vent := Y*4.259+Z*z
+		b.rod(vent,vent+Y*.149,.135,GUN,"iron")
+		b.rod(vent+Y*.131,vent+Y*.171,.218,SOOT,"iron")
+		b.part("sphere",vent+Y*.17,Vector3(.42,.128,.42),GUN,"iron")
 	for s: float in SIDES:
 		_coupler(b, 8. * s)
 		for z: float in [4.895, 6.791]: _truck(b, z * s)

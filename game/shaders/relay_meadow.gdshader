@@ -5,6 +5,9 @@ shader_type spatial;
 uniform sampler2D sparse_grass_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D sparse_grass_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D sparse_grass_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D litter_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D litter_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D litter_arm : repeat_enable, filter_linear_mipmap;
 uniform sampler2D root_map : hint_default_black, repeat_disable, filter_linear_mipmap;
 uniform float axis_y = 3760.;
 uniform float floor_r = 3570.;
@@ -19,7 +22,8 @@ void fragment(){
 	float mid=fbm2(q*.31+9.,3);
 	float fine=mix(.5,vnoise2(q*vec2(23.,17.)),near);
 	float blade=mix(.5,vnoise2(q*vec2(71.,43.)),1.-smoothstep(.006,.024,px));
-	float roots=texture(root_map,(q-vec2(-512.,366.))/vec2(1024.,128.)).r;
+	vec3 grove=texture(root_map,(q-vec2(-512.,366.))/vec2(1024.,128.)).rgb;
+	float roots=grove.r;
 	// Use the creek's actual centreline and half width. Moisture blooms
 	// into the low spots on the bank, even in the distance.
 	float shore=abs(q.y-462.-14.*sin(s*.017)-5.*sin(s*.043))
@@ -41,26 +45,37 @@ void fragment(){
 	bare=max(bare,smoothstep(.39,.92,roots+.33*(fine-.5)));
 	c=mix(c,vec3(.105,.078,.050)*(.7+.6*fine),bare);
 	c*=.62+.42*fine+.34*blade;
-	// Tight clover patches with a dark base and three rounded leaflets.
-	vec2 cl=q*7.1;
-	vec2 d=fract(cl)-.5-(hash22(floor(cl))-.5)*.39;
-	float lobe=.146+.057*cos(3.*atan(d.y,d.x)+hash12(floor(cl))*6.28);
-	float clover=(1.-smoothstep(lobe,lobe+.045,length(d)))*smoothstep(.52,.64,mid)*near*(1.-bare);
-	c=mix(c,vec3(.072,.164,.042)*(.44+length(d)*4.),clover);
-	float contact=1.-.61*roots-.27*(1.-smoothstep(.22,.94,shore));
-	ALBEDO=c*mix(vec3(.58,.87,.87),vec3(1.),bare)*contact;
-	AO=contact;
+	// The shallow turf gives way to loose organic matter under the canopy.
+	// The same root field controls the blades, leaf litter and contact shade.
+	float bank=1.-smoothstep(.22,.94,shore);
+	float contact=1.-.17*roots-.21*bank-.17*grove.g-.24*grove.b;
+	vec2 bed=mat2(vec2(.355,.192),vec2(-.192,.355))*q+.10*vec2(big,mid);
+	vec3 humus=texture(litter_d,bed).rgb;
+	vec2 arm=texture(litter_arm,bed).rg;
+	float drift=smoothstep(.20,.71,roots+damp*.47+bare*.67+.41*(mid-.48)+.17*(fine-.5));
+	float stubble=(1.-smoothstep(.08,.53,growth+.23*(fine-.5)))*.37;
+	float mulch=clamp(drift+.32*bare+smoothstep(.61,.82,big)*.23+stubble,0.,1.);
+	vec3 soil=humus*mix(vec3(.99,1.05,1.01),vec3(.47,.62,.51),damp);
+	soil*=.87+.28*mid;
+	soil*=mix(vec3(1.04,1.,.93),vec3(.74,.91,.82),grove.g);
+	ALBEDO=c*mix(vec3(.71,.91,.92),vec3(1.),bare);
+	AO=contact*mix(1.,arm.r,mulch);
 	AO_LIGHT_AFFECT=.33;
 	ROUGHNESS=.92-.19*damp;
 	SPECULAR=.15;
 	NORMAL=bump_dd(VERTEX,NORMAL,(fine*.6+blade*.4)*near,.012);
 
 	vec2 scan_uv=q*.44;
-	float response=clamp(1.-.7*bare,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
+	float response=(1.-mulch)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	vec2 slant=mat2(vec2(.46,.29),vec2(-.29,.46))*scan_uv;
 	float variation=mix(texture(sparse_grass_d,scan_uv).g,texture(sparse_grass_d,slant).g,.34)-.045;
-	ALBEDO*=1.+response*clamp(variation*19.,-.67,.72);
+	ALBEDO*=1.+response*clamp(variation*17.,-.52,.66);
+	// Soft contact from the close grass layer. Match the fade of the
+	// short bunches while protecting exposed soil and the root field.
+	float tuft_shade=(1.-smoothstep(5.2,7.6,length(VERTEX)))*(1.-bare)*(.26+.22*growth);
+	ALBEDO=mix(ALBEDO,soil,mulch)*contact*(1.-tuft_shade);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(sparse_grass_n,scan_uv).rg,response*.77);
 	float micro_r=texture(sparse_grass_r,scan_uv).r-0.943;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.34*micro_r,NORMAL);
+	NORMAL=relief_normal(VERTEX,NORMAL,bed,texture(litter_n,bed).rg,mulch*near*.94);
+	ROUGHNESS=filtered_roughness(mix(ROUGHNESS+response*1.34*micro_r,arm.g-.23*damp,mulch),NORMAL);
 }

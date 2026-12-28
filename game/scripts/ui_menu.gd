@@ -322,6 +322,7 @@ func _draw_pause(s: Vector2) -> void:
 	if game.chapter: cn = game.chapter.chapter_name()
 	_header("PAUSED  ·  CHAPTER %02d" % (game.chapter_idx + 1), cn, 330.0)
 	_list(30.0)
+	if not items.is_empty(): _desc_line(s, items[sel].get("desc", ""), 885.0)
 	# objectives card on the right
 	var hud: Hud = game.hud
 	if hud.obj_keys.is_empty(): return

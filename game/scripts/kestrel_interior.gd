@@ -19,16 +19,34 @@ const Z:=Vector3.BACK
 const X:=Vector3.RIGHT
 const BAY:=4
 
-func fit(ship:Node3D):
+# The fixed interior has the same materials and local transforms on every
+# leg. Pack it before chapter-specific doors, cargo and lights are attached.
+# Each pilot still gets fresh nodes. The moving ramp belongs to the hull.
+static var _fittings: PackedScene
+
+func fit(ship:Node3D, loading = null):
+	if _fittings:
+		ship.add_child(_fittings.instantiate())
+		_ramp(ship.find_child("RAMP",true,false))
+		return
 	var root:=Node3D.new()
 	root.name="KestrelSystems"
 	ship.add_child(root)
 	_bridge(root)
+	if loading: await loading.step()
 	_passage(root)
+	if loading: await loading.step()
 	_hold(root)
+	if loading: await loading.step()
 	_ramp(ship.find_child("RAMP",true,false))
 	_machinery(root)
 	for mi in root.find_children("*","GeometryInstance3D",true,false): mi.layers=BAY
+
+	var fittings:=PackedScene.new()
+	var pieces:=root.find_children("*","",true,false)
+	for piece in pieces: piece.owner=root
+	if fittings.pack(root)==OK: _fittings=fittings
+	for piece in pieces: piece.owner=null
 
 func _ramp(ramp:Node3D):
 	if not ramp:return

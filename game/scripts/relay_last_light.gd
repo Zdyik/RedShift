@@ -3,6 +3,8 @@ extends RefCounted
 ## follow the joinery frame and stay off the playable floor.
 const F = preload("res://scripts/relay_forge.gd")
 const W = preload("res://scripts/relay_works.gd")
+const Dials = preload("res://scripts/relay_bar_dials.gd")
+const Pelargonium = preload("res://scripts/relay_houseplants.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -11,7 +13,6 @@ const INK := Color("102133")
 const JADE := Color("195454")
 const OPAL := Color("ffe3ac")
 const HONEY := Color("ffad52")
-const MINT := Color("77dfc9")
 const WALNUT := Color("572e20")
 
 func build(inside:Node3D,frame:Transform3D):
@@ -19,15 +20,18 @@ func build(inside:Node3D,frame:Transform3D):
 	room.name="LastLightFittings"
 	room.transform=frame
 	inside.add_child(room)
-	_cellar_wall(room)
+	var dials:=Dials.new()
+	_cellar_wall(room,dials)
 	_backbar(room)
+	preload("res://scripts/relay_last_orders.gd").new().build(room,dials)
+	dials.place(room)
 	_chandelier(room)
 	_planets(room)
 	_runner(room)
 
 # The concourse light band projects 35 cm from the bulkhead. A continuous
 # dark backing behind the cooperage masks it even in the bartender's aisle.
-func _cellar_wall(room:Node3D):
+func _cellar_wall(room:Node3D,dials:Dials):
 	var f:=F.new()
 	f.paint(Color("231919"),.71,.0,0.,F.TIMBER)
 	f.box(Vector3(-7.73,3.45,0),Vector3(.37,6.90,50.47))
@@ -64,7 +68,8 @@ func _cellar_wall(room:Node3D):
 				for j in [-1.,1.]:
 					f.paint(INK,.43,.29)
 					f.box(o+Vector3(.187,.48*j,0),Vector3(.041,.068,1.269))
-				_gauge(f,o+Vector3(.194,.115,0),k+int(h))
+				var style:=(k+int(h)+int(side<0.))%3+1
+				dials.add(f,o+Vector3(.265,.115,0),Basis(Y,PI*.5),.197,style,sin((k+h)*2.4+side))
 				f.paint(BRASS,.343,.65)
 				f.rod(o+Vector3(.164,-.37,0),o+Vector3(.363,-.37,0),.052,-1.,9)
 				f.rod(o+Vector3(.324,-.35,0),o+Vector3(.324,-.542,0),.03,-1.,8)
@@ -79,19 +84,6 @@ func _cellar_wall(room:Node3D):
 		f.box(Vector3(9.45,6.214,side*24.17),Vector3(35.32,.041,.075))
 	f.place(room,"Cooperage",W.lit([[Vector3(-5.,4.9,-20.),8.,HONEY,2.23],
 		[Vector3(-5.,4.9,20.),8.,HONEY,2.23]]),76.)
-
-func _gauge(f:F,p:Vector3,number:int):
-	f.paint(BRASS,.32,.65)
-	f.rod(p-X*.028,p+X*.066,.241,-1.,20)
-	f.paint(OPAL,.593,0.)
-	f.rod(p+X*.064,p+X*.07,.197,-1.,20)
-	f.paint(INK,.559)
-	for i in 9:
-		var turn:=Basis(X,(i-4)*.502)
-		f.box(p+X*.075+turn.y*.16,Vector3(.014,.042,.016),turn)
-	var axis:=Basis(X,sin(number*2.4))
-	f.paint(Color("802f1e"),.53)
-	f.box(p+X*.083+axis.y*.058,Vector3(.02,.19,.022),axis)
 
 func _runner(room:Node3D):
 	# The two fixed handrails and deck lights border the old inlay.
@@ -141,28 +133,87 @@ func _backbar(room:Node3D):
 			var a:=p+Z*(k-3.5)*.223
 			var h:float=.39+.08*((k*7+j)%3)
 			preload("res://scripts/prop_cellar.gd").bottle(f,a,(k/2+j)%8,.079,h,true,PI*.5+.14*sin(k+j))
+	# One two-sided draw for the five baskets. The stems remain in the
+	# opaque arcade batch, so their shadows and outlines stay continuous.
+	var greens:SurfaceTool
+	if Pelargonium.ready():
+		greens=SurfaceTool.new()
+		greens.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var vertex_offset:=0
 	for z in [-8.53,-5.6,0.,5.6,8.53]:
-		_ivy(f,Vector3(.386,4.14,z))
+		vertex_offset=_ivy(f,Vector3(.386,4.14,z),greens,vertex_offset)
+	if greens:
+		greens.generate_tangents()
+		greens.set_material(Pelargonium.foliage(true))
+		var canopy:=MeshInstance3D.new()
+		canopy.name="TrailingGeraniums"
+		canopy.mesh=greens.commit()
+		canopy.visibility_range_end=85.
+		canopy.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+		room.add_child(canopy)
 	f.place(room,"Arcade",W.lit([[Vector3(1.,3.8,0),17.,OPAL,1.8]]),85.)
 
-func _ivy(f:F,p:Vector3):
+func _ivy(f:F,p:Vector3,greens:SurfaceTool,vertex_offset:int)->int:
 	f.paint(JADE,.32,.24)
 	f.bevel(p+Y*.172,Vector3(.634,.343,1.216),Basis.IDENTITY,.062)
 	f.paint(BRASS,.28,.72)
 	f.box(p+Y*.335,Vector3(.65,.069,1.244))
-	for j in 7:
-		var a:=p+Vector3(.084,.343,(j-3)*.164)
-		var n:int=4+(j*5+int(absf(p.z)*3.))%6
+	f.paint(Color("37271b"),.9)
+	f.bevel(p+Y*.371,Vector3(.557,.024,1.149),Basis.IDENTITY,.01)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=1467+roundi(p.z*79.)
+	for j in 9:
+		var lane:=(j-4)*.129+rng.randf_range(-.021,.021)
+		var a:=p+Vector3(rng.randf_range(-.19,.091),.376,lane)
+		var n:=rng.randi_range(5,11)
+		var phase:=rng.randf_range(0.,TAU)
+		var drop:=rng.randf_range(.112,.141)
 		for i in n:
-			var wind:float=sin(j*3.2+i*.8+p.z)
-			var b:=p+Vector3(.435+.074*wind,.511-i*.171,(j-3)*.175+.111*wind)
-			f.paint(Color("476339"),.69)
-			f.rod(a,b,.014,.009,4,false)
+			var wave:=sin(phase+i*.85)
+			var age:=float(i)/n
+			var b:=p+Vector3(.41+.055*wave,.526-maxi(0,i-1)*drop,lane+.082*cos(phase+i*.71))
+			if i==0:b.x=p.x+.134
+			f.paint(Color("616632").darkened(.17*age),.73)
+			f.rod(a,b,.0085-.004*age,.008-.004*age,5,false)
 			var hand:float=1. if i%2 else -1.
-			var leaf:=b+Vector3(.067,-.09,.092*hand)
-			f.paint(Color("32845b").lightened(.088*(wind+1.)),.55)
-			f.ball(leaf,Vector3(.034,.19,.088),5,3,Basis(X,-hand*.835)*Basis(Z,.53+wind*.3))
+			var foot:=b+Vector3(.046,.052+.028*wave,.073*hand)
+			f.rod(b,foot,.0047,.0025,4,false)
+			var span:=rng.randf_range(.167,.239)*(1.-.34*age*age)
+			var outwards:=Vector3(1.,0.,hand*.87+.53*wave).normalized()
+			var reach:=(outwards*(.68+.41*wave)-Y+Z*.47*hand).normalized()
+			if i==0:reach=(Z*hand+Y*.31-X*.56).normalized()
+			if greens:
+				_basket_leaf(greens,foot,reach,outwards,span,rng.randi_range(0,2),age,vertex_offset)
+				vertex_offset+=LEAF_ROWS.size()*3
+			else:
+				preload("res://scripts/relay_botany.gd").blade(f,Color("48824a"),foot,foot+reach*span,outwards.cross(reach)*span*.39,Y*.04)
 			a=b
+	return vertex_offset
+
+# Pixel-space centres at the three petiole junctions in the CC0 atlas.
+# Cup the blade across its width and let the tip turn down under gravity.
+const LEAF_UV := [Vector2(685,213),Vector2(635,651),Vector2(161,904)]
+const LEAF_SIZE := [Vector2(158,203),Vector2(202,272),Vector2(145,187)]
+const LEAF_ROWS := [-.46,0.,.25,.50,.75,1.]
+func _basket_leaf(st:SurfaceTool,foot:Vector3,reach:Vector3,outwards:Vector3,span:float,chart:int,age:float,start:int):
+	var edge:=outwards.cross(reach).normalized()
+	var face:=reach.cross(edge).normalized()
+	var tint:=Color(.57,.78,.65).lerp(Color(.91,1.,.89),age)
+	for t:float in LEAF_ROWS:
+		var along:=(reach-Y*(t*.49)).normalized()
+		var north:=along.cross(edge).normalized()
+		for col in 3:
+			var x:=float(col-1)
+			var width:=x*(1.-.11*t*t)
+			var point:=reach*(.64*t)+edge*.5*width-Y*(.157*t*t)+face*(.079*x*x)
+			st.set_color(tint)
+			st.set_normal((north-edge*.30*x).normalized())
+			st.set_uv((LEAF_UV[chart]+Vector2(width,-t)*LEAF_SIZE[chart])/1024.)
+			st.add_vertex(foot+span*point)
+	for row in LEAF_ROWS.size()-1:
+		for col in 2:
+			var k:=start+row*3+col
+			for index in [k,k+1,k+3,k+3,k+1,k+4]:st.add_index(index)
 
 func _chandelier(room:Node3D):
 	# A suspended rank of brass pipes above the central runner. The
@@ -195,71 +246,48 @@ func _chandelier(room:Node3D):
 	f.place(room,"OrganPipes",W.lit([[o-Y*1.682,7.,OPAL,3.35]]),87.)
 
 func _planets(room:Node3D):
-	# A set of six orrery reliefs mounted to the existing timber fins.
-	# Reliefs are mirrored by rotation so both walls use a single mesh.
+	# A single frame batch and six different backlit photographic prints.
+	# The artwork stays behind the brass lip on both banks of the lounge.
 	var f:=F.new()
+	var prints:=F.new()
 	for j in 3:
 		var o:=Vector3((j-1)*10.46,0.,0.)
 		f.paint(INK,.47,.14)
 		f.bevel(o,Vector3(9.5,4.86,.182),Basis.IDENTITY,.048)
-		for y in [-1.64,1.64]:
-			f.box(o+Vector3(0,y,-.15),Vector3(8.82,.21,.158))
-		f.paint(BRASS,.31,.62)
-		for side in [-1.,1.]:
-			f.box(o+Vector3(0,side*2.339,.113),Vector3(9.316,.042,.06))
-			f.box(o+Vector3(side*4.628,0,.113),Vector3(.042,4.696,.06))
-		var c:=o+Z*.129+X*(j-1)*.94
-		var r:float=1.244+.138*j
-		# The convex enamel globe projects furthest above head height.
-		# Seat its perimeter on a brass gimbal with an indexed limb.
-		f.paint(BRASS,.32,.66)
-		f.rod(c-Z*.052,c+Z*.028,r+.072,-1.,40)
-		f.ring(c+Z*.04,Z,r+.173,.029,48,5)
-		for k in 48:
-			var turn:=Basis(Z,k*TAU/48.)
-			f.box(c+Z*.039+turn.y*(r+.139),Vector3(.022,.079 if k%4 else .146,.045),turn)
-		var glaze:Color=[JADE,Color("9e4430"),Color("305884")][j]
-		var tilt:=Basis(Z,-.33 if j%2==0 else .28)
-		var globe:=c+Z*.039
-		f.paint(glaze,.351,.195)
-		f.ball(globe,Vector3(r,r,.443),38,20,tilt)
-		for k in range(-3,4):
-			var lat:float=.24*k
-			var radius:=sqrt(1.-lat*lat)
-			var last:=Vector3.ZERO
-			f.paint(BRASS if not k else glaze.lightened(.278),.316,.38)
-			for i in 21:
-				var a:=PI*i/20.
-				var point:=globe+tilt*Vector3(r*radius*cos(a),lat*r,.449*radius*sin(a))
-				if i>0:f.rod(last,point,.034 if not k else .016,-1.,5,false)
-				last=point
-		f.paint(MINT if j!=1 else HONEY,.3,.09,.68)
-		f.ring(globe,Z,r+.061,.018,48,5)
-		# Gilt orbital paths cross the equator in front and disappear behind.
-		for k in 2:
-			var orbit:=Basis(Z,.31 if j%2==0 else -.29)
-			var last:=Vector3.ZERO
-			f.paint(OPAL,.34,.2,.71 if k==0 else .38)
-			for i in 53:
-				var a:float=TAU*i/52
-				var point:=c+orbit*Vector3((3.21+.31*k)*cos(a),(.44+.235*k)*sin(a),.086+.56*maxf(0.,sin(a)))
-				if i>0:f.rod(last,point,.022 if k==0 else .012,-1.,5,false)
-				if i==7+k*14:
-					f.paint(BRASS,.28,.76)
-					f.ball(point,Vector3.ONE*(.18-.061*k),16,8)
-					f.paint(OPAL,.34,.2,.71 if k==0 else .38)
-				if i==0 or i==26:
-					f.rod(point-Z*.14,point,.054,-1.,8)
-				last=point
-		for i in 21:
-			var p:=o+Vector3(4.36*sin(i*23.12+j),2.087*cos(i*4.17+j),.118)
-			if p.distance_to(c)<r+.13:continue
-			f.paint(OPAL,.33,.14,1.7)
-			f.rod(p-Z*.033,p+Z*.014,.025 if i%4 else .071,-1.,8)
-			if i%4==0:
-				f.box(p,Vector3(.032,.461,.026))
-				f.box(p,Vector3(.316,.032,.026))
+		for h:float in [-1.64,1.64]:
+			f.box(o+Vector3(0,h,-.15),Vector3(8.82,.21,.158))
+		prints.paint(Color.WHITE,float(j)*.5)
+		prints.panel(o+Z*.103,Vector2(9.238,4.65),Basis.IDENTITY,0)
+		for side:float in [-1.,1.]:
+			f.paint(BRASS,.31,.62)
+			f.bevel(o+Vector3(0,side*2.339,.113),Vector3(9.316,.042,.06),Basis.IDENTITY,.008)
+			f.bevel(o+Vector3(side*4.628,0,.113),Vector3(.042,4.696,.06),Basis.IDENTITY,.008)
+			# The glass is retained by narrow black rubber along four edges.
+			f.paint(Color("211b16"),.53,.12)
+			f.box(o+Vector3(0,side*2.31,.107),Vector3(9.217,.017,.012))
+			f.box(o+Vector3(side*4.599,0,.107),Vector3(.017,4.61,.012))
+			# Small clamp plates and slotted pins occupy the outer reveal.
+			for h:float in [-1.86,0.,1.86]:
+				var clip:=o+Vector3(side*4.681,h,.095)
+				f.paint(BRASS,.36,.74)
+				f.bevel(clip,Vector3(.055,.134,.025),Basis.IDENTITY,.008)
+				for dy:float in [-.037,.037]:
+					var pin:=clip+Y*dy+Z*.013
+					f.paint(WALNUT,.39,.65)
+					f.rod(pin,pin+Z*.006,.011,.009,10)
+					f.paint(INK,.49,.19)
+					f.panel(pin+Z*.0063,Vector2(.012,.002),Basis(Z,side*h+j*1.27+dy*13.))
+		# Shielded, low-power cove at the top of the print.
+		f.paint(BRASS,.35,.67)
+		f.bevel(o+Vector3(0,2.384,.146),Vector3(9.373,.066,.155),Basis.IDENTITY,.011)
+		f.paint(OPAL,.37,.16,.51)
+		f.box(o+Vector3(0,2.347,.194),Vector3(9.162,.012,.022))
 	var spots:=[Transform3D(Basis.IDENTITY,Vector3(9.79,3.32,-25.026)),
 		Transform3D(Basis(Y,PI),Vector3(9.79,3.32,25.026))]
 	F.many(room,"Orrery",f.mesh(),W.lit([[Vector3(-12.,2.41,2.35),7.,OPAL,2.8],
 		[Vector3(-1.43,2.41,2.35),7.,OPAL,2.8],[Vector3(9.48,2.41,2.35),7.,OPAL,2.8]]),spots,[],86.,false,0.,92.)
+	var film:=preload("res://scripts/relay_finish.gd").material("relay_orbit_print",0,{
+		"survey":preload("res://assets/ui/prints/orbit_survey.png"),
+		"cinder":preload("res://assets/ui/prints/orbit_cinder.png"),
+		"drift":preload("res://assets/ui/prints/orbit_drift.png")})
+	F.many(room,"OrbitalSurvey",prints.mesh(),film,spots,[Color.BLACK,Color.WHITE],86.,false,0.,92.)

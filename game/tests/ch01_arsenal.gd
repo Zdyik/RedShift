@@ -50,6 +50,22 @@ func hold(act:String,t:float):
 
 func hurt(a:Actor)->bool:return a.health<100.
 
+func check_impacts():
+	var neck:=dummy.hit_neck()
+	var chest:Vector3=dummy.J.chest.global_position
+	var through:=dummy.global_basis.z
+	var edge:=dummy.global_basis.x
+	var contact:=chest-through*.18
+	dummy.react_to_hit(contact,through,edge,.8,false)
+	var right:float=dummy.J.chest.rotation_degrees.z-dummy.blend.chest.z
+	dummy.react_to_hit(contact,through,-edge,.8,false)
+	var left:float=dummy.J.chest.rotation_degrees.z-dummy.blend.chest.z
+	check(right < -5. and left>5.,"Opposite cuts drive the shoulders apart on contact")
+	for j in 8:dummy.react_to_hit(contact,through,Vector3.ZERO,.55,false)
+	check(dummy.impact_weight<=1.25 and dummy.hit_neck().is_equal_approx(neck),"Pellet flinch is bounded and preserves the critical plane")
+	await settle(.42)
+	check(dummy.impact_length==0. and dummy.J.chest.rotation_degrees.is_equal_approx(dummy.blend.chest),"Hit reaction hands back to locomotion")
+
 func routes():
 	bag=ch.shore.cargo
 	c=bag.combat
@@ -81,14 +97,20 @@ func routes():
 			rig.free()
 	need=need.filter(func(n):return c.voice._sound(n)==null)
 	check(need.is_empty(),"Sound bank complete "+str(need))
+	for pair in [[c.fx.sprites,"jet"],[c.fx.near,"branches"],[c.fx.smoke,"plume"],[c.fx.decals,"scorch"]]:
+		var tex:Texture2D=pair[0].mat.get_shader_parameter(pair[1])
+		check(tex!=null and tex.get_width()>0,"Particle map "+pair[1])
 
 	# first person is the default and the choice survives a change of weapon
 	await put([Vector3(0,0,-8.)])
+	await check_impacts()
 	await take(C.PISTOL)
 	check(p.first_person>.98 and c.visuals.view.visible,"Firearms open in first person")
+	c.visuals.view.bump(Vector3(.1,0.,.2),Vector3(20.,0.,5.))
 	await key(KEY_V)
 	await settle(.5)
 	check(p.first_person<.02 and c.visuals.body.rig.visible,"Shoulder view shows the weapon in hand")
+	check(not c.visuals.view.shown and c.visuals.view.push.x==Vector3.ZERO and c.visuals.view.turn.v==Vector3.ZERO,"Leaving first person clears weapon inertia")
 	await take(C.REVOLVER)
 	check(p.first_person<.02,"Shoulder view is remembered")
 	await key(KEY_V)
@@ -106,6 +128,11 @@ func routes():
 	await aim_height(1.22)
 	await fire(.05)
 	check(c.clip[C.REVOLVER]==5 and hurt(dummy),"Revolver "+str(dummy.health))
+	check(c.visuals.view.turn.x.x>0. and dummy.impact_length>0.,"Revolver lifts and flinches the target on the same shot")
+	if c.fx.struck.has(dummy):
+		var h:Dictionary=c.fx.struck[dummy]
+		var light:Vector3=h.mat.get_shader_parameter("point")
+		check(light.distance_to(h.bone.to_global(h.offset))<.055,"The impact pulse follows the moving joint")
 	await key(KEY_R)
 	await settle(1.1)
 	check(c.clip[C.REVOLVER]==5 and c.loading>0.,"Rounds are not in before the loader is home")
@@ -126,6 +153,7 @@ func routes():
 	await fire(.35)
 	Input.action_release("aim")
 	check(c.clip[C.LMG]<=86 and hurt(dummy),"Rotary fire "+str(90-c.clip[C.LMG]))
+	check(c.pops.filter(func(q):return q.a==dummy and q.id==C.LMG).size()==1,"Rotary hits add up in one readable number")
 
 	await put([Vector3(0,0,-9.),Vector3(1.2,0,-9.4)])
 	await take(C.LAUNCHER)
@@ -136,15 +164,21 @@ func routes():
 	await aim_height(.95)
 	await fire(.05)
 	var before:=dummy.health
+	dummy.health=10.
+	c.equip(C.PISTOL)
 	await settle(.9)
-	check(before==100. and hurt(line[0]) and hurt(line[1]),"The charge travels, then the blast reaches both")
+	check(before==100. and dummy.incapacitated() and hurt(line[1]),"The charge travels, then the blast reaches both")
+	check(c.weapon==C.PISTOL and c.feed and c.feed.back()[1]==C.LAUNCHER,"A charge keeps its launcher finisher after a swap")
 
 	await put([Vector3(0,0,-7.),Vector3(0,0,-9.),Vector3(0,0,-11.)])
 	await take(C.RAIL)
 	await aim_height(1.22)
-	await fire(.3)
+	Input.action_press("fire")
 	await settle(.3)
-	check(c.clip[C.RAIL]==4,"Early release cancels the charge")
+	check(c.fx.near.held==1 and c.state.charge>0.,"The rail coils gather at the muzzle")
+	Input.action_release("fire")
+	await settle(.3)
+	check(c.clip[C.RAIL]==4 and c.fx.near.held==0,"Early release clears the charge without firing")
 	await fire(.75)
 	check(c.clip[C.RAIL]==3 and line.slice(0,3).all(func(a):return a.incapacitated()),"One slug through three targets")
 
@@ -161,11 +195,14 @@ func routes():
 	Input.action_press("fire")
 	await settle(.3)
 	var early:float=c.stats[1]*(1.+1.5*c.ramp)
+	var trace_at:int=c.fx.streaks.at
 	await settle(1.2)
 	check(c.stats[1]*(1.+1.5*c.ramp)>early*1.4,"The beam bites harder while it holds")
+	check(c.fx.streaks.held==2 and c.fx.streaks.at==trace_at,"One beam and filament reuse their slots without displacing tracers")
+	check(c.fx.struck.has(dummy) and c.fx.struck[dummy].shield>0. and c.fx.struck[dummy].flash==0.,"Shield absorbs the beam without a health flash")
 	await settle(3.)
 	var left:int=c.clip[C.BEAM]
-	check(c.vent>0.,"Overheats")
+	check(c.vent>0. and c.fx.streaks.held==0,"Overheating cuts the beam")
 	await settle(.3)
 	check(c.clip[C.BEAM]==left,"Nothing fires while it vents")
 	Input.action_release("fire")
@@ -233,9 +270,12 @@ func routes():
 	Input.action_press("fire")
 	await settle(2.3)
 	check(c.blade.level==3 and line.slice(0,3).all(func(a):return not hurt(a)),"Three charge rings")
+	check(c.fx.sprites.held==3,"Three physical coils follow the charged hammer")
+	check(p.actor.J.an_l.global_basis.is_conformal() and p.actor.J.an_r.global_basis.is_conformal(),"Hammer stance keeps both ankle frames orthogonal")
 	Input.action_release("fire")
 	await settle(1.1)
 	check(line.slice(0,3).all(hurt),"The slam reaches everyone near it")
+	check(c.fx.sprites.held==0,"Maul coils and jets clear after the slam")
 
 	await put([Vector3(0,0,-9.)])
 	await take(C.GLAIVE)

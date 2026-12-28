@@ -66,12 +66,15 @@ func build(residents):
 		n.transform=G.spot(x,430.)
 		var g:=F.new()
 		var accent:=GREEN if x==START else GOLD
+		g.paint(Color("1a2934"),.33,.44)
+		g.bevel(Vector3(0,3.8,0),Vector3(.124,1.03,4.52),Basis.IDENTITY,.024)
 		for side:float in [-1.,1.]:
+			g.rod(Vector3(0,4.28,side*2.09),Vector3(0,4.55,side*2.09),.044)
 			g.paint(accent,.28,.17,1.94,F.PULSE)
 			g.rod(Vector3(0,0,side*3.72),Vector3(0,4.,side*3.72),.064)
 			g.rod(Vector3(0,4.,side*3.72),Vector3(0,4.55,side*3.),.053)
 			g.box(Vector3(0,4.55,side*1.5),Vector3(.107,.09,3.))
-			var l:=Kit.label(n,"FINISH" if x==START else "TURN BACK",Vector3(0,3.8,0),80,accent,1.5,Vector3(0,90.*side,0),Ui.head)
+			var l:=Kit.label(n,"FINISH" if x==START else "TURN BACK",Vector3(side*.066,3.8,0),80,accent,1.,Vector3(0,90.*side,0),Kit.Type.DIN,"glass")
 			l.pixel_size=.0081
 		for j in 16:
 			g.paint(accent,.31,.21,1.6)

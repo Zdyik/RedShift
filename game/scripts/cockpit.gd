@@ -2,7 +2,7 @@ class_name Cockpit
 extends Node3D
 ## Courier flight deck v2, built around the pilot's eye at the origin (looking -Z).
 ## Wide windscreen in a heavy chamfered frame with warm strip lights; glare shield; an ultra-wide
-## main display (ship schematic, systems, scanner, target) in a deep bezel; three chunky key blocks
+## primary flight display (attitude, speed, throttle) in a deep bezel; three chunky key blocks
 ## with a lit rotary selector; angled side display pods; modular warm-grey side consoles with vents,
 ## screws and stencils; crew seats at the edges; thermos on the shelf; working stick and throttle.
 
@@ -27,6 +27,8 @@ var with_frame := true
 # should sleep with their meshes, even if another camera is filming the ship.
 var panels:Array[SubViewport]=[]
 var screens_on:=true
+const FlightDisplays = preload("res://scripts/flight_displays.gd")
+var projections := preload("res://scripts/flight_projection.gd").new()
 func _ready():
 	_cache_screens.call_deferred()
 
@@ -48,13 +50,11 @@ func _process(_delta:float):
 	# The screen bank lies just forward of the seat. A crew member facing
 	# the exit can keep the seat and its shadows without drawing five LCDs.
 	var offset:=to_global(Vector3(0,-.18,-.95))-camera.global_position
-	# The bridge ends well before the mess. Keep the console geometry at
-	# its original range, but stop updating its textures through two doors.
-	var live:=show and d2 < 18.*18. and camera.global_basis.z.dot(offset)<1.55
+	var live:=show and camera.global_basis.z.dot(offset)<1.55
 	if screens_on==live or panels.is_empty():return
 	screens_on=live
 	for vp in panels:
-		vp.render_target_update_mode=SubViewport.UPDATE_ONCE if live else SubViewport.UPDATE_DISABLED
+		vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 		(vp.get_child(0) as Mfd).refresh=live
 
 func build(f: Font) -> void:
@@ -75,6 +75,12 @@ func build(f: Font) -> void:
 	M.fascia = Mats.sm("interior", {"kind": 1, "col": Color(0.079,0.115,0.148), "rough": 0.505, "wear": 0.16})
 	M.tick = Mats.std(Color(0.28,0.38,0.46),0.43,0.24,Color(0.47,0.75,0.88),0.8)
 	M.key = Mats.sm("interior", {"kind":0,"col":Color(.121,.124,.137),"rough":.54,"dust":.05})
+	for part in [M.key,M.rubber,M.dark]:
+		part.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_2.png"))
+	for part in [M.brushed,M.titanium]:
+		part.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
+	for part in [M.enamel,M.panel,M.panel_lt,M.fascia,M.recess]:
+		part.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_0.png"))
 	M.warm = Mats.std(Color(0.5, 0.35, 0.2), 0.3, 0.0, Color(1.0, 0.74, 0.42), 5.0)
 	M.white = Mats.std(Color(0.6, 0.65, 0.7), 0.3, 0.0, Color(0.85, 0.92, 1.0), 4.0)
 	M.amber = Mats.std(Color(0.3, 0.15, 0.03), 0.4, 0.0, Color(1.0, 0.55, 0.12), 4.0)
@@ -93,32 +99,9 @@ func build(f: Font) -> void:
 			Kit.multi(self,shape,paint,_fittings[shape][paint])
 	_fittings.clear()
 	_lights()
-	_batch_fittings()
-
-# The whole console moves with the ship. Submit repeated fasteners, key
-# bodies and louvers as instances. Keep each local basis for material UVs.
-func _batch_fittings() -> void:
-	var groups := {}
-	for part: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
-		if not part.visible or part.get_child_count() or part in blinkers: continue
-		if not part.mesh or not part.material_override or part.material_overlay: continue
-		if part.visibility_range_end > 0. or part.get_script() or part.mesh.get_surface_count() != 1: continue
-		var pose := part.transform
-		var ancestor := part.get_parent()
-		while ancestor != self and ancestor is Node3D and ancestor not in [stick,throttle_lever,dial_pointer]:
-			pose = (ancestor as Node3D).transform * pose
-			ancestor = ancestor.get_parent()
-		if ancestor != self: continue
-		var key := [part.mesh,part.material_override,part.layers,part.cast_shadow]
-		if not groups.has(key): groups[key] = []
-		groups[key].append([part,pose])
-	for key in groups:
-		var parts: Array = groups[key]
-		if parts.size() < 3: continue
-		var batch := Kit.multi(self,key[0],key[1],parts.map(func(item): return item[1]))
-		batch.layers = key[2]
-		batch.cast_shadow = key[3]
-		for item in parts: item[0].free()
+	add_child(projections)
+	projections.build()
+	projections.hide()
 
 # ------------------------------------------------------------------ helpers
 # Combine the screws, button caps and fixed indicators in cockpit space.
@@ -176,7 +159,7 @@ func _frame() -> void:
 		Kit.beam(self, b, Vector3(side * 1.0, 0.82, 0.35), 0.16, 0.14, M.panel, Vector3.UP, 0.03)
 		# hoses and cable loom on the pillar back
 		Kit.mi(self, Geo.tube(PackedVector3Array([a + Vector3(side * 0.1, 0.1, 0.12), a.lerp(b, 0.5) + Vector3(side * 0.13, 0, 0.14), b + Vector3(side * 0.1, -0.08, 0.16)]), 0.014, 8), M.rubber)
-		Kit.mi(self, Geo.tube(PackedVector3Array([a + Vector3(side * 0.13, 0.1, 0.08), a.lerp(b, 0.5) + Vector3(side * 0.16, 0, 0.1), b + Vector3(side * 0.13, -0.08, 0.12)]), 0.01, 8), Mats.solid(Color(0.5, 0.18, 0.06), 0.6))
+		Kit.mi(self, Geo.tube(PackedVector3Array([a + Vector3(side * 0.13, 0.1, 0.08), a.lerp(b, 0.5) + Vector3(side * 0.16, 0, 0.1), b + Vector3(side * 0.13, -0.08, 0.12)]), 0.01, 8), Mats.std(Color(0.5, 0.18, 0.06), 0.6))
 		# stencil
 		_label(self, "CANOPY · DO NOT FORCE", a.lerp(b, 0.3) + Vector3(-side * 0.075, 0.0, 0.135), Vector3(0, -side * 40, 70 * side), 22, Color(0.9, 0.6, 0.2))
 	# header beam across the top with a light pair
@@ -215,7 +198,7 @@ func _dash() -> void:
 	_bp(face, 1.08, 0.38, 0.06, M.fascia, Vector3(0, 0, -0.02), Vector3.ZERO, 0.03, 0.012)
 	_bp(face, 1.018, 0.327, 0.014, M.titanium, Vector3(0,0,0.014),Vector3.ZERO,0.017,0.003)
 	_bp(face, 1.0, 0.31, 0.03, M.gloss, Vector3(0, 0, 0.012), Vector3.ZERO, 0.012, 0.004)
-	Mfd.make(face, "main", Vector2(0.96, 0.28), Vector2i(1600, 466), font, Vector3(0, 0, 0.028), Vector3.ZERO, data)
+	Mfd.make(face, "main", Vector2(0.96, 0.28), Vector2i(1600, 466), font, Vector3(0, 0, 0.028), Vector3.ZERO, data, FlightDisplays.new())
 	for x in [-0.53, 0.53]:
 		_bp(face, 0.045,0.277,0.055,M.enamel, Vector3(x,0,0.005),Vector3.ZERO,0.015,0.005)
 		for y in [-0.103,0.103]:
@@ -289,7 +272,7 @@ func _side_pods() -> void:
 		var pod := Node3D.new(); pod.position = Vector3(side * 0.86, -0.47, -0.7); pod.rotation_degrees = Vector3(-26, -side * 38.0, 0); add_child(pod)
 		_bp(pod, 0.5, 0.32, 0.1, M.panel, Vector3(0, 0, -0.04), Vector3.ZERO, 0.025, 0.012)
 		_bp(pod, 0.44, 0.26, 0.02, M.gloss, Vector3(0, 0.015, 0.016), Vector3.ZERO, 0.01, 0.004)
-		Mfd.make(pod, "planet" if side < 0 else "graph", Vector2(0.42, 0.24), Vector2i(700, 400), font, Vector3(0, 0.015, 0.0265), Vector3.ZERO, data)
+		Mfd.make(pod, "planet" if side < 0 else "graph", Vector2(0.42, 0.24), Vector2i(700, 400), font, Vector3(0, 0.015, 0.0265), Vector3.ZERO, data, FlightDisplays.new())
 		_keys(pod, Vector3(0, -0.135, 0.015), 1, 5, [M.key, M.white, M.key, M.amber, M.key],["HUD   MFD   DIM   BRT   TST"])
 		# chunky housing below the pod, hazard trim
 		var hs := _module(self, 0.42, 0.32, 0.36, Vector3(side * 0.9, -0.78, -0.62), Vector3(0, -side * 38.0, 0), 6)
@@ -466,11 +449,10 @@ func _seats() -> void:
 	frames.place(self,"SeatFrames",preload("res://scripts/relay_works.gd").lit([],{"wear":.24,"grime":.17}),39.).layers=4
 
 func _props() -> void:
-	# Vacuum flask in a magnetic cradle, with an elastomer sleeve and
-	# a hinged drinking cap. The shelf and forward sightline stay unchanged.
+	# The magnetic cradle sits behind the throttle, clear of the port emitter.
 	var f:=preload("res://scripts/relay_forge.gd").new()
 	var up:=Vector3.UP
-	f.at=Transform3D(Basis(up,.49),Vector3(-.68,-.262,-1.1))
+	f.at=Transform3D(Basis(up,.49),Vector3(-.709,-.622,.367))
 	f.paint(Color("182d3c"),.41,.33)
 	f.rod(Vector3.ZERO,up*.016,.058,.055,36)
 	f.paint(Color("bec0b9"),.27,.73)

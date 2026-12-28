@@ -262,7 +262,7 @@ static func _galley(f:F):
 			f.paint(INK,.59)
 			for k in 3:f.box(Vector3(x+(k-1)*.017,.333,-.287),Vector3(.007,.084,.005))
 
-static func _mess(root:Node3D):
+static func _mess(root:Node3D,bake=null):
 	var f:=F.new()
 	_galley(f)
 	_monitor(f,Transform3D(Basis(Y,PI*.5),Vector3(-5.11,5.8,-7.)),2.2,1.2,7)
@@ -365,7 +365,7 @@ static func _mess(root:Node3D):
 		f.rod(p+Y*.314,p+Y*.363,.056,.054,16)
 	var mess:=f.place(root,"MessFittings",W.lit([[Vector3(-4.65,5.753,-.5),2.4,AMBER,.45],
 		[Vector3(-4.928,5.42,-4.378),1.65,Color("ffe2b5"),.46]],
-		{"wear":.12,"grime":.1}),25.,true)
+		{"wear":.12,"grime":.1}),25.,true,bake)
 	for s:float in [-1.,1.]:
 		Task.mount(root,mess.material_override,Vector3(-4.032,6.394,-6.+s*1.79),
 			Vector3(-3.36,4.83,-6.+s*.965),Color("ffdbab"),1.77,3.81,44.,.057,
@@ -856,10 +856,14 @@ static func _captain(root:Node3D):
 		Print.display(f,11 if s>0. else 7,Vector3(.349*s,1.006,0),1.366,.672,Basis(Y,PI*.5)*Basis(X,-PI*.5))
 	f.place(root,"ChartTable",W.lit([]),22.,true)
 
-static func fit(root:Node3D):
+static func fit(root:Node3D, loading = null, bake = null):
 	_command_seat(root)
 	_bridge_stations(root)
-	_mess(root)
+	if loading: await loading.step()
+	_mess(root,bake)
+	if loading: await loading.step()
 	_bunks(root)
+	if loading: await loading.step()
 	_medical(root)
+	if loading: await loading.step()
 	_captain(root)

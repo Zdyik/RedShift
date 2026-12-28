@@ -5,12 +5,15 @@ render_mode diffuse_burley, specular_schlick_ggx;
 // 0 nacre, 1 smoked canopy, 2 titanium, 3 recessed trim, 4 graphite undertray.
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/kestrel_sheet.gdshaderinc"
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
 uniform int finish = 0;
 uniform bool hull = false;
 uniform bool foil = false;
+uniform bool drive_shell = false;
 uniform sampler2D insignia : source_color, filter_linear_mipmap, repeat_disable;
 // Positions in metres in the stationary dock. One transform for every
 // coating, including the rotating blades, set once when the ship spawns.
@@ -64,6 +67,7 @@ vec3 bay_light(vec3 p, vec3 r, float blur) {
 void fragment() {
 	vec3 n = normalize(NORMAL);
 	float recess = 0.;
+	float paint_relief = 0.;
 	float detail = 1.-smoothstep(.14,.51,length(fwidth(local_pos)));
 	// The same grain scatters the engine specular and the analytic gallery
 	// return. Use only part of the slope for the already blurred light sources.
@@ -86,9 +90,11 @@ void fragment() {
 	vec3 ambient = mix(vec3(0.038,0.044,0.064),vec3(0.31,0.43,0.61),sky);
 	ambient += vec3(0.59,0.7,0.83) * horizon + vec3(0.94,0.89,0.76) * softbox;
 	float coat = 0.;
+	float dock_reflection = 0.;
 	vec3 varnish = vec3(0.);
 	if (relay && bay_pos.z < 910. && bay_pos.z > 200. && abs(bay_pos.x) < 160. && abs(bay_pos.y + 140.) < 80.) {
 		float inside = 1. - smoothstep(824., 908., bay_pos.z);
+		dock_reflection=inside;
 		vec3 ray = mat3(world_to_bay) * r;
 		// One ray for both layers, including the sharper coated panels.
 		float blur=finish==1 ? .08 : (finish==0 && bay_coat ? .41 : .71)+scatter*.78;
@@ -140,6 +146,59 @@ void fragment() {
 		METALLIC = .16;
 		ROUGHNESS = .493+.48*scatter;
 		EMISSION = ambient * (.042+.16*rim);
+	}
+	if(finish!=1 && !drive_shell && detail>.01){
+		// Blend along the rolled shoulder. Dominant-axis projection
+		// alone leaves an abrupt stripe where the fuselage turns over.
+		vec2 scale=finish==2 ? vec2(.22,.68) : vec2(.137,.205);
+		vec3 a=abs(object_axis);
+		vec3 w=a*a*a*a;
+		w/=max(.001,w.x+w.y+w.z);
+		vec3 sample_side=mill_cut(local_pos.zy*scale,vec2(.36,.22));
+		vec3 sample_top=mill_cut(local_pos.zx*scale,vec2(.67,.51));
+		vec3 sample_end=mill_cut(local_pos.xy*scale,vec2(.12,.86));
+		vec3 rolled=sample_side*w.x+sample_top*w.y+sample_end*w.z;
+		float tooth=mill_finish(rolled,.83*detail,ALBEDO,ROUGHNESS);
+		paint_relief=.00038*tooth;
+	}
+	if(finish!=1){
+		// The rolled vessel is plated in courses around its long axis.
+		// Align their breaks with the existing transverse frame stations.
+		bool hot=finish==2 || finish==4 || (drive_shell && finish==3);
+		vec2 sheet;
+		if(drive_shell) {
+			float phase=atan(local_pos.y,local_pos.x)*.63661977;
+			sheet=vec2(phase+.072,(local_pos.z-(hot?48.1:28.))/7.8);
+		}else if(foil) {
+			sheet=vec2((local_pos.z+.36*local_pos.x+4.7)/7.65,(local_pos.x-3.08)/6.27);
+		}else if(hull){
+			float head=smoothstep(-57.81,-32.,local_pos.z);
+			float azimuth=atan(local_pos.x,(local_pos.y-mix(2.8,5.31,head))*1.34);
+			float station=local_pos.z+.54*(local_pos.y-8.);
+			sheet=vec2((station-3.4)/9.2,azimuth*mix(.29,1.04,head));
+		}else{
+			float azimuth=atan(local_pos.x,(local_pos.y-5.31)*1.23);
+			sheet=vec2((local_pos.z-.412*local_pos.y-20.06)/5.9+.5,azimuth*1.59155);
+		}
+		vec4 cut=sheet_cut(sheet,hot);
+		if(drive_shell && hot && finish!=2){
+			float jacket=smoothstep(37.5,47.1,local_pos.z);
+			ALBEDO=mix(ALBEDO,finish==3?vec3(.112,.134,.182):vec3(.213,.211,.214),jacket);
+			METALLIC=mix(METALLIC,.78,jacket);
+		}
+		float response=finish==0?1.04:(hot?.82:.67);
+		paint_relief+=sheet_finish(cut,hot,response,ALBEDO,ROUGHNESS);
+		float recess_skin=cut.a*.46+clamp(-cut.g-.27,0.,.62);
+		AO=1.-min(.72,recess_skin*.74);
+		EMISSION*=1.-min(.74,recess_skin);
+		if(finish==0){
+			METALLIC+=.38*recess_skin;
+			CLEARCOAT*=max(.05,1.-recess_skin);
+		}
+		if(drive_shell && hot){
+			paint_relief+=temper_drive(sheet,cut,local_pos.z,ALBEDO,ROUGHNESS);
+			EMISSION=EMISSION*.74+ALBEDO*(.106+.16*sky)*smoothstep(39.,47.,local_pos.z);
+		}
 	}
 	if (hull) {
 		float z = local_pos.z;
@@ -212,9 +271,18 @@ void fragment() {
 			CLEARCOAT *= (1.-.96*max(inset,max(line,joint)))*(1.-.56*seam_dust);
 			recess=.011*joint+.03*vent+.009*lock*detail-.004*flange;
 		} else if (finish == 1) {
-			float stile = inlay(min(abs(z+32.8-0.45*(y-6.0)),abs(z+23.0-0.53*(y-6.0))),0.066);
-			EMISSION *= 1.0-0.49*stile;
-			ROUGHNESS += .1*stile;
+			// Pressure seals follow the same glass stations as the metal caps.
+			float seam=min(min(abs(z+41.),abs(z+35.)),min(abs(z+29.),min(abs(z+21.2),abs(z+14.4))));
+			float seal=inlay(seam,.149);
+			float heater=inlay(abs(seam-.20),.014);
+			vec2 glass=vec2(z*.16,atan(local_pos.x,(y-5.1)*1.3)*1.48);
+			float haze=clamp(texture(metal_plate_02_r,glass).r-.59,0.,.23);
+			float orbit=exp(-abs(r.y+.4)*12.)+.38*(1.-smoothstep(-.68,-.28,r.y));
+			EMISSION+=vec3(.089,.195,.318)*orbit*(.35+.68*rim)*(1.-dock_reflection);
+			EMISSION*=(1.-.64*seal)*(1.-.84*haze);
+			ALBEDO+=vec3(.18,.158,.103)*heater;
+			ROUGHNESS+=.21*seal+.52*haze;
+			CLEARCOAT*=1.-.64*seal;
 		} else if(finish>=3) {
 			// Replaceable heat shields under the pressure vessel. Stagger the
 			// two courses, retaining a narrow exposed titanium edge.
@@ -232,6 +300,20 @@ void fragment() {
 			EMISSION*=1.-.66*line;
 			recess=.012*line-.0028*rimline;
 		}
+	} else if (drive_shell && finish==1) {
+		// Pressure cuff behind the last sliding sleeve.
+		float phase=atan(local_pos.y,local_pos.x)*.63661977;
+		vec4 hot_sheet=sheet_cut(vec2(phase+.072,(local_pos.z-48.1)/7.8),true);
+		float pin=inlay(abs(fract(phase*5.)-.5),.053)*inlay(local_pos.z-51.94,.068);
+		ALBEDO=vec3(.16,.176,.212);
+		METALLIC=.76;
+		ROUGHNESS=.37;
+		CLEARCOAT=.08;
+		float height=sheet_finish(hot_sheet,true,.95,ALBEDO,ROUGHNESS);
+		height+=temper_drive(vec2(phase+.072,(local_pos.z-48.1)/7.8),hot_sheet,local_pos.z,ALBEDO,ROUGHNESS);
+		EMISSION*=max(.06,.57+.47*hot_sheet.g-.52*pin);
+		EMISSION+=ALBEDO*(.16+.13*sky);
+		NORMAL=bump_dd(VERTEX,NORMAL,height-.012*pin,1.);
 	} else if (!foil && finish==0) {
 		// The halo's twenty shell segments curve around the drive axis.
 		// Barrel collars farther aft use distance along the nozzle instead.
@@ -264,6 +346,6 @@ void fragment() {
 		recess=.005*cut*detail;
 	}
 
-	if(finish==0 || finish>=3) NORMAL=bump_dd(VERTEX,NORMAL,-recess,1.);
+	if(finish!=1) NORMAL=bump_dd(VERTEX,NORMAL,paint_relief-recess,1.);
 	ROUGHNESS=filtered_roughness(ROUGHNESS,NORMAL);
 }

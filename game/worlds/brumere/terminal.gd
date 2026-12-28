@@ -2,7 +2,14 @@ extends RefCounted
 ## Railway company buildings share a train shed and a passenger hall. Their
 ## north elevations carry each city's principal industry above the roofline.
 const Batch = preload("batch.gd")
+const Type = preload("rail_type.gd")
+const Belfry = preload("belfry.gd")
+const Joinery = preload("joinery.gd")
 const Atlas = preload("atlas.gd")
+const Prints = preload("ticket_prints.gd")
+const BANNERS := [preload("prints/br_damask.png"),preload("prints/br_forge.png"),
+	preload("prints/br_garden.png"),preload("prints/br_astral.png"),preload("prints/br_ocean.png"),
+	preload("prints/br_union.png")]
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -29,14 +36,9 @@ var lod: int
 var wall: Color
 var roof: Color
 var flag: Color
-var font := SystemFont.new()
 var fittings := preload("station_fittings.gd").new()
 
-func _init() -> void:
-	font.font_names = PackedStringArray(["Baskerville", "Georgia", "Times New Roman", "Liberation Serif", "SimSun"])
-	font.font_weight = 700
-
-func build(batch: Batch, place: int, level: int) -> void:
+func build(batch: Batch, place: int, level: int, resume := Signal()) -> void:
 	b = batch
 	city = place
 	lod = level
@@ -46,9 +48,13 @@ func build(batch: Batch, place: int, level: int) -> void:
 	if not b.palette.has("leaded"):
 		var glass := ShaderMaterial.new()
 		glass.shader = preload("terminal_glass.gdshader")
+		glass.set_shader_parameter("scale_map",preload("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
 		b.palette.leaded = glass
 		var stock := ShaderMaterial.new()
 		stock.shader = preload("terminal_stock.gdshader")
+		stock.set_shader_parameter("brick_scan",preload("res://assets/botanical/red_brick_03_diff_1k.jpg"))
+		stock.set_shader_parameter("brick_n",preload("res://assets/surfaces/red_brick_03_nor_gl_1k.jpg"))
+		stock.set_shader_parameter("brick_r",preload("res://assets/surfaces/red_brick_03_rough_1k.jpg"))
 		stock.set_shader_parameter("weather",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
 		b.palette.stock = stock
 		var cloth := PlaneMesh.new()
@@ -59,43 +65,45 @@ func build(batch: Batch, place: int, level: int) -> void:
 		b.palette.meshes.pennant = cloth
 		var brocade := ShaderMaterial.new()
 		brocade.shader = preload("terminal_banner.gdshader")
+		for i in BANNERS.size():
+			brocade.set_shader_parameter("sheet%d"%i,BANNERS[i])
 		brocade.set_shader_parameter("linen",preload("res://assets/surfaces/rough_linen_diff_1k.jpg"))
+		brocade.set_shader_parameter("weave",preload("res://assets/surfaces/rough_linen_nor_gl_1k.jpg"))
 		b.palette.brocade = brocade
+		var enamel := ShaderMaterial.new()
+		enamel.shader = preload("platform_enamel.gdshader")
+		enamel.set_shader_parameter("works",preload("prints/br_plateworks.png"))
+		enamel.set_shader_parameter("tours",preload("prints/br_platetours.png"))
+		enamel.set_shader_parameter("scratches",preload("wear/Scratches001_1K-JPG_Opacity.jpg"))
+		b.palette.enamel_ad = enamel
+		b.palette.meshes.travel = QuadMesh.new()
 		var dial := b.palette.meshes.cylinder.duplicate() as CylinderMesh
 		dial.radial_segments = 60
 		b.palette.meshes.dial = dial
+		var face := ShaderMaterial.new()
+		face.shader = preload("clock_glass.gdshader")
+		face.set_shader_parameter("medallion",preload("prints/br_clock.png"))
+		face.set_shader_parameter("smoke",preload("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
+		b.palette.opal = face
 		var cupola := b.palette.meshes.sphere.duplicate() as SphereMesh
 		cupola.is_hemisphere = true
 		cupola.radial_segments = 48
 		cupola.rings = 20
 		b.palette.meshes.cupola = cupola
 	_shed()
+	if not resume.is_null(): await resume
 	_hall()
+	if not resume.is_null(): await resume
 	if lod == 0: _passenger_services()
+	if not resume.is_null(): await resume
 	match city:
 		0: _belfry()
 		1: _foundry()
 		2: _winter_garden()
 		3: _observatory()
 		4: _aerodrome()
-	if lod <= 1: _square()
+	if lod <= 1: await _square(resume)
 	b = null
-
-func _sign(p: Vector3, t: String, size: float, yaw := 0., width := INF) -> void:
-	if lod > 0: return
-	var letters := Label3D.new()
-	letters.font = font
-	letters.position = p + b.shift
-	letters.rotation.y = yaw
-	letters.text = t
-	letters.modulate = Color("b6a280")
-	letters.outline_size = 4
-	letters.font_size = 96
-	var length := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1., letters.font_size).x
-	letters.pixel_size = minf(size / letters.font_size, width / maxf(1.,length))
-	letters.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-	letters.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	b.root.add_child(letters)
 
 func _block(p: Vector3, s: Vector3, c: Color, finish := "stone") -> void:
 	b.box(p,s,c,"stock" if finish == "brick" and lod == 0 else finish)
@@ -110,10 +118,10 @@ func _disc(p: Vector3, radius: float, depth: float, c: Color, finish: String) ->
 func _gaslight(p: Vector3, power: float, radius: float) -> void:
 	if lod != 0: return
 	var lamp := OmniLight3D.new()
-	lamp.light_color = Color("ffb461")
-	lamp.light_energy = power
+	lamp.light_color = Color("ffc485")
+	lamp.light_energy = power*.86
 	lamp.omni_range = radius
-	lamp.light_volumetric_fog_energy = 1.22
+	lamp.light_volumetric_fog_energy = .65
 	lamp.distance_fade_enabled = true
 	lamp.distance_fade_begin = 74.
 	lamp.distance_fade_length = 36.
@@ -121,6 +129,23 @@ func _gaslight(p: Vector3, power: float, radius: float) -> void:
 	b.root.add_child(lamp)
 
 func _needle(p: Vector3, dia: float, h: float) -> void:
+	if dia >= 5. and lod == 0:
+		Belfry.roofs(b.palette)
+		b.part("tower_roof",p,Vector3(dia,h,dia),roof,"tower_slate")
+		_drum(p-Y*.071,dia*1.036,.219,VERDIGRIS)
+		_drum(p-Y*.184,dia*.992,.107,GOLD)
+		# The vents are set over the four faces of each turret. Keep the
+		# narrower hall roofs free of rear vents hidden by the main building.
+		var scale := minf(1.27,minf(h*.115,dia*.13))
+		for i in (4 if dia>8. else 1):
+			var direction := Basis(Y,i*PI*.5)
+			var centre := p+Y*h*.174+direction.z*dia*.444
+			b.part("oxeye",centre,Vector3.ONE*scale,Color.WHITE,"brass",direction)
+		_drum(p+Y*h*.969,.46,.39,COPPER)
+		b.part("sphere",p+Y*h,Vector3(.68,.86,.68),GOLD,"brass")
+		_drum(p+Y*(h+.42),.36,.127,COPPER)
+		b.part("cone",p+Y*(h+.976),Vector3(.206,1.24,.206),GOLD,"brass")
+		return
 	b.part("cone",p+Y*h*.5,Vector3(dia,h,dia),roof,"slate")
 	if lod >= 2: return
 	_drum(p,dia+.1,.24,GOLD)
@@ -165,13 +190,16 @@ func _cog(p: Vector3, r: float, teeth: int, speed: float, paint := GOLD) -> void
 
 func _shed() -> void:
 	for side: float in BOTH:
-		_block(Vector3(0,.1,side*8),Vector3(67,.2,7.2),Color("756960"))
+		_block(Vector3(0,.1,side*8),Vector3(67,.2,7.2),Color("756960"),"flags")
 		if lod == 0:
 			b.box(Vector3(0,.206,side*4.78),Vector3(67,.015,.31),SILVER,"stone")
 			for i in range(-30,31,10):
 				var u := Vector3(i,0,side*8)
 				b.box(u+Y*5.6,Vector3(4,.82,.13),INK,"iron")
-				_sign(u+Vector3(0,5.6,.08),"PLATFORM   %s" % ("I" if side > 0 else "II"),.46)
+				var face := u+Vector3(0,5.6,.065)
+				Type.border(b,face,Basis.IDENTITY,4.,.82)
+				Type.cast(b,face,Basis.IDENTITY,"PLATFORM   %s" % ("I" if side>0 else "II"),
+					Type.ROMAN,3.38,.414,.022)
 				for s: float in BOTH:
 					b.rod(u+X*s*1.6+Y*5.9,u+X*s*1.6+Y*13.4,.04,IRON,"iron")
 	if not b.palette.has("roof_glass"):
@@ -323,17 +351,22 @@ func _passenger_services() -> void:
 				var q := p+X*dx*5.98+Z*end*.51
 				b.rod(q+Y*.22,q+Y*15.22,.148,COPPER,"brass")
 				for j in 9: _drum(q+Y*(.48+1.8*j),.41,.14,IRON,"iron")
-		for x: float in [11.8,17.8,23.8,29.3]:
-			var p := Vector3(s*x,0,11.84)
+		# Centre the art between the 5.6 m roof columns. Stand it proud
+		# of the gutter downpipes, with edge brackets down to the platform.
+		var bays := [14.,19.6,25.2,30.8]
+		for bay in bays.size():
+			var x: float = bays[bay]
+			var p := Vector3(s*x,0,10.91)
 			b.box(p+Y*3.55,Vector3(3.71,4.96,.27),SILVER,"stone")
 			b.box(p+Y*3.55-Z*.14,Vector3(3.33,4.7,.11),flag,"iron")
-			_sign(p+Vector3(0,5.3,-.22),"B  •  R",.64,PI)
-			_sign(p+Vector3(0,1.82,-.22),"EXPRESS",.5,PI)
-			_disc(p+Y*3.56-Z*.24,1.14,.1,GOLD,"brass")
-			_disc(p+Y*3.56-Z*.31,.94,.09,IRON,"iron")
-			for j in 8:
-				var q := p+Y*3.56-Z*.38
-				b.rod(q,q+_rad(j*PI*.25)*.86,.059,GOLD,"brass")
+			var design := posmod(city*3+bay+(4 if s>0. else 0),8)
+			var panel := p+Y*3.55-Z*.202
+			b.part("travel",panel,Vector3(3.19,4.57,1.),Color(1.,1.,1.,design/8.),
+				"enamel_ad",Basis(Y,PI))
+			for edge: float in BOTH:
+				# The uprights fit between the two full-width brass rails.
+				b.box(panel+X*edge*1.61,Vector3(.038,4.562,.049),COPPER,"brass")
+				b.box(panel+Y*edge*2.3,Vector3(3.25,.038,.049),COPPER,"brass")
 			for dx: float in BOTH:
 				var q := p+X*dx*2.03-Z*.15
 				b.rod(q,q+Y*7.7,.134,COPPER,"brass")
@@ -352,13 +385,15 @@ func _passenger_services() -> void:
 				var u := p+X*(j-1)*.86+Y*.36
 				b.box(u,Vector3(.82,.72,1.17),Color("754327"),"wood")
 				for dz: float in BOTH:
-					b.box(u+Z*dz*.41,Vector3(.84,.72,.048),IRON,"iron")
+					# At the platform the straps wrap over the lid, rather
+					# than sharing its upper face. Keep the feet on the paving.
+					b.box(u+Z*dz*.41+Y*.004,Vector3(.84,.728,.048),IRON,"iron")
 			for j in 2:
 				var u := p+X*(j-.5)*1.26+Y*.995
 				b.box(u,Vector3(1.17,.55,.74),Color("683b26") if j else flag,"leather")
 				b.box(u+Y*.125,Vector3(1.181,.028,.751),COPPER,"brass")
 				for dx: float in BOTH:
-					b.box(u+X*dx*.37,Vector3(.063,.55,.767),Color("39271f"),"leather")
+					b.box(u+X*dx*.37,Vector3(.063,.562,.767),Color("39271f"),"leather")
 			fittings.luggage(b,p,city)
 
 func _portal() -> void:
@@ -374,7 +409,19 @@ func _portal() -> void:
 		_drum(p+Y*3.92,.64,7.85,IRON,"iron")
 		b.solid(p+Y*3.92,Vector3(.73,7.85,.73))
 		for h: float in [.42,1.15,6.44,6.97]: _drum(p+Y*h,1.07,.37,GOLD)
-	_sign(signboard+Z*.36,"•   " + " ".join(Atlas.NAMES[city].to_upper().split("")) + "   •",1.7,0.,17.8)
+	if lod==0:
+		var face := signboard+Z*.32
+		Type.border(b,face,Basis.IDENTITY,19.,2.12)
+		Type.cast(b,face,Basis.IDENTITY," ".join(Atlas.NAMES[city].to_upper().split("")),
+			Type.TITLE,15.75,1.218,.086,Type.OLD_GOLD)
+		for side: float in BOTH:
+			var rose := face+X*side*8.44
+			_disc(rose+Z*.012,.295,.042,GOLD,"brass")
+			_disc(rose+Z*.033,.256,.025,VERDIGRIS,"enamel")
+			for j in 8:
+				var ray := Basis(Z,j*PI*.25)
+				b.part("stud",rose+Z*.05+ray.y*.132,Vector3(.059,.215,.065),GOLD,"brass",ray)
+			b.part("stud",rose+Z*.066,Vector3(.146,.146,.088),GOLD,"brass")
 	_arc(spring+Z*2.14,10.48,.29,.68,GOLD,"brass")
 	_arc(spring+Z*2.14,8.84,.23,.42,COPPER,"brass")
 	# The fanlight is openwork. It frames the view into the trusses and clocks.
@@ -396,8 +443,31 @@ func _portal() -> void:
 		_disc(hub+X*3.75*s,.35,1.,GOLD,"brass")
 	_needle(spring+Y*10.,1.7,3.36)
 
+func _hour_marks(hub: Vector3, face: Basis) -> void:
+	# Build the whole ring once and instance it on all four clock faces.
+	if not b.palette.meshes.has("hours"):
+		var tool := SurfaceTool.new()
+		var numerals := ["XII","I","II","III","IV","V","VI","VII","VIII","IX","X","XI"]
+		for i in 12:
+			var mesh := TextMesh.new()
+			mesh.font = Type.ROMAN
+			mesh.text = numerals[i]
+			mesh.depth = .111
+			mesh.font_size = 46
+			mesh.curve_step = 2.6
+			var bounds := mesh.get_aabb()
+			var rot := Basis(Z,-i*TAU/12.)
+			var scale := Vector3(minf(1.96/bounds.size.x,1.16/bounds.size.y),1.16/bounds.size.y,1.)
+			var basis := rot.scaled_local(scale)
+			tool.append_from(mesh,0,Transform3D(basis,rot.y*4.84-basis*bounds.get_center()))
+		b.palette.meshes.hours = tool.commit()
+	b.part("hours",hub,Vector3.ONE,INK,"iron",face)
+
 func _belfry() -> void:
 	var p := Vector3(0,40,-22)
+	if lod==0 and not b.palette.meshes.has("spandrel"):
+		b.palette.meshes.spandrel = Belfry.spandrel()
+		b.palette.meshes.clock_frieze = Belfry.frieze()
 	b.box(p-Y*5.8,Vector3(15.4,30.,15.4),wall,"stock" if lod == 0 else "brick")
 	b.box(p+Y*12.,Vector3(11.4,6.2,11.4),IRON,"iron")
 	for h: float in [-9.,-7.7,7.8,9.1]:
@@ -406,6 +476,14 @@ func _belfry() -> void:
 		for z: float in BOTH:
 			var corner := p+Vector3(7.47*s,0,7.47*z)
 			b.box(corner-Y*4.4,Vector3(1.,30.,1.),SILVER,"stone")
+			if lod == 0:
+				# Bond alternating courses back into the corner piers.
+				for k in range(-4,5):
+					b.box(corner+Y*k*1.57,Vector3(1.17,.615,1.17),Color("938670"),"stone")
+				for k: float in [-9.1,-7.7,7.8,9.1]:
+					b.box(corner+Y*k,Vector3(2.1,.94,2.1),SILVER,"stone")
+					b.box(corner+Y*(k+.38),Vector3(2.25,.193,2.25),Color("756c5d"),"stone")
+				_drum(corner+Y*10.01,1.61,.91,IRON,"iron")
 			_needle(corner+Y*10.6,1.97,5.9)
 	_needle(p+Y*14.8,15.,11.)
 	_drum(p+Y*14.42,16.,.68,GOLD)
@@ -413,19 +491,30 @@ func _belfry() -> void:
 		var face := Basis(Y,i*PI*.5)
 		var hub := p+face.z*8.45
 		var plate := face*Basis(X,PI*.5)
+		if lod == 0:
+			for q in 4:
+				b.part("spandrel",p+face.z*7.88,Vector3.ONE,Color.WHITE,"brass",face*Basis(Z,q*PI*.5))
+			for k: float in [-8.4,8.45]:
+				b.part("clock_frieze",p+face.z*8.207+Y*k,Vector3.ONE,Color.WHITE,"iron",face)
+			# Raised lip around the chapter ring, with recessed panel joints.
+			b.part("dial",hub+face.z*.037,Vector3(13.81,.119,13.81),Color("89704b"),"brass",plate)
+			for q in 12:
+				var seam := face*Basis(Z,(q+.5)*PI/6.)
+				b.part("box",hub+seam.y*7.064+face.z*.009,Vector3(.044,.361,.035),IRON,"iron",seam)
 		b.part("dial",hub-face.z*.5,Vector3(14.56,1.,14.56),GOLD,"brass",plate)
 		b.part("dial",hub+face.z*.075,Vector3(13.46,.15,13.46),INK,"iron",plate)
-		b.part("dial",hub+face.z*.14,Vector3(12.44,.28,12.44),Color("c58b52"),"glow",plate)
+		b.part("dial",hub+face.z*.14,Vector3(12.44,.28,12.44),Color("c58b52"),"opal" if lod<2 else "glow",plate)
 		if lod >= 2: continue
+		_hour_marks(hub+face.z*.334,face)
 		hub += face.z*.41
 		for j in 60:
 			var rotation := face*Basis(Z,j*PI/30.)
 			var major := j%5 == 0
-			b.part("box",hub+rotation.y*(5.23 if major else 5.95),
-				Vector3(.39,1.41,.18) if major else Vector3(.13,.45,.18),INK,"iron",rotation)
+			b.part("box",hub+rotation.y*(5.88 if major else 5.95),
+				Vector3(.185,.54,.18) if major else Vector3(.098,.33,.18),INK,"iron",rotation)
 			if major and lod == 0:
-				b.part("box",hub+rotation.y*4.6,Vector3(.64,.13,.17),INK,"iron",rotation)
-				b.rod(hub+rotation.y*2.53,hub+rotation.y*4.42,.048,IRON,"iron")
+				b.part("box",hub+rotation.y*4.04,Vector3(.42,.12,.17),INK,"iron",rotation)
+				b.rod(hub+rotation.y*2.53,hub+rotation.y*3.97,.044,IRON,"iron")
 				b.rod(hub+rotation.y*2.53,hub+face*_rad(PI*.5+(j+5)*PI/30.)*2.53,.054,INK,"iron")
 				b.part("sphere",hub+rotation.y*6.96-face.z*.41,Vector3.ONE*.34,COPPER,"brass")
 		for j in 3:
@@ -436,10 +525,28 @@ func _belfry() -> void:
 			arm.speed = rate
 			arm.basis = face*Basis(Z,rate*(36600.+Time.get_ticks_msec()*.001))
 			var hand := Batch.new(b.palette)
-			hand.rod(-Y*.84,Y*[3.5,5.33,5.78][j],[.26,.18,.074][j],flag if j == 2 else INK,"iron")
+			if lod == 0 and j<2:
+				# A pierced lozenge on a tapered pointer, all using the same
+				# cylinder stream and pivot as the running clock.
+				var reach: float = [3.57,5.33][j]
+				var width: float = [.147,.104][j]
+				var tip := Y*reach
+				var shoulder := tip-Y*(.71 if j==0 else .98)
+				hand.rod(-Y*.92,shoulder-Y*.475,width,INK,"iron")
+				hand.rod(-Y*.96,-Y*.64,width*1.54,INK,"iron")
+				for s: float in BOTH:
+					var knee := shoulder+X*s*width*1.96
+					hand.rod(shoulder-Y*.525,knee,width*.68,INK,"iron")
+					hand.rod(knee,tip,width*.68,INK,"iron")
+			else:
+				hand.rod(-Y*.84,Y*[3.5,5.33,5.78][j],[.26,.18,.074][j],flag if j == 2 else INK,"iron")
 			arm.add_child(hand.finish())
 			b.root.add_child(arm)
 		b.rod(hub,hub+face.z*.91,.55,COPPER,"brass")
+		if lod == 0:
+			b.rod(hub+face.z*.889,hub+face.z*.982,.48,GOLD,"brass")
+			b.rod(hub+face.z*.962,hub+face.z*1.094,.363,IRON,"iron")
+			b.part("sphere",hub+face.z*1.092,Vector3(.452,.452,.274),GOLD,"brass",face)
 		for j in range(-2,3):
 			var foot := p+face.x*j*2.5+face.z*7.83
 			b.part("box",foot-Y*14.,Vector3(1.52,8.8,.24),Color("846040"),"leaded",face)
@@ -448,7 +555,12 @@ func _belfry() -> void:
 	for s: float in BOTH:
 		var q := p+Vector3(16.*s,-20.,0)
 		b.box(q+Y*5.,Vector3(8.,11.,9.),wall,"brick")
-		_drum(q+Y*10.54,10.5,.63,SILVER,"stone")
+		_drum(q+Y*10.32,10.36,.53,SILVER,"stone")
+		if lod == 0:
+			_drum(q+Y*9.974,9.97,.207,IRON,"iron")
+			for j in 20:
+				var support := Basis(Y,j*TAU/20.)
+				b.part("box",q+Y*9.827+support.z*4.417,Vector3(.36,.528,1.17),SILVER,"stone",support)
 		_needle(q+Y*10.6,10.4,14.7)
 		_cog(q+Vector3(0,5.4,5.),3.85,28,.13*s)
 
@@ -626,10 +738,13 @@ func _aerodrome() -> void:
 		for dx: float in BOTH:
 			b.rod(p+Vector3(dx*7.,-10.,s*2.3),p+Vector3(dx*12.,-3.,s*6.),.12,IRON,"iron")
 
-func _square() -> void:
+func _square(resume: Signal) -> void:
 	if not b.palette.has("meridian"):
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("terminal_square.gdshader")
+		preload("setts.gd").bind(mat,b.palette.get("deep_setts",true))
+		mat.set_shader_parameter("aggregate",preload("res://assets/surfaces/asphalt_01_diff_1k.jpg"))
+		mat.set_shader_parameter("scour",preload("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
 		mat.set_shader_parameter("weather",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
 		mat.set_shader_parameter("grain",preload("res://assets/surfaces/concrete_nor_gl_1k.jpg"))
 		b.palette.meridian = mat
@@ -639,10 +754,10 @@ func _square() -> void:
 		var posts := [29.,51.,76.,104.] if city==0 else [29.,55.,79.,103.]
 		for z: float in posts:
 			var x := 9. if city==0 and z==76. else (11.5 if city==0 or z==29. else 14.8)
-			_lamp(Vector3(s*x,.12,z),s,z == 76. or z == 29.)
-		_kiosk(Vector3(s*23.,.12,57.),"ROYAL   MAIL" if s > 0 else "RAIL   TICKETS")
+			_lamp(Vector3(s*x,.12,z),s,z == 76. or z == 79. or z == 29.)
+		await _kiosk(Vector3(s*23.,.12,57.),"ROYAL   MAIL" if s > 0 else "RAIL   TICKETS",resume)
 		if lod > 0: continue
-		_kiosk(Vector3(s*23.,.12,98.),"NEWS   AGENT" if s > 0 else "TEA   ROOM")
+		await _kiosk(Vector3(s*23.,.12,98.),"NEWS   AGENT" if s > 0 else "TEA   ROOM",resume)
 		for z: float in [30.,50.,80.,105.]:
 			for dx: float in [15.8,28.]:
 				var seat := Vector3(s*dx,.12,z)
@@ -682,17 +797,15 @@ func _runoff(p: Vector3, side: float) -> void:
 	for i in rng.randi_range(1,4):
 		var q := p-X*side*rng.randf_range(.11,.31)+Z*rng.randf_range(.1,4.)
 		var a := rng.randf_range(-PI,PI)
-		var dir := X.rotated(Y,a)
-		kit.box(q+Y*.003,Vector3(.112,.004,.058),Color("af9869") if i%2 else Color("a7a18e"),"paper",a)
-		for offset: float in [-.039,.039]:
-			kit.box(q+Y*.0051+dir*offset,Vector3(.008,.001,.058),flag,"paper",a)
-		kit.part("cylinder",q+Y*.0051+dir*.022,Vector3(.011,.002,.011),INK,"paper")
+		Prints.place(kit,q+Y*.003,Vector3(.112,.058,.004),Basis(Y,a)*Basis(X,-PI*.5),
+			Prints.TICKETS[(city+i)%Prints.TICKETS.size()])
 
 func _lamp(p: Vector3, s: float, banner: bool) -> void:
 	_drum(p+Y*.48,.71,.96,IRON,"iron")
 	_drum(p+Y*3.57,.22,5.82,IRON,"iron")
 	b.solid(p+Y*2.2,Vector3(.53,4.4,.53))
 	if lod > 0: return
+	b.footprint(p,1.89,1.89,.68,1.,0.,Vector2(.71,.71))
 	_drum(p+Y*.12,.86,.18,IRON,"iron")
 	_drum(p+Y*.87,.8,.099,COPPER)
 	_drum(p+Y*.31,.761,.088,COPPER)
@@ -714,11 +827,13 @@ func _lamp(p: Vector3, s: float, banner: bool) -> void:
 			var d := Vector3(cos(i*PI/3.),0,sin(i*PI/3.))*.28
 			b.rod(q+d-Y*.45,q+d+Y*.46,.026,IRON,"iron")
 	_lamp_fittings(p)
-	_gaslight(p+Y*4.85,14.,13.)
+	_gaslight(p+Y*4.85,11.6+float(hash(p)%38)*.1,13.)
 	if not banner: return
 	var centre := p+Vector3(s*1.37,2.63,0)
 	b.rod(p+Y*4.21,p+Y*4.21+X*s*2.6,.069,GOLD,"brass")
-	b.part("pennant",centre,Vector3(1.78,3.1,1.),flag,"brocade")
+	var motif := (2 if p.z<40. else 0) + (1 if s>0. else 0)
+	var design := city*3+motif if motif<3 else 15+city
+	b.part("pennant",centre,Vector3(1.78,3.1,1.),Color(flag,design/32.),"brocade")
 	for dx: float in BOTH:
 		for j in 3:
 			var clip := centre+X*dx*(.14+j*.317)+Y*1.55
@@ -731,7 +846,7 @@ func _lamp_fittings(p: Vector3) -> void:
 	kit.box(hatch,Vector3(.293,.392,.081),COPPER,"brass")
 	kit.box(hatch+Z*.043,Vector3(.257,.356,.03),VERDIGRIS,"enamel")
 	kit.box(hatch+Z*.059+Y*.072,Vector3(.211,.101,.009),INK,"enamel")
-	preload("instruments.gd").print_mark(kit,hatch+Z*.066+Y*.072,Z,Y,"GAS",.152,.077,GOLD)
+	preload("instruments.gd").print_mark(kit,hatch+Z*.06378+Y*.072,Z,Y,"GAS",.152,.077,GOLD)
 	for side: float in BOTH:
 		var hinge := hatch-X*.135+Y*.121*side+Z*.063
 		kit.rod(hinge-Y*.036,hinge+Y*.036,.015,GOLD,"brass")
@@ -761,21 +876,66 @@ func _lamp_fittings(p: Vector3) -> void:
 
 func _bench(p: Vector3, facing := 1.) -> void:
 	var front := Z*facing
+	var turn := Basis(Y,0. if facing>0. else PI)
+	var detail: Batch = b.detail(p,14.)
+	if not b.palette.meshes.has("trestle"):
+		b.palette.meshes.trestle = Joinery.trestle()
+		b.palette.meshes.armrest = Joinery.grip()
+		b.palette.meshes.ferrule = Joinery.ferrule()
+		b.palette.meshes.seat_badge = Joinery.seat_badge()
+		b.palette.meshes.bench_far = Joinery.distant_bench()
+	detail.distant(b.palette.meshes.bench_far,turn,Color.WHITE,"wood")
+	b.footprint(p,4.15,1.37,.34,.53)
 	for s: float in BOTH:
 		var foot := p+X*s*1.34
-		b.box(foot+Y*.25,Vector3(.15,.49,.63),IRON,"iron")
-		b.rod(foot+Y*.45-front*.29,foot+Y*1.19-front*.41,.066,IRON,"iron")
-		b.rod(foot+Y*.73-front*.36,foot+Y*.73+front*.26,.05,COPPER,"brass")
+		b.footprint(foot,.53,1.06,.23,.58)
+		detail.part("trestle",foot,Vector3.ONE,Color("34403c"),"iron",turn)
+		var grip := foot+Y*.73-front*.066
+		detail.part("armrest",grip,Vector3.ONE,Color("965837"),"wood",turn*Basis(X,PI*.5),Batch.Wear.HAND)
+		for t: float in BOTH:
+			var collar := grip+front*(.259 if t>0. else -.247)
+			detail.part("ferrule",collar,Vector3.ONE,GOLD,"brass",turn*Basis(X,PI*.5*t),Batch.Wear.HAND)
+		for t: float in BOTH:
+			# Match the two splayed iron shoes in Joinery.trestle.
+			b.footprint(foot+front*(t*.29),.29,.31,.78,.06,0.,Vector2(.132,.143))
+			var stud := foot+Y*.04+front*t*.318
+			detail.part("shaft",stud,Vector3(.043,.027,.043),SILVER,"iron")
+	var index := posmod(roundi(p.x+p.z)+city,4)
+	var stains := [Color("7b4b31"),Color("844e31"),Color("895639"),Color("724630")]
+	var rake := turn*Basis(X,-.178)
 	for j in 4:
-		b.box(p+Y*.51+Z*(j-1.5)*.174,Vector3(3.24,.074,.15),Color("6e4a35"),"wood")
-		b.box(p+Y*(.67+j*.142)-front*(.31+j*.026),Vector3(3.24,.125,.065),Color("6e4a35"),"wood")
+		var k := (j+index)%4
+		var plank := p+Y*.51+front*(j-1.5)*.174
+		var back := p+Y*(.67+j*.142)-front*(.31+j*.026)
+		Joinery.board(detail,"seat",plank,Vector3(3.24,.074,.15),turn,stains[k],k,Batch.Wear.SEAT)
+		var repaired := j==1 and index!=1
+		Joinery.board(detail,"crest" if j==3 else "back",back,Vector3(3.24,.125,.065),rake,stains[3-k],3-k,
+			Batch.Wear.MENDED if repaired else Batch.Wear.RAIL)
+		if j==3:
+			detail.part("seat_badge",back+rake.y*.024+rake.z*.032,Vector3.ONE,GOLD,"brass",rake)
+		if repaired:
+			var patch := back-rake.x*1.496+rake.z*.034
+			detail.part("formed",patch,Vector3(.049,.099,.007),Color("716755"),"iron",rake*Basis(Z,-.064))
+			for t: float in BOTH:
+				var pin := patch+rake.y*.032*t
+				detail.rod(pin,pin+rake.z*.007,.008,COPPER,"brass")
+				detail.part("box",pin+rake.z*.007,Vector3(.012,.0015,.001),INK,"iron",rake*Basis(Z,t*.88))
+		for s: float in BOTH:
+			for flat: bool in [false,true]:
+				var axis := Y if flat else rake.z
+				var bolt := (plank+Y*.037 if flat else back+axis*.033)+X*1.34*s
+				detail.rod(bolt-axis*.004,bolt+axis*.001,.018,IRON,"iron")
+				detail.rod(bolt,bolt+axis*.005,.0125,SILVER,"brass")
+				detail.part("box",bolt+axis*.005,Vector3(.018,.002,.0019),INK,"iron",
+					Basis(axis,s*1.43+j*2.4)*(Basis.IDENTITY if flat else rake*Basis(X,PI*.5)))
 	b.solid(p+Y*.56-front*.04,Vector3(3.24,1.12,.74))
 
-func _kiosk(p: Vector3, title: String) -> void:
+func _kiosk(p: Vector3, title: String, resume: Signal) -> void:
 	var front := 1. if p.z<80. else -1.
 	if lod>0:
 		_block(p+Y*2.,Vector3(6.4,4.,4.6),roof,"wood")
 	else:
+		b.footprint(p,8.4,6.4,.65,.23)
 		# Recess the service window into the existing solid kiosk footprint.
 		b.solid(p+Y*2.,Vector3(6.4,4.,4.6))
 		b.box(p+Y*2.-Z*front*.6,Vector3(6.4,4.,3.4),roof,"wood")
@@ -784,8 +944,11 @@ func _kiosk(p: Vector3, title: String) -> void:
 			b.box(face+Y*2.+X*s*2.43,Vector3(1.54,4.,1.2),roof,"wood")
 		b.box(face+Y*.495,Vector3(3.32,.99,1.2),roof,"wood")
 		b.box(face+Y*3.45,Vector3(3.32,1.1,1.2),roof,"wood")
-		b.box(face+Y*1.07+Z*front*.153,Vector3(6.4,.16,1.522),Color("69462e"),"wood")
-		fittings.kiosk(b,p,front,title,city)
+		Joinery.board(b,"oak",face+Y*1.07+Z*front*.153,Vector3(6.4,.16,1.522),
+			Basis(Y,0. if front>0. else PI),Color("74492e"),posmod(int(p.x)+city,3),Batch.Wear.COUNTER)
+		if not resume.is_null(): await resume
+		await fittings.kiosk(b,p,front,title,city,resume)
+		if not resume.is_null(): await resume
 	b.box(p+Y*4.12,Vector3(7.2,.4,5.48),IRON,"iron")
 	_dome(p+Y*4.34,2.26,1.47,roof)
 	_needle(p+Y*5.8,.49,.99)
@@ -805,7 +968,11 @@ func _kiosk(p: Vector3, title: String) -> void:
 				b.box(side+Y*2.07+Z*s*(.16+.57*j),Vector3(.16,2.1,.079),GOLD,"brass")
 			b.box(side+Y*1.07+Z*s*1.06,Vector3(.29,.14,2.1),COPPER,"wood")
 		b.box(q+Y*3.54,Vector3(6.22,.78,.19),flag,"iron")
-		_sign(q+Y*3.54+Z*s*.11,title,.61,PI if s < 0. else 0.,5.8)
+		var fascia := q+Y*3.54+Z*s*.095
+		var trim := Basis(Y,PI if s<0. else 0.)
+		Type.border(b,fascia,trim,6.22,.78)
+		var face := Type.TITLE if title in ["RAIL   TICKETS","NEWS   AGENT"] else Type.BOOK
+		Type.cast(b,fascia,trim,title,face,5.58,.418,.027)
 		for j in range(-5,6):
 			var u := q+X*j*.56
 			if s!=front or absi(j)>=3:

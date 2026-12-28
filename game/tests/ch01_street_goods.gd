@@ -2,7 +2,7 @@ extends "res://tests/ch01_districts.gd"
 ## Use the real interaction targets and let test mode pick the first dialogue option.
 ## --headless --fixed-fps 60 --script res://tests/ch01_street_goods.gd -- test=vendors ch=1 q=2 docked=1
 const District=preload("res://scripts/relay_district.gd")
-const Labels=preload("res://assets/ui/street_goods.png")
+const Labels=preload("res://assets/ui/prints/market.png")
 
 func skins(mesh:Mesh):
 	var data:=mesh.surface_get_arrays(0)

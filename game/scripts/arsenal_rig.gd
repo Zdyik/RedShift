@@ -20,6 +20,10 @@ class State:
 	var took:=0.
 	var charge:=0.
 	var heat:=0.
+	# Cosmetic barrel temperature shared across views, independent of Helion's heat meter.
+	var barrel:=0.
+	var barrel_time:=0.
+	var barrel_fired:=0
 	var spin:=0.
 	var angle:=0.
 	var drawn:=9.         # seconds since it was drawn
@@ -96,34 +100,65 @@ func _put(part:String,shift:Vector3,turn:=Basis.IDENTITY):
 # Snap back, dwell, run home.
 static func _cycle(t:float,span:float)->float:
 	if t<0. or t>span:return 0.
-	var back:=span*.24
-	return ease_(t/back) if t<back else 1.-ease_((t-back)/(span-back))
+	return ease_(t/(span*.21))*(1.-ease_((t/span-.37)/.63))
+
+## Hand off the trigger just before the lift, back after locking the bolt.
+static func bolt_reach(s:State)->float:
+	if s.id!=C.MARKSMAN or s.shot>=.98:return 0.
+	return ease_((s.shot-.10)/.10)*(1.-ease_((s.shot-.86)/.12))*(1.-ease_(s.reload/.06))
+
+## Both rigs follow the same bolt knob through lift, extraction and lock.
+func right_hand(s:State)->Transform3D:
+	var r:=D.grasp(D.RIGHT)
+	var reach:=bolt_reach(s)
+	if reach>0.:
+		var bolt:Transform3D=parts.bolt.transform
+		var knob:=bolt*Vector3(.002,.190,.0545)
+		var wrist:=Basis.IDENTITY.slerp(bolt.basis,.55)
+		var f:=wrist*Vector3(.94,-.27,.04)
+		var back:=wrist*Vector3(.08,.35,.94)
+		r=r.interpolate_with(D.grasp([knob-f*.017+back*.006,f,back]),reach)
+		r.origin.z+=.036*sin(PI*reach)
+	return r
+
+func _barrel_heat(s:State)->float:
+	if id not in [C.RIFLE,C.SMG,C.LMG]:return s.heat
+	if s.fired>s.barrel_fired:
+		# Integrate once per shot, even if both rigs draw this frame.
+		var at:=s.drawn-s.shot
+		var gain:=.075 if id==C.RIFLE else (.054 if id==C.SMG else .038)
+		s.barrel=minf(.88,s.barrel*exp(-.65*maxf(0.,at-s.barrel_time))+gain)
+		s.barrel_time=at
+		s.barrel_fired=s.fired
+	return s.barrel*exp(-.65*maxf(0.,s.drawn-s.barrel_time))
 
 func animate(s:State,dt:float):
 	var t:=s.shot
 	var energy:=1.
-	var pull:=clampf(s.trigger,0.,1.)
+	var pull:=clampf(s.trigger,0.,1.)*(1.-bolt_reach(s))
 	_put("trigger",Vector3.ZERO,Basis(Z,-.34*pull))
 	var travel:float=spec.get("travel",0.)
 	var cyc:float=spec.get("cycle",.1)
 	var back:=_cycle(t,cyc)*travel
 	match id:
 		C.PISTOL:
-			var held:=float(s.ammo<=0 and (s.reload<0. or s.reload<.80))
+			var held:=float(s.ammo<=0)
+			if s.from_empty and s.reload>=0.:held=1.-ease_((s.reload-.80)/.03)
 			_put("slide",-X*maxf(back,held*travel*.93))
 		C.RIFLE,C.SMG:
-			_put("bolt",-X*back)
-			_put("handle",-X*maxf(back*.0,_rack(s)*spec.handle[1]))
+			var rack:=_rack(s)
+			_put("bolt",-X*maxf(back,rack*travel))
+			_put("handle",-X*rack*float(spec.handle[1]))
 		C.BURST:
 			_put("handle",-X*_rack(s)*spec.handle[1])
-			_put("iris",Vector3.ZERO,Basis(X,-(.9*exp(-t*9.)+s.angle)))
+			var tooth:=float(s.fired)-1.+ease_(t/cyc)
+			_put("iris",Vector3.ZERO,Basis(X,-tooth*TAU/6.))
 		C.LMG:
 			_put("barrels",Vector3.ZERO,Basis(X,s.angle))
 		C.SHOTGUN:
 			var p:=_pump(s)
 			_put("pump",-X*p*.082)
 			_put("bolt",-X*p*.034)
-			if parts.has("saddle"):pass
 		C.MARKSMAN:
 			var lift:=ease_((t-.20)/.14)*(1.-ease_((t-.72)/.14)) if t<.9 else 0.
 			var run:=ease_((t-.34)/.14)*(1.-ease_((t-.54)/.18)) if t<.9 else 0.
@@ -201,7 +236,7 @@ func animate(s:State,dt:float):
 	material.set_shader_parameter("charge",fill*1.06)
 	material.set_shader_parameter("pulse",t/maxf(.09,cyc*1.2) if t<.6 else 9.)
 	material.set_shader_parameter("power",energy)
-	material.set_shader_parameter("heat",s.heat)
+	material.set_shader_parameter("heat",_barrel_heat(s))
 	material.set_shader_parameter("ammo",s.ammo)
 	material.set_shader_parameter("gauge",float(s.ammo)/maxf(1.,s.most))
 	material.set_shader_parameter("warn",1. if s.ammo<=s.most*.2 and (s.ammo>0 or fmod(s.drawn,.36)<.22) else 0.)

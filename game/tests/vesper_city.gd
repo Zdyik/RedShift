@@ -77,10 +77,74 @@ func _waypoints() -> void:
 	_key(KEY_5)
 	_check_marker(-1,position,blocks)
 
+func _stream_turnaround() -> void:
+	# Begin a near block upgrade, then turn around before its final frontage.
+	var start: Vector2i = world.center
+	var cell := start + Vector2i.UP * 3
+	var old: Node3D = world.blocks[cell]
+	world._schedule(start + Vector2i.UP)
+	check(world.jobs.has(cell) and old.get_meta("lod") == 1,"new near row queued")
+	for i in 3:
+		var partial: Node3D = world.street.stream(cell,0,world.transit)
+		check(partial == null and world.blocks[cell] == old,"keep old block until complete")
+		if partial: partial.free()
+	var draft: Node3D = world.street.pending.root
+	world._schedule(start)
+	check(not is_instance_valid(draft) and world.blocks[cell] == old,"release abandoned near block")
+	await _settle()
+
+func _check_storefronts() -> void:
+	check(world.street.sign_center==world.center,"reflection data follows the active block")
+	var facade_count := 0
+	for y in 3:
+		for x in 3:
+			var cell: Vector2i = world.center+Vector2i(x-1,y-1)
+			var block: Node3D = world.blocks[cell]
+			var strip: Image = world.street.sign_map.get_region(Rect2i(0,(3*y+x)*8,384,8))
+			if Plan.square(cell):
+				check(strip.get_used_rect().size==Vector2i.ZERO,"no ghost signs in the plaza")
+			else:
+				var source: Image = block.get_meta("frontages")
+				check(source.get_data()==strip.get_data(),"reflections match live storefronts %s"%cell)
+				if not strip.get_used_rect().has_area(): continue
+				facade_count += 1
+	check(facade_count>0,"storefront map contains illuminated bays")
+
+func _check_profiles() -> void:
+	var profile := preload("res://scripts/vesper/batch.gd").profile()
+	var arrays := profile.surface_get_arrays(0)
+	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var ids: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	check(v.size()==24 and ids.size()==44*3,"six flats, twelve bevels, eight corners")
+	var edges := {}
+	for t in range(0,ids.size(),3):
+		var a := v[ids[t]]
+		var b := v[ids[t+1]]
+		var c := v[ids[t+2]]
+		check((b-a).cross(c-a).dot(a)<0.,"clockwise outward profile")
+		for j in 3:
+			var i := ids[t+j]
+			var k := ids[t+(j+1)%3]
+			var edge := Vector2i(mini(i,k),maxi(i,k))
+			edges[edge] = edges.get(edge,0)+1
+	for count in edges.values(): check(count==2,"sealed profile edge")
+	var near_block: Node3D = world.blocks[world.center]
+	var outer: Node3D = world.blocks[world.center+Vector2i(2,0)]
+	check(near_block.get_meta("casework").mesh==profile,"metric edges near the player")
+	check(outer.get_meta("casework").mesh is BoxMesh,"distant hardware uses low-cost geometry")
+	var count := 0
+	for strip: MultiMeshInstance3D in near_block.find_children("*","MultiMeshInstance3D",true,false):
+		if strip.multimesh.mesh==world.street.kerb.rail:
+			count += strip.multimesh.instance_count
+	check(count==88,"all four sides have precast edges")
+	var bay := near_block.get_node_or_null("Feeder")
+	check(bay!=null and bay.find_children("*","MeshInstance3D",true,false).size()==3,"service cabinet assemblies")
+
 func _run() -> void:
 	world = preload("res://scenes/vesper.tscn").instantiate()
 	root.add_child(world)
 	await _settle()
+	_check_profiles()
 	var p: PlayerTP = world.player
 	var span := 2.*(Plan.HALF-2.)
 	print("Distance ",span," m, default ",span/p.jog/60.," min, sprint ",span/p.run/60.," min")
@@ -94,7 +158,24 @@ func _run() -> void:
 	_key(KEY_B)
 	check(p.cam.current and p.control,"return to street")
 	await _waypoints()
+	_check_storefronts()
+	await _stream_turnaround()
 	await _walk_to_plaza(p)
+	# A very wide box collider could pin a capsule here despite a clear lane.
+	p.position = Vector3(3.9,.01,68.)
+	p.velocity = Vector3.DOWN*.5
+	p.face(0.)
+	p._reset_after_warp()
+	for i in 8: await physics_frame
+	Input.action_press("f")
+	for i in 60: await physics_frame
+	Input.action_release("f")
+	check(p.position.z < 64. and p.is_on_floor(),"advance in the open market lane")
+	if world.quality>0:
+		var wakes := 0
+		for impact: Vector4 in world.footprints:
+			if impact.z>0. and absf(impact.x-p.position.x)<.2: wakes+=1
+		check(wakes>=2,"water impacts follow alternating steps")
 	# Place the fixture at each stop to test its local floor and walls.
 	for i in Plan.STOPS.size():
 		var c: Vector2i = Plan.STOPS[i]
@@ -147,6 +228,8 @@ func _walk_to_plaza(p: PlayerTP) -> void:
 	var left := Plan.landmark(0).distance_to(world.hud.here)
 	print("Walked to the Orrery at ",p.position,", ",left," m to sculpture centre")
 	check(continuous and left<=25. and p.is_on_floor(),"reach the marked plaza on foot")
+	check(world.crowd.cooks[0].visible,"food stand staffed near the square")
+	_check_storefronts()
 	_key(KEY_1)
 
 func _cross_boundary(p: PlayerTP) -> void:
@@ -192,6 +275,7 @@ func _cross_boundary(p: PlayerTP) -> void:
 	var at: Vector3 = p.position + Plan.offset(world.origin)
 	var relative := at.x - Plan.offset(start).x
 	print("Rebase ",start," -> ",world.origin," world position ",at," max step error ",deviation)
+	_check_storefronts()
 	check(continuous and deviation < .025,"continuous grounded sprint with waypoint and loaded neighbour")
 	check(world.origin == boundary and relative > 1161. and relative < 1164. and p.is_on_floor(),
 		"sprint over floating origin")

@@ -19,8 +19,12 @@ var raised:=0.
 var ribbon:=MeshInstance3D.new()
 var paint:=ShaderMaterial.new()
 var samples:=[]
+var stroke:=""
 var clock:=0.
 var life:=.20
+var planted:=0.
+var posed:=false
+var grip_offset:=Vector3.ZERO
 
 func setup(system):
 	c=system
@@ -33,10 +37,12 @@ func setup(system):
 	add_child(ribbon)
 
 func attach(player:PlayerTP):
+	relax()
 	p=player
 	wield(-1)
 
 func wield(id:int):
+	relax()
 	if is_instance_valid(rig):
 		rig.hide()
 		rig.queue_free()
@@ -136,7 +142,7 @@ func show_gun(dt:float,s:Rig.State,aiming:bool):
 			turn=view*Basis(Y,PI*.5)
 			rig.global_transform=Transform3D(turn,grip-turn*GRIP)
 	rig.animate(s,dt)
-	hands(rig.global_transform*D.grasp(D.RIGHT),rig.global_transform*rig.left_hand(s)[0],1.-r)
+	hands(rig.global_transform*rig.right_hand(s),rig.global_transform*rig.left_hand(s)[0],1.-r)
 
 func muzzle()->Transform3D:return rig.global_transform*Transform3D(Basis.IDENTITY,rig.mark("muzzle"))
 func port()->Transform3D:return rig.global_transform*Transform3D(Basis.IDENTITY,rig.mark("eject"))
@@ -146,18 +152,34 @@ func port()->Transform3D:return rig.global_transform*Transform3D(Basis.IDENTITY,
 func show_blade(dt:float,s:Rig.State,pose:Transform3D,two:bool,arm:Transform3D,body:Dictionary):
 	clock+=dt
 	var a:=p.actor
-	_posture(body)
+	_posture(body,dt)
 	var frame:=a.body.global_transform
-	rig.global_transform=frame*pose
-	var right:=rig.global_transform*D.grasp(FIST)
+	var weapon:=frame*pose
+	var right:=weapon*D.grasp(FIST)
 	var left:=frame*arm
 	if two:
 		var g:=FIST_L.duplicate()
 		g[0]=rig.mark("hand_l")+Vector3(float(body.get("slide",0.)),0.,-.015)
-		left=rig.global_transform*D.grasp(g)
-	var b:=a.global_basis
-	reach(a,"r",right,(-b.y+b.z*.25+b.x*.9).normalized())
-	reach(a,"l",left,(-b.y+b.z*.15-b.x*.9).normalized())
+		left=weapon*D.grasp(g)
+	# Shift the whole haft into reach of both shoulders before solving the arms.
+	# Clamping wrists independently leaves a floating handle in wide sweeps.
+	var radius:=.536*float(a.spec.get("height",1.75))/1.75
+	var shift:=Vector3.ZERO
+	for i in (3 if two else 1):
+		var d:Vector3=right.origin+shift-a.J.sh_r.global_position
+		shift+=d.limit_length(radius)-d
+		if two:
+			d=left.origin+shift-a.J.sh_l.global_position
+			shift+=d.limit_length(radius)-d
+	weapon.origin+=shift
+	rig.global_transform=weapon
+	grip_offset=frame.basis.inverse()*shift
+	right.origin+=shift
+	if two:left.origin+=shift
+	var b:=frame.basis
+	var spread:float=body.get("elbow",.78)
+	reach(a,"r",right,(-b.y+b.z*.25+b.x*spread).normalized())
+	reach(a,"l",left,(-b.y+b.z*.15-b.x*spread).normalized())
 	if c.weapon==C.ECLIPSE:
 		# The shield rides on the outside of the left forearm until it is called for.
 		var el:Vector3=a.J.el_l.global_position
@@ -168,34 +190,80 @@ func show_blade(dt:float,s:Rig.State,pose:Transform3D,two:bool,arm:Transform3D,b
 		rig.arm=rig.global_transform.affine_inverse()*Transform3D(Basis(along,out.cross(along),out),el.lerp(wr,.66)+out*.062)
 	rig.animate(s,dt)
 
-func _posture(b:Dictionary):
+## Keep the soles level while weight moves between the feet. Locomotion owns
+## the stride again as the character runs or leaves the ground.
+func _plant(n:String,side:float,frame:Transform3D,k:float,stride:Transform3D):
+	var joints:=p.actor.J
+	var hip:Node3D=joints["hip_"+n]
+	var knee:Node3D=joints["kn_"+n]
+	var ankle:Node3D=joints["an_"+n]
+	var foot:=stride.origin.lerp(frame*(Vector3(side*.176,.071,side*.155)*k),planted)
+	var delta:=foot-hip.global_position
+	var dir:=delta.normalized()
+	var axis:=dir.cross(-frame.basis.z+frame.basis.x*side*.32).normalized()
+	var l:=clampf(delta.length()/k,.15,.8699)
+	var along:=(.44*.44+l*l-.43*.43)/(2.*l)
+	var thigh:=dir*along+axis.cross(dir)*sqrt(maxf(0.,.44*.44-along*along))
+	var shin:=dir*l-thigh
+	var sole:=frame.basis.orthonormalized()*Basis(Y,-side*.16)
+	var foot_basis:=stride.basis.orthonormalized().slerp(sole,planted)
+	var upper:=Basis(axis,-thigh.normalized(),axis.cross(-thigh).normalized())
+	var lower:=Basis(axis,-shin.normalized(),axis.cross(-shin).normalized())
+	hip.basis=(joints.hips.global_basis.inverse()*upper).orthonormalized()
+	knee.basis=(upper.inverse()*lower).orthonormalized()
+	ankle.basis=(lower.inverse()*foot_basis).orthonormalized()
+
+func _posture(b:Dictionary,dt:float):
 	var J:Dictionary=p.actor.J
+	posed=true
 	p.actor.body.rotation.y=float(b.get("spin",0.))
+	# Take the unmodified gait's ankle targets before lowering or turning the
+	# pelvis. A heavy strike during a running step must not bury either boot.
+	J.hips.position=Vector3(0.,J.hips.position.y,0.)
+	var left:Transform3D=J.an_l.global_transform
+	var right:Transform3D=J.an_r.global_transform
 	var twist:float=b.get("twist",0.)
 	var lean:float=b.get("lean",0.)
-	J.spine.rotation_degrees+=Vector3(-lean*.45,twist*.38,0.)
-	J.chest.rotation_degrees+=Vector3(-lean*.55,twist*.62,float(b.get("roll",0.)))
+	var pivot:float=b.get("pivot",twist*.28)
+	J.hips.rotation_degrees.y+=pivot
+	J.spine.rotation_degrees+=Vector3(-lean*.45,(twist-pivot)*.38,0.)
+	J.chest.rotation_degrees+=Vector3(-lean*.55,(twist-pivot)*.62,float(b.get("roll",0.)))
 	J.head.rotation_degrees+=Vector3(lean*.7,-twist*.72,0.)
-	var low:float=b.get("crouch",0.)
 	var k:float=p.actor.spec.get("height",1.75)/1.75
-	var q:=rad_to_deg(acos(clampf(1.-low/.87,-1.,1.)))
-	J.hips.position.y-=low*k
-	var still:=clampf(1.-p.velocity.slide(p.up_direction).length()/2.2,0.,1.)
-	var stance:=float(b.get("stance",0.))*still
-	for n in ["l","r"]:
-		var sgn:=1. if n=="l" else -1.
-		J["hip_"+n].rotation_degrees.x+=q+stance*sgn
-		J["kn_"+n].rotation_degrees.x-=2.*q+absf(stance)*.35
-		J["an_"+n].rotation_degrees.x+=q-stance*sgn*.4
-		J["hip_"+n].rotation_degrees.z-=sgn*7.*still*float(low>.01)
+	var speed:=p.velocity.slide(p.up_direction).length()
+	var grounded:=p.is_on_floor() or p._stepping
+	var stand:=1.-smoothstep(.6,3.,speed) if grounded else 0.
+	planted=move_toward(planted,stand,dt*8.)
+	var offset:Vector3=b.get("shift",Vector3.ZERO)
+	var low:=maxf(float(b.get("crouch",0.)),.034*planted)
+	J.hips.position=Vector3(offset.x*k,J.hips.position.y-low*k,offset.z*k)
+	if grounded or planted>0.:
+		var frame:=p.actor.body.global_transform
+		_plant("l",-1.,frame,k,left)
+		_plant("r",1.,frame,k,right)
 
 func relax():
-	if is_instance_valid(p):p.actor.body.rotation.y=0.
+	if not posed:return
+	posed=false
+	grip_offset=Vector3.ZERO
+	planted=0.
+	if is_instance_valid(p) and is_instance_valid(p.actor):
+		p.actor.body.rotation.y=0.
+		p.actor.J.hips.position.x=0.
+		p.actor.J.hips.position.z=0.
 
 ## Add the edge of the blade to the ribbon. Several poses a frame keep a fast arc round.
 func sweep(pose:Transform3D,from:Vector3,to:Vector3,when:float,power:=1.):
+	if c.blade.charge>0.:return
 	var f:=p.actor.body.global_transform*pose
-	samples.append([f*from,f*to,when,power])
+	var tip:=f*to
+	# Store arc length at emission so the texture stays put as the tail expires.
+	# A new move starts a separate strip, even if the old one is still visible.
+	var run:=0.
+	if samples and stroke==c.blade.name_:
+		run=samples[-1][4]+tip.distance_to(samples[-1][1])
+	stroke=c.blade.name_
+	samples.append([f*from,tip,when,power,run])
 
 func draw_ribbon():
 	while samples and clock-samples[0][2]>life:samples.pop_front()
@@ -207,16 +275,14 @@ func draw_ribbon():
 	var uv:=PackedVector2Array()
 	var tint:=PackedColorArray()
 	var idx:=PackedInt32Array()
-	var run:=0.
 	for i in n:
 		var q:Array=samples[i]
-		if i>0:run+=q[1].distance_to(samples[i-1][1])
 		var age:=clampf((clock-q[2])/life,0.,1.)
 		for j in 5:
 			pos.append(q[0].lerp(q[1],j*.25))
-			uv.append(Vector2(run,j*.25))
-			tint.append(Color(age,q[3],float(i)/maxf(1.,n-1.),1.))
-		if i>0 and q[3]>0.:
+			uv.append(Vector2(q[4],j*.25))
+			tint.append(Color(age,q[3],0.,1.))
+		if i>0 and q[4]>0. and (q[3]>0. or samples[i-1][3]>0.):
 			for j in 4:
 				var o:=i*5+j
 				idx.append_array(PackedInt32Array([o-5,o,o-4,o-4,o,o+1]))

@@ -2,10 +2,14 @@ extends RefCounted
 ## Hardware at the authored pivots of vessel.glb. Port and starboard share the
 ## same mesh buffers. The Blender scene keeps starboard parts in assembly pose.
 const Arc = preload("res://scripts/kestrel_arc.gd")
+const Fairings = preload("res://scripts/kestrel_fairings.gd")
 const ROOT := Arc.ROOT
 const GEAR_PARTS := {"SPIKE_":"Bogie", "FOOT_":"Heel", "LEG_F":"Fork", "LEGLO_F":"Shoe"}
 const EXT_MASK := 0xFFFFF & ~4
 const BASE_X := 19.0
+const ENAMEL = preload("res://assets/finishes/relay_0.png")
+const RUBBER = preload("res://assets/finishes/relay_2.png")
+const TITANIUM = preload("res://assets/finishes/relay_3.png")
 # The tongue ends on the outside face of the shoe's recessed lock, in pad space.
 const CONTACTS := [Vector2(4.6 + 0.65 + 0.111, 12.0), Vector2(2.6 + 0.70 + 0.111, -20.0)]
 
@@ -35,18 +39,25 @@ static func _hardware(piece: MeshInstance3D) -> void:
 				"R7_Indigo", "R7_Graphite", "R7_Shale": roughness = .527
 				_: continue
 			_hardware_materials[key] = Mats.sm("interior", {
+				"mill_stock": TITANIUM if kind==2 else (RUBBER if kind==0 else ENAMEL),
 				"kind": kind, "col": source.albedo_color, "col2": source.albedo_color,
 				"rough": roughness, "wear": .25, "dust": .18})
 		piece.set_surface_override_material(i, _hardware_materials[key])
 
+# Mesh resources are immutable. Overrides, wings and actuators remain
+# local to each ship, including a suspended chapter during a port visit.
+const MODEL := "res://assets/models/kestrel_refit.glb"
+static var _meshes := {}
 static func parts() -> Dictionary:
-	var scene: PackedScene = load("res://assets/models/kestrel_refit.glb")
+	if not _meshes.is_empty(): return _meshes
+	var scene: PackedScene = load(MODEL)
 	var kit := scene.instantiate()
 	var meshes := {}
 	for n: MeshInstance3D in kit.find_children("*","MeshInstance3D",true,false):
 		meshes[String(n.name)] = n.mesh
 	kit.free()
-	return meshes
+	_meshes = meshes
+	return _meshes
 
 static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") -> void:
 	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo","R7_Graphite"]
@@ -56,7 +67,14 @@ static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") 
 		var key := original.resource_name + kind
 		if not coatings.has(key):
 			var mat := Mats.sm("kestrel_finish")
-			mat.set_shader_parameter("finish",KEYS.find(original.resource_name))
+			var coating := KEYS.find(original.resource_name)
+			mat.set_shader_parameter("finish",coating)
+			mat.set_shader_parameter("drive_shell",kind=="drive")
+			if kind=="drive" or coating!=1:
+				var hot := (kind=="drive" and coating!=0) or coating==2 or coating==4
+				mat.set_shader_parameter("skin_stock",Fairings.OXIDE if hot else Fairings.PLATING)
+			if coating!=1:
+				mat.set_shader_parameter("mill_stock",TITANIUM if coating==2 else ENAMEL)
 			mat.set_shader_parameter("insignia",preload("res://assets/models/kestrel_insignia.svg"))
 			mat.set_shader_parameter("hull",kind == "body")
 			mat.set_shader_parameter("foil",kind == "wing")
@@ -119,11 +137,13 @@ static func fit(model: Node3D, kit: Dictionary, coatings: Dictionary) -> Array[W
 	for nozzle: Node3D in model.find_children("ENGINE_*","Node3D",true,false):
 		var size := float(nozzle.get_meta("extras").r) / 0.845
 		var sleeve := Kit.mi(model,kit.Nacelle,null,Vector3(nozzle.position.x,nozzle.position.y,0),Vector3.ZERO,Vector3(size,size,1))
-		finish(sleeve,coatings)
+		finish(sleeve,coatings,"drive")
+	Fairings.mount(model,kit.Monocoque)
 	var wings: Array[Wing] = []
 	var arc_mesh := Arc.surface()
 	var arc_mat := ShaderMaterial.new()
 	arc_mat.shader = preload("res://shaders/kestrel_arc.gdshader")
+	arc_mat.set_shader_parameter("skin_stock",Fairings.PLATING)
 	for side in [-1.0, 1.0]:
 		var suffix := "L" if side < 0 else "R"
 		var mirror := Vector3(side,1,1)

@@ -7,6 +7,7 @@ shader_type spatial;
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/relay_mill.gdshaderinc"
 uniform vec3 origin = vec3(0.);          // where this plate's middle is, station-local
 uniform float rough = .42;
 uniform float grime = .55;
@@ -287,6 +288,11 @@ void fragment(){
 	c*=1.-shade*.62;
 	c=mix(c,vec3(.64,.319,.056),edge_mark*chip*(1.-shade));
 	r+=.17*shade;
+	// Abraded titanium plates. The rubber tyre deposits, paint and oil
+	// remain over the brushed grain, preserving the landing signals.
+	vec3 rolled=mill_cut(p.yx*vec2(.219,.55),hash22(id+38.4));
+	float coating=near*(1.-.92*oil)*(1.-.84*rub)*(1.-.83*painted)*(1.-.78*slots);
+	float grain_height=mill_finish(rolled,.89*clamp(coating,0.,1.),c,r);
 	ALBEDO=c;
 	METALLIC=m;
 	ROUGHNESS=clamp(r+dirt*.12,.08,.95);
@@ -296,7 +302,7 @@ void fragment(){
 	float h=-seam*1.2*groove*.6-hole*2.+ring*.8+socket_key*.86-clamp(cut,0.,1.)*.25;
 	h+=.19*shoulder-.16*bevel-.25*dog-.43*pin+.13*weld;
 	h+=lip*.84-slots*.66-.45*track;
-	NORMAL=bump_dd(VERTEX,NORMAL,h*near,.012);
+	NORMAL=bump_dd(VERTEX,NORMAL,h*near+.018*grain_height,.012);
 
 	// Random plate offsets must not enlarge the mip footprint at seams.
 	vec2 chart=p/vec2(4.,6.);
@@ -304,7 +310,7 @@ void fragment(){
 	vec2 dx=dFdx(chart),dy=dFdy(chart);
 	float response=(1.-.81*oil)*(1.-.66*rub)*(1.-.59*painted)*(1.-smoothstep(.026,.16,length(fwidth(chart))));
 	float variation=textureGrad(metal_plate_02_d,scan_uv,dx,dy).g-.067;
-	ALBEDO*=1.+response*clamp(variation*8.3,-.52,.55);
+	ALBEDO*=1.+response*clamp(variation*4.7,-.32,.36);
 	NORMAL=relief_normal(VERTEX,NORMAL,chart,textureGrad(metal_plate_02_n,scan_uv,dx,dy).rg,response*.67);
 	float micro_r=textureGrad(metal_plate_02_r,scan_uv,dx,dy).r-.659;
 	ROUGHNESS=filtered_roughness(max(mix(.219,.138,oil),ROUGHNESS+response*.55*micro_r),NORMAL);

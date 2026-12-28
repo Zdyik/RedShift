@@ -24,6 +24,7 @@ var hills := _noise(880, .00068, 3)
 var crags := _noise(567, .00093, 4)
 var ripple := _noise(213, .007, 3)
 var woods := _noise(169, .004, 2)
+var bedding := _noise(18329,.039,3)
 
 static func _noise(key: int, freq: float, octaves: int) -> FastNoiseLite:
 	var n := FastNoiseLite.new()
@@ -155,7 +156,7 @@ func occupied(cell: Vector2i, city: int) -> bool:
 func grade(z: float) -> float:
 	return 46. + 138.*smoothstep(2200.,18700.,-z) - 35.*smoothstep(2300.,18500.,z)
 
-func relief(p: Vector2) -> float:
+func relief(p: Vector2, highlands := 1.) -> float:
 	var x := p.x
 	var z := p.y
 	var broad := hills.get_noise_2d(x,z)
@@ -165,6 +166,19 @@ func relief(p: Vector2) -> float:
 	var belt := smoothstep(.12,.53,hills.get_noise_2d(x*.56+1890,z*.61))
 	var mass := 52.+318.*belt+243.*smoothstep(3600.,17500.,-z)
 	var h := grade(z) + 70.*broad + 24.*vein + 6.5*grain + ridge*ridge*mass
+	if highlands>0. and ridge>.04 and mass>85.:
+		# Blend out isolated maxima from the short octaves. An asymmetric
+		# shoulder breaks the cone silhouette without flattening the pass.
+		var shelf := .36*vein+.32*crags.get_noise_2d(x+96.,z-44.)+.32*crags.get_noise_2d(x-96.,z+44.)
+		var relief_band := smoothstep(.03,.68,shelf+.39*broad)
+		var buttress := smoothstep(.12,.74,.55*shelf+.45*vein+.38*broad+.12*grain)
+		# Offset the ridge laterally at two scales. Spreading an isolated
+		# summit into an offset spur avoids straight triangular screes.
+		var offset := ripple.get_noise_2d(x*.29-539.,z*.36+222.)
+		var spur := crags.get_noise_2d(x+67.+offset*94.,z+118.-grain*39.)
+		var spur_height := smoothstep(.01,.62,.34*broad+.85*spur+.14*shelf)
+		var profile := .41*relief_band*relief_band+.31*buttress+.28*spur_height*spur_height
+		h += highlands*(profile-ridge*ridge)*mass*smoothstep(.04,.39,ridge)*smoothstep(85.,186.,mass)
 	# A gorge cut below the western viaduct, lowland lakes, southern tidal flats.
 	var river := absf(x - VIADUCT - 535.*sin(z*.00094) - 98.*sin(z*.0031))
 	var shore := minf(river-106.,(broad+.5)*824.)
@@ -190,7 +204,29 @@ func sample(p: Vector2) -> Vector3:
 	if r < 80.:
 		return Vector3(level,absf(local.y),1.-smoothstep(38.,80.,r))
 	var d := track_distance(p)
-	var h := relief(p)
+	# track_distance saturates at 184 m outside the rail index.
+	var weight := smoothstep(96.,184.,d)*smoothstep(260.,546.,r)
+	var h := relief(p,weight)
+	# Eroded ribs follow the long folds of the highlands. Work at scales
+	# resolved by both the walking and survey grids. Never displace the
+	# railway cut, quays or the level ground underneath the city.
+	if h>level+19. and weight>0.:
+		var belt := smoothstep(19.,156.,h-level)*weight
+		var fold := Vector2(p.x+.46*p.y,p.y-.46*p.x)
+		var warp := ripple.get_noise_2d(fold.x*.41,fold.y*.33)
+		var rib := crags.get_noise_2d(fold.x*6.4+warp*247.,fold.y*2.2)
+		var notch := ripple.get_noise_2d(fold.x*1.67,fold.y*.85+warp*18.)
+		var shoulder := .24-absf(rib+.26*notch)
+		var ledge := sin((h+warp*22.)*.117)
+		var gullies := smoothstep(.18,.69,absf(notch+.33*rib))
+		h += belt*(102.*shoulder+14.*notch+5.1*ledge-23.*gullies)
+		# Broken beds at walking scale. Sample before producing the mesh,
+		# contacts and colliders so all three have exactly the same support.
+		var level_m := h+.13*p.x-.17*p.y
+		var sheet := bedding.get_noise_3d(p.x*.57,level_m*1.62,p.y*.57)
+		var cut := bedding.get_noise_3d(p.x*1.51,level_m*.23,p.y*1.51)
+		var joint := 1.-smoothstep(.01,.17,absf(cut+.31*sheet))
+		h += belt*(2.61*sheet+.91*cut-1.54*joint+.68*smoothstep(.11,.39,sheet))
 	if d<184.:
 		# Cutting on uphill side, masonry viaduct on downhill side.
 		var fade := smoothstep(10.,184.,d)

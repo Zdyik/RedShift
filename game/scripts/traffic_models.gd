@@ -35,25 +35,52 @@ var material:=Mats.sm("relay_prop")
 var finishes:={}
 var footprints:={}
 
-# One soft occlusion mask per running-gear family. Project it onto the
-# actual road and kerb rather than painting a floating translucent quad.
-func footprint(air:bool)->Texture2D:
-	if footprints.has(air):return footprints[air]
-	var image:=Image.create(96,128,false,Image.FORMAT_RGBA8)
-	for j in 128:
-		for i in 96:
-			var x:=absf((i-47.5)*.05)
-			var z:=absf((j-63.5)*.05)
+# Static radial deflection at each axle in metres. The van carries more
+# on its rear axle, the low-profile sprint tyres have stiffer sidewalls.
+static func tyre_sag(kind:int)->Vector2:
+	match kind:
+		5:return Vector2(.023,.029)
+		8:return Vector2(.025,.022)
+		9:return Vector2(.014,.016)
+		_:return Vector2(.020,.017)
+
+# Project one cached mask per running-gear profile. The underbody, soft
+# shoulder penumbra and narrow contact core share the existing decal.
+func footprint(air:bool,kind:=4)->Texture2D:
+	var key:=-1 if air else kind
+	if footprints.has(key):return footprints[key]
+	footprints[key]=ImageTexture.create_from_image(_mask(air,kind))
+	return footprints[key]
+
+static func _mask(air:bool,kind:int)->Image:
+	var half:=48 if air else 96
+	var rows:=128 if air else 256
+	var pitch:=6.4/rows
+	var sag:=tyre_sag(kind)
+	var image:=Image.create(half*2,rows,false,Image.FORMAT_RGBA8)
+	for j in rows:
+		var z:=(j+.5-rows*.5)*pitch
+		var drop:=sag.x if z<0. else sag.y
+		var reach:=sqrt(drop*(.842-drop))
+		z=absf(z if air else z-.01)
+		for i in half:
+			var x:=(i+.5)*pitch
 			var d:=Vector2(maxf(x-.529,0.),maxf(z-1.361,0.)).length()
 			var hub:=Vector2(x-(1.025 if air else .967),z-1.372)
 			var body:=1.-smoothstep(.09,1.35 if air else 1.033,d)
 			var pod:=1.-smoothstep(.044,.848,hub.length())
-			var tyre:=1.-smoothstep(.041,.328,Vector2(hub.x,hub.y*.776).length())
-			var shade:=.48*body+.224*pod if air else .636*body+.611*tyre+.174*pod
-			image.set_pixel(i,j,Color(.008,.012,.021,minf(.929,shade)))
+			var shade:=.48*body+.224*pod
+			if not air:
+				var edge:=(hub.abs()-Vector2(.065,reach*.51)).max(Vector2.ZERO).length()
+				var core:=1.-smoothstep(.034,.096,edge)
+				var skirt:=1.-smoothstep(.034,.26,edge)
+				shade=lerpf(.54*body+.13*pod,.865,skirt)
+				shade=lerpf(shade,.97,core)
+			var tint:=Color(.008,.012,.021,shade)
+			image.set_pixel(half+i,j,tint)
+			image.set_pixel(half-1-i,j,tint)
 	image.generate_mipmaps()
-	footprints[air]=ImageTexture.create_from_image(image)
-	return footprints[air]
+	return image
 
 func finish(deck:int)->Array:
 	if not finishes.has(deck):
@@ -66,6 +93,13 @@ func build(kind:int,variant:int,distant:=false)->Array:
 	# per finish and have baked colours for the generic city shader.
 	var key:=Vector3i(kind,variant if distant else 0,int(distant))
 	if models.has(key):return models[key]
+	return _upload(key,_geometry(kind,variant,distant))
+
+func _upload(key:Vector3i,pieces:Array)->Array:
+	models[key]=[pieces[0].mesh(),null if key.z else pieces[1].mesh()]
+	return models[key]
+
+static func _geometry(kind:int,variant:int,distant:bool)->Array:
 	var f:=F.new()
 	var glass:=F.new()
 	var tone:=livery(kind,variant if distant else 3)
@@ -76,10 +110,9 @@ func build(kind:int,variant:int,distant:=false)->Array:
 	else:
 		_seats(f)
 		Gear.new().mount(f,kind,tone,air)
-	models[key]=[f.mesh(),null if distant else glass.mesh()]
-	return models[key]
+	return [f,glass]
 
-func _seats(f:F):
+static func _seats(f:F):
 	f.paint(BLACK)
 	f.box(Vector3(0,-.111,.696),Vector3(1.29,.777,.142))
 	f.box(Vector3(0,.045,-.948),Vector3(1.56,.138,.391))
@@ -95,7 +128,7 @@ func _seats(f:F):
 		for j in 6:
 			f.bevel(seat+Vector3(0.,-.042+j*.077,-.104+j*.013),Vector3(.286,.074,.079),Basis(X,.163),.021)
 
-func _commuter(f:F,die:Coach):
+static func _commuter(f:F,die:Coach):
 	if die.kind in [2,5]:
 		f.paint(die.tone,.29,.45)
 		f.box(Vector3(0,.396,1.34),Vector3(1.69,.865,1.36))
@@ -138,3 +171,51 @@ func gangway()->Mesh:
 		f.paint(SILVER)
 		f.box(Vector3(x,.191,.438),Vector3(.122,.33,.11))
 	return f.mesh()
+
+# No world, nodes or shared material cache on the worker. Keep the
+# ordinary synchronous build path for direct spawns and early arrivals.
+class Fleet:
+	var meshes: Dictionary = {}
+	var masks: Dictionary = {}
+
+static func _bake(fleet:Fleet) -> void:
+	for kind in NAMES.size():
+		var air:=flies(kind)
+		if not air or not fleet.masks.has(-1):
+			fleet.masks[-1 if air else kind]=_mask(air,kind)
+		for variant in range(-1,4):
+			var key:=Vector3i(kind,maxi(0,variant),int(variant>=0))
+			var pieces:=_geometry(kind,key.y,variant>=0)
+			for f in pieces:f.prepare_lods()
+			fleet.meshes[key]=pieces
+
+var _fleet: Fleet
+var _task:=-1
+var _warmed:=false
+
+func prepare() -> void:
+	if _warmed or _fleet:return
+	_fleet=Fleet.new()
+	_task=WorkerThreadPool.add_task(_bake.bind(_fleet))
+
+func advance() -> void:
+	if not _fleet:return
+	if _task>=0:
+		if not WorkerThreadPool.is_task_completed(_task):return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task=-1
+		for key in _fleet.masks:
+			if not footprints.has(key):footprints[key]=ImageTexture.create_from_image(_fleet.masks[key])
+	# Limit resource uploads even when the worker finishes everything at once.
+	var end:=Time.get_ticks_usec()+1200
+	for key in _fleet.meshes.keys():
+		if not models.has(key):_upload(key,_fleet.meshes[key])
+		_fleet.meshes.erase(key)
+		if Time.get_ticks_usec()>=end:return
+	_fleet=null
+	_warmed=true
+
+func stop() -> void:
+	if _task>=0:WorkerThreadPool.wait_for_task_completion(_task)
+	_task=-1
+	_fleet=null

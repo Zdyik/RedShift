@@ -17,9 +17,10 @@ void fog(){
 	float h = WORLD_POSITION.y - level;
 	vec2 q = (p - TIME*vec2(.76,.21))*.024;
 	float n = layer(q)+.44*layer(q*2.8+h*.065)+.19*layer(q*6.9-h*.16);
-	float ground = exp(-.061*abs(h-3.8));
+	float ground = exp(-.087*abs(h-1.3));
 	float banks = smoothstep(.34,.85,layer(q*.41-19.+h*.038));
-	DENSITY = (.008+.007*banks)*smoothstep(.39,1.19,n)*ground;
+	float skirt = exp(-.43*abs(h-.74))*smoothstep(.36,.86,banks);
+	DENSITY = (.0058+.008*banks)*smoothstep(.49,1.17,n)*ground+.009*skirt;
 	ALBEDO = mix(vec3(.57,.68,.74),haze*2.15,.46);
-	EMISSION = haze*.103;
+	EMISSION = haze*.053;
 }

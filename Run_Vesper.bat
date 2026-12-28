@@ -13,8 +13,11 @@ if not exist "%GODOT%" (
   exit /b 1
 )
 if not exist "%~dp0game\.godot\global_script_class_cache.cfg" goto import
-if not exist "%~dp0game\.godot\imported\shop_type.png-*.ctex" goto import
-if exist "%~dp0game\.godot\imported\skyboards.png-*.ctex" goto play
+call "%~dp0tools\patina\check_cache.bat" vesper
+if errorlevel 1 goto import
+for %%A in (canopy cabinets windows luminaire ceramic carving) do if not exist "%~dp0game\.godot\imported\%%A.png-*.ctex" goto import
+for %%A in (wall blades shops fins paper) do if not exist "%~dp0game\.godot\imported\%%A.png-*.ctex" goto import
+goto play
 :import
 "%GODOT%" --headless --path "%~dp0game" --import
 if errorlevel 1 (

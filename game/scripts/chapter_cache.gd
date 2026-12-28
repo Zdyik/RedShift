@@ -4,6 +4,12 @@ extends RefCounted
 const MeshStore = preload("res://scripts/chapter_mesh_cache.gd")
 const ROOT := "user://ch01_cache"
 const VERSION := "chapter1-v1"
+# Only static geometry builders invalidate the station and cabin mesh slots.
+const BUILDERS := [
+	"crew_kit", "kestrel_living", "kestrel_hold", "geo", "bay_dressing",
+	"station", "ring_city", "kit", "mats", "boarding_details", "cargo_list",
+	"exchange_stalls", "prop_print", "task_lighting", "traffic_hull", "service_hardware"
+]
 static var warmed := {}
 var meshes := MeshStore.new()
 var shader_hit := false
@@ -61,7 +67,8 @@ func configure(kits: Array, directory := ROOT) -> void:
 	_pipeline = "user://%s/pipelines.%s.%s.cache" % [_driver, method, adapter.to_lower().replace(" ", "_")]
 	var builders := PackedStringArray()
 	for name in ResourceLoader.list_directory("res://scripts"):
-		if name.ends_with(".gd"): builders.append("res://scripts/" + name)
+		if name.ends_with(".gd") and (name.begins_with("relay_") or name.get_basename() in BUILDERS):
+			builders.append("res://scripts/" + name)
 	if builders.is_empty(): return
 	# The imported scene digest covers both the GLB contents and import options.
 	for path in kits:

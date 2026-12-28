@@ -88,6 +88,13 @@ func tick(dt:float,p:PlayerTP,lp:Vector3):
 	var current:=deck if pilot else -1
 	if not pilot and zone in ["terrace","canyon","west"]:current=shore.explore.floor_id(lp)
 	var foot:bool=p.control and not p.passenger and not shore.ch.busy and not shore.lift_busy and not shore.carry and not shore.hud.dialogue_active()
+	if shore.lift_busy and shore.lift.phase=="run":
+		var ride=shore.lift
+		if ride.duration-ride.time>1.75:
+			current=-1
+		else:
+			lp=ride.stops[ride.dest]
+			current=shore.explore.floor_id(lp) if shore.cy.zone_of(lp) in ["terrace","canyon","west"] else -1
 	flow(dt,lp,current,foot)
 	release_time=maxf(0.,release_time-dt)
 	prompt.on=false
@@ -449,9 +456,11 @@ func _drive(dt:float,p:PlayerTP):
 	var change:=clampf(angle_difference(heading,yaw)*(1.-exp(-dt*10.)), -dt*2.67,dt*2.67)
 	steering=change/maxf(dt,.001)*.39-stick.x*.46
 	var rotation_next:=base.basis*Basis(Y,heading+change)
+	var yaw_rate:=0.
 	if free_at(v,Transform3D(rotation_next,v.position)):
 		v.basis=rotation_next
 		heading+=change
+		yaw_rate=change/maxf(dt,.001)
 	else:yaw=heading
 	var speed:float=[39.,32.,26.,43.,23.,16.,45.,34.,21.,32.][v.kind]
 	speed*=v.hull.thrust()*(1.55 if Input.is_action_pressed("sprint") else 1.)
@@ -493,11 +502,13 @@ func _drive(dt:float,p:PlayerTP):
 		contact(hit.get_collider(),hit.get_normal(),hit.get_position())
 		var slide:=hit.get_remainder().slide(hit.get_normal())
 		if slide.length_squared()>.000001:v.move_and_collide(slide,false,.012)
-	v.lid.rotation.z=lerpf(v.lid.rotation.z,clampf(change/maxf(.001,dt)*.068-stick.x*.082,-.22,.22) if v.air else 0.,1.-exp(-6.7*dt))
-	v.lid.rotation.x=lerpf(v.lid.rotation.x,clampf(v.velocity.dot(v.basis.z)*.0023,-.111,.084) if v.air else 0.,1.-exp(-6.7*dt))
+	if v.air:
+		v.lid.rotation.z=lerpf(v.lid.rotation.z,clampf(change/maxf(.001,dt)*.068-stick.x*.082,-.22,.22),1.-exp(-6.7*dt))
+		v.lid.rotation.x=lerpf(v.lid.rotation.x,clampf(v.velocity.dot(v.basis.z)*.0023,-.111,.084),1.-exp(-6.7*dt))
 	if not v.air:v.run-=v.facing*v.velocity.dot(v.basis.z)*dt
-	v.ground(maxf(height,low) if v.air else low)
-	v.light(clock,brake or repair,false)
+	# Use the final ride height if a collision lifted the chassis off the lane.
+	v.ground(maxf(height,low) if v.air else maxf(low,floor_frame.basis.y.dot(v.position-floor_frame.origin)))
+	v.light(clock,brake or repair,false,dt,yaw_rate)
 	dash=lerpf(dash,v.velocity.length(),1.-exp(-dt*7.))
 
 func _chase(dt:float):

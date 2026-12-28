@@ -31,7 +31,6 @@ var ready_door := false
 var ready_lift := false
 var trip := 0.
 var departure := 1
-var fog := 0.
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -63,8 +62,6 @@ func _indoor(world, value: bool) -> void:
 	world.hud.indoor = value
 	world.hud.queue_redraw()
 	world.crowd.indoor_y = Access.BASE if inside else -1.
-	if inside: fog = world.weather.env.volumetric_fog_density
-	world.weather.env.volumetric_fog_density = .0003 if inside else fog
 	world.weather.last = Vector2i.MAX
 	if world.capture:
 		if inside: world.sfx.scene("nacre_interior","","bridge","")

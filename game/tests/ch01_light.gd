@@ -22,6 +22,13 @@ func run():
 	var faults:=0
 	print("LENS ",RenderingServer.get_video_adapter_name()," ",root.size," q=",game.quality," ",tag)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(),true)
+	# UPDATE_ONCE returns to UPDATE_DISABLED as soon as the frame is
+	# presented. Track actual draws since the last cull, including wake-up.
+	var drawn := {}
+	if not bench and not args.has("live"):
+		for vp in ch.pit.find_children("*", "SubViewport", true, false):
+			var display := vp.get_child(0) as Mfd
+			display.draw.connect(func(): drawn[display.kind] = true)
 	await create_timer(1.55).timeout
 	if dock:
 		views={
@@ -110,13 +117,6 @@ func run():
 		for row in rows:f.store_csv_line(PackedStringArray(row))
 		f.close()
 	else:
-		# Count actual redraws. A sleeping panel and a just-rendered panel
-		# can both report UPDATE_DISABLED after a one-shot viewport update.
-		var redraws := {}
-		for panel in ch.pit.panels:
-			var lcd: Mfd = panel.get_child(0)
-			redraws[lcd] = 0
-			lcd.draw.connect(func(): redraws[lcd] += 1)
 		for id in views:
 			if not only.is_empty() and not id in only:continue
 			var v:Array=views[id]
@@ -134,8 +134,6 @@ func run():
 				ch.shots.name=id
 			var fog_frames:=0
 			for j in 48:
-				if j == 8:
-					for lcd in redraws: redraws[lcd] = 0
 				await RenderingServer.frame_post_draw
 				if ch.env.fog_enabled or (ch.env.volumetric_fog_enabled and ch.env.volumetric_fog_density>0.):
 					fog_frames+=1
@@ -149,9 +147,13 @@ func run():
 			if want_dash or id in ["hall","park","gallery"]:
 				if ch.pit.visible!=want_dash or ch.pit.panels.size()!=5:faults+=1
 				for panel in ch.pit.panels:
-					if (redraws[panel.get_child(0)] > 0) != want_dash:faults+=1
-					if not want_dash and panel.render_target_update_mode != SubViewport.UPDATE_DISABLED:faults+=1
-					if panel.get_child(0).refresh!=want_dash:faults+=1
+					var display := panel.get_child(0) as Mfd
+					if display.refresh != want_dash: faults += 1
+					if want_dash:
+						if not drawn.has(display.kind): faults += 1
+					else:
+						if panel.render_target_update_mode != SubViewport.UPDATE_DISABLED: faults += 1
+						drawn.erase(display.kind)
 			if id in ["hall","hangar","gallery","street","pub","tea","park","walk"]:
 				if ch.sun_light.visible or ch.station.city.terrace.visible!=(id in ["park","walk"]):faults+=1
 			if id=="hangar" and game.quality>=2:

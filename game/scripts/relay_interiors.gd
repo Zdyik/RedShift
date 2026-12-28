@@ -354,6 +354,8 @@ func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
 	var rngb := RandomNumberGenerator.new(); rngb.seed = 77
 	# the back bar: a dark wood wall close behind the bartender, lit shelves of bottles, a mirror strip
 	var BACK := Mats.sm("relay_joinery", {"grain_axis":2,"tint":Color(.226,.122,.079),"rough":.533})
+	for material in [WOOD,plinth,BACK]:
+		material.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_1.png"))
 	Kit.solid(self, Vector3(0.4, 4.2, 31.0), BACK, Vector3(-59.9, CY0 + 2.1, 162.0), Vector3.ZERO, 0.03)
 	Kit.box(self, Vector3(0.05, 0.9, 29.0), Mats.solid(Color(0.5, 0.45, 0.4), 0.05, 1.0), Vector3(-59.68, CY0 + 3.55, 162.0), Vector3.ZERO, 0.0)
 	Kit.solid(self, Vector3(0.7, 0.95, 29.0), WOOD, Vector3(-59.35, CY0 + 0.475, 162.0), Vector3.ZERO, 0.03)

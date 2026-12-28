@@ -41,6 +41,10 @@ func mesh() -> Mesh:
 		material.set_shader_parameter("photo",true)
 		material.set_shader_parameter("planks",load("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
 		material.set_shader_parameter("grain_rough",load("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
+		material.set_shader_parameter("rush",preload("materials/artisan/rush.png"))
+		material.set_shader_parameter("lamp_paper",preload("materials/artisan/lamps.png"))
+		material.set_shader_parameter("underway",_moving)
+		material.set_shader_parameter("flake",preload("materials/wear/wood_peeling_paint_weathered_mask_1k.jpg"))
 	_mesh.surface_set_material(_mesh.get_surface_count()-1,material)
 	_v.clear()
 	_n.clear()
@@ -124,9 +128,15 @@ func _hoop(angle: float) -> Vector3:
 func _canopy() -> void:
 	# Three overlapped rain hoods and bamboo hoops, with a narrow
 	# ventilating gap where the outer hoods tuck under the middle.
-	for i in 18:
-		var a := _hoop(i*PI/18.)
-		var b := _hoop((i+1)*PI/18.)
+	var steps := 24 if photo else 18
+	# Measure along the ellipse so the rushes keep their width past
+	# the shoulders. Four mats per hood meet under longitudinal battens.
+	var arc := PackedFloat32Array([0.])
+	for i in steps:
+		arc.append(arc[i]+_hoop(i*PI/steps).distance_to(_hoop((i+1)*PI/steps)))
+	for i in steps:
+		var a := _hoop(i*PI/steps)
+		var b := _hoop((i+1)*PI/steps)
 		for j in range(-1,2):
 			var z := j*1.08-.27
 			var offset := Y*(.065 if j==0 else .0)
@@ -134,6 +144,19 @@ func _canopy() -> void:
 			var l := Z*(z-half)+offset
 			var r := Z*(z+half)+offset
 			_quad(a+l,a+r,b+r,b+l,WEAVE)
+			if photo:
+				var start := 2.*(j+1)
+				var section := floori(i/6.)
+				var first := section*6
+				for corner in 4:
+					var ix := _t.size()-4+corner
+					var row := i+int(corner>=2)
+					var angle := row*PI/steps
+					var along := (arc[row]-arc[first])/(arc[first+6]-arc[first])
+					_t[ix] = Vector2(start+(1. if corner==1 or corner==2 else 0.),section*2.+along)
+					_n[ix] = Vector3(cos(angle)/1.07,sin(angle)/1.43,0.).normalized()
+				if i>0 and i==first:
+					_beam(a+l,a+r,.033,.031,BAMBOO)
 			for pos in [l,r]:
 				_beam(a+pos,b+pos,.049,.058,BAMBOO)
 			_beam(a+Z*z+offset,b+Z*z+offset,.026,.019,REED)
@@ -144,10 +167,39 @@ func _canopy() -> void:
 
 func _ring(at: Vector3, height: float, lo: float, hi: float, kind: int) -> void:
 	var v := X
-	for i in 12:
-		var w := X.rotated(Y,(i+1)*TAU/12.)
+	var count := 20 if photo else 12
+	for i in count:
+		var w := X.rotated(Y,(i+1)*TAU/count)
 		_quad(at+v*lo,at+w*lo,at+w*hi+Y*height,at+v*hi+Y*height,kind)
+		if photo:
+			var slope := Y*((lo-hi)/height)
+			_n[-4]=(v+slope).normalized()
+			_n[-3]=(w+slope).normalized()
+			_n[-2]=_n[-3]
+			_n[-1]=_n[-4]
 		v = w
+
+func _lantern(lamp: Vector3) -> void:
+	const SIDES := 24
+	var profile: Array[Vector2] = [Vector2(.112,.04),Vector2(.168,.065),Vector2(.195,.106),
+		Vector2(.207,.207),Vector2(.196,.303),Vector2(.167,.368),Vector2(.114,.406)]
+	# Face the paper join towards the hood. Both ends read upright from
+	# outside the boat, and the posts and rings keep their own material.
+	var seam := signf(lamp.z)*PI*.5
+	for i in profile.size():
+		var tangent := profile[mini(i+1,profile.size()-1)]-profile[maxi(0,i-1)]
+		var v := (profile[-1].y-profile[i].y)/(profile[-1].y-profile[0].y)
+		for j in SIDES+1:
+			var u := float(j)/SIDES
+			var radial := X.rotated(Y,seam+TAU*u)
+			var k := _v.size()
+			_v.append(lamp+radial*profile[i].x+Y*profile[i].y)
+			_n.append((radial*tangent.y-Y*tangent.x).normalized())
+			_t.append(Vector2(u,v))
+			_c.append(_paint[SILK])
+			if i and j:
+				var a := k-SIDES-2
+				_ix.append_array(PackedInt32Array([a,k,a+1,a,k-1,k]))
 
 func _gear() -> void:
 	for s in [-1.,1.]:
@@ -158,9 +210,12 @@ func _gear() -> void:
 		var lamp := p+inward*.45+Y*.81
 		_ring(lamp+Y*.44,.16,.014,.014,GILT)
 		_ring(lamp+Y*.4,.061,.139,.091,BAMBOO)
-		_ring(lamp+Y*.308,.098,.196,.114,SILK)
-		_ring(lamp+Y*.102,.206,.196,.196,SILK)
-		_ring(lamp+Y*.04,.062,.112,.196,SILK)
+		if photo:
+			_lantern(lamp)
+		else:
+			_ring(lamp+Y*.308,.098,.196,.114,SILK)
+			_ring(lamp+Y*.102,.206,.196,.196,SILK)
+			_ring(lamp+Y*.04,.062,.112,.196,SILK)
 		_ring(lamp,.049,.099,.123,GILT)
 		_ring(lamp-Y*.19,.19,.036,.014,LACQUER)
 		# Hitches, a loose coil, then a line under tension into the river.

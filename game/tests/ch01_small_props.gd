@@ -68,6 +68,12 @@ func _initialize():
 		District.NightRow.window(f,style)
 		var window_mesh:=f.mesh()
 		expect(window_mesh.get_surface_count()==1,"Unbatched window")
+		var panels:=0
+		for j in f._uv2.size():
+			if f._uv2[j].x!=-12.:continue
+			expect(f._uv2[j].y==style and f._uv[j].clamp(Vector2.ZERO,Vector2.ONE)==f._uv[j],"Valance UV")
+			panels+=1
+		expect(panels==4*17*2,"Four complete valance drops")
 		shop_detail(window_mesh,range(9,15) if style==0 else [],"Window "+str(style))
 		if style>0:expect(count_print_vertices(window_mesh)>=27*4,"Missing case labels")
 	var bakery:=F.new()
@@ -77,6 +83,13 @@ func _initialize():
 	for finish in [Bakery.LINEN,Bakery.CLAY,Bakery.GLAZE,Bakery.CRUST]:
 		expect(finish in bakery._uv2,"Missing bakery finish "+str(finish))
 	var counter:=bakery.mesh()
+	var tiles:={}
+	for j in bakery._uv2.size():
+		if bakery._uv2[j]!=Print.TRANSFER:continue
+		var uv:Vector2=bakery._uv[j]
+		if uv.x>=.25 and uv.x<=.5 and uv.y>=0. and uv.y<=.25:
+			tiles[uv]=true
+	expect(tiles.size()==9,"All four backsplash quadrants")
 	expect(counter.get_surface_count()==1 and counter.get_aabb().is_finite(),"Invalid bakery batch")
 	shop_detail(counter,[],"Oven and counter")
 	var machine:Array=District.vending()

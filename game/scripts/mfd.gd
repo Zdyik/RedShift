@@ -8,18 +8,28 @@ var data := {}
 var font: Font
 var tt := 0.0
 var refresh := true
-var _next_frame := 0.
+var _last_readout := []
+var _scan_size := Vector2.ZERO
 var _scan_lines := PackedVector2Array()
+static var _features: ArrayMesh
+var _planet_surface: MeshInstance2D
+var _planet_material: ShaderMaterial
+var _grid: Node2D
+var _graph_fill := PackedVector2Array()
+var _graph_pts := PackedVector2Array()
+var _graph_indices := PackedInt32Array()
+static var _fill_colors := PackedColorArray([Color(0.42, 0.86, 1.0, 0.12)])
 const C := Color(0.42, 0.86, 1.0)
 const A := Color(1.0, 0.62, 0.22)
 const R := Color(1.0, 0.3, 0.22)
 const G := Color(0.4, 1.0, 0.6)
 
-static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary) -> Mfd:
+static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary, display: Mfd = null) -> Mfd:
 	var vp := SubViewport.new(); vp.size = px; vp.transparent_bg = false; vp.disable_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	parent.add_child(vp)
-	var m := Mfd.new(); m.kind = kind; m.font = f; m.data = data
+	var m := display if display else Mfd.new()
+	m.kind = kind; m.font = f; m.data = data
 	m.size = Vector2(px); vp.add_child(m)
 	var mat := Mats.sm("lcd", {"tex": vp.get_texture(), "px": Vector2(px)})
 	Kit.quad(parent, size, mat, pos, rot)
@@ -27,27 +37,46 @@ static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: F
 
 func _process(delta: float) -> void:
 	tt += delta
-	# Instruments use the simulation clock even when the viewport sleeps.
-	# Limit offscreen rendering, not the frequency of flight data updates.
-	if not refresh or tt < _next_frame: return
-	var interval := 1. / 60. if kind == "main" else 1. / 30.
-	_next_frame = maxf(_next_frame + interval, tt + interval * .5)
-	(get_viewport() as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not refresh:
+		_last_readout.clear()
+		return
+	if _planet_material:
+		_planet_material.set_shader_parameter("angle", fmod(tt * (0.08 if kind == "planet" else 0.05), TAU))
+	# Keep the animated globe rendering, but let the two auxiliary LCDs
+	# keep their last texture between changes (including the clock tick).
+	if kind == "power" or kind == "comms" or kind == "planet":
+		var key := [int(tt), size, data.get("keys_" + kind), data.get("speaker", "")]
+		if kind == "power":
+			key.append_array([data.get("power"), int(data.get("throttle", 0.0) * 100), data.get("jump_charge"), data.get("outbound")])
+		elif kind == "comms":
+			key.append(data.get("channel"))
+		if (kind != "comms" or key[3] == "") and key == _last_readout: return
+		_last_readout = key.duplicate(true)
+		if kind != "planet":
+			var panel := get_viewport() as SubViewport
+			if panel: panel.render_target_update_mode = SubViewport.UPDATE_ONCE
 	queue_redraw()
 
-func _scan(alpha: float) -> void:
-	if _scan_lines.is_empty():
+func _scan(alpha: float):
+	if _scan_size != size:
+		_scan_size = size
+		_scan_lines.clear()
 		for y in range(0, int(size.y), 4):
 			_scan_lines.append(Vector2(0, y))
 			_scan_lines.append(Vector2(size.x, y))
-	draw_multiline(_scan_lines, Color(C, alpha), 1.)
+	if not _scan_lines.is_empty(): draw_multiline(_scan_lines, Color(C, alpha), 1.0)
 
 func _t(p: Vector2, s: String, sz: int, c: Color, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
+	# Clock and gauge readouts supply the right margin as the endpoint.
+	# draw_string expects the left end and a positive alignment width.
+	if al == HORIZONTAL_ALIGNMENT_RIGHT and w < 0.:
+		w = p.x
+		p.x = 0.
 	draw_string(font, p, s, al, w, sz, c)
 
 func _frame(title: String) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.03))
-	_scan(.025)
+	_scan(0.025)
 	draw_rect(Rect2(6, 6, size.x - 12, size.y - 12), Color(C, 0.35), false, 1.0)
 	draw_rect(Rect2(6, 6, size.x - 12, 26), Color(C, 0.12))
 	_t(Vector2(14, 25), title, 15, C)
@@ -122,9 +151,15 @@ func _nav() -> void:
 	_frame("NAV  ·  %s" % data.get("nav_target", "HIGH COUNCIL RELAY"))
 	var d: float = data.get("dist", 0.0)
 	var v: float = data.get("speed", 0.0)
-	_t(Vector2(18, 70), "RANGE", 13, Color(C, 0.7)); _t(Vector2(18, 102), ("%.2f KM" % (d / 1000.0)) if d > 1000 else ("%d M" % int(d)), 30, Color.WHITE)
+	var vector:=data.has("vector_error")
+	var reading:=("%.2f KM"%(d*.001)) if d>1000. else "%d M"%int(d)
+	if vector:reading="%.1f°"%data.vector_error
+	_t(Vector2(18,70),"OFFSET" if vector else "RANGE",13,Color(C,.7))
+	_t(Vector2(18,102),reading,30,Color.WHITE)
 	_t(Vector2(18, 134), "VELOCITY", 13, Color(C, 0.7)); _t(Vector2(18, 162), "%d M/S" % int(v), 24, Color.WHITE)
-	_t(Vector2(18, 192), "ETA", 13, Color(C, 0.7)); _t(Vector2(18, 218), ("%ds" % int(d / maxf(v, 1.0))) if v > 1.0 else "--", 20, Color.WHITE)
+	_t(Vector2(18,192),"CHARGE" if vector else "ETA",13,Color(C,.7))
+	var eta:=("%ds"%int(d/maxf(v,1.))) if v>1. else "--"
+	_t(Vector2(18,218),"%d%%"%int(100.*data.jump_charge) if vector else eta,20,Color.WHITE)
 	# docking alignment cross
 	var c := Vector2(size.x * 0.7, size.y * 0.52)
 	var rr := size.y * 0.32
@@ -185,30 +220,72 @@ func _rows(p: Vector2, n: int, w: float, seed_: int) -> void:
 		var len_ := w * (0.35 + 0.6 * fposmod(sin(float(i * 7 + seed_) * 12.9898) * 43758.5, 1.0))
 		draw_rect(Rect2(p + Vector2(0, i * 9), Vector2(len_, 3)), Color(C, 0.35))
 
+# One shared disc mesh for the two animated globes. The planet clock is
+# simulation time, so a pause or a hidden display behaves like the other LCDs.
+static func _globe_mesh() -> ArrayMesh:
+	if _features: return _features
+	const STEPS := 64
+	var vertices := PackedVector2Array()
+	var coords := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for k in 140:
+		var a := fposmod(sin(k * 3.7) * 1000.0, TAU)
+		var b := fposmod(sin(k * 1.3) * 777.0, 1.0) * 2.0 - 1.0
+		var radius := 0.05 + 0.07 * fposmod(k * 0.618, 1.0)
+		var first := vertices.size()
+		for i in STEPS:
+			vertices.append(Vector2.from_angle(i * TAU / STEPS) * radius)
+			coords.append(Vector2(a, b))
+			if i >= 2: indices.append_array(PackedInt32Array([first, first + i - 1, first + i]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = coords
+	arrays[Mesh.ARRAY_INDEX] = indices
+	_features = ArrayMesh.new()
+	_features.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_features.custom_aabb = AABB(Vector3(-1.2,-1.2,-0.1), Vector3(2.4,2.4,0.2))
+	return _features
+
 func _globe(c: Vector2, r: float, tint: Color, rot: float) -> void:
 	draw_circle(c, r, Color(0.02, 0.05, 0.08))
-	for k in 140:
-		var a := fposmod(sin(k * 3.7) * 1000.0, TAU); var b := fposmod(sin(k * 1.3) * 777.0, 1.0) * 2.0 - 1.0
-		var lon := a + rot
-		var x := cos(lon) * sqrt(1.0 - b * b)
-		var z := sin(lon) * sqrt(1.0 - b * b)
-		if z < 0.0: continue
-		var lit := clampf(0.3 + 0.7 * (x * 0.6 + z * 0.8), 0.15, 1.0)
-		draw_circle(c + Vector2(x, b) * r * 0.97, r * (0.05 + 0.07 * fposmod(k * 0.618, 1.0)) * z, Color(tint * lit, 0.9))
+	if not _planet_surface:
+		_planet_material = ShaderMaterial.new()
+		_planet_material.shader = preload("res://shaders/mfd_globe.gdshader")
+		_planet_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+		_planet_material.set_shader_parameter("angle", fmod(rot, TAU))
+		_planet_surface = MeshInstance2D.new()
+		_planet_surface.mesh = _globe_mesh()
+		_planet_surface.material = _planet_material
+		add_child(_planet_surface)
+		_grid = Node2D.new()
+		add_child(_grid)
+		_grid.draw.connect(_draw_grid)
+	if _planet_surface.position != c or _planet_surface.scale.x != r:
+		_planet_surface.position = c
+		_planet_surface.scale = Vector2(r, r)
+		_grid.position = c
+		_grid.queue_redraw()
+
+func _draw_grid():
+	var r := _planet_surface.scale.x
 	for k in 5:
 		var yy := (k - 2) / 2.5
-		draw_arc(c + Vector2(0, yy * r), r * sqrt(1.0 - yy * yy), PI, TAU, 24, Color(C, 0.15), 1.0)
-	draw_arc(c, r, 0, TAU, 48, Color(C, 0.8), 1.5, true)
-	draw_arc(c, r * 1.08, -0.5, 1.2, 24, Color(C, 0.5), 1.0, true)
+		_grid.draw_arc(Vector2(0, yy * r), r * sqrt(1.0 - yy * yy), PI, TAU, 24, Color(C, 0.15), 1.0)
+	_grid.draw_arc(Vector2.ZERO, r, 0, TAU, 48, Color(C, 0.8), 1.5, true)
+	_grid.draw_arc(Vector2.ZERO, r * 1.08, -0.5, 1.2, 24, Color(C, 0.5), 1.0, true)
 
 func _main() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.008, 0.02, 0.03))
-	_scan(.02)
+	_scan(0.02)
 	var W := size.x; var H := size.y
 	# frame and header
-	draw_polyline(PackedVector2Array([Vector2(16, 40), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 40), Vector2(W * 0.7, 40), Vector2(W * 0.68, 24), Vector2(W * 0.32, 24), Vector2(W * 0.3, 40), Vector2(16, 40)]), Color(C, 0.55), 1.5, true)
-	_t(Vector2(30, 34), "KESTREL-7  //  FLIGHT", 24, Color(C, 0.9))
-	_t(Vector2(W - 30, 32), "%s  //  %s" % [data.get("nav_target", "NAV"), data.get("dock_msg", "")], 16, Color(C, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, -1)
+	# The topmost strip sits behind the illuminated lip from the pilot seat.
+	# Keep destination and clearance in separate bays below it.
+	draw_polyline(PackedVector2Array([Vector2(16, 62), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 62), Vector2(W * 0.7, 62), Vector2(W * 0.68, 67), Vector2(W * 0.32, 67), Vector2(W * 0.3, 62), Vector2(16, 62)]), Color(C, 0.55), 1.5, true)
+	_t(Vector2(30, 50), "KESTREL-7  //  FLIGHT", 24, Color(C, 0.9))
+	_t(Vector2(W * .32, 50), data.get("nav_target", "NAV"), 23, Color(C, .93), HORIZONTAL_ALIGNMENT_CENTER, W * .36)
+	_t(Vector2(W - 30, 50), data.get("dock_msg", ""), 23, Color(C, .95), HORIZONTAL_ALIGNMENT_RIGHT)
 	# left: ship schematic + system bars
 	var sc := Vector2(W * 0.12, H * 0.55)
 	var fold := float(data.get("wing_fold",0.0))
@@ -252,12 +329,14 @@ func _main() -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -14), c + Vector2(10, 10), c + Vector2(0, 4), c + Vector2(-10, 10)]), C)
 	# right: target body + readouts
 	_globe(Vector2(W * 0.8, H * 0.42), H * 0.17, Color(0.55, 0.62, 0.7), tt * 0.05)
-	_t(Vector2(W * 0.88, H * 0.27), "TGT", 14, Color(C, 0.7))
+	_t(Vector2(W * 0.88, H * 0.27), "OFFSET" if data.has("vector_error") else "TGT", 14, Color(C, 0.7))
 	var d: float = data.get("dist", 0.0)
 	var distance_text := ("%.1f km" % (d / 1000.0)) if d > 1000 else ("%d m" % int(d))
+	if data.has("vector_error"):distance_text="%.1f°"%data.vector_error
 	_t(Vector2(W * 0.88, H * 0.38), distance_text, 32, Color.WHITE)
 	_t(Vector2(W * 0.88, H * 0.48), "%d m/s" % int(data.get("speed", 0.0)), 24, Color(C, 0.9))
-	for i in 4: _bar(Vector2(W * 0.7, H * 0.68 + i * 18), W * 0.24, [0.7, 0.45, 0.85, 0.3][i], Color(C, 0.8))
+	var vals:Array=data.get("power",[.7,.45,.85,.3])
+	for i in 4:_bar(Vector2(W*.7,H*.68+i*18),W*.24,vals[i],Color(C,.8))
 	_rows(Vector2(36, H - 60), 4, W * 0.18, 3)
 	_rows(Vector2(W * 0.7, H - 60), 4, W * 0.2, 9)
 
@@ -274,15 +353,23 @@ func _graph() -> void:
 	_frame("REACTOR  ·  FLUX")
 	var r := Rect2(24, 50, size.x - 48, size.y - 110)
 	for k in 6: draw_line(Vector2(r.position.x, r.position.y + k * r.size.y / 5.0), Vector2(r.end.x, r.position.y + k * r.size.y / 5.0), Color(C, 0.12), 1.0)
-	var pts := PackedVector2Array(); var fill := PackedVector2Array([Vector2(r.position.x, r.end.y)])
+	# The curve is monotone in x. Its fill always has the same triangle
+	# connectivity, so there is no need to triangulate a polygon per frame.
+	if _graph_indices.is_empty():
+		_graph_fill.resize(240)
+		_graph_pts.resize(120)
+		for i in 119:
+			var j := i * 2
+			_graph_indices.append_array(PackedInt32Array([j, j+1, j+2, j+2, j+1, j+3]))
 	for i in 120:
 		var x := r.position.x + i * r.size.x / 119.0
 		var v := 0.5 + 0.25 * sin(i * 0.17 + tt * 1.5) + 0.12 * sin(i * 0.53 - tt * 2.3) + 0.08 * sin(i * 1.7 + tt)
 		var p := Vector2(x, r.end.y - v * r.size.y)
-		pts.append(p); fill.append(p)
-	fill.append(Vector2(r.end.x, r.end.y))
-	draw_colored_polygon(fill, Color(C, 0.12))
-	draw_polyline(pts, C, 1.6, true)
+		_graph_pts[i] = p
+		_graph_fill[i * 2] = p
+		_graph_fill[i * 2 + 1] = Vector2(x, r.end.y)
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _graph_indices, _graph_fill, _fill_colors)
+	draw_polyline(_graph_pts, C, 1.6, true)
 	for i in 8:
 		var h := (0.3 + 0.6 * fposmod(sin(i * 4.1 + floor(tt * 2.0)) * 99.0, 1.0)) * 40.0
 		draw_rect(Rect2(r.end.x - 90 + i * 11, r.position.y + 40 - h, 7, h), Color(A, 0.8))

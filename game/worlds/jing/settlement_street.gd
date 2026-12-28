@@ -32,6 +32,7 @@ func _init() -> void:
 	_finish.shader = preload("settlement_street.gdshader")
 	_finish.set_shader_parameter("grain", preload("res://assets/surfaces/concrete_diff_1k.jpg"))
 	_finish.set_shader_parameter("relief", preload("res://assets/surfaces/concrete_nor_gl_1k.jpg"))
+	_finish.set_shader_parameter("tea_sheet",preload("materials/artisan/tea.png"))
 
 func set_photo(enabled: bool) -> void:
 	if _photo == enabled: return
@@ -66,7 +67,7 @@ func box(kind: String) -> Vector3:
 
 func mesh(kind: String, style: int, lod: int) -> Mesh:
 	if kind in STREETS: lod = 2
-	if kind not in ["s_stall", "s_flag", "s_sign", "s_road", "s_alley", "s_plaza", "s_path", "s_leaves"]:
+	if kind not in ["s_stall", "s_flag", "s_sign", "s_road", "s_alley", "s_plaza", "s_path", "s_leaves"] and not (_photo and kind=="s_terrace" and lod==0):
 		style = 0
 	var key := "%s:%d:%d" % [kind, style, lod]
 	if _meshes.has(key): return _meshes[key]
@@ -89,9 +90,14 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 		"s_pond": _pond()
 		"s_field": _field()
 		"s_leaves": _leaves(style)
+		"s_drain": _drain()
+		"s_treepit": _treepit()
 		"s_terrace":
-			_f.paint(Color("bdb5a2"), .68, 0., 0., 11)
-			_f.box(Y * .5, Vector3.ONE)
+			if _photo and _near:
+				preload("worn_steps.gd").terrace(_f,style)
+			else:
+				_f.paint(Color("bdb5a2"), .68, 0., 0., 11)
+				_f.box(Y * .5, Vector3.ONE)
 		"s_drum": _drum()
 		"s_canal": _canal()
 		"s_bridge": _bridge()
@@ -102,7 +108,10 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 			var index := STREETS.find(kind)
 			assert(index >= 0, "Unknown street asset " + kind)
 			_f.paint(ROAD[style], .71, 0., 0., 10 + index)
-			_f.panel(Y * [0.052, 0.028, 0.041, 0.037][index], Vector2.ONE, Basis(X, -PI * .5))
+			if index==0 and _photo:
+				_roadbed()
+			else:
+				_f.panel(Y * [0.052, 0.028, 0.041, 0.037][index], Vector2.ONE, Basis(X, -PI * .5))
 	var data := _f.mesh()
 	data.surface_set_material(0, _finish)
 	_meshes[key] = data
@@ -209,6 +218,82 @@ func _target() -> void:
 		var p := Vector3(0,1.77,.131 + .014 * j)
 		_f.rod(p,p+Z*.014,.841-j*.173,.841-j*.173,16)
 
+func _treepit() -> void:
+	# The stone curb rises 9 cm above the slabs. All trees in one street
+	# block share this prototype. The soil shader varies in world space.
+	_f.paint(Color("644732"),.94,0.,0.,24)
+	_f.box(Y*.045,Vector3(1.93,.089,1.93))
+	for side in 4:
+		var turn := Basis(Y,side*PI*.5)
+		for j in 3:
+			var stone := turn*Vector3((j-1)*.696-.089,.071,1.04)
+			_f.paint(STONE.darkened(.24+.1*sin(side*2.+j)),.81,0.,0.,2)
+			_f.bevel(stone,Vector3(.687,.157+.011*sin(j*1.2+side),.178),turn,.018)
+	if not _near: return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4974
+	for i in 48:
+		var a := Basis(Y,PI*.5*(i%4))
+		var p := a*Vector3(rng.randf_range(-.86,.86),.088,rng.randf_range(.62,.92))
+		_f.paint(Color("79603a").darkened(rng.randf_range(.02,.5)),.89)
+		_f.ball(p,Vector3(.062,.021,.04)*rng.randf_range(.55,1.2),5,3,a)
+		if i%3: continue
+		for j in 6:
+			var d := Basis(Y,j*2.4+i)
+			var h := rng.randf_range(.054,.201)
+			_f.paint(Color("657236").darkened(.3*absf(cos(i+j))),.76)
+			_f.rod(p,p+(d.x*.64+Y)*h,.012,.0008,3,false)
+
+func _roadbed() -> void:
+	# The central paving and the two shoulders share one draw. Measurements
+	# between the outside vertices stay in metres for both street widths.
+	var profile := PackedVector2Array([Vector2(-14.5,.052)])
+	for center: float in [-5.76,5.76]:
+		for v in [Vector2(-.23,.052),Vector2(-.145,.058),Vector2(-.117,.05),
+				Vector2(-.096,.012),Vector2(.096,.012),Vector2(.117,.05),
+				Vector2(.145,.058),Vector2(.23,.052)]:
+			profile.append(v+Vector2(center,0.))
+	profile.append(Vector2(14.5,.052))
+	for j in range(1,profile.size()):
+		var a := profile[j-1]
+		var b := profile[j]
+		var n := Vector3(a.y-b.y,b.x-a.x,0.).normalized()
+		var k := _f._pos.size()
+		for v in [a,b]:
+			for z in [-.5,.5]:
+				_f._v(Vector3(v.x/29.,v.y,z),n,Vector2(v.x,z),Vector2.ONE)
+		_f._idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	# A shallow runnel sits on the 12 mm invert below the crossing
+	# grates (22.5 mm underside). Keep the meniscus in the road batch.
+	for center: float in [-5.76,5.76]:
+		var k := _f._pos.size()
+		for side: float in [-.099,-.086,.086,.099]:
+			for z: float in [-.5,.5]:
+				var y := .02 if absf(side)>.09 else .016
+				_f._v(Vector3((center+side)/29.,y,z),Y,Vector2(side,z),Vector2(3.,1.))
+		for j in 3:
+			var a := k+j*2
+			_f._idx.append_array(PackedInt32Array([a,a+2,a+1,a+1,a+2,a+3]))
+
+func _drain() -> void:
+	# Slotted stone crossing, shallow enough to avoid an extra stair collider.
+	for end: float in [-1.,1.]:
+		_f.paint(Color("696659"),.84,0.,0.,2)
+		_f.box(Vector3(0,.04,end*.51),Vector3(.28,.05,.079))
+		_f.paint(Color("514f43"),.82,0.,0.,2)
+		_f.box(Vector3(end*.147,.055,0),Vector3(.061,.031,1.056))
+	for j in 8:
+		var p := Vector3(0,.047,(j-3.5)*.119)
+		_f.paint(Color("868171").darkened(.2*absf(sin(j*1.42))),.7,0.,0.,2)
+		var size := Vector3(.248,.049,.089+.005*sin(j*3.2))
+		if _near:
+			_f.soft_box(p,size,.006)
+		else:
+			_f.box(p,size)
+	if _near:
+		Goods.sweep(_f,Vector3(-.59,.055,.76),963,true)
+		Goods.sweep(_f,Vector3(-.81,.054,-1.17),936,true)
+
 func _leaves(style: int) -> void:
 	# One small windrow. Its tips sit just above the 52 mm road surface.
 	if _photo and _near:
@@ -252,15 +337,36 @@ func _foot(h: float) -> void:
 		_f.paint(BRASS, .36, .49)
 		for y: float in [.53, .68, h - .07, h - .27]:
 			_f.box(Y * y, Vector3(.188, .06, .188))
-		_f.ball(Y * (h + .08), Vector3(.101, .13, .101), 8, 4)
+		if _photo:
+			_f.turned(Y*h,[Vector2(.089,.0),Vector2(.102,.027),Vector2(.074,.053),
+					Vector2(.101,.092),Vector2(.091,.141),Vector2(.042,.179),Vector2(.009,.236)],14)
+			_f.ring(Y*(h+.039),Y,.089,.012,14,5)
+		else:
+			_f.ball(Y * (h + .08), Vector3(.101, .13, .101), 8, 4)
 
-func _lantern(c: Vector3, r: float, ribs: bool) -> void:
+func _lantern(c: Vector3, r: float, ribs: bool, swatch := 0) -> void:
 	_f.paint(RED, .52, 0., 1.53, 6)
-	if _far:
+	if _photo:
+		# The join in the paper is behind the lamp. Keep a continuous
+		# metric chart for the fibre normals and unwrap the art separately.
+		var sides := 24 if _near else (6 if _far else 12)
+		var rings := 16 if _near else (2 if _far else 6)
+		var profile := []
+		for i in rings+1:
+			var t := 2.*i/rings-1.
+			profile.append(Vector2(r*(.47+.53*pow(1.-t*t,.74)),t*r*1.09))
+		var start := _f._pos.size()
+		_f.turned(c,profile,sides,Basis(Y,PI*.5))
+		for row in rings+1:
+			var v := 1.-float(row)/rings
+			for j in sides+1:
+				var u := 1.-float(j)/sides
+				var k := start+row*(sides+1)+j
+				_f._uv[k] = Vector2(u*TAU*r,(.5-v)*2.18*r)
+				_f._uv2[k] = Vector2(swatch*2.+u,v)
+	elif _far:
 		_f.rod(c - Y * r, c + Y * r, r, r, 5, false)
 		return
-	if _photo and _near:
-		_f.ball(c,r*Vector3(1,1.19,1),18 if ribs else 12,11 if ribs else 8)
 	else:
 		_f.ball(c, r * Vector3(1, 1.19, 1), 12 if ribs else 7, 7 if ribs else 4)
 	if not _near: return
@@ -293,17 +399,32 @@ func _post(h: float) -> void:
 	_f.box(Vector3(0, 3.89, 1.19), Vector3(.17, .17, .07))
 
 func _swag() -> void:
+	const PAPERS := [0,1,2,1,0,2]
 	var previous := Vector3(-8, 6.5, 0)
 	for i in range(1, 13):
 		var x := (i - 6) * (8. / 6.)
 		var p := Vector3(x, 5.22 + .020 * x * x, 0)
 		_f.paint(DARK)
 		_f.rod(previous, p, .025, .025, 4, false)
-		if i % 2 == 1: _lantern(p - Y * .43, .33, false)
+		if i % 2 == 1:
+			if _photo:
+				var r := .283+.041*cos(i*2.15)
+				var drop := .21+.098*sin(2.39*i)
+				_f.paint(DARK,.81)
+				_f.rod(p,p-Y*drop,.014,.013,5,false)
+				_lantern(p-Y*(drop+r*1.23),r,false,PAPERS[i >> 1])
+			else: _lantern(p - Y * .43, .33, false)
 		previous = p
 
 func _flag() -> void:
 	_foot(6.62)
+	if _photo:
+		if _near:
+			_hanging_banner()
+		else:
+			_block(WOOD,Vector3(.89,6.24,0),Vector3(2.4,.103,.103))
+			_banner_sheet(2 if _far else 10,5 if _far else 9)
+		return
 	_block(BRASS, Vector3(.89, 6.24, 0), Vector3(2.4, .089, .089))
 	# Split vertical cloth into strips so its lower edge ripples in the wind.
 	var strips := 14 if _near else 5
@@ -328,23 +449,78 @@ func _flag() -> void:
 		_f.paint(_silk, .79, 0., 0., 5)
 		_f.box(Vector3(.39 + .31 * i, 2.14, 0), Vector3(.245, .468, .02))
 
+func _hanging_banner() -> void:
+	# Round timber arm, two bronze sleeves, then six loops taking the weight
+	# of one continuous sheet. Its bound hems share the cloth's vertices.
+	var bar := Y*6.24
+	_f.paint(WOOD,.71,0.,0.,1)
+	_f.rod(bar-X*.31,bar+X*2.09,.059,.048,10)
+	_f.paint(BRASS,.46,.63)
+	for end: float in [-.31,1.93]:
+		_f.rod(bar+X*end,bar+X*(end+.16),.066,.063,12)
+		_f.ring(bar+X*(end+.036),X,.063,.009,12,5)
+		_f.ring(bar+X*(end+.127),X,.063,.009,12,5)
+	for j in 6:
+		var x := .23+j*.312
+		_f.paint(BRONZE,.51,.53)
+		_f.ring(bar+X*x-Y*.026,X,.079,.013,10,5)
+		_f.paint(_silk.darkened(.24),.76,0.,0.,5)
+		_f.soft_box(Vector3(x,6.112,0.),Vector3(.061,.163,.028),.007)
+	_banner_sheet(20,20)
+
+func _banner_sheet(cols: int, rows: int) -> void:
+	# UV2 distinguishes the complete, printed length of silk from the
+	# unprinted straps and tails, which use the same wind and ground dye.
+	_f.paint(_silk,.78,0.,0.,5)
+	for j in rows+1:
+		for i in cols+1:
+			var u := float(i)/cols
+			var v := float(j)/rows
+			var fold := 5.*TAU*u
+			var hang := sin(fold*.5)
+			var sag := .047*hang*hang*(1.-v)
+			var z := .032*(1.-.65*v)*sin(fold)
+			var point := Vector3(.23+1.56*u,6.153-v*3.803-sag,z)
+			var n := Vector3(-.64*(1.-.65*v)*cos(fold),-.005*hang,1.).normalized()
+			var k := _f._pos.size()
+			_f._v(point,n,Vector2(point.x-1.01,point.y-4.252),Vector2(10.+u,v))
+			if i and j: _cloth_quad(k,cols)
+	if _far: return
+	for i in 5:
+		_f.box(Vector3(.39+.31*i,2.143,0),Vector3(.239,.46+.034*sin(i*4.1),.013))
+
+func _cloth_quad(k: int, cols: int) -> void:
+	var a := k-cols-2
+	_f._idx.append_array(PackedInt32Array([a,a+1,k,a,k,k-1]))
+
 func _sign() -> void:
 	_foot(2.89)
-	_block(WOOD, Vector3(.51, 2.72, 0), Vector3(1.48, .105, .115))
-	_block(_silk, Vector3(.66, 1.93, 0), Vector3(.89, 1.56, .11))
-	if not _near: return
-	_f.paint(BRASS, .39, .34)
-	for s: int in [-1, 1]:
-		_f.box(Vector3(.66 + s * .4, 1.93, 0), Vector3(.043, 1.56, .135))
-		_f.box(Vector3(.66, 1.93 + s * .73, 0), Vector3(.89, .047, .135))
-	# 茶 drawn as inset gold strokes, readable from either side.
-	var strokes := [[-3, -4, 3, -4], [-2, -5, -1.6, -3], [2, -5, 1.5, -3],
-			[.25, -3, -3.3, -.1], [-.2, -2.5, 3.3, -.15], [-2.4, 1, 2.4, 1],
-			[0, -.32, 0, 4.5], [-.73, 2, -2.9, 4], [.84, 2, 2.9, 4]]
-	for stroke in strokes:
-		var a := Vector3(stroke[0], -stroke[1], 0) * .099 + Vector3(.66, 1.93, 0)
-		var b := Vector3(stroke[2], -stroke[3], 0) * .099 + Vector3(.66, 1.93, 0)
-		_f.box((a + b) * .5, Vector3((b-a).length(), .078, .135), Basis(Z, atan2(b.y-a.y,b.x-a.x)))
+	_block(WOOD, Vector3(.51, 2.762, 0), Vector3(1.48, .105, .115))
+	# Each side has its own left-to-right chart so the brushwork
+	# reads correctly from both directions along the street. The
+	# original 3:8 proportions include a hand-painted border.
+	var start := _f._pos.size()
+	var centre := Vector3(.66,1.873,0)
+	var size := Vector3(.61,1.593,.11)
+	_f.paint(DARK,.65,0.,0.,1)
+	if _near:
+		_f.bevel(centre,size,Basis.IDENTITY,.011)
+	else:
+		_f.box(centre,size)
+	_f.paint(DARK,.65,0.,0.,8)
+	for i in range(start,_f._pos.size()):
+		if absf(_f._nor[i].z)<.999: continue
+		_f._pay[4*i+3] = _f._p[3]
+		_f._uv2[i] = Vector2(.5,.5)+_f._uv[i]/(_f._uv2[i]*Vector2(2.,-2.))
+	_f.paint(BRONZE,.38,.55)
+	for s: int in [-1,1]:
+		var hanger := Vector3(.66+s*.187,2.698,0)
+		_f.rod(hanger-Y*.06,hanger+Y*.06,.014,.014,8)
+		if not _near: continue
+		_f.ring(hanger,Y,.021,.006,12,5)
+		for t: int in [-1,1]:
+			var pin := centre+Vector3(s*.277,t*.767,0)
+			_f.rod(pin-Z*.061,pin+Z*.061,.011,.011,8)
 
 func _rail() -> void:
 	for x: float in [-3.89, 0, 3.89]:
@@ -374,38 +550,99 @@ func _screen() -> void:
 			var p := Vector3(-5.85 + .26 * i, 2.45, 0)
 			_f.rod(p - Z * .4, p + Z * .4, .065, .065, 6)
 
+func _market_cloth(side: int) -> void:
+	# One chart for the entire roof across the ridge and down both
+	# eaves. The central four drops carry a second, panoramic imprint.
+	var cols := 24 if _near else (2 if _far else 8)
+	var rows := 9 if _near else (2 if _far else 4)
+	_f.paint(_silk,.79,0.,0.,9)
+	for j in rows+1:
+		var t := float(j)/rows
+		var slack := .081*sin(PI*t)
+		for i in cols+1:
+			var u := float(i)/cols
+			var wave := 8.*TAU*u+side*.91+t*.83
+			var crease := slack*.148*sin(wave)
+			var drop := .384*t+slack+crease
+			var p := Vector3(side*(3.92*u-1.96),2.782-drop,side*1.14*t)
+			var dx := side*slack*.148*8.*TAU*cos(wave)/3.92
+			var dz := side*(.384+.081*PI*cos(PI*t)*(1.+.148*sin(wave))+.83*slack*.148*cos(wave))/1.14
+			var k := _f._pos.size()
+			var cloth := Vector2(.5+side*(u-.5),.5+side*t*.31)
+			_f._v(p,Vector3(dx,1.,dz).normalized(),cloth*3.92,cloth)
+			if i and j: _cloth_quad(k,cols)
+	# The stock is cut slightly shorter above the two lamps.
+	const CUTS := 8
+	cols = 6 if _near else (1 if _far else 3)
+	rows = 4 if _near else 1
+	for panel in CUTS:
+		var printed := panel>=2 and panel<=5
+		_f.paint(_silk,.79,0.,0.,7 if printed else 9)
+		var rise := sin(panel*4.31+1.2*side)*.017
+		var reach := .406 if printed else (.304 if panel==0 or panel==7 else .366)
+		for j in rows+1:
+			var t := float(j)/rows
+			for i in cols+1:
+				var f := float(i)/cols
+				var u := (panel+f)/CUTS
+				var phase := panel*3.73+side*1.64
+				var wave := TAU*f+phase
+				var edge := sin(PI*f)
+				var fall := t*(reach+rise+.024*edge-.014*cos(wave))
+				var billow := .019*sin(PI*t)+(.029*sin(wave)+.016*cos(phase))*t
+				var p := Vector3(side*(u*3.92-1.96+(.5-f)*t*.008),2.398-fall,side*(1.14+billow))
+				var dx := -.029*t*TAU*cos(wave)*CUTS/3.92
+				var dy := (.019*PI*cos(PI*t)+.029*sin(wave)+.016*cos(phase))/reach
+				var k := _f._pos.size()
+				var n := Vector3(side*dx,dy,side).normalized()
+				var cloth := Vector2(.5+side*(u-.5),.5+side*(.31+t*reach/3.92))
+				var art := Vector2((u-.25)*2.,t) if printed else cloth
+				_f._v(p,n,cloth*3.92,art)
+				if i and j: _cloth_quad(k,cols)
+
 func _stall(style: int) -> void:
 	_block(WOOD, Y * .43, Vector3(3.26, .86, 1.67))
 	_block(PINE, Y * .88, Vector3(3.49, .11, 1.86))
 	for s: int in [-1, 1]:
-		_block(DARK, Vector3(s * 1.56, 1.72, -.76), Vector3(.11, 1.57 if _photo else 2.18, .11))
+		_block(DARK, Vector3(s * 1.56, 1.72, -.76), Vector3(.11, 1.43 if _photo else 2.18, .11))
 		_block(DARK, Vector3(s * 1.56, 1.53, .72), Vector3(.11, 1.8, .11))
-		if _photo and _near:
-			for strip in 10:
-				var p := Vector3(0,2.782-(strip+.5)*.0384,(strip+.5)*s*.114)
-				p.y -= .081*sin(PI*(strip+.5)/10.)
-				var tilt := atan((.0384+.02545*cos(PI*(strip+.5)/10.))/.114)
-				_block(_silk,p,Vector3(3.92,.023,.126/cos(tilt)),Basis(X,tilt*s),true)
+		if _photo:
+			_market_cloth(s)
 		else:
 			_block(_silk, Vector3(0, 2.59, s * .57), Vector3(3.92, .085, 1.23), Basis(X, .32 * s),true)
 	if _far: return
-	for j in 8:
-		var c := Vector3(-1.68 + j * .48, 2.42, 1.10)
-		_block(_silk.lightened(.13) if j % 2 == 0 else _silk, c - Y * .13, Vector3(.48, .31, .047), Basis.IDENTITY,true)
-		if _near: _block(PAPER, c - Y * .236, Vector3(.46, .034, .052),Basis.IDENTITY,true)
+	if not _photo:
+		for j in 8:
+			var c := Vector3(-1.68 + j * .48, 2.42, 1.10)
+			_block(_silk.lightened(.13) if j % 2 == 0 else _silk, c - Y * .13, Vector3(.48, .31, .047), Basis.IDENTITY,true)
+			if _near: _block(PAPER, c - Y * .236, Vector3(.46, .034, .052),Basis.IDENTITY,true)
 	if not _near: return
+	if _photo:
+		_block(DARK,Vector3(0,2.729,0),Vector3(3.85,.076,.076))
 	for s: int in [-1, 1]:
 		if _photo:
-			_block(PINE,Vector3(0,2.387,s*1.086),Vector3(3.82,.067,.084))
+			_block(PINE,Vector3(0,2.364,s*1.086),Vector3(3.82,.067,.084))
 			_block(DARK,Vector3(s*1.56,2.212,.438),Vector3(.068,.72,.068),Basis(X,.81))
+			# Tie both eave rails to the ridge. Suspend the two lanterns
+			# below and a little behind the fluttering lower edge.
+			_f.paint(WOOD,.67,0.,0.,1)
+			for z: int in [-1,1]:
+				_f.rod(Vector3(s*1.56,2.70,0),Vector3(s*1.56,2.337,z*1.086),.035,.026,8)
+			var lamp := Vector3(s*1.56,1.832,1.033)
+			_f.paint(DARK,.73,0.,0.,1)
+			_f.rod(lamp+Y*.18,Vector3(s*1.56,2.36,1.082),.008,.009,6)
+			_lantern(lamp,.154,false,(style+int(s>0))%3)
 		else:
 			_block(PINE, Vector3(s * 1.56, 1.72, .68), Vector3(.11, 2.12, .11))
-		_lantern(Vector3(s * 1.56, 1.95, 1.11), .154, false)
+			_lantern(Vector3(s * 1.56, 1.95, 1.11), .154, false)
 	for j in 9:
 		_block(PINE.darkened(.23 + .045 * (j % 3)), Vector3(-1.44 + j * .36, .45, .841), Vector3(.34, .69, .042))
 	if _photo:
 		# Different trades, within the original footprint of each stall.
 		var top := Vector3(0,.935,.18)
+		Goods.parcels(_f,Vector3(.126,.935,-.435),[3,6,0][style])
+		Goods.runner(_f,Vector3(-.937,.935,.93),style,.609)
+		Goods.runner(_f,Vector3(.897,.935,.93),style+3,.553)
 		if style == 0:
 			Goods.steamer(_f,top-X*.95,2)
 			Goods.cakes(_f,top)
@@ -485,6 +722,9 @@ func _cart() -> void:
 
 func _urn() -> void:
 	# Three-legged bronze incense vessel, with loop handles above the lip.
+	if _photo and _near:
+		_cast_censer()
+		return
 	_f.paint(STONE.darkened(.27), .73)
 	_f.rod(O, Y * .28, .95, .88, 8)
 	_f.paint(BRONZE, .38, .54)
@@ -511,6 +751,69 @@ func _urn() -> void:
 			_f.rod(p, tip, .012, .012, 4, false)
 			_f.paint(Color("f7681e"), .8, 0., 2.7)
 			_f.rod(tip, tip + .029 * Y, .012, .012, 4)
+
+func _cast_censer() -> void:
+	# A low stone seat, three splayed legs and a cast lip thick enough to
+	# see from the top of the stairs. Ring handles sit in collared sockets.
+	_f.paint(SLATE,.76,0.,0.,27)
+	# Close the flat upper course with the same azimuth and radius as the
+	# moulding to eliminate daylight between the top and the bevel.
+	_f.rod(Y*.238,Y*.272,.858,.843,36)
+	_f.turned(O,[Vector2(.956,.0),Vector2(.962,.054),Vector2(.948,.069),
+			Vector2(.91,.082),Vector2(.902,.095),Vector2(.882,.105),
+			Vector2(.874,.131),Vector2(.875,.165),Vector2(.899,.174),
+			Vector2(.903,.193),Vector2(.894,.201),Vector2(.888,.235),
+			Vector2(.843,.272)],36)
+	for i in 3:
+		var d := X.rotated(Y,i*TAU/3.+.27)
+		var p := d*.581+Y*.265
+		var q := d*.459+Y*.847
+		_f.paint(BRONZE,.57,.55,0.,25)
+		_f.rod(p,q,.091,.148,13)
+		_f.rod(p,p+Y*.052,.125,.128,13)
+		_f.ring(p.lerp(q,.27),(q-p).normalized(),.106,.014,13,5)
+		_f.ring(p.lerp(q,.78),(q-p).normalized(),.144,.025,13,5)
+	_f.paint(BRONZE,.56,.51,0.,25)
+	_f.turned(O,[Vector2(.02,.704),Vector2(.43,.714),Vector2(.602,.754),
+		Vector2(.713,.818),Vector2(.819,.944),Vector2(.839,1.018),Vector2(.832,1.112),
+		Vector2(.805,1.216),Vector2(.738,1.317),Vector2(.709,1.387),
+		Vector2(.751,1.455),Vector2(.824,1.49),Vector2(.818,1.526),Vector2(.74,1.529)],38)
+	_f.turned(O,[Vector2(.696,1.39),Vector2(.74,1.53)],38,Basis.IDENTITY,true)
+	_f.paint(Color("aa8551"),.47,.61,0.,26)
+	for row in [Vector3(.827,.983,.023),Vector3(.841,1.045,.009),
+			Vector3(.728,1.373,.017),Vector3(.821,1.512,.022)]:
+		_f.ring(Y*row.y,Y,row.x,row.z,38,6)
+	_f.paint(BRONZE,.49,.58,0.,25)
+	_f.ring(Y*.926,Y,.807,.016,38,6)
+	_f.ring(Y*.757,Y,.596,.013,38,6)
+	_f.paint(Color("aa8551"),.47,.61,0.,26)
+	for s in [-1.,1.]:
+		var pivot := Vector3(.74*s,1.526,0)
+		var axis := Vector3(s,.11,.023).normalized()
+		_f.ring(pivot+Y*.038,axis,.249,.039,27,8)
+		for j: float in [-1.,1.]:
+			var foot := pivot+Z*.212*j-Y*.105
+			_f.rod(foot-axis*.055,foot+axis*.047,.078,.068,12)
+			_f.ring(foot+axis*.045,axis,.047,.009,12,5)
+	# Small lugs cast into the shoulder and a dusty, dished bed of ash.
+	for i in 19:
+		var d := X.rotated(Y,i*TAU/19.+.004*sin(7.*i))
+		var r := .032+.002*sin(i*7.24)
+		_f.ball(d*.829+Y*(1.101+.0022*cos(i*5.4)),Vector3.ONE*r,9,5)
+	_f.paint(Color("847564"),.9,0.,0.,2)
+	_f.rod(Y*1.38,Y*1.412,.681,.69,32)
+	_f.turned(O,[Vector2(.69,1.412),Vector2(.49,1.427),Vector2(.31,1.423),Vector2(.008,1.417)],32)
+	for i in 17:
+		var ang := i*2.39996
+		var spoke := Vector3(cos(ang),0.,sin(ang))
+		var p := spoke*(.065+.018*i)+Y*1.38
+		var tip := p+Y*(.51+.17*sin(3.39*i)+.061*cos(5.*i))+spoke*(.045+.113*absf(cos(i*3.61)))
+		_f.paint(Color("6f4329"))
+		_f.rod(p,tip,.008,.008,5,false)
+		_f.paint(Color("ea5620"),.76,0.,1.9)
+		_f.rod(tip,tip+Y*.013,.008,.008,5)
+		_f.paint(Color("a7a19a"),.94)
+		_f.rod(tip+Y*.013,tip+Y*(.034+.018*cos(ang))+spoke*.007,.008,.006,5)
 
 func _well() -> void:
 	_f.paint(SLATE)
