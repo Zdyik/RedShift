@@ -478,7 +478,7 @@ func tick(delta: float) -> void:
 	if not sun_scanned and tt > 0.5: _find_suns()
 	var cam := get_viewport().get_camera_3d()
 	if cam and city:
-		var eye := to_local(cam.global_position)
+		var eye := to_local(cam.get_meta(&"lift_arrival",cam.global_position))
 		# Both street decks are enclosed behind the front and back bulkheads.
 		city.visible = eye.z > RING_CZ - 970.0 and eye.z < maxf(RingCity.TZ1, RingCity.LZ1) + 40.
 		var zone := (city as RingCity).zone_of(eye)
@@ -671,25 +671,27 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	var hy := (HALL_Y0 + HALL_Y1) * 0.5; var hz := (HALL_Z0 + HALL_Z1) * 0.5
 	var L := HALL_Z1 - HALL_Z0; var Hh := HALL_Y1 - HALL_Y0; var W := HALL_X * 2.0
 	# ---- hall shell: plated outside (H), lined inside; floor and walls are solid
-	Kit.solid(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), FLOOR, Vector3(0, HALL_Y0 - WALL_T * 0.5, hz), Vector3.ZERO, 0.5)
-	Kit.solid(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), H, Vector3(0, HALL_Y1 + WALL_T * 0.5, hz), Vector3.ZERO, 0.5)
+	var shell := preload("res://scripts/relay_occlusion.gd").new()
+	shell.wall(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), FLOOR, Vector3(0, HALL_Y0 - WALL_T * 0.5, hz), 0.5)
+	shell.wall(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), H, Vector3(0, HALL_Y1 + WALL_T * 0.5, hz), 0.5)
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(WALL_T, Hh, L), H, Vector3(s * (HALL_X + WALL_T * 0.5), hy, hz), Vector3.ZERO, 0.5)
+		shell.wall(dk, Vector3(WALL_T, Hh, L), H, Vector3(s * (HALL_X + WALL_T * 0.5), hy, hz), 0.5)
 		Kit.box(dk, Vector3(0.6, Hh, L), LINER, Vector3(s * (HALL_X - 0.3), hy, hz), Vector3.ZERO, 0.05)
 	# back wall: pieces around the concourse doorway (floor level) and the control gallery window band
 	for pc in _wall_pieces():
 		var ps: Vector3 = pc[1]; var pp: Vector3 = pc[0]
-		Kit.solid(dk, Vector3(ps.x, ps.y, WALL_T), H, Vector3(pp.x, pp.y, HALL_Z0 - WALL_T * 0.5), Vector3.ZERO, 0.3)
+		shell.wall(dk, Vector3(ps.x, ps.y, WALL_T), H, Vector3(pp.x, pp.y, HALL_Z0 - WALL_T * 0.5), 0.3)
 		Kit.box(dk, Vector3(ps.x, ps.y, 0.6), LINER, Vector3(pp.x, pp.y, HALL_Z0 + 0.3), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(W, 0.6, L), D, Vector3(0, HALL_Y1 - 0.3, hz), Vector3.ZERO, 0.05)
 	var fz := HALL_Z1 + WALL_T * 0.5
 	var w2 := HALL_X - TUN_HX
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(w2, Hh, WALL_T), H, Vector3(s * (TUN_HX + w2 * 0.5), hy, fz), Vector3.ZERO, 0.5)
+		shell.wall(dk, Vector3(w2, Hh, WALL_T), H, Vector3(s * (TUN_HX + w2 * 0.5), hy, fz), 0.5)
 		Kit.box(dk, Vector3(w2, Hh, 0.6), LINER, Vector3(s * (TUN_HX + w2 * 0.5), hy, HALL_Z1 - 0.3), Vector3.ZERO, 0.05)
 	var top_h := HALL_Y1 - (TUN_CY + TUN_HY); var bot_h := (TUN_CY - TUN_HY) - HALL_Y0
-	Kit.solid(dk, Vector3(TUN_HX * 2, top_h, WALL_T), H, Vector3(0, HALL_Y1 - top_h * 0.5, fz), Vector3.ZERO, 0.5)
-	Kit.solid(dk, Vector3(TUN_HX * 2, bot_h, WALL_T), H, Vector3(0, HALL_Y0 + bot_h * 0.5, fz), Vector3.ZERO, 0.5)
+	shell.wall(dk, Vector3(TUN_HX * 2, top_h, WALL_T), H, Vector3(0, HALL_Y1 - top_h * 0.5, fz), 0.5)
+	shell.wall(dk, Vector3(TUN_HX * 2, bot_h, WALL_T), H, Vector3(0, HALL_Y0 + bot_h * 0.5, fz), 0.5)
+	shell.install(dk)
 	# lit lip around the tunnel opening on the hall side
 	for e in [[Vector3(TUN_HX * 2 + 4, 1.4, 1.0), Vector3(0, TUN_CY + TUN_HY + 0.7, HALL_Z1 - 0.8)], [Vector3(TUN_HX * 2 + 4, 1.4, 1.0), Vector3(0, TUN_CY - TUN_HY - 0.7, HALL_Z1 - 0.8)],
 			[Vector3(1.4, TUN_HY * 2, 1.0), Vector3(-TUN_HX - 0.7, TUN_CY, HALL_Z1 - 0.8)], [Vector3(1.4, TUN_HY * 2, 1.0), Vector3(TUN_HX + 0.7, TUN_CY, HALL_Z1 - 0.8)]]:
@@ -1127,13 +1129,15 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 func _tunnel(dk: Node3D, H: Material, D: Material, LINER: Material, CYAN: Material, AMB: Material) -> void:
 	var tz := (HALL_Z1 + PORTAL_Z) * 0.5; var tl := PORTAL_Z - HALL_Z1
 	var ox := TUN_HX + WALL_T; var oy := TUN_HY + WALL_T
-	Kit.solid(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY - TUN_HY - WALL_T * 0.5, tz), Vector3.ZERO, 0.4)
-	Kit.solid(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY + TUN_HY + WALL_T * 0.5, tz), Vector3.ZERO, 0.4)
+	var shell := preload("res://scripts/relay_occlusion.gd").new()
+	shell.wall(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY - TUN_HY - WALL_T * 0.5, tz), 0.4)
+	shell.wall(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY + TUN_HY + WALL_T * 0.5, tz), 0.4)
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(WALL_T, TUN_HY * 2, tl), H, Vector3(s * (TUN_HX + WALL_T * 0.5), TUN_CY, tz), Vector3.ZERO, 0.4)
+		shell.wall(dk, Vector3(WALL_T, TUN_HY * 2, tl), H, Vector3(s * (TUN_HX + WALL_T * 0.5), TUN_CY, tz), 0.4)
 		Kit.box(dk, Vector3(0.5, TUN_HY * 2, tl), LINER, Vector3(s * (TUN_HX - 0.25), TUN_CY, tz), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(TUN_HX * 2, 0.5, tl), LINER, Vector3(0, TUN_CY + TUN_HY - 0.25, tz), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(TUN_HX * 2, 0.5, tl), D, Vector3(0, TUN_CY - TUN_HY + 0.25, tz), Vector3.ZERO, 0.05)
+	shell.install(dk)
 	# light frames every 12 m: a structural rib with a lit inner edge; they chase inward (tick)
 	var n := int(tl / 12.0)
 	for i in n:

@@ -16,7 +16,7 @@ var ride:={}
 var saved:={}
 var board:=Control.new()
 
-func build(s):
+func build(s, loading):
 	shore=s
 	service=s.cy.transit
 	var overlay:=CanvasLayer.new()
@@ -29,6 +29,7 @@ func build(s):
 	board.draw.connect(_draw)
 	for index in 3:
 		for way in [1,-1]:
+			if loading: await loading.step()
 			_platform(index,way)
 
 func _platform(index:int,way:int):
@@ -37,6 +38,7 @@ func _platform(index:int,way:int):
 	var side:=1 if way>0 else 2
 	var sign_text:="%02d    /    %s"%[side,T.NAMES[destination].to_upper()] if destination in range(3) else "ARRIVALS   /   EXIT"
 	var n:=Node3D.new()
+	shore.stage_branch(n)
 	shore.cy.canyon.add_child(n)
 	n.transform=frame
 	var pt:=Vector3(T.DOOR,0,-7.03)

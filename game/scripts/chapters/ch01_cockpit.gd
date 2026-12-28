@@ -312,17 +312,26 @@ func update(delta: float) -> void:
 		# The parked ship is below both streets. Keep its simulation and
 		# collision shapes live, including while travelling in a lift.
 		vessel.visible = not station.on_street
-	# Shadow cascades cover the hull at exterior follow distances, then
-	# concentrate back on the cockpit when control returns to the seat.
+	# The pilot sees a fixed, shallow slice of the ship. With the 8192
+	# atlas one orthographic map covers it without rendering the same
+	# occluding hull into four overlapping cascades. Keep the full reach,
+	# filtering and contact pass, and use cascades for all other cameras.
+	var seated: bool = cam.current and game.quality >= 2
+	var projection := DirectionalLight3D.SHADOW_ORTHOGONAL if seated else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	if sun_light.directional_shadow_mode != projection:
+		sun_light.directional_shadow_mode = projection
 	var reach := 235.0 if ext_cam.current else 30.0
 	if sun_light.directional_shadow_max_distance != reach:
 		sun_light.directional_shadow_max_distance = reach
 	_fx(delta)
 	if not leg:_windshield_fx()
+	_update_bay()
+	_adapt(delta)
+
+func _update_bay() -> void:
 	if not bay and game.quality >= 2 and not game.targs.has("bay_stock"):
 		bay = BayLight.new(self)
 	if bay: bay.tick(self)
-	_adapt(delta)
 
 func _update_projections(delta: float) -> void:
 	var pilot: bool = cam.current and not on_foot and hud.mode=="fly"
@@ -479,9 +488,9 @@ func _fly(delta: float, md: Vector2) -> void:
 	roll = lerpf(roll, roll_command, clampf(delta * 4.0, 0, 1))
 	if Input.is_action_pressed("f"): throttle = minf(throttle + delta * 0.4, 1.0)
 	if Input.is_action_pressed("b"): throttle = maxf(throttle - delta * 0.4, 0.0)
-	ship.rotate_object_local(Vector3.RIGHT, -vstick.y * deg_to_rad(38.0) * delta)
-	ship.rotate_object_local(Vector3.UP, -vstick.x * deg_to_rad(30.0) * delta)
-	ship.rotate_object_local(Vector3.BACK, roll * deg_to_rad(70.0) * delta)
+	if vstick.y != 0.: ship.rotate_object_local(Vector3.RIGHT, -vstick.y * deg_to_rad(38.0) * delta)
+	if vstick.x != 0.: ship.rotate_object_local(Vector3.UP, -vstick.x * deg_to_rad(30.0) * delta)
+	if roll != 0.: ship.rotate_object_local(Vector3.BACK, roll * deg_to_rad(70.0) * delta)
 	hull.tick(delta)
 	if hull.repair(delta,Input.is_action_pressed("reload") and throttle<.05):
 		hud.show_hint("Kestrel   /   Hull sealed",2.2)
@@ -496,7 +505,7 @@ func _fly(delta: float, md: Vector2) -> void:
 			hud.show_hint("Hull breach   /   %d%%   ·   Cut throttle and hold R to repair"%int(hull.integrity),4.)
 		spd *= 0.3; throttle = minf(throttle, 0.15); shake = 0.6
 		if bump_cd <= 0.0: game.sfx.play("explosion", -8.0, 1.6); bump_cd = 1.0; hud.vignette = 0.6
-	ship.position = fixed
+	if ship.position != fixed: ship.position = fixed
 	shake = maxf(0.0, shake - delta)
 	# head sway lives on the camera; the flight deck stays bolted to the hull
 	sway = sway.lerp(Vector3(vstick.y * 1.4, vstick.x * 1.4, -roll * 1.2), delta * 4.0)
@@ -553,17 +562,12 @@ func _mfd() -> void:
 		var eye := ext_cam if chase_on else cam
 		hud.fly.lock_point = Vector2.INF if eye.is_position_behind(mouth) else eye.unproject_position(mouth)
 	dd.speaker = Loc.speaker("hale").to_upper() if hud.sub_spk == Loc.speaker("hale") and hud.sub_txt != "" else ""
-	var inv := ship.global_transform.affine_inverse()
-	var bl := []
-	var rel: Vector3 = inv * relay_pos
-	bl.append([Vector3(rel.x, rel.y, -rel.z) / 8000.0, Color(1.0, 0.75, 0.3), "RELAY"])
-	for s in traffic:
-		var r2: Vector3 = inv * s.global_position
-		bl.append([Vector3(r2.x, r2.y, -r2.z) / 8000.0, Color(0.4, 0.85, 1.0)])
-	dd.blips3d = bl
+	# The forward instruments use the projected approach vector. The
+	# scanner's 3D blip array is only needed on ships with a scanner LCD.
 	dd.power = [0.4 + throttle * 0.55, 0.55, 0.15, 0.3 + (jump_hold / 2.0 if step == 5 else 0.0) * 0.7]
 
 func _radar() -> void:
+	if hud.mode not in ["tp", "fleet"]: return
 	var b := []
 	var inv := ship.global_transform.affine_inverse()
 	var rel: Vector3 = inv * relay_pos
@@ -897,6 +901,9 @@ func _test_launch() -> void:
 	get_tree().create_timer(float(game.targs.get("launch", "1.0"))).timeout.connect(func(): dock_state = "out"; dock_t = 0.0)
 
 func _test_docked() -> void:
+	# A title-screen launch can yield while preparing the station. Do not
+	# let the landing timer activate a partially assembled district.
+	while game.loading: await get_tree().process_frame
 	ship.global_transform = _dock_target()
 	vessel.set_engines(false)
 	vessel.set_mode("docked", true)
@@ -924,13 +931,41 @@ func _test_docked() -> void:
 			if game.targs.has("sltest"): shore.call("selftest", str(game.targs["sltest"])))
 
 # ------------------------------------------------------------------ on foot: disembark, Commander, back to the helm
+# Keep the unoccupied station separate from the live shore visit. In
+# particular a direct planetary departure may never disembark at the relay.
+var _prepared_shore: ShoreLeave
+var _pilot_rig: Actor
+var _commander: Actor
+
+func _make_commander() -> Actor:
+	return Actor.make("CH01_HALE", {"top": Color(0.16, 0.18, 0.22), "pants": Color(0.1, 0.1, 0.12), "hair": "short", "hair_col": Color(0.4, 0.4, 0.42), "coat": true, "height": 1.8, "skin": Color(0.62, 0.46, 0.38)})
+
+func prepare_shore(loading) -> void:
+	_prepared_shore = ShoreLeave.new()
+	add_child(_prepared_shore)
+	# Build the two rigs with the other station actors. The player's
+	# camera and input are only attached when the pilot stands up.
+	_pilot_rig = PlayerTP.pilot_rig()
+	_commander = _make_commander()
+	for actor in [_pilot_rig, _commander]:
+		_prepared_shore.stage_branch(actor)
+		add_child(actor)
+	_pilot_rig.global_position = vessel.to_global(vessel.spawn_bridge)
+	_commander.global_position = station.to_global(station.pad + Vector3(-22.0, 0.25, 58.0))
+	if loading: await loading.step()
+	await _prepared_shore.prepare(self, loading)
+
 func _go_on_foot() -> void:
 	land_hold = -1.0
 	vessel.set_mode("docked")
 	hud.fade_target = 1.0
 	get_tree().create_timer(0.8).timeout.connect(func():
 		on_foot = true
-		pl = PlayerTP.make(game)
+		if _pilot_rig:
+			remove_child(_pilot_rig)
+			_pilot_rig.transform = Transform3D.IDENTITY
+		pl = PlayerTP.make(game, {}, _pilot_rig)
+		_pilot_rig = null
 		pl.minimum_y = station.to_global(Vector3(0, -214., 0)).y
 		pl.surface = "metal"
 		add_child(pl)
@@ -946,7 +981,17 @@ func _go_on_foot() -> void:
 		game.sfx.scene("cabin", "docks", "bridge", "hub")
 		_spawn_hale()
 		if shore == null:
-			shore = ShoreLeave.new(); add_child(shore); shore.begin(self)
+			shore = _prepared_shore
+			_prepared_shore = null
+			if not shore:
+				shore = ShoreLeave.new()
+				add_child(shore)
+				shore.prepare(self, null)
+			shore.begin()
+		# A top-level camera does not follow its parent to the bridge.
+		# Give it a valid pose before the first render, even when the
+		# timer fired after the player processing phase of this frame.
+		pl.settle_camera()
 		var fill := add_char_fill(pl.cam, 1.05)
 		fill.light_volumetric_fog_energy = 0.0
 		# Cap dark adaptation so signs and work lights keep their colour.
@@ -956,8 +1001,11 @@ func _spawn_hale() -> void:
 	# Commander Hale waits on the deck off the ship's port bow
 	var b := station.global_transform.basis
 	hale_pos = station.to_global(station.pad + Vector3(-22.0, 0.25, 58.0))
-	hale = Actor.make("CH01_HALE", {"top": Color(0.16, 0.18, 0.22), "pants": Color(0.1, 0.1, 0.12), "hair": "short", "hair_col": Color(0.4, 0.4, 0.42), "coat": true, "height": 1.8, "skin": Color(0.62, 0.46, 0.38)})
-	add_child(hale)
+	hale = _commander
+	_commander = null
+	if not hale:
+		hale = _make_commander()
+		add_child(hale)
 	hale.global_position = hale_pos
 	var key := Kit.omni(self, hale_pos + Vector3(1.6, 2.4, -1.7), Color(1.0, 0.79, 0.59), 1.25, 4.8, false)
 	key.light_cull_mask = Actor.CHAR_LAYER

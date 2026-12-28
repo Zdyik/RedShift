@@ -355,6 +355,8 @@ func start_chapter(i: int) -> void:
 	await chapter.setup()
 	if loading: await loading.step(0.95, "PREPARING FLIGHT" if loading.cache.shader_hit else "COMPILING SHADERS")
 	RenderFx.apply(chapter, chapter.render_opts())
+	if chapter is FirstChapter and launch_target < 0:
+		await chapter.prepare_shore(loading)
 	if loading:
 		await loading.step(0.96)
 		await loading.reveal(chapter)

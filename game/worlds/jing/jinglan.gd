@@ -25,6 +25,10 @@ var offset := Vector2.ZERO
 var pointer := Vector2.ZERO
 var last_plan := Vector2.INF
 var arriving := true
+# Only the first port arrival is covered by the approach overlay. Keep
+# ordinary route planning and explicit camera placement synchronous.
+signal arrival_step
+var _planning := false
 var overhead := false
 var distance := 184.0
 var angle := 0.48
@@ -184,17 +188,24 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	add_child(walker)
 	walker.cam.current = true
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_plan(target)
+	if get_tree().root.get_meta("planet_entry",-1)==1:
+		_planning = true
+		await arrival_step
+		await _plan(target,arrival_step)
+		_planning = false
+	else:
+		_plan(target)
 	remain = _pending_arrival()
 
 func _pending_arrival() -> int:
 	return ground.pending.size() + district.pending.size() + overlay.relief_pending()
 
-func _plan(p: Vector2) -> void:
+func _plan(p: Vector2, resume := Signal()) -> void:
 	last_plan = p
 	ground.plan(p)
 	district.plan(p)
-	realm.refresh(p)
+	if not resume.is_null(): await resume
+	await realm.refresh(p,resume)
 	mist.plan(p,self)
 
 func _advance(budget: int) -> void:
@@ -271,7 +282,10 @@ func _landmark() -> String:
 	return ""
 
 func _process(dt: float) -> void:
-	_advance(38500 if arriving else (11500 if mounts.speed > 16. else 4200))
+	if _planning:
+		arrival_step.emit()
+		return
+	_advance(10500 if arriving else (11500 if mounts.speed > 16. else 4200))
 	if arriving: return
 	if paused_play(): dt = 0.
 	mounts.display(dt)

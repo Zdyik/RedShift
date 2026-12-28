@@ -71,6 +71,8 @@ var sink_v := 0.0
 var sink_t := 0.0
 var ign := 0.0                     # ignition flare
 var fx_busy := 0.0
+var _last_drive := Vector2(-1.,-1.)
+var _last_flare := -1.0
 var tt := 0.0
 var _sfx_t := 0.0
 
@@ -83,17 +85,30 @@ static func gv(a) -> Vector3:
 	# Blender (x, y, z) -> Godot (x, z, -y)
 	return Vector3(float(a[0]), float(a[2]), -float(a[1]))
 
-func build(g: Node, with_pit: bool, loading = null) -> void:
+# The surface cutaways and the standalone orbit never have a pedestrian
+# aboard. Only those two callers can omit the walkable collision mesh.
+static var _hull_scene: PackedScene
+const MODEL := "res://assets/models/vessel.glb"
+const OUTER := "res://assets/models/vessel_masks.png"
+const INNER := "res://assets/models/vessel_int_masks.png"
+
+static func flight_assets() -> Array[String]:
+	var assets: Array[String] = [OUTER,INNER]
+	if not _hull_scene: assets.append(MODEL)
+	if Refit._meshes.is_empty(): assets.append(Refit.MODEL)
+	return assets
+
+func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 	game = g
 	name = "Kestrel"
-	var ps: PackedScene = load("res://assets/models/vessel.glb")
-	model = ps.instantiate()
+	if not _hull_scene: _hull_scene = load(MODEL)
+	model = _hull_scene.instantiate()
 	add_child(model)
 	var kit := Refit.parts()
 	if loading: await loading.step()
 	(model.find_child("Hull", true, false) as MeshInstance3D).mesh = kit.Keel
-	var ext_m: Texture2D = load("res://assets/models/vessel_masks.png")
-	var int_m: Texture2D = load("res://assets/models/vessel_int_masks.png")
+	var ext_m: Texture2D = load(OUTER)
+	var int_m: Texture2D = load(INNER)
 	# one-way canopy: reflective tinted glass from outside, nearly clear from inside
 	var glass := ShaderMaterial.new(); glass.shader = load("res://shaders/glass_oneway.gdshader")
 	cyan_mat = Mats.std(Color(0.05, 0.22, 0.26), 0.3, 0.0, Color(0.35, 0.9, 1.0), 3.0)
@@ -117,7 +132,7 @@ func build(g: Node, with_pit: bool, loading = null) -> void:
 		if loading: await loading.step()
 		var nm: String = mi.name
 		if nm.begins_with("COLLIDER") or nm.begins_with("HULL_COL"):
-			_make_static(mi)
+			if walkable: _make_static(mi)
 			mi.visible = false
 			continue
 		if nm.begins_with("Glass"):
@@ -156,11 +171,12 @@ func build(g: Node, with_pit: bool, loading = null) -> void:
 						"t0": float(d.get("t0", 0.0)), "t1": float(d.get("t1", 1.0)), "inv": int(d.get("inv", 0)), "e": int(d.get("e", 3))})
 			m["mv"] = mvs
 		movers.append(m)
-		if ex.has("col"):
+		if walkable and ex.has("col"):
 			var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); var bx := BoxShape3D.new()
 			var c: Array = ex["col"]; var o: Array = ex.get("col_off", [0, 0, 0])
 			bx.size = Vector3(float(c[0]), float(c[2]), float(c[1])); cs.shape = bx; cs.position = gv(o)
 			sb.add_child(cs); n.add_child(sb)
+	if loading: await loading.step()
 	# markers
 	var blue := Color(0.45, 0.72, 1.0)
 	var quality := clampi(game.quality,0,2) if game else 1
@@ -543,11 +559,13 @@ func _process(delta: float) -> void:
 		if pit: pit.position = pilot_local + Vector3(0, -sink, 0)
 	# warning strobes + cyan power pulse while reconfiguring
 	fx_busy = move_toward(fx_busy, 1.0 if busy() else 0.0, delta * 0.8)
-	for i in strobes.size():
-		var on := fx_busy > 0.05 and fmod(tt * 1.4 + i * 0.37, 1.0) < 0.16
-		(strobes[i][0] as Node3D).visible = on
-		(strobes[i][1] as OmniLight3D).light_energy = 3.0 * fx_busy if on else 0.0
-	cyan_mat.emission_energy_multiplier = 3.0 * (1.0 + fx_busy * 1.4 * pow(0.5 + 0.5 * sin(tt * 7.0), 6.0))
+	if fx_busy > 0. or _last_flare != 0.:
+		_last_flare = fx_busy
+		for i in strobes.size():
+			var on := fx_busy > 0.05 and fmod(tt * 1.4 + i * 0.37, 1.0) < 0.16
+			(strobes[i][0] as Node3D).visible = on
+			(strobes[i][1] as OmniLight3D).light_energy = 3.0 * fx_busy if on else 0.0
+		cyan_mat.emission_energy_multiplier = 3.0 * (1.0 + fx_busy * 1.4 * pow(0.5 + 0.5 * sin(tt * 7.0), 6.0))
 	if changed:
 		_apply()
 		_sfx_t -= delta
@@ -562,8 +580,14 @@ func _process(delta: float) -> void:
 	engine_k = move_toward(engine_k, want, delta * 1.5)
 	drive_power = lerpf(drive_power,base_throttle,1.-exp(-9.*delta))
 	var exhaust := engine_k*(.22+.86*drive_power+ign*.76)
-	engine_mat.emission_energy_multiplier = 6.*engine_k*(.51+.78*exhaust)
-	for e in engine_nodes: _jet_power(e,exhaust)
+	var brightness := 6.*engine_k*(.51+.78*exhaust)
+	# The smoothing accumulator stays at full precision. Re-submit the
+	# shader parameters only when the GPU's float values change.
+	var levels := Vector2(brightness, exhaust)
+	if levels.x != _last_drive.x:engine_mat.emission_energy_multiplier = brightness
+	if levels.y != _last_drive.y:
+		for e in engine_nodes: _jet_power(e,exhaust)
+	_last_drive = levels
 	# ventral lift jets: lit with the drive during vertical flight
 	var lw := 1.0 if (engines_wanted and ch["vtol"] > 0.35 and ch["shell"] < 0.05) else 0.0
 	if absf(lift_k - lw) > 0.001 or (lift_k > 0.0 and ign > 0.0):

@@ -38,8 +38,8 @@ func _ready() -> void:
 	sky_mat.shader = preload("sky.gdshader")
 	if photo:
 		sky_mat.shader = preload("photo_sky.gdshader")
-		sky_mat.set_shader_parameter("day",load("res://worlds/jing/materials/kloppenheim_03_puresky_2k.hdr"))
-		sky_mat.set_shader_parameter("evening",load("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))
+		sky_mat.set_shader_parameter("day",preload("res://worlds/jing/materials/kloppenheim_03_puresky_2k.hdr"))
+		sky_mat.set_shader_parameter("evening",preload("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))
 	var style := Profile.JINGLAN_PHOTO if photo else Profile.JINGLAN
 	var e := build_profile(style, 2, sky_mat, sun)
 	e.ambient_light_sky_contribution = 0.76

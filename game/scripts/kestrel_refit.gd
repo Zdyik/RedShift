@@ -44,14 +44,20 @@ static func _hardware(piece: MeshInstance3D) -> void:
 				"rough": roughness, "wear": .25, "dust": .18})
 		piece.set_surface_override_material(i, _hardware_materials[key])
 
+# Mesh resources are immutable. Overrides, wings and actuators remain
+# local to each ship, including a suspended chapter during a port visit.
+const MODEL := "res://assets/models/kestrel_refit.glb"
+static var _meshes := {}
 static func parts() -> Dictionary:
-	var scene: PackedScene = load("res://assets/models/kestrel_refit.glb")
+	if not _meshes.is_empty(): return _meshes
+	var scene: PackedScene = load(MODEL)
 	var kit := scene.instantiate()
 	var meshes := {}
 	for n: MeshInstance3D in kit.find_children("*","MeshInstance3D",true,false):
 		meshes[String(n.name)] = n.mesh
 	kit.free()
-	return meshes
+	_meshes = meshes
+	return _meshes
 
 static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") -> void:
 	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo","R7_Graphite"]

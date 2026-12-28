@@ -350,7 +350,7 @@ func _venues(deck:int,host:Node3D,loading = null):
 		g.hide()
 		gates.append(g)
 
-func bind(s):
+func prepare_people(s, loading):
 	shore=s
 	var overlay:=CanvasLayer.new()
 	overlay.layer=9
@@ -363,7 +363,9 @@ func bind(s):
 	board.draw.connect(_draw)
 	for deck in range(4,7):
 		var idx:=deck-4
+		if loading: await loading.step()
 		var guide:=Actor.make(NAMES[idx],{"resident":true,"top":L.HUE[deck],"female":deck!=5,"pants":DARK})
+		shore.stage_branch(guide)
 		locals[deck][0].add_child(guide)
 		guide.position=Vector3(3.,.21,-4.)
 		guide.add_collider(.24)
@@ -375,6 +377,7 @@ func bind(s):
 		# Residents share the avenue with the player, outside the race line.
 		for n in 10:
 			var actor:=Actor.make("Walker%d_%d"%[deck,n],{"resident":true,"female":n%2==0,"top":L.HUE[deck].darkened(.19+.11*(n%4))})
+			shore.stage_branch(actor)
 			hosts[deck].add_child(actor)
 			actor.state="walk"
 			actor.speed=1.09

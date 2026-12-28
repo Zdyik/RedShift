@@ -23,6 +23,14 @@ var elapsed := .0
 var view: Camera3D
 var craft: Vessel
 var departing := false
+var _shell: Vessel
+var _shell_ready := false
+var _orbit: Node
+var _orbit_ready := false
+var _slice_start := 0
+var _requested: Array[String] = []
+var _fittings := {}
+var _covered_view: Viewport
 
 func _init(landmark:Script) -> void:
 	site=landmark
@@ -46,6 +54,12 @@ func _ready() -> void:
 	if arriving:
 		root.remove_meta("planet_entry")
 		handoff=true
+		# The approach card is opaque. Do not repeatedly render half-built
+		# terrain or stall the text meshes on a GPU readback of that scene.
+		if source in [1,2] and not root.disable_3d:
+			_covered_view=root
+			root.disable_3d=true
+		_prepare_shell()
 	overlay.visible=arriving
 	# The art and lettering live with the streets that supply their materials.
 	# Keep just this boarding point independent of the local streaming grid.
@@ -137,6 +151,73 @@ func _launch() -> void:
 	walker.control=false
 	sfx.play("lock",-4.)
 	_camera()
+	_prepare_shell()
+
+# Reuse the chapter builder's yield points. Keep all node and viewport
+# creation on the main thread and out of the active world until the cut.
+func step(_fraction := 0., _caption := "") -> void:
+	if Time.get_ticks_usec()-_slice_start >= 2000:
+		await get_tree().process_frame
+		_slice_start=Time.get_ticks_usec()
+
+func _prepare_shell() -> void:
+	_shell_ready=false
+	# In a chapter excursion the suspended game already holds these
+	# resources. Standalone ports can read them during the existing fade.
+	var paths:=Vessel.flight_assets()
+	if not arriving:paths.append(Plan.ORBIT)
+	for path in paths:
+		if not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_request(path)==OK:
+			_requested.append(path)
+	await get_tree().process_frame
+	var held:Array[Resource]=[]
+	while not _requested.is_empty():
+		var path:=_requested.back() as String
+		if ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+			continue
+		held.append(ResourceLoader.load_threaded_get(path))
+		_requested.pop_back()
+	_slice_start=Time.get_ticks_usec()
+	_shell=Vessel.new()
+	await _shell.build(self,false,self,false)
+	_shell_ready=true
+	if arriving:return
+	await get_tree().process_frame
+	_slice_start=Time.get_ticks_usec()
+	_orbit=load(Plan.ORBIT).instantiate()
+	await _orbit.prepare_orbit(self)
+	_orbit_ready=true
+
+# RelayForge hands over a private ImporterMesh. No node or material is
+# touched on a worker. Pack the reusable interior only after the last upload.
+func schedule_lods(source_mesh:ImporterMesh, instance:MeshInstance3D, _slot:String) -> void:
+	var job:=WorkerThreadPool.add_task(source_mesh.generate_lods.bind(55.,-1.,[]))
+	_fittings[job]=[source_mesh,instance]
+
+func finish_fittings() -> void:
+	for job in _fittings.keys():
+		if DisplayServer.get_name()!="headless":
+			while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(job)
+		var entry:Array=_fittings[job]
+		entry[1].mesh=entry[0].get_mesh()
+		_fittings.erase(job)
+		await step()
+
+func _restore_view() -> void:
+	if is_instance_valid(_covered_view):
+		_covered_view.disable_3d=false
+		_covered_view=null
+
+func _exit_tree() -> void:
+	_restore_view()
+	for job in _fittings: WorkerThreadPool.wait_for_task_completion(job)
+	_fittings.clear()
+	for path in _requested:ResourceLoader.load_threaded_get(path)
+	_requested.clear()
+	if is_instance_valid(_shell): _shell.free()
+	if is_instance_valid(_orbit): _orbit.free()
 
 func _camera() -> void:
 	# Keep the original street visible below the climb. The port's orbital
@@ -147,8 +228,8 @@ func _camera() -> void:
 	world.add_child(view)
 
 func _lift() -> void:
-	craft=Vessel.new()
-	await craft.build(self,false)
+	craft=_shell
+	_shell=null
 	world.add_child(craft)
 	craft.set_mode("flight" if arriving else "hover",true)
 	craft.set_engines(true)
@@ -162,7 +243,13 @@ func _lift() -> void:
 
 func _process(dt:float) -> void:
 	if arriving:
-		if _loading():
+		# Render the last part under the card, including the first full
+		# street frame. The descent and the walk camera are never skipped.
+		if _covered_view and (not _loading() or world.overlay.progress>=.78):
+			_restore_view()
+			overlay.queue_redraw()
+			return
+		if _loading() or not _shell_ready:
 			overlay.queue_redraw()
 			return
 		if not view:
@@ -222,7 +309,10 @@ func _process(dt:float) -> void:
 	overlay.visible=handoff or (not hidden and not _open())
 	if handoff and not departing:
 		elapsed+=minf(dt,.09)
-		if elapsed>=.56:
+		if elapsed>=.56 and not _shell_ready:
+			# The existing cover is fully opaque here on a slow disk.
+			elapsed=.56
+		elif elapsed>=.56:
 			if not craft:_lift()
 			var t:=clampf((elapsed-.56)/3.7,0.,1.)
 			var port:=anchor-_shift()
@@ -234,9 +324,26 @@ func _process(dt:float) -> void:
 			if source==0:camera_y=height+93.+t*t*246.
 			view.global_position=port+Vector3(-91.+62.*t,camera_y,91.-175.*t*t)
 			view.look_at(craft.global_position)
-		if elapsed>=4.26:
+		if elapsed>=4.26 and _orbit_ready:
 			departing=true
-			Plan.launch(get_tree(),source,target)
+			var next := _orbit
+			_orbit=null
+			if Plan.launch(get_tree(),source,target,next)!=OK:
+				next.free()
+				departing=false
+				_orbit_ready=false
+				walker.cam.make_current()
+				walker.control=true
+				if source==0:
+					world.hud.hide_hud=false
+					world.hud.show()
+				else:world.overlay.show()
+				view.queue_free()
+				view=null
+				craft.queue_free()
+				craft=null
+				handoff=false
+				push_error("Unable to start orbital flight")
 	overlay.queue_redraw()
 
 func _draw() -> void:

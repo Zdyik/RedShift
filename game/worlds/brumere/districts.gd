@@ -97,7 +97,25 @@ func settle_plaza(city: int) -> void:
 	probe.intensity = .88
 	square.add_child(probe)
 
-func advance() -> void:
+# Keep unfinished work outside the world. Only the arrival overlay advances
+# this signal. Free exploration still builds each requested cell atomically.
+signal next_slice
+var _building: Batch
+var _warming := false
+
+func _exit_tree() -> void:
+	if _building: _building.root.free()
+	streets.shops.finish_pending()
+
+func in_progress() -> bool:
+	return _building!=null or _warming
+
+func warm_shop() -> void:
+	_warming = true
+	await streets.shops.warm_next(next_slice)
+	_warming = false
+
+func advance(sliced := false) -> void:
 	var key: Vector4i = pending.pop_back()
 	var data: Array = wanted[key]
 	var lod: int = data[0]
@@ -106,7 +124,12 @@ func advance() -> void:
 	b.collision = lod==0
 	match key.x:
 		STATION:
-			terminal.build(b,key.y,lod)
+			if sliced and lod==0:
+				_building = b
+				await terminal.build(b,key.y,lod,next_slice)
+				_building = null
+			else:
+				terminal.build(b,key.y,lod)
 			courts.build(b,key.y,lod)
 			if lod==0:
 				preload("goods.gd").trolley(b,Vector3(-18.2,.12,67.3),key.y)

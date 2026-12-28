@@ -19,23 +19,40 @@ const Z:=Vector3.BACK
 const X:=Vector3.RIGHT
 const BAY:=4
 
+# The fixed interior has the same materials and local transforms on every
+# leg. Pack it before chapter-specific doors, cargo and lights are attached.
+# Each pilot still gets fresh nodes. The moving ramp belongs to the hull.
+static var _fittings: PackedScene
+
 func fit(model:Node3D, loading = null):
+	if _fittings:
+		model.add_child(_fittings.instantiate())
+		_ramp(model.find_child("RAMP",true,false))
+		return
 	var root:=Node3D.new()
 	root.name="KestrelSystems"
 	model.add_child(root)
 	_bridge(root)
 	if loading: await loading.step()
-	_passage(root)
+	var bake = loading if loading and loading.has_method("finish_fittings") else null
+	await _passage(root,bake)
+	if bake: await bake.step()
 	_galley(root)
 	if loading: await loading.step()
 	_lockers(root)
-	await preload("res://scripts/cabin_fittings.gd").fit(root, loading)
+	await preload("res://scripts/cabin_fittings.gd").fit(root, loading, bake)
 	if loading: await loading.step()
-	_hold(root)
+	_hold(root,bake)
 	if loading: await loading.step()
 	_ramp(model.find_child("RAMP",true,false))
-	_machinery(root)
+	_machinery(root,bake)
+	if bake: await bake.finish_fittings()
 	for mi in root.find_children("*","GeometryInstance3D",true,false): mi.layers=BAY
+	var fittings:=PackedScene.new()
+	var pieces:=root.find_children("*","",true,false)
+	for piece in pieces: piece.owner=root
+	if fittings.pack(root)==OK: _fittings=fittings
+	for piece in pieces: piece.owner=null
 
 # The imported kitchen has a 4.5 m counter at y=5, with 800 mm clearance
 # under its hanging cabinet. Keep the portafilter inside the worktop edge.
@@ -666,7 +683,7 @@ func _service_card(liner:F,f:F,p:Vector3,index:int):
 	liner.panel(centre+Z*.0118,Vector2(.312,.312),Basis.IDENTITY,0)
 	liner.pivot=Vector2.INF
 
-func _passage(root):
+func _passage(root,bake=null):
 	var f:=F.new()
 	var releases:=[]
 	var coats:=[]
@@ -680,6 +697,7 @@ func _passage(root):
 			var a:=Vector3(s*(.66+i*.152),7.02-i*.065,-24.84)
 			f.rod(a,a+Z*40.7,.057,.057,10)
 		for segment in [[-24.68,-19.98],[-17.86,-6.06],[-3.94,8.44],[10.56,15.75]]:
+			if bake: await bake.step()
 			var span:float=segment[1]-segment[0]
 			var count:=roundi(span/2.32)
 			var width:=span/count
@@ -793,10 +811,10 @@ func _passage(root):
 		for j in 24:
 			f.box(Vector3(s*.66,4.019,-24.45+1.69*j),Vector3(.028,.013,.66))
 	F.many(root,"ServiceReleases",_release(),W.lit([],{"wear":.16,"grime":.22,"service_kit":1}),releases,coats,53.)
-	f.place(root,"Deck02ServiceWalls",W.lit([],{"wear":.19,"grime":.285,"service_kit":2}),57.)
+	f.place(root,"Deck02ServiceWalls",W.lit([],{"wear":.19,"grime":.285,"service_kit":2}),57.,false,bake)
 	liner.place(root,"Deck02Liners",Mats.sm("interior",{"kind":7,"rough":.54,"dust":.17,
 			"service_manual":preload("res://assets/patina/relay_1.png"),
-			"mill_stock":preload("res://assets/finishes/relay_0.png")}),57.)
+			"mill_stock":preload("res://assets/finishes/relay_0.png")}),57.,false,bake)
 	f=F.new()
 	for s in [-1.,1.]:
 		var turn:=Basis(Z,s*.7854)
@@ -911,7 +929,7 @@ func _freight_header(f):
 		f.paint(COPPER,.3,.46)
 		f.box(Vector3(3.215,.184,z),Vector3(.023,.067,.829))
 
-func _hold(root):
+func _hold(root,bake=null):
 	var f:=F.new()
 	var frame:=Kit.collision_body(root)
 	_freight_header(f)
@@ -1042,9 +1060,9 @@ func _hold(root):
 	f.paint(ICE,.29,.14,1.27)
 	f.rod(Vector3(3.284,.935,21.91),Vector3(3.284,4.935,16.41),.013)
 	f.place(root,"FreightLock",W.lit([[Vector3(0,3.,27.),9.,ICE,.65],[Vector3(0,3.19,17.321),6.,Color("ffd4a2"),1.94],
-		[Vector3(-2.34,1.61,16.923),2.31,ICE,1.26],[Vector3(2.34,1.61,16.923),2.31,ICE,1.26]],{"wear":.48,"grime":.32}),64.)
+		[Vector3(-2.34,1.61,16.923),2.31,ICE,1.26],[Vector3(2.34,1.61,16.923),2.31,ICE,1.26]],{"wear":.48,"grime":.32}),64.,false,bake)
 
-func _machinery(root):
+func _machinery(root,bake=null):
 	var f:=F.new()
 	# Coupled coolant manifold above the existing interactive valve banks.
 	for s in [-1.,1.]:
@@ -1108,7 +1126,7 @@ func _machinery(root):
 			f.paint(ALLOY,.36,.54)
 			for j in 12: f.box(Vector3(0,-1.38+j*.127,.092),Vector3(1.26,.054,.088),Basis(X,.36))
 			_avionics(f,f.at*Transform3D(Basis.IDENTITY,UP*.344+Z*.101),int(z))
-	f.place(root,"EngineCircuits",W.lit([[Vector3(0,2.,8.),13.,ICE,.8]]),58.)
+	f.place(root,"EngineCircuits",W.lit([[Vector3(0,2.,8.),13.,ICE,.8]]),58.,false,bake)
 
 # Door ornaments are parented to the moving leaves, never across the aperture.
 static func leaf(body:Node3D,side:float):

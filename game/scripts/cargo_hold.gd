@@ -56,7 +56,18 @@ var combat
 var fragile:=Fragile.new()
 var toss:=-1
 
-func build(shore):
+# Deck bags and repair gear beside the bridge, well outside the centre aisle.
+const BRIDGE_STOCK = [
+		[C.BOX,Vector3(2.48,4.017,-28.52),-.23],[C.TOOL,Vector3(2.59,4.024,-29.04),.49],
+		[C.COIL,Vector3(2.04,4.027,-28.8)],[C.LENS,Vector3(2.15,4.028,-29.15),.25],
+		[C.CAMERA,Vector3(-2.46,4.02,-28.1),-.38],[C.LOG,Vector3(-2.3,4.02,-28.49)],
+		[C.TABLET,Vector3(-2.77,4.02,-28.13)],[C.CIRCUIT,Vector3(2.46,4.02,-29.34)],
+		[C.ORBIT,Vector3(-2.71,4.02,-28.49),.28],[C.ROTOR,Vector3(2.04,4.02,-29.54)],
+		[C.WATER,Vector3(-2.12,4.02,-28.12)],[C.SCOPE,Vector3(-2.58,4.02,-28.8),-.7]]
+
+# Stock is attached to the actual shelf so paths, tokens and breakable
+# shape owners are the same whether we preload or board directly.
+func prepare_stock(shore, loading, staged: bool) -> void:
 	sh=shore
 	ch=sh.ch
 	game=ch.game
@@ -66,31 +77,42 @@ func build(shore):
 	contact_mat=Mats.sm("cargo_contact")
 	contact_plane=PlaneMesh.new()
 	contact_plane.size=Vector2(2.,2.)
-	process_mode=Node.PROCESS_MODE_PAUSABLE
 	add_child(fragile)
 	fragile.bag=self
 	# Stock staged by scene builders (bar, stalls, gardens and ship).
 	for node in get_tree().get_nodes_in_group("cargo_stock"):
 		if ch.is_ancestor_of(node):
-			mount(node,str(ch.get_path_to(node)),node.get_meta("cargo_stock"),node.get_meta("checkout",Vector3.INF))
-	# Deck bags and repair gear beside the bridge, well outside the centre aisle.
-	mount(vessel,"bridge",[
-		[C.BOX,Vector3(2.48,4.017,-28.52),-.23],[C.TOOL,Vector3(2.59,4.024,-29.04),.49],
-		[C.COIL,Vector3(2.04,4.027,-28.8)],[C.LENS,Vector3(2.15,4.028,-29.15),.25],
-		[C.CAMERA,Vector3(-2.46,4.02,-28.1),-.38],[C.LOG,Vector3(-2.3,4.02,-28.49)],
-		[C.TABLET,Vector3(-2.77,4.02,-28.13)],[C.CIRCUIT,Vector3(2.46,4.02,-29.34)],
-		[C.ORBIT,Vector3(-2.71,4.02,-28.49),.28],[C.ROTOR,Vector3(2.04,4.02,-29.54)],
-		[C.WATER,Vector3(-2.12,4.02,-28.12)],[C.SCOPE,Vector3(-2.58,4.02,-28.8),-.7]])
+			if loading: await loading.step()
+			_stock(node,str(ch.get_path_to(node)),node.get_meta("cargo_stock"),staged,node.get_meta("checkout",Vector3.INF))
+	_stock(vessel,"bridge",BRIDGE_STOCK,staged)
 	for box in get_tree().get_nodes_in_group("recovery"):
 		if not ch.is_ancestor_of(box):continue
 		var key:=str(ch.get_path_to(box))
 		var pt:=Vector3(0,.31,.51)
 		var slot:={"group":key,"token":key,"host":box,"id":C.BOX,"pt":pt,"locker":true}
 		groups[key]={"node":box,"slots":[slot],"centre":pt,"radius":1.,"trade":Vector3.INF,"ship":false}
+
+	_prepare_equipment()
+
+func _stock(host: Node3D, key: String, rows: Array, staged: bool, trade := Vector3.INF):
+	var first := host.get_child_count()
+	mount(host,key,rows,trade)
+	if staged:
+		# Only the new meshes, case bodies and fragile areas are ours.
+		# Do not hide or disable the shelf, which may be part of the ship.
+		for i in range(first,host.get_child_count()):
+			sh.stage_branch(host.get_child(i))
+
+func equip():
+	process_mode=Node.PROCESS_MODE_PAUSABLE
+	hud.show()
+
+func _prepare_equipment():
 	var layer:=CanvasLayer.new()
 	layer.layer=10
 	add_child(layer)
 	hud=Control.new()
+	hud.hide()
 	hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

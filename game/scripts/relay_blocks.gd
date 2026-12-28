@@ -32,6 +32,7 @@ var streets:Dictionary={}
 var live:Dictionary={}
 var memory:Dictionary={}
 var kits:Dictionary={}
+var _kit_jobs:Dictionary={}
 const Plate=preload("res://scripts/relay_floorplate.gd")
 const Suite=preload("res://scripts/relay_suite.gd")
 var plates:={}
@@ -328,9 +329,17 @@ func bind(host) -> void:
 	prompt=shore.ch.add_use(Vector3.ZERO,func():return action_text,_use,2.45)
 	prompt.on=false
 
-func _stream(lp:Vector3,force:=false) -> void:
-	if not force and previous.distance_squared_to(lp)<1.0:return
-	previous=lp
+func prepare_landing(at:Vector3) -> void:
+	# Both the sill and the first few metres of the exit are visible at
+	# door opening. Prepare their exact kits without mounting live rooms.
+	_stream(at,false,true)
+	_stream(at+Vector3.BACK*3.48,false,true)
+
+func _stream(lp:Vector3,force:=false,preview:=false,spread:=false) -> void:
+	var mounted:=false
+	if not preview:
+		if not force and previous.distance_squared_to(lp)<1.0:return
+		previous=lp
 	var zone:=city.zone_of(lp)
 	var deck:=city.residential_deck(lp) if zone=="terrace" else (L.west(lp) if zone=="west" else 2)
 	var keep:Dictionary={}
@@ -346,11 +355,23 @@ func _stream(lp:Vector3,force:=false) -> void:
 				var level:=floori(v.y/H)
 				for i in range(maxi(0,level-3),mini(d.n,level+4)):
 					var id:=Vector2i(d.id,i)
+					if preview:
+						if dist<=RANGE*RANGE and absf(i*H+H*.5-v.y)<=H*2.6:
+							_storey(d,i,true)
+							if d.style>=0:_plate(d,i,true)
+						continue
 					if not live.has(id):
 						if dist>RANGE*RANGE or absf(i*H+H*.5-v.y)>H*2.6:continue
+						# The cabin is still sealed. Attach at most one storey
+						# per tick and keep the existing rooms until the last.
+						if spread and (mounted or not _kit_jobs.is_empty()):
+							previous=Vector3.INF
+							return
 						_spawn(d,i,id)
+						mounted=true
 					_furnish(live[id],v-Vector3.UP*i*H)
 					keep[id]=true
+	if preview:return
 	for id in live.keys():
 		if keep.has(id):continue
 		var r:Dictionary=live[id]
@@ -367,7 +388,7 @@ func _theme(d:Dictionary,i:int)->int:
 	if d.expanded:count+=4
 	return posmod(d.theme+i,count)
 
-func _storey(d:Dictionary,i:int):
+func _storey(d:Dictionary,i:int,preview:=false):
 	var ground:=i==0
 	var top:bool=i==d.n-1
 	var theme:=_theme(d,i)
@@ -376,13 +397,44 @@ func _storey(d:Dictionary,i:int):
 	var exits:=0 if d.style<0 else 3
 	var variant:=posmod(int(d.id)/10+int(d.style)+i/2,2) if d.home else 0
 	var key:=Vector4i(d.deck,theme,int(ground)+2*variant,int(top)+exits*2)
-	if not kits.has(key):kits[key]=Storey.new().make(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0)
+	if kits.has(key):return kits[key]
+	if preview:
+		if not _kit_jobs.has(key):
+			var kit:=Storey.new()
+			# Bind values only. No plot, mutable player state, shared mesh
+			# dictionary or scene node is accessible to this job.
+			var bake:=kit.make.bind(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0,true)
+			_kit_jobs[key]=[WorkerThreadPool.add_task(bake),kit]
+		return null
+	if _kit_jobs.has(key):
+		_finish_kit(key)
+	else:
+		kits[key]=Storey.new().make(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0)
 	return kits[key]
 
-func _plate(d:Dictionary,i:int):
+func _finish_kit(key:Variant) -> void:
+	var job:Array=_kit_jobs[key]
+	WorkerThreadPool.wait_for_task_completion(job[0])
+	var store:=plates if key is Vector3i else kits
+	store[key]=job[1].finish_build()
+	_kit_jobs.erase(key)
+
+func _exit_tree() -> void:
+	for job in _kit_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(job[0])
+	_kit_jobs.clear()
+
+func _plate(d:Dictionary,i:int,preview:=false):
 	var exits:int=d.openings if i==d.link else 0
 	var key:=Vector3i(roundi(d.size.x*10.),roundi(d.size.y*10.),exits)
-	if not plates.has(key):plates[key]=Plate.new().assemble(d.size,exits)
+	if plates.has(key):return plates[key]
+	if preview:
+		if not _kit_jobs.has(key):
+			var plate:=Plate.new()
+			_kit_jobs[key]=[WorkerThreadPool.add_task(plate.assemble.bind(d.size,exits,true)),plate]
+		return null
+	if _kit_jobs.has(key):_finish_kit(key)
+	else:plates[key]=Plate.new().assemble(d.size,exits)
 	return plates[key]
 
 func _collisions(node:StaticBody3D,shapes:Array):
@@ -717,7 +769,18 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 			var phi:=snappedf(rad_to_deg(atan2(lp.x,Station.AY+L.shift(city.residential_deck(lp)).y-lp.y)),RingCity.STEP)
 			normal=(city.global_basis*Station.ring_basis(deg_to_rad(phi))).y.normalized()
 		p.deck_up(normal)
-	_stream(lp)
+	if not _kit_jobs.is_empty():
+		for key in _kit_jobs.keys():
+			if WorkerThreadPool.is_task_completed(_kit_jobs[key][0]):
+				_finish_kit(key)
+				break
+	# A sealed express cannot see or enter buildings along the shaft.
+	# Switch once to the actual destination, with time for rooms to mount.
+	if shore and shore.lift_busy and shore.lift.phase=="run":
+		var ride=shore.lift
+		if ride.duration-ride.time<1.4:_stream(ride.stops[ride.dest],false,false,true)
+	else:
+		_stream(lp)
 	prompt.on=false
 	focus={}
 	interior_deck=-1

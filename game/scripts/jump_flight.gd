@@ -31,7 +31,7 @@ var entry_time := .0
 var entry_speed := .0
 var sensitivity := Vector2.ONE
 var strike := .0
-var layer := CanvasLayer.new()
+var layer: CanvasLayer
 var guidance: Display
 var panel: Plan
 var route := Vector3.FORWARD
@@ -62,8 +62,23 @@ var land_button := false
 var approach_requested := false
 var holding_point := Vector3.ZERO
 
+# Ports assemble this branch outside the tree. It owns the unfinished
+# ship even if the player closes the window in the middle of a launch.
+func prepare_orbit(staging = null) -> void:
+	if staging:
+		var settings := ConfigFile.new()
+		if settings.load("user://settings.cfg")==OK:
+			quality=clampi(settings.get_value("s","quality",2),0,2)
+	ship=Node3D.new()
+	add_child(ship)
+	vessel=Vessel.new()
+	ship.add_child(vessel)
+	await vessel.build(self,true,staging,false)
+	vessel.position=-vessel.pilot_local
+
 func _ready() -> void:
 	Ui.init()
+	layer=CanvasLayer.new()
 	layer.layer=7
 	add_child(layer)
 	if ch:
@@ -96,12 +111,7 @@ func _ready() -> void:
 				sfx.levels[bus]=clampf(settings.get_value("audio",bus,sfx.levels[bus]),0.,1.)
 		add_child(sfx)
 		_space()
-		ship=Node3D.new()
-		add_child(ship)
-		vessel=Vessel.new()
-		await vessel.build(self,true)
-		vessel.position=-vessel.pilot_local
-		ship.add_child(vessel)
+		if not vessel: await prepare_orbit()
 		vessel.set_mode("flight",true)
 		vessel.set_engines(true)
 		cam=Camera3D.new()

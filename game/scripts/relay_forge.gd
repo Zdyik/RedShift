@@ -23,6 +23,7 @@ var _c := Color.WHITE
 var _p := PackedByteArray([128,0,0,0])
 var _slot := ""
 var _cached: ArrayMesh
+var _simplified: ImporterMesh
 var _store
 
 # Restore geometry only. The builder still places collisions, signs, lights and doors.
@@ -325,11 +326,19 @@ func mesh() -> ArrayMesh:
 	if _store: _store.save(_slot, result)
 	return result
 
+# Called only after the last vertex. A worker can simplify its own CPU
+# arrays ahead of time. The final GPU mesh stays on the scene thread.
+func prepare_lods() -> void:
+	if _idx.size()>6000 and not _simplified:
+		_simplified = _source()
+		_simplified.generate_lods(55.,-1.,[])
+
 func _build_mesh() -> ArrayMesh:
-	if _idx.size()>6000:
-		var im := _source()
-		im.generate_lods(55.,-1.,[])
-		return im.get_mesh()
+	prepare_lods()
+	if _simplified:
+		var result := _simplified.get_mesh()
+		_simplified = null
+		return result
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_arrays(),[],{},FORM)
 	return m
@@ -351,6 +360,13 @@ func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadow
 ## Many copies of one mesh. They are split into blocks along the ring, because the engine culls and fades a
 ## MultiMesh as a whole: without blocks a bench 600 m away would keep every other bench in the scene.
 static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0.) -> MultiMeshInstance3D:
+	var blocks := partition(spots,range_end,cell)
+	var last: MultiMeshInstance3D
+	for key in blocks:
+		last = batch(parent,key,blocks[key],title,m,mat,spots,custom,range_end,shadows,margin,blocks.size()==1)
+	return last
+
+static func partition(spots: Array, range_end: float, cell: float) -> Dictionary:
 	if cell<=0.: cell = clampf(range_end*.55,70.,1500.) if range_end>0. else 1500.
 	var blocks := {}
 	for i in spots.size():
@@ -358,27 +374,28 @@ static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: A
 		var key := Vector3i((o/cell).round())
 		if not blocks.has(key): blocks[key] = []
 		blocks[key].append(i)
-	var last: MultiMeshInstance3D
-	for key in blocks:
-		var list: Array = blocks[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = not custom.is_empty()
-		mm.mesh = m
-		mm.instance_count = list.size()
-		for j in list.size():
-			mm.set_instance_transform(j,spots[list[j]])
-			if not custom.is_empty(): mm.set_instance_custom_data(j,custom[list[j]])
-		last = MultiMeshInstance3D.new()
-		last.name = title if blocks.size()==1 else "%s_%d_%d" % [title,key.x,key.y]
-		last.multimesh = mm
-		last.material_override = mat
-		last.extra_cull_margin = margin
-		# Repeated architectural details and foliage can switch before the
-		# subpixel threshold used on isolated close models.
-		if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
-		_common(last,range_end,shadows)
-		parent.add_child(last)
+	return blocks
+
+static func batch(parent: Node3D, key: Vector3i, list: Array, title: String, m: Mesh, mat: Material,
+		spots: Array, custom: Array, range_end: float, shadows: bool, margin: float, single: bool) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = not custom.is_empty()
+	mm.mesh = m
+	mm.instance_count = list.size()
+	for j in list.size():
+		mm.set_instance_transform(j,spots[list[j]])
+		if not custom.is_empty(): mm.set_instance_custom_data(j,custom[list[j]])
+	var last := MultiMeshInstance3D.new()
+	last.name = title if single else "%s_%d_%d" % [title,key.x,key.y]
+	last.multimesh = mm
+	last.material_override = mat
+	last.extra_cull_margin = margin
+	# Repeated architectural details and foliage can switch before the
+	# subpixel threshold used on isolated close models.
+	if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
+	_common(last,range_end,shadows)
+	parent.add_child(last)
 	return last
 
 static func _common(mi: GeometryInstance3D, range_end: float, shadows: bool):

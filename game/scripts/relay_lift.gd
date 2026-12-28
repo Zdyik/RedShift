@@ -108,6 +108,9 @@ func start(source:String,to:String) -> void:
 	duration=3.15+absf(distances[dest]-distances[from])/62.
 	shore.lift_busy=true
 	shore.ch.busy=true
+	if dest>=2:
+		shore.cy.blocks.prepare_landing(stops[dest])
+		shore.traffic.models.prepare()
 	cache={"hud":shore.hud.mode,"control":p.control,"distance":p.cam_dist,"mask":p.collision_mask,"camera":p.cam.cull_mask,"layers":[]}
 	for mesh in p.actor.find_children("*","GeometryInstance3D",true,false):
 		cache.layers.append([mesh,mesh.layers])
@@ -151,6 +154,10 @@ func _isolate(p:PlayerTP,enable:bool):
 	shaft.visible=enable
 	for other in cabins:
 		if other!=car: other.visible=not enable and other!=cabins[dest]
+	# While the camera only sees the guideway, stream the destination
+	# instead of every storey crossed by the express.
+	if enable:p.cam.set_meta(&"lift_arrival",to_global(stops[dest]))
+	elif p.cam.has_meta(&"lift_arrival"):p.cam.remove_meta(&"lift_arrival")
 	p.cam.cull_mask=INSIDE if enable else cache.camera
 	p.collision_mask=0 if enable else cache.mask
 	for pair in cache.layers:

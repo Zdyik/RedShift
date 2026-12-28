@@ -25,7 +25,14 @@ var boarding := false
 var current := 3
 var selected := 0
 var course := -1
-var previews: Array[Texture2D] = []
+# The same four plates are shared by the chapter, the ports and orbit.
+# Closing the chart must not evict and upload them again on the next keypress.
+const PREVIEWS := [
+	preload("res://assets/ui/travel/transit_vesper.jpg"),
+	preload("res://assets/ui/travel/transit_jinglan.png"),
+	preload("res://assets/ui/travel/transit_brumere.png"),
+	preload("res://assets/ui/ch01.jpg"),
+]
 var globes: Array[ColorRect] = []
 var sky: ShaderMaterial
 var hover := Vector2(-1,-1)
@@ -35,10 +42,12 @@ var phase := .0
 var _disabled := false
 var _closed := false
 
-static func launch(tree: SceneTree, source: int, dest: int) -> Error:
+static func launch(tree: SceneTree, source: int, dest: int, prepared: Node = null) -> Error:
 	tree.root.set_meta("kestrel_leg",Vector2i(source,dest))
 	tree.paused=false
-	return tree.change_scene_to_file(ORBIT)
+	var result := tree.change_scene_to_node(prepared) if prepared else tree.change_scene_to_file(ORBIT)
+	if result != OK: tree.root.remove_meta("kestrel_leg")
+	return result
 
 func begin_boarding(on_launch:Callable) -> void:
 	boarding=true
@@ -68,9 +77,6 @@ func _ready() -> void:
 		if i==0:
 			sky=m
 			globe.show_behind_parent=true
-		else:
-			var path:String="res://assets/ui/ch01.jpg" if i==4 else "res://assets/ui/travel/transit_"+WORLDS[i-1].to_lower()+(".jpg" if i==1 else ".png")
-			previews.append(load(path))
 		add_child(globe)
 		globes.append(globe)
 	resized.connect(_layout)
@@ -192,7 +198,7 @@ func _draw() -> void:
 	Ui.text(self,Vector2(x-5.,329),WORLDS[selected],119,TYPE,Ui.title)
 	Ui.text(self,Vector2(x,380),LANDSCAPE[selected],25,TYPE,Ui.body)
 	var plate:=Rect2(x,441,436,172)
-	var img:=previews[selected]
+	var img: Texture2D = PREVIEWS[selected]
 	if img:
 		var h:=img.get_size().x*plate.size.y/plate.size.x
 		draw_texture_rect_region(img,plate,Rect2(0.,(img.get_size().y-h)*.48,img.get_size().x,h),Color(1,1,1,.58+.37*a))

@@ -139,7 +139,7 @@ func _enter_planet() -> void:
 	total = _jobs_left()
 
 func _jobs_left() -> int:
-	return ground.pending.size()+district.pending.size()+overlay.strips_left()+district.streets.shops.remaining()
+	return ground.pending.size()+district.pending.size()+overlay.strips_left()+district.streets.shops.remaining()+int(district._building!=null)
 
 func _plan(p: Vector2) -> void:
 	last_plan = p
@@ -157,11 +157,13 @@ func _plan(p: Vector2) -> void:
 func _stream(budget: int) -> void:
 	var end := Time.get_ticks_usec()+budget
 	while Time.get_ticks_usec()<end:
-		if not ground.pending.is_empty(): ground.advance()
-		elif arriving and district.streets.shops.remaining()>0: district.streets.shops.warm_next()
-		elif not district.pending.is_empty(): district.advance()
+		if district.in_progress(): district.next_slice.emit()
+		elif not ground.pending.is_empty(): ground.advance()
+		elif arriving and district.streets.shops.remaining()>0: district.warm_shop()
+		elif not district.pending.is_empty(): district.advance(arriving)
 		elif arriving and overlay.strips_left()>0: overlay.draw_strip()
 		else: break
+		if district.in_progress(): break
 	if arriving:
 		var left := _jobs_left()
 		overlay.progress = 1.-left/float(maxi(total,1))
@@ -186,7 +188,7 @@ func _physics_process(_dt: float) -> void:
 		sky.meter(get_viewport().get_camera_3d(),walker,_dt)
 
 func _process(dt: float) -> void:
-	_stream(36000 if arriving else 3600)
+	_stream(10500 if arriving else 3600)
 	if arriving: return
 	var cam := get_viewport().get_camera_3d()
 	if cam:

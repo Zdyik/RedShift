@@ -88,6 +88,13 @@ func tick(dt:float,p:PlayerTP,lp:Vector3):
 	var current:=deck if pilot else -1
 	if not pilot and zone in ["terrace","canyon","west"]:current=shore.explore.floor_id(lp)
 	var foot:bool=p.control and not p.passenger and not shore.ch.busy and not shore.lift_busy and not shore.carry and not shore.hud.dialogue_active()
+	if shore.lift_busy and shore.lift.phase=="run":
+		var ride=shore.lift
+		if ride.duration-ride.time>1.75:
+			current=-1
+		else:
+			lp=ride.stops[ride.dest]
+			current=shore.explore.floor_id(lp) if shore.cy.zone_of(lp) in ["terrace","canyon","west"] else -1
 	flow(dt,lp,current,foot)
 	release_time=maxf(0.,release_time-dt)
 	prompt.on=false

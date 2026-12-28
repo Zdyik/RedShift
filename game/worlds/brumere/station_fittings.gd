@@ -34,13 +34,18 @@ func _begin(batch: Batch, pos: Vector3, yaw: float, distance := 34.) -> void:
 	frame = Transform3D(Basis(Y,yaw),pos)
 	b = batch.detail(pos,distance)
 
-func _end() -> void:
+func _end(resume := Signal()) -> void:
+	var deadline := Time.get_ticks_usec()+8000
 	for colour: Color in print_run:
 		var run: Array = print_run[colour]
 		var key := "station_ink_%s" % run.hash()
 		if not b.palette.meshes.has(key):
 			var tool := SurfaceTool.new()
 			for entry: Array in run:
+				# A single ticket counter can have dozens of individual 3D inscriptions.
+				if not resume.is_null() and Time.get_ticks_usec()>=deadline:
+					await resume
+					deadline = Time.get_ticks_usec()+8000
 				var glyphs: String = entry[0]
 				var face: Font = entry[5]
 				var raised := colour!=INK
@@ -592,7 +597,7 @@ func _ticket_case(city: int) -> void:
 	_printed(ticket,Vector3(.207,.109,.005),turn,Prints.TICKETS[city])
 	frame = save
 
-func kiosk(batch: Batch, p: Vector3, front: float, title: String, city: int) -> void:
+func kiosk(batch: Batch, p: Vector3, front: float, title: String, city: int, resume := Signal()) -> void:
 	_begin(batch,p+Y*1.15+Z*front*2.14,0. if front>0. else PI)
 	_apron(title)
 	# A dark recess, drawers and sorter, with an over-counter opaline lamp.
@@ -666,7 +671,7 @@ func kiosk(batch: Batch, p: Vector3, front: float, title: String, city: int) -> 
 			Goods.place(b,"trunk",frame*Vector3(-1.172,0,-.243),.505,-.124)
 		"TEA   ROOM": _tea()
 		_: _news(city)
-	_end()
+	await _end(resume)
 
 func _grip(p: Vector3, width: float, axis: Vector3) -> void:
 	for s: float in BOTH:

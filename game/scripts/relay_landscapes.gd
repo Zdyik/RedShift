@@ -1,6 +1,7 @@
 extends RefCounted
 ## Street-scale furniture, planting and shade structures. One shared mesh
 ## per species or assembly, culled in short runs along the promenade.
+const DetailGrid=preload("res://scripts/relay_detail_grid.gd")
 const F=preload("res://scripts/relay_forge.gd")
 const G=preload("res://scripts/relay_garden.gd")
 const L=preload("res://scripts/relay_levels.gd")
@@ -66,7 +67,7 @@ static func build(deck:int,host:Node3D,body:StaticBody3D):
 	var grass:=G.bed(2)
 	var mulch:=Mats.sm("relay_leaf",{"mode":1,"tint":[Color("6fa485"),Color("e8a052"),Color("b6d1e8")][i]})
 	for cut in [lawns,low]:
-		F.many(host,"Grasses",grass[1],mulch,cut,[],119.,true)
+		DetailGrid.many(host,"Grasses",grass[1],mulch,cut,[],119.,true)
 	var shore:=F.new()
 	for j in 34:
 		var pt:=Vector3(rng.randf_range(-4.55,4.55),.004,rng.randf_range(-.86,.71))
@@ -81,12 +82,12 @@ static func build(deck:int,host:Node3D,body:StaticBody3D):
 				if j%4==0:
 					shore.paint(Color("f8c7b5"))
 					shore.ball(tip,Vector3(.07,.05,.07),6,4)
-	F.many(host,"Banks",shore.mesh(),mat,shores,[],184.,true)
+	DetailGrid.many(host,"Banks",shore.mesh(),mat,shores,[],184.,true)
 	for v in 2:
 		var tree:=G.tree([0,2,1][i],3+v)
 		var leaf:=G.Canopy.material({"tint":[Color("8fd8ae"),Color("ffab52"),Color("819db0")][i],"petals":[.08,.56,.4][i],"petal":[Color("f8ecbc"),Color("f48836"),Color("adc5d5")][i]})
-		F.many(host,"Trunks",tree[0],G.bark_material(),groves[v],[],470.,true)
-		F.many(host,"Canopy",tree[1],leaf,groves[v],[],380.,true,2.)
+		DetailGrid.many(host,"Trunks",tree[0],G.bark_material(),groves[v],[],470.,true)
+		DetailGrid.many(host,"Canopy",tree[1],leaf,groves[v],[],380.,true,2.)
 	var footbridge:=F.new()
 	for s in [-1.,1.]:
 		var mid:=Vector3(s*2.65,0,0)
@@ -99,7 +100,7 @@ static func build(deck:int,host:Node3D,body:StaticBody3D):
 		for h in [.47,1.02]:footbridge.rod(mid+Y*h-Z*5.4,mid+Y*h+Z*5.4,.048,-1.,7)
 		footbridge.paint(c,.4,.23,.64)
 		footbridge.box(mid+Y*.235,Vector3(.14,.025,10.75))
-	F.many(host,"Handrails",footbridge.mesh(),mat,decks,[],250.,true)
+	DetailGrid.many(host,"Handrails",footbridge.mesh(),mat,decks,[],250.,true)
 	var a:=F.new()
 	for side in [-1.,1.]:
 		a.paint(BRASS if deck==5 else DARK)
@@ -133,7 +134,7 @@ static func build(deck:int,host:Node3D,body:StaticBody3D):
 				a.box(Vector3(3.2*side,8.78,j*.76-1.9),Vector3(8.22,.37,.74),Basis(Z,-side*.57))
 			a.paint(c,.32,.35,.77)
 			a.box(Vector3(3.2*side,8.59,2.34),Vector3(8.22,.11,.14),Basis(Z,-side*.57))
-	F.many(host,"Loggias",a.mesh(),mat,arches,[],580.,true)
+	DetailGrid.many(host,"Loggias",a.mesh(),mat,arches,[],580.,true)
 	var rock:=F.new()
 	if deck==5:
 		var profile:=[Vector2(2.47,0),Vector2(2.11,1.3),Vector2(2.19,2.),Vector2(1.58,2.53),Vector2(1.17,4.35),Vector2(1.43,6.87),Vector2(1.12,7.1),Vector2(1.7,8.15),Vector2(1.31,10.35),Vector2(.78,10.63),Vector2(.57,13.18),Vector2(.01,13.31)]
@@ -162,4 +163,4 @@ static func build(deck:int,host:Node3D,body:StaticBody3D):
 			rock.rod(v*1.13,Y*h+v*1.92,.71,.017,5)
 			rock.paint(Color("b6e2ed"))
 			rock.ball(v*1.24,Vector3(1.13,.71,1.16),9,5)
-	F.many(host,"Outcrops",rock.mesh(),mat,spires,[],630.,true)
+	DetailGrid.many(host,"Outcrops",rock.mesh(),mat,spires,[],630.,true)

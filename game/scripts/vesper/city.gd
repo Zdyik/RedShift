@@ -11,6 +11,7 @@ var transit := preload("res://scripts/vesper/transit.gd").new()
 var crowd := preload("res://scripts/vesper/crowd.gd").new()
 var player: PlayerTP
 var overlook := Camera3D.new()
+var _survey_layers := overlook.cull_mask
 var hud := preload("res://scripts/vesper/atlas.gd").new()
 var visits := preload("res://scripts/vesper/visits.gd").new()
 var sfx := Sfx.new()
@@ -211,7 +212,9 @@ func _stream() -> void:
 	while not jobs.is_empty():
 		var cell: Vector2i = jobs.front()
 		var lod := Plan.lod(cell-center)
-		var node := street.build(cell,lod,transit) if loading else street.stream(cell,lod,transit)
+		# Reuse the walking streamer's exact frontage order during descent.
+		# Leave the incomplete block off-tree until all four sides are ready.
+		var node := street.stream(cell,lod,transit)
 		if not node:
 			if Time.get_ticks_usec() >= until: break
 			continue
@@ -242,7 +245,18 @@ func _process(delta: float) -> void:
 	if loading:
 		hud.level = 1. - jobs.size()/float(job_count)
 		hud.queue_redraw()
-		if not jobs.is_empty(): return
+		if not jobs.is_empty():
+			transit.warm_next()
+			# Only the opaque transfer panel is visible here. Stagger sky,
+			# street and skyline pipelines before the first walking frame.
+			if hud.level>=.18 and not hud.open:
+				overlook.global_transform=player.cam.global_transform
+				overlook.cull_mask=0 if hud.level<.29 else _survey_layers
+				overlook.far=lerpf(6.,player.cam.far,smoothstep(.37,.85,hud.level))
+				overlook.current=true
+			return
+		overlook.cull_mask=_survey_layers
+		overlook.far=player.cam.far
 		loading = false
 		player.process_mode = Node.PROCESS_MODE_INHERIT
 		player.cam.current = true

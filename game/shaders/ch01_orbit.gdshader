@@ -36,8 +36,9 @@ void fragment() {
 	float grazing = 1. - clamp(dot(v, p), 0., 1.);
 	vec3 q = p * 16. + vec3(6.2, 1.4, 7.3);
 	float coast = fbm3(q * .72 + fbm3(q * 3.2, 4) * .86, 7);
-	float ridges = 1. - abs(fbm3(q * 9.0, 4) * 2. - 1.);
 	float land = smoothstep(.578, .603, coast);
+	float ridges = 0.;
+	if (land > 0.) ridges = 1. - abs(fbm3(q * 9.0, 4) * 2. - 1.);
 	vec3 ocean = mix(vec3(.004,.022,.068), vec3(.016,.14,.19), smoothstep(.46,.611,coast));
 	vec3 earth = mix(vec3(.036,.083,.065), vec3(.26,.204,.122), smoothstep(.55,.74,coast));
 	vec3 surface = mix(ocean, earth * (.42 + .65 * ridges), land);
@@ -53,9 +54,11 @@ void fragment() {
 	result *= .025 + day * (.42 + .78 * max(ndl, 0.));
 	// Trace the night-side coast with settled regions and their satellites.
 	float coast_band=1.-smoothstep(.01,.073,abs(coast-.608));
-	float hubs=smoothstep(.59,.78,fbm3(p*156.,4));
-	float towns=smoothstep(.72,.84,vnoise3(p*1880.));
-	result+=vec3(1.,.546,.249)*hubs*coast_band*land*(.10+3.7*towns)*(1.-day)*(1.-veil);
+	if (day < 1. && land > 0. && coast_band > 0.) {
+		float hubs=smoothstep(.59,.78,fbm3(p*156.,4));
+		float towns=smoothstep(.72,.84,vnoise3(p*1880.));
+		result+=vec3(1.,.546,.249)*hubs*coast_band*land*(.10+3.7*towns)*(1.-day)*(1.-veil);
+	}
 	float haze = pow(grazing, 3.05);
 	result = mix(result,vec3(.101,.295,.61), haze * day);
 	result += vec3(.54,.78,1.) * pow(grazing, 18.) * day;
