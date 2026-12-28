@@ -142,5 +142,8 @@ func _run() -> void:
 	if home.sel != home.items.size()-1: return _fail("quit selection")
 	print("Title: navigation complete, activating Quit")
 	await _key(KEY_ENTER)
-	await process_frame
+	# Allow the audio thread to drain even under accelerated fixed-FPS tests.
+	var quit_deadline := Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < quit_deadline:
+		await process_frame
 	_fail("Quit did not close the game")

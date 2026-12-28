@@ -631,8 +631,24 @@ func show_title() -> void:
 		{"label": Loc.t("m_chapters"), "desc": "Replay any chapter of the vertical slice.", "cb": _chapter_menu},
 		{"label": "Star map", "desc": "Browse the High Council relay and three nearby worlds.  [M]", "cb": open_chart},
 		{"label": Loc.t("m_settings"), "desc": "Controls, graphics quality, audio and display.", "cb": func(): _settings_menu(show_title)},
-		{"label": Loc.t("m_quit"), "desc": "Return to the desktop.", "cb": func(): get_tree().quit()},
+		{"label": Loc.t("m_quit"), "desc": "Return to the desktop.", "cb": _quit_title},
 	])
+
+func _quit_title() -> void:
+	if transitioning: return
+	transitioning = true
+	menu_root.set_process_input(false)
+	# Quit can be selected in the same frame as the final button sound.
+	# Let the mixer retire those playbacks before the scene tree goes away.
+	for player in sfx.get_children():
+		if player is AudioStreamPlayer or player is AudioStreamPlayer3D:
+			player.stop()
+	var tree := get_tree()
+	var period := AudioServer.get_time_since_last_mix() + AudioServer.get_time_to_next_mix()
+	var until := Time.get_ticks_msec() + clampi(ceili(3000.0 * period), 80, 250)
+	while Time.get_ticks_msec() < until:
+		await tree.process_frame
+	tree.quit()
 
 func _chapter_menu() -> void:
 	var m := _new_menu("chapters", title_scene != null and chapter == null)
