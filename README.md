@@ -67,6 +67,7 @@ The shipped Ogg files live in `game/audio/mix` and `game/audio/dialogue`. Playba
 ## Living Station
 
 - In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect Kestrel. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance. **F** requests docking and toggles manual flight until the guidance rings lock on. Once the channel is locked, hold **Space** for 0.8 seconds to cut to the final gear descent. Touchdown and clamping still run. The central display shows speed, bank and thrust.
+- The center horizon follows pitch and bank. The blue scale tracks speed and the amber scale tracks thrust. The left display shows range and heading, then switches to cruise charge on departure. The right display tracks wing position and hull integrity. If damaged, cut thrust and hold **R** until the scan turns blue again.
 - Fly past the new traffic lanes to Bay 03. Keep right on approach. The pressure lock leads to the hangar with moving cranes, freight equipment and service arms.
 - Follow the customs lights past the planet projection to Ring Transfer. Approach the central car, press **F** and choose a stop. The express boards and exits automatically. Look around with the mouse while the car follows the rail. Walking resumes on the landing.
 - Take the lift to the market, visit Kessari Leaf, then ride Line 3 to Garden Gate or Foundry. Follow the lit service walks to the outer shops and high-rises.
@@ -181,6 +182,13 @@ Inter-deck flight still uses the Transfer Atrium. Its aircraft and the hangar fl
 
 Open **N** on foot, tap **W** twice from the first place, then **Enter**. Visit the mixed fronts on Orchard Walk (R3) or the market streets under the illuminated canopy on M2. Use the exterior ladder for a view of the skyline. The side lights and fixed glass stay solid. The marked sliding window above each split canopy still opens with **F**. The glazed outside stairs are architectural detail. The existing vertical ladder and grab rail are the playable climbing route.
 
+## Personal terminal
+
+Press **J** on foot in Chapter 1 to open the terminal. When the seat prompt is visible, **J** sits or stands and **Shift+J** opens the terminal. **Tab** or the two headings switch pages. **J**, **Esc**, a right click or the upper-right cross returns to play.
+
+- **Route** shows the current objective. Press **E** or click **Track route** to light the path along the Kestrel's aisle, stairs and ramp. On the station a short indicator points toward the next waypoint. A destination picked in the **N** directory takes priority. Use the same control to stop tracking.
+- **Cargo** starts on the nearby item in focus. Use **A / D**, the arrow keys or the on-screen arrows to browse nearby objects and pack contents. Drag the model to rotate it and scroll over it to zoom. **E** takes a reachable item. While the terminal stays open you can put it back on a clear surface with **E**. **I** opens the full backpack.
+
 ## Personal cargo
 
 On foot, open the backpack with **I**. The bridge has a transit case and repair gear beside the illuminated central walkway. On D0, visit Freight Row and look for the amber shutters on the freight stacks. Try the shelf behind the desk in an apartment, a café table or a market counter. Use **Z** to survey the room.
@@ -194,9 +202,13 @@ On foot, open the backpack with **I**. The bridge has a transit case and repair 
 | **Z** | Toggle the surveyor if owned. Its 9 m range is longer than the 2.75 m pickup reach. |
 | **F** | Use the normal door, device, vendor service, quest cargo or conversation. |
 
-Inside the backpack, click an item or navigate with **WASD**. **Tab** cycles filters, **1–9** selects a section and **R** sorts. Use **Page Up / Page Down** or scroll over the grid for more pages. Drag the model to inspect it. Scroll over it to zoom. **Esc** backs out of a record or closes the pack.
+Opening the pack raises your left glove and brings the selected item into focus over your palm. The view behind it is your current surroundings. The world stays paused until the glove lowers. You can press **Esc** partway through the lift to cancel.
 
-- **F** fits equipment, consumes a provision, reads a record or holds an object. **Q** takes an item in hand. **G** places one unit directly from a stack. **T** sells one unit at a nearby shop counter while COUNTER ONLINE is visible.
+Click an item on the arc, scroll over the arc or use **A / D** to move one item at a time. **W / S** jumps four items. **Page Up / Page Down** moves between groups of twelve. **Tab** and **Shift + Tab** cycle the sections. Number shortcuts still use **1** for All, **2–6** for Gear through Objects, **7** for Workshop, **8** for Arsenal and **9** for Market. **R** switches between pack order and alphabetical order where available.
+
+Click the projection or press **Space** for a closer look. Drag to rotate and scroll over the model to zoom. **C** compares compatible weapons or armour. The comparison favours the weapon you have drawn, then a weapon on the same shortcut. Armour comparisons use the same body slot. **Esc** or right-click backs out one level. Opening the backpack from the personal terminal keeps the selected item if it is already in your pack.
+
+- **F** fits equipment, consumes a provision, reads a record or holds an object. **Q** takes an item in hand. **G** places one unit directly from a stack. **T** sells one unit when the Sell action appears at a nearby trade counter.
 - **7** opens Workshop. Select a blueprint and press **F**. A lamp requires a cell and lens. A surveyor also needs a logic wafer. A drive uses a cell and two coils.
 - The drive increases sprint speed by 12%. Provisions give another 8% for a limited time. Further servings extend the timer up to five minutes.
 - The pack carries 24 kg by default, including held items and fitted armour. Weapons are not counted. Each pickup comes from a specific world location. Loose stock, placed items and equipment persist when returning to a floor or leaving the station in the same chapter session. Restarting the chapter resets them. Mission objects, infrastructure, fixed machinery, large furnishings and decorative elements still use their existing rules.
@@ -439,6 +451,9 @@ godot --headless --path game --fixed-fps 60 --script res://tests/ch01_combat.gd 
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_arsenal.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_optics.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_flight_deck.gd -- test=deck ch=1 q=2
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_terminal.gd -- test=terminal ch=1 q=2 docked=1
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_palm.gd -- test=palm ch=1 q=2 docked=1 walk=1
+godot --path game --windowed --resolution 1280x800 --audio-driver Dummy --fixed-fps 30 --script res://tests/ch01_palm.gd -- test=palm ch=1 q=0 docked=1 catalogue=1 capture_set=glove_compact
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --fixed-fps 20 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_crew.gd -- test=crew ch=1 docked=1 q=2 manual_dialog=1 survey=1

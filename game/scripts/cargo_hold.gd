@@ -5,6 +5,8 @@ const C=preload("res://scripts/cargo_list.gd")
 const Models=preload("res://scripts/cargo_models.gd")
 const Fragile=preload("res://scripts/cargo_fragile.gd")
 const Screen=preload("res://scripts/cargo_screen.gd")
+const Terminal=preload("res://scripts/personal_terminal.gd")
+var guidance:=preload("res://scripts/terminal_route.gd").new()
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -357,6 +359,9 @@ func _aboard()->bool:
 	var v:=vessel.to_local(p.global_position)
 	return absf(v.x)<5.6 and v.y>-.6 and v.y<12. and v.z> -32. and v.z<41.
 
+func _can_sit()->bool:
+	return not offer_seat.is_empty() and is_instance_valid(offer_seat.node) and hand<0 and combat.weapon<0
+
 func handle(event:InputEvent)->bool:
 	if menu!=null:
 		menu.handle(event)
@@ -368,13 +373,16 @@ func handle(event:InputEvent)->bool:
 			return true
 	if not event is InputEventKey or not event.pressed or event.echo:return false
 	if not awake() or game.ui_mouse or delay>0.:return false
-	match event.keycode:
+	match event.keycode if event.keycode else event.physical_keycode:
 		KEY_J:
-			if is_instance_valid(p.rest_target):
+			if combat.ring.open or combat.recovery>0.:return false
+			if not event.shift_pressed and is_instance_valid(p.rest_target):
 				p.rest_target=null
-			elif not offer_seat.is_empty() and is_instance_valid(offer_seat.node) and hand<0 and combat.weapon<0:
+			elif not event.shift_pressed and _can_sit():
 				return offer_seat.response.foam.sit(offer_seat.node,p)
-			else:return false
+			else:
+				_refresh()
+				_open(true)
 		KEY_K:
 			_refresh()
 			_open()
@@ -411,17 +419,19 @@ func handle(event:InputEvent)->bool:
 		_:return false
 	return true
 
-func _open():
-	game.sfx.play("bag",-5.)
+func _open(terminal:=false):
+	game.sfx.play("tablet" if terminal else "bag",-5.)
 	var layer:=CanvasLayer.new()
 	layer.layer=26
 	layer.process_mode=Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
-	menu=Screen.new()
+	menu=Terminal.new() if terminal else Screen.new()
 	menu.bag=self
 	layer.add_child(menu)
 	get_tree().paused=true
 	game.hud.hide()
+	combat.panel.hide()
+	guidance.hide()
 	game.set_ui_mouse(true)
 	game.take_mouse()
 	hud.hide()
@@ -475,6 +485,7 @@ func _process(dt:float):
 			_show_hand()
 	var free:=awake()
 	hud.visible=free
+	if guidance.tracked:guidance.tick(self,free,dt)
 	if is_instance_valid(p):p.actor.cargo_grip=(2 if hand in [C.BOX,C.PILLOW] else 1) if free and hand>=0 else 0
 	if is_instance_valid(held):
 		held.visible=free
@@ -503,7 +514,7 @@ func _process(dt:float):
 		return
 	if starting:
 		starting=false
-		notify("I   Backpack      /      K   Arsenal      /      Z   Survey      /      E   Collect",6.)
+		notify("J   Terminal      /      I   Backpack      /      K   Arsenal      /      Z   Survey      /      E   Collect",6.)
 	boost=maxf(0.,boost-dt)
 	p.cargo_pace=1.+(.12 if enabled.has(C.DRIVE) else 0.)+(.08 if boost>0. else 0.)
 	if pickup!="":
@@ -938,13 +949,14 @@ func _draw():
 		hud.draw_string(Ui.head,point+Vector2(18,57),label.to_upper(),0,350,25,Color.WHITE)
 		hud.draw_line(point+Vector2(18,71),point+Vector2(360,71),Color("345371"))
 		hud.draw_string(Ui.body_m,point+Vector2(19,98),keys,0,351,18,Color("e3eef6"))
-	var info:="I   PACK    %05.2f kg"%(weight()*.001)
+	var terminal_key := "Shift+J" if is_instance_valid(p.rest_target) or _can_sit() else "J"
+	var info:="%s   TERMINAL     I   PACK    %05.2f kg"%[terminal_key,weight()*.001]
 	if combat.weapon<0:info+="    K   ARSENAL"
 	if boost>0.:info+="    +%ds"%ceili(boost)
 	if enabled.has(C.SCAN):info+="    SCAN 14M" if enabled.has(C.ARRAY) else "    SCAN 9M"
 	if vendor:info+="    TRADE"
 	if is_instance_valid(p.rest_target):info+="    J  STAND"
-	elif not offer_seat.is_empty():info+="    J  SIT"
+	elif _can_sit():info+="    J  SIT"
 	var w:=Ui.mono.get_string_size(info,0,-1,14).x
 	var at:=Vector2(size.x-75.-w,size.y-115.)
 	if combat.weapon<0:

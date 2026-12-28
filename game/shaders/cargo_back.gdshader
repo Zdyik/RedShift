@@ -1,20 +1,50 @@
 shader_type canvas_item;
-uniform vec2 focus=vec2(.745,.414);
-uniform float expand=0.;
-void fragment(){
-	vec2 p=(UV-focus)*vec2(1.64,1.);
-	p.y+=p.x*.17;
-	float d=length(p);
-	float glow=exp(-d*d*mix(6.,3.,expand));
-	vec3 col=mix(vec3(.023,.040,.078),vec3(.105,.207,.323),glow);
-	col+=vec3(.052,.086,.11)*exp(-abs(p.y+.2)*6.-d*1.6);
-	float slash=UV.x+UV.y*.27;
-	col+=vec3(.013,.018,.03)*smoothstep(.8,.93,slash);
-	col+=vec3(.022,.036,.054)*smoothstep(.38,.95,slash)*(1.-smoothstep(.93,1.28,slash));
-	col*=1.-.27*smoothstep(.32,.55,abs(UV.y-.5));
-	vec2 g=abs(fract(p*24.+.5)-.5);
-	float line=1.-smoothstep(.004,.022,min(g.x,g.y));
-	col+=vec3(.013,.024,.031)*line*glow;
-	float grain=fract(52.982*fract(dot(FRAGCOORD.xy,vec2(.06711,.00584))));
-	COLOR=vec4(col+(grain-.5)*.016,1.);
+render_mode unshaded;
+
+// Copy the player's view before the inventory layer. Its mip chain gives
+// defocus without a second world camera or a GPU-to-CPU screenshot.
+uniform sampler2D scene : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform vec2 frame = vec2(1.);
+uniform vec4 hand_rect;
+uniform vec2 source;
+uniform float inspect = 0.;
+uniform float reveal = 0.;
+uniform float power = 0.;
+uniform float elapsed = 0.;
+
+void fragment() {
+	vec2 p = (UV-.5)*frame+.5;
+	vec2 xy = p*vec2(1600.,900.);
+	float lod = max(0.,2.29 + log2(1./(900.*SCREEN_PIXEL_SIZE.y)))*reveal;
+	vec3 world = textureLod(scene,SCREEN_UV,lod).rgb;
+	vec3 ink = vec3(.009,.034,.057);
+	float lum = dot(world,vec3(.2126,.7152,.0722));
+	world = mix(world,lum*vec3(.72,.96,1.10),.42*reveal);
+	float sides = .43*smoothstep(.32,.71,p.x);
+	float top = .35*(1.-smoothstep(.0,.23,p.y));
+	float foot = smoothstep(.63,.88,p.y);
+	world *= 1.-.27*smoothstep(.42,.98,lum)*reveal;
+	vec3 col = mix(world,ink,reveal*min(.91,.37+sides+top));
+	col *= 1.-.25*reveal*dot(p-.5,p-.5);
+
+	// The hand render is premultiplied. Keep the skin and the optics sharp.
+	vec2 uv = (xy-hand_rect.xy)/hand_rect.zw;
+	vec4 glove = texture(TEXTURE,clamp(uv,vec2(.001),vec2(.999)));
+	glove *= smoothstep(0.,.035,uv.x)*(1.-smoothstep(.95,.999,uv.y));
+	glove *= step(0.,uv.y)*step(uv.x,1.);
+	col = glove.rgb + col*(1.-glove.a);
+	col = mix(col,ink,.95*foot*reveal);
+	col = mix(col,col*.21+ink*.72,inspect*reveal);
+
+	vec2 d = xy-source;
+	float h = -d.y;
+	float cone = max(0.,1.-abs(d.x)/max(1.,h*.78+12.));
+	float rays = .78+.13*sin(d.x/(abs(h)+32.)*62.+elapsed*.6)+.09*sin(d.x/(abs(h)+7.)*131.-elapsed);
+	float beam = cone*cone*rays*smoothstep(-4.,16.,h)*(1.-smoothstep(52.,350.,h));
+	float lens = exp(-abs(d.y)*.093-abs(d.x)*.034);
+	float bloom = exp(-length(d*vec2(1.,1.52))*.019);
+	vec2 center = (xy-vec2(536.,285.))/vec2(290.,225.);
+	float haze = exp(-dot(center,center));
+	col += vec3(.14,.81,1.)*(beam*.29+lens*.65+bloom*.42+haze*.098)*power;
+	COLOR = vec4(col,1.);
 }

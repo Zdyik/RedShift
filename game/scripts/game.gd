@@ -40,7 +40,7 @@ var planet_panel: PlanetRoutes
 var launch_target := -1
 var directory
 var chart_unlocked := false
-var chart_target := 0
+var chart_target := 3
 var chart_pin := -1
 
 func _ready() -> void:

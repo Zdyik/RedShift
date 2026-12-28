@@ -1,67 +1,102 @@
 extends Node3D
-## A separate world keeps the ship, its camera and post-processing out of the atlas.
-const POINTS := [Vector3(-4.75,0,3.9),Vector3(4.72,0,5.25),Vector3(-7.3,0,-8.8),Vector3(8.6,0,-8.6)]
-const RADII := [1.46,1.53,1.06,1.69]
+## Isolated, orthographic atlas. Distances are in chart units and projection is
+## expressed in the overlay's 1600 x 900 design space, independent of resolution.
+const POINTS := [Vector3(-3.29773,0,1.85854),Vector3(.80710,0,5.58985),Vector3(-1.24404,0,-4.09944),Vector3(6.02348,0,1.43311)]
+const SIZES := [1.,1.18,.54,1.98]
+const SURFACES := ["", "nereid", "cinder", "vesper"]
+const PITCH := .58956
+const SYSTEM_SCALE := 78.125
+const SYSTEM_CENTRE := Vector2(419,395)
+const DETAIL_CENTRE := Vector2(570,447)
+const RADII := [1.46,1.53,1.06,1.69] # Physical planet display in the relay
 const TINT := [Color("80eaff"),Color("4cbeff"),Color("ff873f"),Color("91d8ff")]
-const PITCH := .52
-const RANGE := 23.
-const FOCAL := 1172.27 # 900 design pixels, 42 degree vertical field of view
+
 var eye := Camera3D.new()
 var objects: Array[Node3D] = []
-var paths: Array[ShaderMaterial] = []
-var route: MeshInstance3D
+var sky: ShaderMaterial
+var orbit_ink := Mats.sm("atlas_track")
+var belt := MultiMeshInstance3D.new()
+var sun: MeshInstance3D
+var moon: MeshInstance3D
 var yaw := 0.
 var pitch := PITCH
 var pan := Vector2.ZERO
-var zoom := 1.
-var focus := Vector3.ZERO
-var target := Vector3.ZERO
-var distance := RANGE
 var angle := Vector2(0.,PITCH)
 var offset := Vector2.ZERO
-var last_pin := -2
+var zoom := 1.
+var detail := 0.
+var units := SYSTEM_SCALE
+var focus := Vector3.ZERO
+var clock := 0.
+var current := 3
+var previous := -1
+var transfer := 1.
+var from_focus := Vector3.ZERO
+var from_units := SYSTEM_SCALE
+
+func _view(a:Vector2) -> Basis:
+	return Basis(Vector3.UP,a.x)*Basis(Vector3.RIGHT,-a.y)*Basis(Vector3.BACK,-.204)
 
 func setup(quality:int) -> void:
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = Sky.new()
-	environment.sky.sky_material = Mats.sm("chart")
-	environment.sky.radiance_size = Sky.RADIANCE_SIZE_64
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("768da5")
-	environment.ambient_light_energy = .42
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.glow_enabled = quality>0
-	environment.glow_intensity = .79
-	environment.glow_bloom = .06
-	environment.glow_hdr_threshold = .88
-	eye.environment = environment
-	eye.fov = 42.
-	eye.far = 1700.
+	var env := Environment.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("9db4cb")
+	env.ambient_light_energy = .37
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	eye.environment = env
+	eye.projection = Camera3D.PROJECTION_ORTHOGONAL
+	eye.far = 100.
 	add_child(eye)
 	eye.current = true
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-41.,48.,-25.)
 	key.light_color = Color("ffedd4")
-	key.light_energy = 2.9
+	key.light_energy = 1.32
 	add_child(key)
-	_cluster(quality)
+	sky = Mats.sm("atlas_sky",{"sky_map":preload("res://assets/ui/atlas/sky.png")})
+	var background := QuadMesh.new()
+	background.size = Vector2.ONE*2.
+	Kit.mi(self,background,sky).extra_cull_margin = 100.
 	var flare := QuadMesh.new()
-	flare.size = Vector2.ONE*9.2
-	Kit.mi(self,flare,Mats.sm("atlas_light"))
-	for i in 4:
+	flare.size = Vector2.ONE*5.68
+	sun = Kit.mi(self,flare,Mats.sm("atlas_sprite",{"sun_map":preload("res://assets/ui/atlas/sun.png")}))
+	_belt(quality)
+	for i in POINTS.size():
 		var body := Node3D.new()
 		body.position = POINTS[i]
 		add_child(body)
 		objects.append(body)
 		if i==0: _relay(body)
-		else: planet(body,i)
-		var points := PackedVector3Array()
-		for j in 257:
-			points.append(POINTS[i].rotated(Vector3.UP,TAU*j/256.))
-		var orbit := _line(points,false)
-		paths.append(orbit.material_override)
-	step(0.,0,-1)
+		else: _world(body,i)
+		_orbit(POINTS[i])
+	step(0.,3)
+
+func _world(body:Node3D,i:int) -> void:
+	var r:float = SIZES[i]
+	var rest := _view(Vector2(0.,PITCH))
+	var local := rest.inverse()*body.position
+	var ray := -Vector2(local.x,local.y).normalized()*.91
+	var light := rest*Vector3(ray.x,ray.y,.409).normalized()
+	var surface := Mats.sm("atlas_surface",{
+		"surface_map":load("res://assets/ui/atlas/%s.png"%SURFACES[i]),
+		"light_dir":light, "limb":TINT[i], "giant":i==3, "spin":.006 if i==3 else .003
+	})
+	body.basis = rest*Basis(Vector3.BACK,-.23 if i==1 else .298)
+	if i==3: body.basis *= Basis(Vector3.RIGHT,asin(.302))
+	Kit.mi(body,Geo.sphere(r,144),surface)
+	var halo := QuadMesh.new()
+	halo.size = Vector2.ONE*2.7*r
+	var atmosphere := Mats.sm("atlas_sprite",{"halo":true,"tint":TINT[i]})
+	atmosphere.render_priority = -1
+	Kit.mi(body,halo,atmosphere)
+	if i==3:
+		var disc := PlaneMesh.new()
+		disc.size = Vector2.ONE*4.8*r
+		Kit.mi(body,disc,Mats.sm("atlas_veil",{"light_dir":light}))
+		moon = Kit.mi(body,Geo.sphere(.149,36),Mats.sm("atlas_surface",{
+			"surface_map":preload("res://assets/ui/atlas/cinder.png"),
+			"light_dir":light, "limb":Color("92846f"), "satellite":true
+		}))
 
 static func planet(body:Node3D,i:int) -> void:
 	var r: float = RADII[i]
@@ -78,123 +113,152 @@ static func planet(body:Node3D,i:int) -> void:
 		ring.rotation.z = globe.rotation.z
 
 func _relay(body:Node3D) -> void:
-	# A miniature relay with rotating habitat sections, docking spokes and the core.
-	var ceramic := Mats.solid(Color("d6d5c8"),.33,.38)
-	var metal := Mats.solid(Color("292f3d"),.28,.64)
-	var gold := Mats.solid(Color("d07c3d"),.32,.4)
-	var lights := Mats.std(Color("54bdd4"),.4,.1,Color("60e2ff"),3.5)
-	body.rotation_degrees = Vector3(-4.,-12.,-18.)
+	var ceramic := Mats.std(Color("adb9c8"),.46,.27)
+	var panel := Mats.std(Color("455464"),.35,.48)
+	var metal := Mats.std(Color("182333"),.28,.45)
+	var foil := Mats.std(Color("c18343"),.36,.38)
+	var lights := Mats.std(Color("54bdd4"),.4,.1,Color("60c5ff"),1.22)
+	var windows := Mats.std(Color("bf7953"),.5,.1,Color("ffaf6e"),1.7)
+	body.basis = _view(Vector2(0.,PITCH))*Basis(Vector3.BACK,.81)*Basis(Vector3.RIGHT,-.94)
+	body.scale = Vector3.ONE*.726
 	var wheel := Node3D.new()
 	body.add_child(wheel)
 	wheel.rotation.x = PI*.5
-	for r in [1.01,1.26]:
-		Kit.mi(wheel,Geo.torus(r,.082,96,8),metal)
-		Kit.mi(wheel,Geo.torus(r,.019,96,8),lights,Vector3.UP*.083)
-	for j in 32:
-		var sector := Node3D.new()
-		wheel.add_child(sector)
-		sector.rotation.y=TAU*j/32.
-		Kit.box(sector,Vector3(.28,.21,.215),gold if j%8==0 else ceramic,Vector3(1.15,0,0))
-		Kit.box(sector,Vector3(.14,.028,.12),metal,Vector3(1.16,.11,0),Vector3.ZERO,.005)
-		if j%4==0:
-			Kit.box(sector,Vector3(.91,.11,.074),ceramic,Vector3(.65,0,0))
-			Kit.box(sector,Vector3(.61,.035,.026),lights,Vector3(.66,.06,0),Vector3.ZERO,.004)
-			Kit.box(sector,Vector3(.18,.29,.17),metal,Vector3(1.31,0,0))
-			Kit.box(sector,Vector3(.035,.28,.05),lights,Vector3(1.4,0,0))
-	Kit.cyl(wheel,.345,.86,metal)
-	Kit.cyl(wheel,.29,.95,ceramic)
-	Kit.cyl(wheel,.21,1.04,lights)
-	Kit.cyl(wheel,.13,1.09,metal)
-	for j in [-1.,1.]:
-		Kit.mi(wheel,Geo.torus(.38,.04,48),gold,Vector3.UP*j*.26)
+	for r in [1.01,1.27]:
+		Kit.mi(wheel,Geo.torus(r,.08,128,10),metal)
+		for side in [-1.,1.]:
+			Kit.mi(wheel,Geo.torus(r,.016,128,6),panel,Vector3.UP*.083*side)
+			Kit.mi(wheel,Geo.torus(r,.008,128,6),lights,Vector3.UP*.099*side)
+	# Batch the concentric rows of habitat ribs and illuminated berths by finish.
+	var rows := {ceramic:[],metal:[],foil:[],lights:[],windows:[],panel:[]}
+	var part := func(j:int,mat:Material,p:Vector3,d:Vector3):
+		var radial := Basis(Vector3.UP,TAU*j/96.)
+		rows[mat].append(Transform3D(radial.scaled_local(d),radial*p))
+	for j in 96:
+		part.call(j,panel,Vector3(1.15,0,0),Vector3(.28,.17,.071))
+		part.call(j,ceramic if j%3 else metal,Vector3(1.15,.094,0),Vector3(.24,.034,.057))
+		part.call(j,metal,Vector3(1.155,.119,0),Vector3(.134,.022,.055))
+		part.call(j,foil if j%6==0 else panel,Vector3(1.13,.134,0),Vector3(.061,.014,.048))
+		part.call(j,windows if j%4 else lights,Vector3(1.19,.134,0),Vector3(.025,.012,.039))
+		part.call(j,ceramic,Vector3(1.344,0,0),Vector3(.024,.146,.024))
+		if j%12==0:
+			for z in [-.034,.034]:
+				part.call(j,panel,Vector3(.59,0,z),Vector3(.93,.05,.025))
+				part.call(j,ceramic,Vector3(.59,.034,z),Vector3(.81,.017,.023))
+			part.call(j,metal,Vector3(1.31,0,0),Vector3(.18,.3,.119))
+			part.call(j,ceramic,Vector3(1.31,.151,0),Vector3(.145,.025,.125))
+			part.call(j,lights,Vector3(1.41,0,0),Vector3(.024,.23,.037))
+		if j%3==0:
+			part.call(j,ceramic,Vector3(.195,0,0),Vector3(.044,.59,.023))
+	for mat in rows:
+		Kit.multi(wheel,BoxMesh.new(),mat,rows[mat],false)
+	Kit.cyl(wheel,.199,.96,metal,Vector3.ZERO,Vector3.ZERO,48)
+	for side in [-1.,1.]:
+		for j in 7:
+			var y:float = side*(.074+j*.064)
+			Kit.mi(wheel,Geo.torus(.23-.01*j,.022,56,8),foil if j==2 else panel,Vector3.UP*y)
+		Kit.cyl(wheel,.17,.12,ceramic,Vector3.UP*.52*side,Vector3.ZERO,36,.104)
+		Kit.mi(wheel,Geo.torus(.204,.014,48,6),lights,Vector3.UP*.322*side)
+	Kit.cyl(wheel,.064,1.34,panel)
+	Kit.cyl(wheel,.018,1.62,ceramic)
+	Kit.mi(wheel,Geo.sphere(.043,16),windows,Vector3.UP*.81)
 
-func _cluster(quality:int) -> void:
-	# Nearby suns have real parallax. All other stars belong to the sky.
+func _belt(quality:int) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed=33197
-	var geometry := QuadMesh.new()
-	geometry.material = Mats.sm("atlas_light",{"mode":2})
-	var stars := MultiMesh.new()
-	stars.transform_format=MultiMesh.TRANSFORM_3D
-	stars.use_colors=true
-	stars.mesh=geometry
-	stars.instance_count=4600 if quality>0 else 2200
-	for i in stars.instance_count:
-		var d := rng.randf_range(46.,470.)
-		var ray := Vector3.FORWARD.rotated(Vector3.RIGHT,rng.randf_range(-1.21,.83)).rotated(Vector3.UP,rng.randf_range(-PI,PI))
-		var r := d*rng.randf_range(.003,.014)
-		if i%19==0: r*=2.3
-		var tint := Color("69dfff").lerp(Color("ffb374"),rng.randf())
-		if i%4==0: tint=Color.WHITE
-		stars.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*r),d*ray))
-		stars.set_instance_color(i,tint)
-	var field := MultiMeshInstance3D.new()
-	field.multimesh=stars
-	field.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(field)
+	rng.seed = 33197
+	var rocks := MultiMesh.new()
+	rocks.transform_format = MultiMesh.TRANSFORM_3D
+	rocks.use_colors = true
+	rocks.mesh = Geo.sphere(1.,6)
+	var stone := StandardMaterial3D.new()
+	stone.vertex_color_use_as_albedo = true
+	stone.roughness = .96
+	stone.albedo_color = Color("63656b")
+	rocks.mesh.material = stone
+	rocks.instance_count = 2100 if quality>0 else 840
+	for i in rocks.instance_count:
+		var p := Vector3(rng.randf_range(4.59,5.29),rng.randfn(0.,.087),0.)
+		var r := rng.randf_range(.004,.017)
+		p = p.rotated(Vector3.UP,rng.randf()*TAU)
+		rocks.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*r),p))
+		rocks.set_instance_color(i,Color("607180").lerp(Color("c3a589"),rng.randf()))
+	belt.multimesh = rocks
+	belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(belt)
 
-func _line(points:PackedVector3Array,is_route:bool) -> MeshInstance3D:
+func _orbit(start:Vector3) -> void:
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	var end := points.size()-1
-	for j in points.size():
-		var tangent := (points[mini(end,j+1)]-points[maxi(j-1,0)]).normalized()
+	for j in 257:
+		var point := start.rotated(Vector3.UP,TAU*j/256.)
 		for side in [-1.,1.]:
-			mesh.surface_set_normal(tangent)
-			mesh.surface_set_uv(Vector2(float(j)/end,side))
-			mesh.surface_add_vertex(points[j])
+			mesh.surface_set_normal(Vector3.UP.cross(point).normalized())
+			mesh.surface_set_uv(Vector2(j/256.,side))
+			mesh.surface_add_vertex(point)
 	mesh.surface_end()
-	var track := Kit.mi(self,mesh,Mats.sm("atlas_track",{"route":is_route}))
-	track.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return track
-
-func _set_route(pin:int) -> void:
-	last_pin = pin
-	if route:
-		route.queue_free()
-		route = null
-	if pin<=0: return
-	var points := PackedVector3Array()
-	for i in 65:
-		var t := i/64.
-		points.append(POINTS[0].lerp(POINTS[pin],t)+Vector3.UP*(1.85*sin(t*PI)))
-	route = _line(points,true)
+	Kit.mi(self,mesh,orbit_ink).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func reset() -> void:
 	zoom = 1.
-	target = Vector3.ZERO
 	pan = Vector2.ZERO
 	angle.x = wrapf(angle.x,-PI,PI)
 	yaw = 0.
 	pitch = PITCH
 
-func visit(i:int,scale:float) -> void:
-	target = POINTS[i]
+func visit(scale:float) -> void:
 	pan = Vector2.ZERO
-	zoom = clampf(scale,1.,4.15)
+	zoom = clampf(scale,1.,2.12)
 
-func step(dt:float,selected:int,pin:int) -> void:
-	if pin!=last_pin: _set_route(pin)
-	var ease := 1.-exp(-dt*6.1)
+func step(dt:float,selected:int) -> void:
+	clock += dt
+	var ease := 1.-exp(-dt*7.8)
 	var steer := 1.-exp(-dt*15.)
 	angle = angle.lerp(Vector2(yaw,pitch),steer)
 	offset = offset.lerp(pan,steer)
-	focus = focus.lerp(target,ease)
-	distance = lerpf(distance,RANGE/zoom,ease)
-	var basis_cam := Basis(Vector3.UP,angle.x)*Basis(Vector3.RIGHT,-angle.y)
-	var shift := Vector3(151.-offset.x,offset.y-36.,FOCAL)*distance/FOCAL
-	eye.transform = Transform3D(basis_cam,focus+basis_cam*shift)
-	for i in 4:
-		paths[i].set_shader_parameter("selected",i==selected)
-		var body := objects[i]
-		body.visible = eye.position.distance_to(body.position)>RADII[i]*1.18
-		if i==0: body.get_child(0).rotate_y(.056*dt)
-		else: body.get_child(0).rotate_y(dt*.029)
+	var view := _view(angle)
+	var close := smoothstep(1.,1.32,zoom)
+	detail = lerpf(detail,close,ease)
+	var scale_to:float = (260. if selected==3 else 275.)*zoom/(1.38*SIZES[selected])
+	# Widen the lens between two inspections, so both bodies stay in view
+	# during the handoff. Repeated changes start at the current camera pose.
+	if current!=selected and detail>.5:
+		previous = current
+		transfer = 0.
+		from_focus = focus
+		from_units = units
+	current = selected
+	transfer = minf(1.,transfer+dt/.62) if close>.5 else 1.
+	if transfer<1.:
+		var t := smoothstep(0.,1.,transfer)
+		var wide := minf(108.,835./maxf(from_focus.distance_to(POINTS[selected]),.1))
+		units = lerpf(lerpf(from_units,scale_to,t),wide,4.*t*(1.-t))
+		focus = from_focus.lerp(POINTS[selected],t)
+	else:
+		var desired := lerpf(SYSTEM_SCALE,scale_to,close)
+		units = lerpf(units,desired,ease)
+		# Weight by magnification to keep the selected centre on screen.
+		focus = focus.lerp(POINTS[selected]*close,ease*desired/units)
+	var anchor := SYSTEM_CENTRE.lerp(DETAIL_CENTRE,detail) + offset
+	eye.size = 900./units
+	eye.transform = Transform3D(view,focus+view*Vector3((800.-anchor.x)/units,(anchor.y-450.)/units,32.))
+	var drift := Vector2(sin(angle.x),sin(angle.y-PITCH))*.016-offset*.00003
+	sky.set_shader_parameter("drift",drift+Vector2(.003*sin(clock*.08),.002*cos(clock*.11)))
+	orbit_ink.set_shader_parameter("strength",1.-detail*.81)
+	sun.visible = detail<.7
+	belt.visible = detail<.7
+	belt.rotation.y = .0018*clock
+	for i in objects.size():
+		objects[i].visible = i==selected or detail<.55 or (i==previous and transfer<1.)
+	objects[0].get_child(0).rotate_y(.056*dt)
+	var phase := 2.39+.014*clock
+	moon.position = Vector3(cos(phase),.4,sin(phase)) * 2.13*SIZES[3]
+
+func project_point(point:Vector3) -> Vector2:
+	var v := eye.to_local(point)
+	return Vector2(800,450)+Vector2(v.x,-v.y)*units
 
 func project(i:int) -> Vector2:
-	var v := eye.to_local(POINTS[i])
-	if v.z>=-.1: return Vector2(-9999,-9999)
-	return Vector2(800,450)+Vector2(v.x,-v.y)*FOCAL/(-v.z)
+	return project_point(POINTS[i])
 
 func radius(i:int) -> float:
-	return RADII[i]*FOCAL/maxf(.1,-eye.to_local(POINTS[i]).z)
+	return SIZES[i]*units

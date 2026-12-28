@@ -180,4 +180,5 @@ func routes():
 	bag.menu._select(bag.menu.items.find(C.TRIAGE))
 	await snap("gear")
 	await key(KEY_ESCAPE)
+	if bag.menu: await create_timer(.34).timeout
 	check(not paused and bag.menu==null,"Restore chapter input")
