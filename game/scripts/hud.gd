@@ -69,6 +69,7 @@ var fleet := {"cd": [0.0, 0.0, 0.0], "ready": [true, true, true], "lock": 0.0, "
 # fly state
 var fly := {"throttle": 0.0, "speed": 0.0, "stick": Vector2.ZERO}
 var show_weapon := true
+var combat_panel: Control
 
 func _ready() -> void:
 	Ui.init()
@@ -236,19 +237,30 @@ func _draw_hud() -> void:
 	var s := cv.size
 	K = s.y / 1080.0
 	_t = Time.get_ticks_msec() / 1000.0
+	var visor := mode=="tp" and is_instance_valid(combat_panel) and combat_panel.visible
+	var armed: bool = visor and combat_panel.c.weapon>=0
+	var alert: bool = visor and combat_panel.c.patrol.alarm>0.
 	if mode != "none" and mode != "cine" and mode != "menu" and partner=="":
-		_draw_objectives(s)
+		if not (armed or alert) or Input.is_key_pressed(KEY_TAB): _draw_objectives(s)
 		if mode != "fleet" and mode != "map": _draw_compass(s)
-		if mode in ["tp", "fleet"]: _draw_radar(Vector2(140, s.y / K - 140) * K, 86.0 * K)
+		if mode in ["tp", "fleet"] and not armed: _draw_radar(Vector2(140, s.y / K - 140) * K, 86.0 * K)
 		if mode == "fp": _draw_fp(s)
 		elif mode == "fleet": _draw_fleet(s)
 		elif mode == "fly": _draw_fly(s)
 		elif mode == "tp" and show_weapon: _draw_tp(s)
-		_draw_marker(s)
+		if not armed or Input.is_key_pressed(KEY_TAB): _draw_marker(s)
 		if mode=="tp" and location_text!="" and choices.is_empty():
-			var at:=Vector2(s.x-367.*K,53.*K)
-			Ui.soft(cv,Rect2(at-Vector2(18,28)*K,Vector2(352,43)*K),Color("06131ed9"),8*K,8*K,8*K,8*K)
-			_txt(at,location_text,19,location_tint,Ui.mono)
+			var parts:=location_text.split("/",true,1)
+			var deck:=parts[0].strip_edges()
+			var place:="" if parts.size()<2 else parts[1].strip_edges()
+			var w:=_txt_w(deck,21,Ui.mono)+_txt_w(place,22,Ui.head_wide)+62.*K
+			var at:=Vector2(s.x-w-36.*K,59.*K)
+			Ui.soft(cv,Rect2(at-Vector2(36,34)*K,Vector2(w+54.*K,56.*K)),Color("06131eb8"),33*K,16*K,8*K,8*K)
+			_txt(at,deck,21,location_tint.lerp(CYAN,.5),Ui.mono)
+			if place!="":
+				at.x+=_txt_w(deck,21,Ui.mono)+18.*K
+				cv.draw_line(at-Vector2(0,20)*K,at+Vector2(0,4)*K,Color(WHITE,.55),1.2*K)
+				_txt(at+Vector2(18,0)*K,place,22,Ui.TXT,Ui.head_wide)
 	if letterbox > 0.0:
 		var h := s.y * 0.11 * letterbox
 		cv.draw_rect(Rect2(0, 0, s.x, h), Color.BLACK); cv.draw_rect(Rect2(0, s.y - h, s.x, h), Color.BLACK)
@@ -259,7 +271,7 @@ func _draw_hud() -> void:
 		_txt(Vector2(0,baseline), "ENTER    " + Loc.t("p_skip"), 17, Color(Ui.TXT2,opening_alpha), Ui.body, HORIZONTAL_ALIGNMENT_RIGHT, s.x - 66.0*K)
 	_draw_subs(s)
 	_draw_prompt(s)
-	if hint_t > 0.0 and hint != "" and sub_txt == "" and choices.is_empty() and not (compact_mission and mode == "cine"):
+	if hint_t > 0.0 and hint != "" and sub_txt == "" and choices.is_empty() and not (compact_mission and mode == "cine") and not armed:
 		var a := clampf(hint_t, 0.0, 1.0)
 		Ui.hintbar(cv, Vector2(s.x * 0.5, s.y - 40.0 * K), hint, K, a * 0.9)
 	if vignette > 0.0: _draw_vignette(s, Color(0.7, 0.0, 0.0, vignette * 0.6))
@@ -346,32 +358,26 @@ func _draw_objectives(s: Vector2) -> void:
 
 # ---------------------------------------------------------------- compass tape (top centre)
 func _draw_compass(s: Vector2) -> void:
-	var cx := s.x * 0.5; var y := 58.0 * K; var half := 290.0 * K
-	var span := 80.0
-	var deg_px := half / span
-	Ui.band(cv, Rect2(cx - half - 60.0 * K, y - 34.0 * K, half * 2.0 + 120.0 * K, 44.0 * K), Color(0, 0, 0, 0.32), 0.3)
-	Ui.fline(cv, Vector2(cx - half, y), Vector2(cx + half, y), Color(Ui.TXT, 0.45), 1.0)
+	var cx := s.x * 0.5
+	var y := 72.0 * K
+	var half := minf(285.*K,s.x*.155)
+	var span := 52.
+	var deg_px := half/span
+	Ui.band(cv,Rect2(cx-half-70.*K,y-57.*K,half*2.+140.*K,89.*K),Color("020918a3"),.24)
+	Ui.fline(cv,Vector2(cx-half,y),Vector2(cx+half,y),Color(Ui.TXT,.63),1.3*K)
 	var base := floori(heading / 5.0) * 5
-	for i in range(-18, 19):
-		var deg := base + i * 5
-		var off := float(deg) - heading
-		var x := cx + off * deg_px
-		if absf(x - cx) > half: continue
-		var fa := 1.0 - pow(absf(x - cx) / half, 2.0)
-		var d := posmod(deg, 360)
-		var major := d % 15 == 0
-		cv.draw_line(Vector2(x, y), Vector2(x, y - (9.0 if major else 4.0) * K), Color(Ui.TXT, (0.75 if major else 0.4) * fa), 1.0)
-		if d % 90 == 0:
-			var lab: String = ["N", "E", "S", "W"][d / 90]
-			_txt(Vector2(x - 20.0 * K, y - 15.0 * K), lab, 19, Color(Ui.TXT, fa), Ui.head, HORIZONTAL_ALIGNMENT_CENTER, 40.0 * K)
-		elif d % 45 == 0:
-			var lab2: String = ["NE", "SE", "SW", "NW"][(d - 45) / 90]
-			_txt(Vector2(x - 20.0 * K, y - 15.0 * K), lab2, 14, Color(Ui.TXT2, fa), Ui.head, HORIZONTAL_ALIGNMENT_CENTER, 40.0 * K)
-		elif major:
-			_txt(Vector2(x - 20.0 * K, y - 14.0 * K), str(d), 11, Color(Ui.TXT3, fa), Ui.mono, HORIZONTAL_ALIGNMENT_CENTER, 40.0 * K, false)
-	# centre index and heading readout
-	Ui.tri(cv, Vector2(cx, y + 7.0 * K), 5.0 * K, -PI * 0.5, Ui.ACC)
-	_txt(Vector2(cx - 30.0 * K, y + 30.0 * K), "%03d" % (int(round(heading)) % 360), 14, Color(Ui.TXT, 0.9), Ui.mono, HORIZONTAL_ALIGNMENT_CENTER, 60.0 * K)
+	for i in range(-11,12):
+		var deg := base+i*5
+		var x := cx+(deg-heading)*deg_px
+		var fade:=1.-smoothstep(half*.64,half,absf(x-cx))
+		if fade<=0.: continue
+		var d:=posmod(deg,360)
+		cv.draw_line(Vector2(x,y),Vector2(x,y-(14. if d%15==0 else 8.)*K),Color(Ui.TXT,fade*.86),1.4*K)
+		if d%45==0 and absf(x-cx)>55.*K:
+			var lab: String=["N","NE","E","SE","S","SW","W","NW"][d/45]
+			_txt(Vector2(x-28.*K,y-21.*K),lab,21,Color(Ui.TXT,fade*.87),Ui.head,HORIZONTAL_ALIGNMENT_CENTER,56.*K)
+	Ui.tri(cv,Vector2(cx,y+2.*K),10.*K,PI*.5,Color("ffca82"))
+	_txt(Vector2(cx-52.*K,y-21.*K),"%03d°"%posmod(roundi(heading),360),25,WHITE,Ui.mono,HORIZONTAL_ALIGNMENT_CENTER,104.*K)
 	# objective bearing
 	if marker != null and marker.get("compass", true) and game.chapter and game.chapter.player:
 		var pl: Node3D = game.chapter.player
@@ -413,6 +419,9 @@ func _draw_marker(s: Vector2) -> void:
 		Ui.diamond(cv, e, 8.0 * K, col, false, 1.6 * K)
 		Ui.tri(cv, e + d.normalized() * 18.0 * K, 6.0 * K, d.angle(), col)
 		if dist != "": _txt(e + Vector2(-60, 30) * K, dist, 13, Ui.TXT, Ui.mono, HORIZONTAL_ALIGNMENT_CENTER, 120.0 * K)
+		return
+	if mode=="fly" and compact_mission:
+		_bay_target(s,p,false)
 		return
 	var pulse := fmod(_t * 0.8, 1.0)
 	Ui.ring(cv, p, (10.0 + 18.0 * pulse) * K, 0, TAU, Color(col, 0.35 * (1.0 - pulse)), 1.0)
@@ -494,6 +503,115 @@ func _draw_tp(s: Vector2) -> void:
 	_weapon_block(s, "SIDEARM  ·  VX-9", 30, 120, "SEMI")
 
 # ---------------------------------------------------------------- flight
+# Keep the mouth and its painted bay number visible. The bearing pin sits
+# just outside the lip, and the readout stays on the same side through lock.
+func _bay_target(s: Vector2, p: Vector2, locked: bool) -> void:
+	var distance: float = fly.get("distance", 0.)
+	var km := distance >= 1000.
+	var num := "%.1f" % (distance * .001) if km else str(roundi(distance))
+	var unit := "km" if km else "m"
+	var ink := Color("75f9dd") if locked else Color("9ce4fa")
+	var caption := "BAY 03   /   LOCK" if locked else "BAY 03"
+	var numeral := _txt_w(num, 40, Ui.body_m)
+	var width := maxf(_txt_w(caption, 18, Ui.head_wide), numeral + 45. * K)
+	var clearance := clampf(156000. / maxf(distance, 1.), 15., 66.) * K
+	var side := -1. if p.x + width + clearance + 124.*K > s.x else 1.
+	var pin := p + Vector2(.68 * side, .74) * clearance
+	var ledge := pin + Vector2(side * 34., 34.) * K
+	ledge.y = clampf(ledge.y, 142. * K, s.y - 122. * K)
+	# Leave the fixed flight reference and the chase instruments clear.
+	if absf(ledge.y - s.y*.5) < 104.*K and absf(ledge.x - s.x*.5) < (374. if fly.get("chase",false) else 80.)*K:
+		ledge.y = minf(ledge.y, s.y*.5 - 85.*K)
+	var edge := ledge + Vector2(side * 29. * K, 0)
+	var at := edge + Vector2(12.*K if side > 0. else -width - 12.*K, 0)
+	Ui.soft(cv, Rect2(at - Vector2(21, 34)*K, Vector2(width + 46.*K, 85.*K)),
+		Color("010a15c4"), 22.*K, 27.*K, 16.*K, 14.*K)
+	var trace := PackedVector2Array([pin, ledge, edge])
+	cv.draw_polyline(trace, Color("071322b6"), 3.7*K, true)
+	cv.draw_polyline(trace, Color(ink,.82), 1.4*K, true)
+	var pulse := .5 + .5 * sin(_t * (3.2 if locked else 1.8))
+	cv.draw_circle(pin, (5. + pulse*2.) * K, Color(ink,.16), true, -1., true)
+	cv.draw_circle(pin, 2.7*K, Color.WHITE, true, -1., true)
+	if locked:
+		var flow := fmod(_t*.85, 1.)
+		cv.draw_circle(edge.lerp(ledge, flow), 2.*K, Color(ink, sin(flow*PI)), true, -1., true)
+	_txt(at - Vector2(0, 4)*K, caption, 18, ink, Ui.head_wide)
+	_txt(at + Vector2(-1, 33)*K, num, 40, Ui.TXT, Ui.body_m)
+	_txt(at + Vector2(numeral + 8.*K, 32.*K), unit, 23, ink, Ui.body_m)
+
+func _flight_sight(s: Vector2) -> void:
+	var p := s*.5
+	var col := Color("cef1ff")
+	var stick: Vector2 = fly.stick*84.*K
+	if stick.length() > 4.*K:
+		cv.draw_line(p, p + stick, Color(col,.48), 1.5*K, true)
+		cv.draw_circle(p + stick, 3.5*K, col, true, -1., true)
+	for side in [-1., 1.]:
+		var blade := PackedVector2Array([p + Vector2(side*41, 0)*K, p + Vector2(side*18, 0)*K, p + Vector2(side*8, 4)*K])
+		cv.draw_polyline(blade, Color("051124ab"), 5.*K, true)
+		cv.draw_polyline_colors(blade, PackedColorArray([Color(col,.2), col, Color.WHITE]), 2.3*K, true)
+	cv.draw_circle(p, 4.*K, Color("031422ad"), true, -1., true)
+	cv.draw_circle(p, 2.*K, Color.WHITE, true, -1., true)
+	if fly.get("stage","")=="approach":
+		var tracked:Vector2=fly.get("lock_point",Vector2.INF)
+		if Rect2(Vector2.ZERO,s).grow(-85.*K).has_point(tracked):_bay_target(s,tracked,true)
+	if fly.get("chase",false):return
+	# Keep projector legends out of the exterior camera and off the MFD glass.
+	for i in 2:
+		var anchor:Vector2=fly.get("relay_anchor" if i==0 else "ship_anchor",Vector2.INF)
+		if not anchor.is_finite():continue
+		var dir := 1. if i==0 else -1.
+		var x:=anchor.x+dir*124.*K
+		var y:=anchor.y-(176. if fly.get("focus",0)==i+1 else 145.)*K
+		var text: String="1   RELAY" if i==0 else "2   KESTREL 07"
+		var ink:=Color("ffcd8c") if fly.get("focus",0)==i+1 else col
+		var wide:=_txt_w(text,18,Ui.head_wide)+20.*K
+		Ui.band(cv,Rect2(x-wide,y-24.*K,2.*wide,40.*K),Color("040b16b0"),.25)
+		_txt(Vector2(x-wide,y+3.*K),text,18,ink,Ui.head_wide,HORIZONTAL_ALIGNMENT_CENTER,2.*wide)
+		var tip:=Vector2(x-dir*(wide*.54+33.*K),y+42.*K)
+		cv.draw_polyline(PackedVector2Array([Vector2(x+dir*wide*.54,y+12.*K),Vector2(x-dir*wide*.54,y+12.*K),tip]),Color(ink,.56),1.2*K,true)
+		cv.draw_circle(tip,2.3*K,ink,true,-1.,true)
+
+const FLY_INK := Color("a7e7ff")
+
+# Keep actions fixed on the coaming even if the target moves behind the pilot.
+func _flight_command(s: Vector2, key: String, command: String, progress := -1.) -> void:
+	var charging := progress >= 0.
+	var text := command.to_upper()
+	var key_width := _txt_w(key, 22, Ui.mono) + 21.*K
+	var width := _txt_w(text, 21, Ui.head_wide) + key_width + 18.*K
+	var at := Vector2((s.x-width)*.5, s.y*.572 + (16. if charging else 0.)*K)
+	var plate := Rect2(at - Vector2(72, 36)*K, Vector2(width+144.*K, 67.*K))
+	if charging: plate = plate.grow_side(SIDE_TOP, 37.*K)
+	Ui.band(cv, plate, Color("020c18dd"), .18)
+	var cap := Rect2(at-Vector2(0,19)*K, Vector2(key_width,34.*K))
+	Ui.soft(cv, cap.grow(10.*K), Color("80dcfc36"), 13.*K, 13.*K, 13.*K, 13.*K)
+	Ui.vgrad(cv, cap, Color("eeffff"), Color("a9daeb"))
+	_txt(at+Vector2(0,6)*K, key, 22, Color("061726"), Ui.mono, HORIZONTAL_ALIGNMENT_CENTER, key_width, false)
+	_txt(at+Vector2(key_width+18.*K, 5.*K), text, 21, Color("dcf6ff"), Ui.head_wide)
+	if charging:
+		_txt(Vector2(0, at.y-34.*K), Loc.t("c1_cost"), 19, FLY_INK, Ui.body_m, HORIZONTAL_ALIGNMENT_CENTER, s.x)
+		var track := Rect2(at+Vector2(0,25)*K, Vector2(width, 3.*K))
+		cv.draw_rect(track, Color(FLY_INK,.24))
+		track.size.x *= progress
+		Ui.hgrad(cv, track, Color("86a7ff"), Color("bdffff"))
+
+# In chase view these two compact readouts replace the entire instrument panel.
+func _chase_readouts(center: Vector2) -> void:
+	for port in [true,false]:
+		var accent := FLY_INK if port else Color("ffc59c")
+		var amount: float = clampf(fly.speed/650., 0., 1.) if port else fly.throttle
+		var number := str(roundi(fly.speed if port else fly.throttle*100.))
+		var at := center + Vector2(-320. if port else 220., 0.)*K
+		Ui.soft(cv, Rect2(at-Vector2(42,54)*K, Vector2(205,108)*K), Color("020b18cd"), 39.*K, 55.*K, 22.*K, 24.*K)
+		_txt(at-Vector2(0,16)*K, "VELOCITY" if port else "THRUST", 16, accent, Ui.head_wide)
+		_txt(at+Vector2(0,21)*K, number, 38, Color.WHITE, Ui.body_m)
+		_txt(at+Vector2(_txt_w(number,38,Ui.body_m)+7.*K,20.*K), "m/s" if port else "%", 19, accent, Ui.body_m)
+		var rail := Rect2(at+Vector2(0,31)*K, Vector2(108,2.5)*K)
+		cv.draw_rect(rail, Color(accent,.32))
+		rail.size.x *= amount
+		Ui.hgrad(cv, rail, Color(accent,.7), Color.WHITE)
+
 func _draw_fly(s: Vector2) -> void:
 	# input legend, top right
 	var hints := [["Esc", Loc.t("p_menu")]]
@@ -503,29 +621,19 @@ func _draw_fly(s: Vector2) -> void:
 		var y := (58.0 + i * 38.0) * K
 		var w := Ui.keycap_w(hints[i][0], K) + 9.0 * K + _txt_w(hints[i][1].to_upper(), 15, Ui.head)
 		Ui.keyhint(cv, Vector2(s.x - 56.0 * K - w, y), hints[i][0], hints[i][1], K)
-	var cc := s * 0.5
+	var cc := s * .5
 	if fly.get("pilot", "") != "":
-		_txt(Vector2(0, cc.y - 64.0 * K), fly.pilot, 17, Ui.ACC, Ui.head_wide, HORIZONTAL_ALIGNMENT_CENTER, s.x)
+		var warning: bool = fly.get("stage", "") == "" and fly.get("hull", 1.) < 1.
+		var base := cc.y - 66.*K if warning else s.y*.572
+		var ink := Ui.ACC_HI if warning else Color("9df6eb")
+		Ui.band(cv, Rect2(cc.x-285.*K, base-26.*K, 570.*K, 47.*K), Color("03101dc7"), .24)
+		_txt(Vector2(0,base+4.*K), fly.pilot, 19, ink, Ui.head_wide, HORIZONTAL_ALIGNMENT_CENTER, s.x)
 	if fly.get("jump_ready", false):
-		var panel := Rect2(Vector2(cc.x - 212.0 * K, cc.y + 74.0 * K), Vector2(424, 90) * K)
-		Ui.panel(cv, panel, K, 0.92, 8.0)
-		_txt(panel.position + Vector2(0, 30) * K, Loc.t("c1_cost"), 20, Ui.ACC, Ui.body_m, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x)
-		var kw := Ui.keycap_w("Space", K)
-		var label := Loc.t("c1_charge")
-		var w := kw + 9.0 * K + _txt_w(label.to_upper(), 15, Ui.head)
-		Ui.keyhint(cv, Vector2(cc.x - w * 0.5, panel.position.y + 60.0 * K), "Space", label, K)
-		cv.draw_rect(Rect2(panel.position + Vector2(0, 86) * K, Vector2(panel.size.x * fly.charge, 4.0 * K)), Ui.ACC)
-	# boresight
-	var b := 30.0 * K
-	for sx in [-1, 1]:
-		cv.draw_polyline(PackedVector2Array([cc + Vector2(sx * b, -b * 0.55), cc + Vector2(sx * b, -b), cc + Vector2(sx * b * 0.55, -b)]), Color(Ui.TXT, 0.55), 1.4 * K, true)
-		cv.draw_polyline(PackedVector2Array([cc + Vector2(sx * b, b * 0.55), cc + Vector2(sx * b, b), cc + Vector2(sx * b * 0.55, b)]), Color(Ui.TXT, 0.55), 1.4 * K, true)
-	cv.draw_circle(cc, 2.0 * K, Color(Ui.TXT, 0.8))
-	var sr := 84.0 * K
-	Ui.ring(cv, cc, sr, 0, TAU, Color(Ui.DATA, 0.12), 1.0)
-	var sp: Vector2 = cc + fly.stick * sr
-	cv.draw_line(cc, sp, Color(Ui.DATA, 0.3), 1.0)
-	Ui.ring(cv, sp, 5.0 * K, 0, TAU, Color(Ui.DATA, 0.9), 1.5 * K)
+		_flight_command(s, "SPACE", Loc.t("c1_charge"), fly.charge)
+	_flight_sight(s)
+	if compact_mission:
+		if fly.get("chase",false): _chase_readouts(cc)
+		return
 	# The exterior flight view can put both readouts across a sunlit cloud bank.
 	if fly.get("chase", false):
 		Ui.panel(cv, Rect2(cc + Vector2(-315,-44) * K, Vector2(137,86) * K), K, 0.63, 7.0)
@@ -544,8 +652,6 @@ func _draw_fly(s: Vector2) -> void:
 		cv.draw_rect(Rect2(tx, yy, 18.0 * K, 5.0 * K), Color(Ui.DATA, 0.85) if on else Color(1, 1, 1, 0.1))
 	_txt(Vector2(tx + 28.0 * K, cc.y - 22.0 * K), "THRUST", 12, Ui.TXT3, Ui.head_wide)
 	_txt(Vector2(tx + 28.0 * K, cc.y + 14.0 * K), "%d%%" % int(th * 100), 24, Ui.TXT, Ui.mono)
-	# Courier Run has no ship weapons or combat abilities.
-	if compact_mission: return
 	# ship status, bottom left
 	var p := Vector2(56.0, s.y / K - 186.0) * K
 	var pr := Rect2(p, Vector2(380, 130) * K)
@@ -751,6 +857,9 @@ func _choice_rect(i: int) -> Rect2:
 # ---------------------------------------------------------------- interaction prompt
 func _draw_prompt(s: Vector2) -> void:
 	if prompt_txt == "" or dialogue_active(): return
+	if compact_mission and mode == "fly" and prompt_txt == Loc.t("p_dock"):
+		_flight_command(s, "F", prompt_txt)
+		return
 	var p := Vector2(s.x * 0.5 + 70.0 * K, s.y * 0.5 + 80.0 * K)
 	var kw := Ui.keycap_w("F", K)
 	var kc := p + Vector2(kw * 0.5, 0)

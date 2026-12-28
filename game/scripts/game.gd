@@ -597,8 +597,17 @@ func _new_menu(kind: String, blur := false) -> UiMenu:
 
 func show_title() -> void:
 	_clear_menu()
-	if chapter: chapter.queue_free(); chapter = null
+	if chapter:
+		# Unpausing runs another frame before queue_free. Stop the outgoing
+		# chapter from writing cockpit prompts back into the cleared HUD.
+		chapter.process_mode = Node.PROCESS_MODE_DISABLED
+		chapter.queue_free()
+		chapter = null
+		cur_interact = null
+		hold_t = 0.0
 	hud.show(); hud.reset(); hud.mode = "menu"; hud.fade_target = 0.0
+	hud.card_t = -1.0
+	hud.flash = 0.0
 	get_tree().paused = false; paused = false
 	ui_mouse = true
 	if test_mode == "": Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -8,7 +8,7 @@ const SHADERS := [
 	"ch01_orbit", "planet_atmo", "ship", "hull", "glass_oneway", "kestrel_finish",
 	"relay_shell", "relay_port", "relay_arc", "relay_radiator", "relay_windows",
 	"relay_fleet", "relay_prop", "relay_deck", "relay_glazing", "relay_matte",
-	"relay_clad", "interior", "relay_joinery", "relay_cycleway", "lcd", "screen", "canopy_glass", "plume"
+	"relay_clad", "interior", "relay_joinery", "relay_cycleway", "lcd", "screen", "canopy_glass", "plume", "flight_projection"
 ]
 const RESOURCES := [
 	"res://assets/models/station_ring.glb",

@@ -13,11 +13,12 @@ const A := Color(1.0, 0.62, 0.22)
 const R := Color(1.0, 0.3, 0.22)
 const G := Color(0.4, 1.0, 0.6)
 
-static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary) -> Mfd:
+static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary, display: Mfd = null) -> Mfd:
 	var vp := SubViewport.new(); vp.size = px; vp.transparent_bg = false; vp.disable_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	parent.add_child(vp)
-	var m := Mfd.new(); m.kind = kind; m.font = f; m.data = data
+	var m := display if display else Mfd.new()
+	m.kind = kind; m.font = f; m.data = data
 	m.size = Vector2(px); vp.add_child(m)
 	var mat := Mats.sm("lcd", {"tex": vp.get_texture(), "px": Vector2(px)})
 	Kit.quad(parent, size, mat, pos, rot)

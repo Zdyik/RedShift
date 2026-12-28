@@ -146,7 +146,7 @@ func setup() -> void:
 	pit = vessel.pit
 	exterior = vessel
 	cam = Camera3D.new(); cam.fov = 74; cam.near = 0.03; cam.far = 200000.0
-	cam.cull_mask = 0xFFFFF & ~2          # skip the nose (render layer 2): one-way view from the pilot's seat
+	cam.cull_mask = 0xFFFFF & ~2          # layer 2 holds the nose and exterior-only orbit number
 	ship.add_child(cam)
 	cam.rotation_degrees.x = -7.0
 	ext_cam = Camera3D.new(); ext_cam.fov = 50; ext_cam.far = 200000.0; add_child(ext_cam)
@@ -297,6 +297,8 @@ func update(delta: float) -> void:
 		_adapt(delta)
 		return
 	_update_motion(delta)
+	if not leg:
+		_update_projections(delta)
 	if not on_foot and not outbound and not leg:
 		game.sfx.drive(-1. if dock_state == "docked" else clampf(absf(throttle),0.,1.))
 		if dock_state in ["enter","corridor"] or (dock_state == "docked" and step < 4):
@@ -321,6 +323,18 @@ func update(delta: float) -> void:
 		bay = BayLight.new(self)
 	if bay: bay.tick(self)
 	_adapt(delta)
+
+func _update_projections(delta: float) -> void:
+	var pilot: bool = cam.current and not on_foot and hud.mode=="fly"
+	if pilot and not busy and not game.paused and not is_instance_valid(game.planet_panel):
+		if Input.is_action_just_pressed("ab1"):pit.projections.toggle(1)
+		if Input.is_action_just_pressed("ab2"):pit.projections.toggle(2)
+	pit.projections.update_display(pit.data,t,delta,pilot)
+	hud.fly.focus = pit.projections.focus
+	if pilot:
+		var optics := pit.projections
+		hud.fly.relay_anchor = cam.unproject_position(optics.relay.global_position)
+		hud.fly.ship_anchor = cam.unproject_position(optics.ship.global_position)
 
 func _update_motion(delta: float) -> void:
 	bump_cd -= delta
@@ -492,6 +506,12 @@ func _mfd() -> void:
 	var mouth := station.to_global(station.mouth)
 	dd.dist = ship.global_position.distance_to(mouth)
 	dd.speed = spd
+	var attitude := ship.global_basis.get_euler()
+	dd.bank = attitude.z
+	dd.pitch = attitude.x
+	dd.hull = hull.integrity*.01
+	dd.repair = hull.service
+	dd.bearing = fposmod(rad_to_deg(atan2(-ship.global_basis.z.x,ship.global_basis.z.z)),360.)
 	dd.nav_target = "HIGH COUNCIL RELAY · BAY 3"
 	var lp := ship.global_transform.affine_inverse() * mouth
 	dd.align = Vector2(lp.x, -lp.y) / maxf(absf(lp.z), 1.0) * 4.0
@@ -514,6 +534,12 @@ func _mfd() -> void:
 	hud.fly.view_allowed = dock_state in ["", "approach"]
 	hud.fly.jump_ready = ready
 	hud.fly.charge = dd.jump_charge
+	hud.fly.hull = dd.hull
+	hud.fly.stage = dock_state
+	hud.fly.distance = dd.dist
+	if dock_state=="approach":
+		var eye := ext_cam if chase_on else cam
+		hud.fly.lock_point = Vector2.INF if eye.is_position_behind(mouth) else eye.unproject_position(mouth)
 	dd.speaker = Loc.speaker("hale").to_upper() if hud.sub_spk == Loc.speaker("hale") and hud.sub_txt != "" else ""
 	var inv := ship.global_transform.affine_inverse()
 	var bl := []
@@ -1076,6 +1102,7 @@ func stow_flight() -> void:
 	jump_field.hide()
 	jump_material.set_shader_parameter("veil",1.)
 	pit.data.erase("vector_error")
+	pit.data.erase("destination")
 	dash_light.light_energy=.19
 	cam.fov=74.
 	ext_cam.fov=50.

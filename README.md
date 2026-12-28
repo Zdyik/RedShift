@@ -66,6 +66,7 @@ The shipped Ogg files live in `game/audio/mix` and `game/audio/dialogue`. Playba
 
 ## Living Station
 
+- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect Kestrel. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance, and **F** requests docking when cleared. The central display shows speed, bank and thrust.
 - Fly past the new traffic lanes to Bay 03. Keep right on approach. The pressure lock leads to the hangar with moving cranes, freight equipment and service arms.
 - Follow the customs lights past the planet projection to Ring Transfer. Approach the central car, press **F** and choose a stop. The express boards and exits automatically. Look around with the mouse while the car follows the rail. Walking resumes on the landing.
 - Take the lift to the market, visit Kessari Leaf, then ride Line 3 to Garden Gate or Foundry. Follow the lit service walks to the outer shops and high-rises.
@@ -149,6 +150,8 @@ On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twe
 | Y | Look over the firearm in hand |
 | B | Convert one flux cell into up to three spare magazines |
 | T | Use a provision for first aid |
+
+Drawing a weapon brings up its own instrument in the lower right. Vesper indexes a six-chamber cylinder, Bore fills its tube one shell at a time, and Gale spins three barrels. Helion shows cooling fins and a heat warning. Melee instruments show the current technique, including Eclipse's five phials and Anvil's three charge rings. Hold **Tab** to see objectives and their world marker while armed. Holster with **H** to restore the local radar.
 
 Every firearm shows its rounds on the weapon itself. The count changes as the magazine seats. Each weapon has its own muzzle light, tracer, impact, mark on the wall and finisher. Numbers, a hit marker and a flash across the target confirm a hit. Gold means critical, ice blue means the shield took it and red means down.
 
@@ -415,6 +418,8 @@ godot --path game --windowed --resolution 1440x810 --fixed-fps 60 --script res:/
 godot --headless --path game --script res://tests/ch01_arcade_rules.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_combat.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_arsenal.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_optics.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_flight_deck.gd -- test=deck ch=1 q=2
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --fixed-fps 20 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_crew.gd -- test=crew ch=1 docked=1 q=2 manual_dialog=1 survey=1

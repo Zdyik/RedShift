@@ -234,6 +234,8 @@ func _input(e: InputEvent) -> void:
 			_resume()
 			get_tree().change_scene_to_file(Plan.SCENES[3])
 		return
+	if k in [KEY_1, KEY_2] and cam.current and phase in [Phase.CLEARANCE, Phase.APPROACH]:
+		vessel.pit.projections.toggle(1 if k==KEY_1 else 2)
 	if k==KEY_V:view_button=true
 	if k==KEY_F:land_button=true
 
@@ -459,6 +461,13 @@ func tick(dt:float, motion:Vector2) -> void:
 	sfx.drive(throttle,phase==Phase.BURN)
 	vessel.base_throttle=throttle
 	var dd:=vessel.pit.data
+	var attitude:=ship.global_basis.get_euler()
+	dd.bank=attitude.z
+	dd.pitch=attitude.x
+	dd.bearing=fposmod(rad_to_deg(atan2(-ship.global_basis.z.x,ship.global_basis.z.z)),360.)
+	dd.hull=ch.hull.integrity*.01 if ch else 1.
+	dd.repair=ch.hull.service if ch else 0.
+	dd.destination=Plan.WORLDS[target]
 	dd.speed=speed
 	dd.throttle=throttle
 	dd.jump_charge=charge
@@ -478,4 +487,5 @@ func tick(dt:float, motion:Vector2) -> void:
 		dd.blips3d.append([Vector3(rel.x,rel.y,-rel.z)/8000.,Ui.DATA,"RELAY"])
 	dd.wing_fold=vessel.sweep
 	vessel.pit.tick(dt,stick*30.,bank*30.,throttle)
+	vessel.pit.projections.update_display(dd,clock,dt,cam.current and phase in [Phase.CLEARANCE,Phase.APPROACH])
 	guidance.queue_redraw()

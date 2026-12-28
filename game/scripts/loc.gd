@@ -40,7 +40,7 @@ const T := {
 	"p_enter": "Enter", "p_hold": "Hold", "p_breach": "Plant breach charge",
 	"p_sit": "Sit", "p_board": "Board", "p_jump": "Engage jump",
 	"p_read": "Read", "p_inspect": "Inspect",
-	"p_dock": "Request auto-docking", "p_slow": "Slow down to dock", "p_skip": "Skip",
+	"p_dock": "Request docking", "p_slow": "Slow down to dock", "p_skip": "Skip",
 	"p_view": "Camera", "p_autodock": "Auto-dock", "p_menu": "Menu", "autopilot": "AUTOPILOT",
 	"press_b": "Press B to continue",
 	"hint_move": "WASD move · Shift sprint · F interact",

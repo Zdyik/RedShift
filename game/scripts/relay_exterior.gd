@@ -492,6 +492,9 @@ func _port():
 	beacon.size = Vector2(1200,960)
 	var mark := _mi(beacon,Mats.sm("relay_holo",{"art":load("res://assets/ui/signs/holo_03.png"),"energy":1.7,"lines":170.,"depth":.01,"far_only":Vector2(3300,4600)}),"OrbitNumber",null,false)
 	mark.position = Station.ring_at(0,4660,930)
+	# Exterior cameras retain the distant sign. The pilot uses the in-visor
+	# tracker on the actual portal, so a second 03 must not cover the sight.
+	mark.layers = 2
 	_arcs(mouth)
 	_streams()
 

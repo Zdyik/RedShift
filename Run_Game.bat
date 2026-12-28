@@ -12,6 +12,7 @@ if not exist "%GODOT%" (
   exit /b 1
 )
 if not exist "%~dp0game\.godot\global_script_class_cache.cfg" goto import
+for %%A in (visor.webp kestrel_scan.png) do if not exist "%~dp0game\.godot\imported\%%A-*.ctex" goto import
 call "%~dp0tools\patina\check_cache.bat" relay
 if errorlevel 1 goto import
 if not exist "%~dp0game\.godot\imported\bay_kit.glb-*.scn" goto import
