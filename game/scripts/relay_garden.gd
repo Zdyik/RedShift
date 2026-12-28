@@ -3,6 +3,7 @@ extends RefCounted
 ## market is not: timber, water, leaves, lamps low enough to read by, nobody selling anything but bread.
 ## Metres from the lift along the ring, station z, like relay_district.gd; the floor here is RingCity.LF.
 ## Kept open: the three walks, the lift doors, the cafe counter, the telescope and Ines's cart.
+const DetailGrid = preload("res://scripts/relay_detail_grid.gd")
 const Forge = preload("res://scripts/relay_forge.gd")
 const Canopy = preload("res://scripts/relay_canopy.gd")
 const Bakery = preload("res://scripts/meridian_bakery.gd")
@@ -306,7 +307,7 @@ func _stream():
 	for j in sets.size():
 		var b:=_shingle(j)
 		_stone_surface(b,sets[j])
-		Forge.many(root,"BankStones%d"%j,b,shale,sets[j],[],212.,true,0.,54.)
+		DetailGrid.many(root,"BankStones%d"%j,b,shale,sets[j],[],212.,true,0.,54.)
 	# Footbridges: two boards wide and a handrail, where the paths want to cross.
 	var g := Forge.new()
 	g.paint(TIMBER,.62,0.,0.,Forge.TIMBER)
@@ -335,7 +336,7 @@ func _stream():
 			for j in 4:
 				Kit.rail_part(bridge,rail[j],rail[j+1],.053)
 				Kit.rail_part(bridge,rail[j]-Vector3.UP*.58,rail[j+1]-Vector3.UP*.58,.05)
-	Forge.many(root,"Footbridges",g.mesh(),art_mat([[Vector3(0,1.6,-3.4),6.,WARM,1.2],[Vector3(0,1.6,3.4),6.,WARM,1.2]]),spots,[],380.,true)
+	DetailGrid.many(root,"Footbridges",g.mesh(),art_mat([[Vector3(0,1.6,-3.4),6.,WARM,1.2],[Vector3(0,1.6,3.4),6.,WARM,1.2]]),spots,[],380.,true)
 
 # ------------------------------------------------------------------ trees
 # A fluted collar and tapering buttresses. Keep the same fork, collision
@@ -629,8 +630,8 @@ func _beds():
 		var got := bed(k)
 		for tr:Transform3D in at[k]:
 			Kit.box_part(arch.supports,tr*Vector3(0,.26,0),Vector3(7.1,.52,2.1),tr.basis)
-		Forge.many(root,"Bed%d" % k,got[0],wood,at[k],[],260.)
-		Forge.many(root,"BedLeaves%d" % k,got[1],leaf,at[k],[],190.)
+		DetailGrid.many(root,"Bed%d" % k,got[0],wood,at[k],[],260.)
+		DetailGrid.many(root,"BedLeaves%d" % k,got[1],leaf,at[k],[],190.)
 
 # Use one folded blade profile for the leaf fans, petals and narrow sepals.
 # Each colony has its own lean, palette and growing habit.
@@ -706,7 +707,7 @@ func _flowering_banks():
 	var plants:=_spray_material()
 	for k in 2:
 		if not clusters[k].is_empty():
-			Forge.many(root,"Pickerel%d"%k,_spray(k),plants,clusters[k],[],62.,true,.18,23.)
+			DetailGrid.many(root,"Pickerel%d"%k,_spray(k),plants,clusters[k],[],62.,true,.18,23.)
 
 static func _crossing(x:float,margin:float)->bool:
 	for bx in BRIDGES:
@@ -783,9 +784,9 @@ func _understory(sorts:Array):
 			patches[kind if j%3==0 else 0].append(tr.scaled_local(Vector3(s,s*rng.randf_range(.73,1.16),s)))
 	var green:=Mats.sm("relay_prop",{"grime":.025,"wear":0.})
 	var herbs:=Mats.sm("relay_waterplants",{"sprays":preload("res://assets/botanical/verge.png")})
-	Forge.many(root,"CreekFerns",_spray(2),_spray_material(),patches[0],[],55.,true,.09,19.)
+	DetailGrid.many(root,"CreekFerns",_spray(2),_spray_material(),patches[0],[],55.,true,.09,19.)
 	for variety in range(1,4):
-		Forge.many(root,"CreekBorder%d"%variety,_spray(variety-1,true),herbs,patches[variety],[],67.,true,.08,27.)
+		DetailGrid.many(root,"CreekBorder%d"%variety,_spray(variety-1,true),herbs,patches[variety],[],67.,true,.08,27.)
 	_waterlilies(green,rng)
 
 func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
@@ -817,7 +818,7 @@ func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
 		if kind:
 			flower(g,center+Vector3.UP*.018,.11,Color("ffe8ea"),0.)
 			flower(g,center+Vector3.UP*.042,.069,Color("fffbdb"),.78)
-		Forge.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.)
+		DetailGrid.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.)
 
 static func tuft(blades: int, high: float, spread: float, hue: float, seed: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
@@ -927,11 +928,11 @@ func _grass(lawn:ShaderMaterial,loading = null):
 				blades.append(turf)
 		var coords:=_turf_coords(blades)
 		if loading: await loading.step()
-		Forge.many(root,"Sward",mat,leaf,blades,coords,14.,false,.12,6.)
+		DetailGrid.many(root,"Sward",mat,leaf,blades,coords,14.,false,.12,6.)
 		if detail>.8 and lawn:
 			var tips:=Mats.sm("relay_waterplants",{"sprays":preload("res://assets/botanical/verge.png"),
 				"turf":true,"roots":lawn.get_shader_parameter("root_map")})
-			Forge.many(root,"LawnTips",_thatch(),tips,blades,coords,9.,false,.13,6.)
+			DetailGrid.many(root,"LawnTips",_thatch(),tips,blades,coords,9.,false,.13,6.)
 	for b in range(-9,10):
 		if loading: await loading.step()
 		var lo := []
@@ -953,16 +954,16 @@ func _grass(lawn:ShaderMaterial,loading = null):
 			var s := 1. if rng.randf()<.5 else -1.
 			if _crossing(x,2.1):continue
 			wet.append(spot(x,stream_z(x)+s*(stream_half(x)+rng.randf_range(-.4,.8)),rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.55,1.2)),Vector3(0,.05,0)))
-		Forge.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.)
+		DetailGrid.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.)
 		if not hi.is_empty():
-			Forge.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.)
+			DetailGrid.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.)
 			if detail>.5:
 				for i in range(0,hi.size(),3):
 					var p:Vector3=hi[i].origin
 					if vnoise(p.x*.18,p.z*.18)>.57:seed_heads.append(hi[i])
-		Forge.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),96.,false,.12,36.)
+		DetailGrid.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),96.,false,.12,36.)
 	if not seed_heads.is_empty():
-		Forge.many(root,"WildOats",_spray(3),spray,seed_heads,[],34.,false,.13,18.)
+		DetailGrid.many(root,"WildOats",_spray(3),spray,seed_heads,[],34.,false,.13,18.)
 
 static func vnoise(x: float, y: float) -> float:
 	var h := func(a: float, b: float) -> float: return fposmod(sin(a*127.1+b*311.7)*43758.5453,1.)
@@ -1024,7 +1025,7 @@ func _seats():
 	var lamps := [[Vector3(-3,2.4,0),6.5,WARM,1.9],[Vector3(0,2.4,0),6.5,WARM,1.9],[Vector3(3,2.4,0),6.5,WARM,1.9]]
 	var at := []
 	for e in [[-46.,384.,.0],[-172.,402.,.4],[142.,392.,-.2],[34.,476.5,.1],[-76.,481.,0.],[262.,470.,.2],[-262.,384.,0.]]: at.append(spot(e[0],e[1],e[2],.03))
-	Forge.many(root,"Pergolas",f.mesh(),art_mat(lamps),at,[],360.,true)
+	DetailGrid.many(root,"Pergolas",f.mesh(),art_mat(lamps),at,[],360.,true)
 	for tr:Transform3D in at:
 		var shelter:=Kit.collision_body(root,tr.origin,tr.basis)
 		Kit.box_part(shelter,Vector3(0,.03,0),Vector3(10.4,.1,5.4))
@@ -1057,14 +1058,14 @@ func _seats():
 	for i in range(-40,41):
 		if absf(i*11.)>6.: posts.append(spot(i*11.,367.4))
 		posts.append(spot(i*11.+5.,492.6))
-	Forge.many(root,"Bollards",b.mesh(),art_mat([[Vector3(0,.70,0),2.6,WARM,1.2]]),posts,[],240.)
+	DetailGrid.many(root,"Bollards",b.mesh(),art_mat([[Vector3(0,.70,0),2.6,WARM,1.2]]),posts,[],240.)
 	for tr:Transform3D in posts:
 		Kit.cylinder_part(arch.supports,tr*Vector3(0,.41,0),.089,.82,tr.basis)
 	# the ground they light: one soft disc each, laid on the paving
 	var disc := QuadMesh.new()
 	disc.size = Vector2(6.4,6.4)
 	disc.orientation = PlaneMesh.FACE_Y
-	Forge.many(root,"BollardGlow",disc,Mats.sm("relay_glowdisc",{"tint":Color(1.,.66,.34),"power":.16}),posts.map(func(t): return t*Transform3D(Basis.IDENTITY,Vector3(0,.115,0))),[],170.)
+	DetailGrid.many(root,"BollardGlow",disc,Mats.sm("relay_glowdisc",{"tint":Color(1.,.66,.34),"power":.16}),posts.map(func(t): return t*Transform3D(Basis.IDENTITY,Vector3(0,.115,0))),[],170.)
 	# Picnics, readers, a game of something on the grass.
 	var p := Forge.new()
 	p.paint(Color(.58,.26,.20),.9)
@@ -1094,7 +1095,7 @@ func _seats():
 		var x := r2.randf_range(-220.,240.)
 		var z := r2.randf_range(374.,486.)
 		if open(x,z,1.5): lawn.append(spot(x,z,r2.randf()*TAU))
-	Forge.many(root,"Picnics",p.mesh(),art_mat([]),lawn,[],240.,true)
+	DetailGrid.many(root,"Picnics",p.mesh(),art_mat([]),lawn,[],240.,true)
 
 ## Meridian. A roof, a counter, an oven, and eleven tables that have never matched.
 func _cafe():
@@ -1183,8 +1184,8 @@ func _cafe():
 		var chair:=Forge.new()
 		var fabric:=Color("935239") if i else Color("3e6a5b")
 		Furniture.chair(chair,Vector3.ZERO,Basis.IDENTITY,fabric,fabric.lightened(.105),Color("c28d61"),true)
-		Forge.many(root,"BistroChairs%d"%i,chair.mesh(),skin,chairs[i],[],102.,true,0.,124.)
-	Forge.many(root,"CafeService",_cup_and_light(),art_mat([[Vector3(-.12,.14,-.05),.8,WARM,.48]]),tea,[],47.,true)
+		DetailGrid.many(root,"BistroChairs%d"%i,chair.mesh(),skin,chairs[i],[],102.,true,0.,124.)
+	DetailGrid.many(root,"CafeService",_cup_and_light(),art_mat([[Vector3(-.12,.14,-.05),.8,WARM,.48]]),tea,[],47.,true)
 	f.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for p in [[-10.,1.],[10.,1.],[-10.,12.4],[10.,12.4]]: f.rod(Vector3(p[0],0,p[1]),Vector3(p[0],3.8,p[1]),.08,.06,8)
 	for row in 4:
@@ -1342,7 +1343,7 @@ func _lookout():
 	g.box(Vector3(0,1.96,0),Vector3(2.3,.08,.5))
 	Service.sign_(g,Service.ORCHARD,Vector3(0,1.42,.05),Vector2(1.7,.85),Basis.IDENTITY,.6)
 	Service.sign_(g,Service.POND,Vector3(0,1.42,-.05),Vector2(1.7,.85),Basis(Vector3.UP,PI),.6)
-	Forge.many(root,"Notices",g.mesh(),art_mat([[Vector3(0,1.9,1.),3.,WARM,.9],[Vector3(0,1.9,-1.),3.,WARM,.9]]),[spot(-13.,424.,0.),spot(58.,436.6,0.),spot(-96.,436.6,0.),spot(168.,424.,.0)],[],160.,true)
+	DetailGrid.many(root,"Notices",g.mesh(),art_mat([[Vector3(0,1.9,1.),3.,WARM,.9],[Vector3(0,1.9,-1.),3.,WARM,.9]]),[spot(-13.,424.,0.),spot(58.,436.6,0.),spot(-96.,436.6,0.),spot(168.,424.,.0)],[],160.,true)
 
 func _lamp(at: Vector3, reach: float, power: float):
 	var l := OmniLight3D.new()
@@ -1370,7 +1371,7 @@ static func petal_drift(host:Node3D,trees:Array,variant:int):
 			f.paint(Color(1.,rng.randf(),rng.randf()))
 			var rot:=Basis(Vector3.UP,j*2.4)*Basis(Vector3.RIGHT,-1.57 if not airborne else -.33)
 			f.panel(p,Vector2(.039,.061)*rng.randf_range(.56,1.32),rot)
-		Forge.many(host,"PetalFall" if airborne else "Windrows",f.mesh(),Mats.sm("relay_blossom",{"drift":airborne}),trees,[],48.,false,6.,32.)
+		DetailGrid.many(host,"PetalFall" if airborne else "Windrows",f.mesh(),Mats.sm("relay_blossom",{"drift":airborne}),trees,[],48.,false,6.,32.)
 
 static func spring_walk(host:Node3D,body:StaticBody3D,runs:Array,w:float,beds:Array):
 	# The arcades, cab bays, crossings and the axial cycle lane stay paved.
@@ -1407,8 +1408,8 @@ static func spring_walk(host:Node3D,body:StaticBody3D,runs:Array,w:float,beds:Ar
 	grass.rod(Vector3.UP*.883,Vector3.UP*.918,2.55,2.56,24)
 	var plants:=preload("res://scripts/relay_botany.gd")
 	for j in 24:plants.tuft(grass,Vector3(sin(j*2.4)*1.97,.91,cos(j*2.4)*1.97),.29+.19*cos(j)*cos(j),j%3,7)
-	Forge.many(host,"TreeGardens",grass.mesh(),Mats.sm("relay_prop"),beds,[],82.,true)
-	Forge.many(host,"VergeGrass",tuft(35,.163,.46,.242,748),Mats.sm("relay_leaf",{"mode":1}),blades,[],52.,false,.35,34.)
+	DetailGrid.many(host,"TreeGardens",grass.mesh(),Mats.sm("relay_prop"),beds,[],82.,true)
+	DetailGrid.many(host,"VergeGrass",tuft(35,.163,.46,.242,748),Mats.sm("relay_leaf",{"mode":1}),blades,[],52.,false,.35,34.)
 	for v in 2:
 		var m:=tree(2,86+v)
 		var leaf:=Canopy.material({"petals":.80-.11*v,"petal":Color("ffc1d4") if v else Color("ffdee3")})

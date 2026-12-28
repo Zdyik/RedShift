@@ -7,9 +7,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back;
 #include "res://shaders/kestrel_cabin.gdshaderinc"
 
 #include "res://shaders/surface_response.gdshaderinc"
-uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/relief.gdshaderinc"
 uniform vec3 base_col : source_color = vec3(0.78, 0.75, 0.68);
 uniform vec3 chip_col : source_color = vec3(0.32, 0.31, 0.3);
 uniform vec3 grime_col : source_color = vec3(0.16, 0.14, 0.12);
@@ -21,15 +19,28 @@ uniform float grime_amt = 0.8;
 uniform float streak_amt = 0.6;
 uniform float micro = 0.35;          // fine surface bump
 uniform float ao_strength = 1.0;
-uniform bool liner = false;
+uniform float plates = 1.0;          // rims, screws and fittings on the flat faces, 0 for none
+uniform float fittings = 0.0;        // share of those faces that carry more than a plain plate
+uniform float lined = 1000.0;        // above this height people live here, and the panels stay plain
 uniform sampler2D masks : hint_default_white, filter_linear_mipmap, repeat_disable;
 
 varying vec3 op;   // object-space position
 varying vec3 on;   // object-space normal
+varying vec4 fit;  // from FaceFitter: metres from the middle of a flat face, and half its size
+varying float metre;
+varying vec3 ax;
+varying vec3 ay;
+varying vec3 az;
 
 void vertex() {
 	op = VERTEX;
 	on = NORMAL;
+	metre = length(MODEL_MATRIX[0].xyz);
+	fit = CUSTOM0 * metre;
+	mat4 mv = VIEW_MATRIX * MODEL_MATRIX;
+	ax = mv[0].xyz / metre;
+	ay = mv[1].xyz / metre;
+	az = mv[2].xyz / metre;
 }
 
 void fragment() {
@@ -38,64 +49,61 @@ void fragment() {
 	float tone = mix(1.0, COLOR.r, tone_amt);
 	vec3 n3 = tri_w(on, 4.0);
 	// large-scale paint variation and fine speckle, object space so it sticks to the ship
-	float big = fbm3(op * 0.22, 2);
-	float mid = fbm3(op * 2.1, 2);
+	float big = fbm3(op * 0.22, 3);
+	float mid = fbm3(op * 2.1, 3);
 	float footprint = length(fwidth(op));
 	float resolved = 1.-smoothstep(.008,.046,footprint);
 	float fine = mix(.5,vnoise3(op*34.),resolved);
 	float mill = mix(.5,vnoise3(op*vec3(56.,4.,17.)),resolved);
-	vec3 col = base_col * mix(0.84, 1.04, tone) * mix(0.92, 1.05, big);
-	// grime collects in crevices, occluded areas and streaks downward from seams
-	float streak = fbm2(vec2(op.x * 2.6 + op.z * 1.3, op.y * 0.22), 3);
-	streak = smoothstep(0.45, 0.85, streak) * (1.0 - n3.y);
-	float grime = clamp((1.0 - ao) * 1.1 + (1.0 - cav) * 1.4 + streak * streak_amt - 0.18 + (mid - 0.5) * 0.5, 0.0, 1.0) * grime_amt;
+	vec3 col = base_col * mix(0.84, 1.04, tone) * mix(0.975, 1.0, big);
+	// dark only in the crevices and the corners light does not reach
+	float grime = clamp((1.0 - ao) * 0.8 + (1.0 - cav) * 1.1 - 0.18, 0.0, 1.0) * grime_amt * 0.6;
 	col = mix(col, grime_col, grime * 0.65);
 	// edge wear: paint chipped back to metal along convex edges, broken up by noise
 	float chip_mask = edge * (0.55 + 0.9 * mid) + (fine - 0.5) * 0.25;
-	float wear = smoothstep(0.45, 0.7, chip_mask) * wear_amt;
+	float wear = smoothstep(0.55, 0.8, chip_mask) * wear_amt * 0.3;
 	col = mix(col, chip_col, wear);
-	vec2 chart=local_chart(op,on);
-	float seam=0.;
-	float sill=0.;
-	float socket=0.;
-	if(liner) {
-		// The removable liner stops at each deck. A rolled return shadows
-		// the gap, with recessed fasteners on the corners of each sheet.
-		vec2 pitch=vec2(1.24,1.9);
-		vec2 tile=(chart+vec2(.62,-.059))/pitch;
-		vec2 edge_m=(.5-abs(fract(tile)-.5))*pitch;
-		float d=min(edge_m.x,edge_m.y);
-		float aa=max(.0002,footprint);
-		float fade=1.-smoothstep(.025,.105,aa);
-		seam=(1.-smoothstep(.004,.008+aa,d))*min(1.,.014/aa);
-		sill=(1.-smoothstep(.005,.012+aa,abs(d-.033)))*fade;
-		float pin=length(edge_m-vec2(.071));
-		float cap=(1.-smoothstep(.016,.021+aa,pin))*fade;
-		socket=(1.-smoothstep(.004,.008+aa,pin))*fade;
-		float film=(1.-smoothstep(.0,.11,d))*(.087+.26*mid);
-		col*=1.059-.116*hash12(floor(tile))-film-.53*seam+.126*sill;
-		col=mix(col,vec3(.125,.134,.143),cap);
-		col*=1.-.78*socket;
-		wear=max(wear,cap*.89);
-		ao*=1.-.45*seam-.27*socket;
-	}
 	ALBEDO = col;
 	METALLIC = mix(metallic, 0.85, wear);
-	ROUGHNESS = clamp(mix(roughness, 0.32, wear) + grime * 0.25 + (fine - 0.5) * 0.09 + (mill-.5)*metallic*.13 + (tone - 0.9) * 0.6, 0.05, 1.0);
+	ROUGHNESS = clamp(mix(roughness, 0.32, wear) + grime * 0.25 + (fine - 0.5) * 0.03 + (mill-.5)*metallic*.05 + (tone - 0.9) * 0.6, 0.05, 1.0);
 	AO = mix(1.0, ao * mix(0.75, 1.0, cav), ao_strength);
 	AO_LIGHT_AFFECT = 0.35;
 	if (cabin_gain > 0.) EMISSION = cabin_bounce(op,on,col)*AO;
-	// micro surface: fine orange-peel / wear bump so highlights break up
-	float h = fine * 0.56 + mid * 0.42 + mill*.26*metallic - wear * 0.6;
-	float relief=h*micro*.002-.0038*seam+.0017*sill-.002*socket;
-	NORMAL=bump_dd(VERTEX,NORMAL,relief,1.);
 	SPECULAR = 0.5;
 
-	vec2 scan_uv=chart*(liner ? vec2(.139,.104) : vec2(.29));
-	float response=.86*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
-	float variation=texture(metal_plate_02_d,scan_uv).g-0.064;
-	ALBEDO*=1.+response*clamp(variation*4.66,-.36,.46);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_02_n,scan_uv).rg,response*.36);
-	float micro_r=texture(metal_plate_02_r,scan_uv).r-0.661;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.52*micro_r+.13*seam-.057*sill,NORMAL);
+	// What the panel is made of, and how it is held on.
+	vec2 chart, cx, cy;
+	vec3 along, up;
+	// Where a distant level of detail has joined two faces up, the size no longer holds still.
+	bool flat_ = fit.w > 0.0 && fwidth(fit.z) + fwidth(fit.w) < 0.002 * (fit.z + fit.w);
+	if (flat_) {
+		chart = fit.xy;
+		cx = dFdx(chart);
+		cy = dFdy(chart);
+		relief_frame(VERTEX, NORMAL, cx, cy, along, up);
+	} else relief_project(op * metre, on, mat3(ax, ay, az), NORMAL, VERTEX, chart, cx, cy, along, up);
+	float px = max(length(cx), length(cy));
+	Relief r = relief_flat();
+	if (relief_detail > 0.5) {
+		float narrow = min(fit.z, fit.w) * 2.0;
+		float own = relief_hash(floor(fit.zw * 61.0));       // faces of a size are the same part
+		if (flat_ && plates > 0.0 && narrow > 0.16 && px < narrow * 0.10) {
+			vec2 run = vec2(dot(VIEW, along), dot(VIEW, up)) / max(dot(VIEW, NORMAL), 0.18);
+			relief_add(r, relief_face(fit.xy, fit.zw, own, 1.0 - fittings * step(op.y, lined) * step(abs(on.y), 0.6), cx, cy, run, px, relief_dither(FRAGCOORD.xy, TIME)), plates * (1.0 - smoothstep(0.05, 0.10, px / narrow)));
+		}
+		if (px < 0.012) {
+			int stuff = relief_stuff(base_col, roughness, max(metallic, 0.13), fract(own * 5.7));
+			relief_add(r, relief_grain(stuff, chart, false, relief_stuff_pitch(stuff), cx, cy), relief_stuff_gain(stuff) * (0.45 + micro) * (1.0 - smoothstep(0.005, 0.012, px)));
+		}
+	}
+	ALBEDO *= 1.0 + (r.part - 0.5) * 0.05;
+	NORMAL = relief_tilt(NORMAL, along, up, r.slope);
+	float bare = r.edge * wear_amt * 0.35;
+	ALBEDO *= mix(1.0, r.ao, 0.6);
+	ALBEDO = mix(ALBEDO, max(ALBEDO, chip_col), bare * 0.45);
+	AO *= r.ao;
+	AO_LIGHT_AFFECT = 0.5;
+	float rgh = clamp(ROUGHNESS + r.rough + (1.0 - r.ao) * 0.12 - bare * 0.1 + (r.part - 0.5) * 0.05, 0.05, 1.0);
+
+	ROUGHNESS = relief_rough(filtered_roughness(rgh, NORMAL), r);
 }

@@ -3,12 +3,13 @@ extends Control
 ## the normal game loop so input, window events and the mixer keep running.
 const ART := preload("res://assets/ui/ch01.jpg")
 const Cache = preload("res://scripts/chapter_cache.gd")
-const BAY_KIT := "res://assets/aboard/bay_kit.glb"
+const Kits = preload("res://scripts/crew_kit.gd")
 const SHADERS := [
 	"ch01_orbit", "planet_atmo", "ship", "hull", "glass_oneway", "kestrel_finish",
 	"relay_shell", "relay_port", "relay_arc", "relay_radiator", "relay_windows",
 	"relay_fleet", "relay_prop", "relay_deck", "relay_glazing", "relay_matte",
-	"relay_clad", "interior", "relay_joinery", "relay_cycleway", "lcd", "screen", "canopy_glass", "plume"
+	"relay_clad", "interior", "relay_joinery", "relay_cycleway", "lcd", "screen", "canopy_glass", "plume", "flight_projection",
+	"solid", "lamp", "display", "mfd_globe"
 ]
 const RESOURCES := [
 	"res://assets/models/station_ring.glb",
@@ -65,8 +66,8 @@ func _prepare() -> void:
 	# load() calls in the builders reuse them via Godot's resource cache.
 	await RenderingServer.frame_post_draw
 	await get_tree().process_frame
-	cache.configure([BAY_KIT])
-	await _stage(RESOURCES + [BAY_KIT])
+	cache.configure(Kits.MODELS)
+	await _stage(RESOURCES + Kits.MODELS)
 	prepared = true
 
 func _stage(models: Array) -> void:

@@ -23,7 +23,7 @@ const TEAS := [Color(1.,.42,.10),Color(.16,.85,.50),Color(1.,.16,.12),Color(1.,.
 var a                                    # relay_architecture: frame, block, pool
 var host: Node3D
 var pearl: StandardMaterial3D
-var dark: StandardMaterial3D
+var dark: ShaderMaterial
 var glass: StandardMaterial3D
 var plate: StandardMaterial3D
 
@@ -62,7 +62,7 @@ func _finishes():
 	pearl.clearcoat = .55
 	pearl.clearcoat_roughness = .15
 	pearl.cull_mode = BaseMaterial3D.CULL_DISABLED
-	dark = Mats.std(Color(.018,.024,.036),.16,.35)
+	dark = Mats.solid(Color(.018,.024,.036),.16,.35)
 	glass = StandardMaterial3D.new()
 	glass.albedo_color = Color(.5,.8,1.,.10)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -164,7 +164,7 @@ func _pavilion():
 	a.block(Vector3(0,1.95,.3),Vector3(HALF*2,3.9,5))
 	# The street side is one curved wall, pearl outside, with the delivery port let into it.
 	_mi(_ribbon(Vector2(5.6,2.15),3.2,PI*1.03,PI*1.97,[Vector2(0,.14),Vector2(.12,1.),Vector2(.16,2.),Vector2(.12,3.),Vector2(0,3.62)]),Mats.sm("relay_arc",{"scales":15.,"comets":1.,"speed":.16,"drive":.6,"pearl":Color(.17,.19,.235),"energy":Color(1.,.46,.14),"energy_b":Color(1.,.08,.5)}),"BackShell",_at(mid))
-	_mi(_ribbon(Vector2(5.5,2.05),3.2,PI*1.03,PI*1.97,[Vector2(0,3.62),Vector2(.12,2.),Vector2(0,.14)]),Mats.std(Color(.030,.026,.028),.72,.1),"BackLining",_at(mid))
+	_mi(_ribbon(Vector2(5.5,2.05),3.2,PI*1.03,PI*1.97,[Vector2(0,3.62),Vector2(.12,2.),Vector2(0,.14)]),Mats.solid(Color(.030,.026,.028),.72,.1),"BackLining",_at(mid))
 
 func _counter():
 	var lip := [Vector2(-.05,.15),Vector2(.02,.20),Vector2(.10,.46),Vector2(.20,.78),Vector2(.31,1.0),Vector2(.34,1.07),Vector2(.31,1.12),Vector2(.24,1.135),Vector2(-.40,1.135),Vector2(-.44,1.11)]
@@ -495,8 +495,8 @@ func _lift():
 	_arch(Vector3.ZERO)
 	var unit := BoxMesh.new()
 	unit.size = Vector3.ONE
-	_mi(unit,dark,"Back",Transform3D(Basis.from_scale(Vector3(11.4,25.2,.4)),Vector3(0,12.5,-4.3)))
-	for s in [-1.,1.]: _mi(unit,dark,"Cheek",Transform3D(Basis.from_scale(Vector3(.4,25.2,4.6)),Vector3(s*5.5,12.5,-2.2)))
+	_mi(unit,Mats.boxed(dark),"Back",Transform3D(Basis.from_scale(Vector3(11.4,25.2,.4)),Vector3(0,12.5,-4.3)))
+	for s in [-1.,1.]: _mi(unit,Mats.boxed(dark),"Cheek",Transform3D(Basis.from_scale(Vector3(.4,25.2,4.6)),Vector3(s*5.5,12.5,-2.2)))
 	var path := PackedVector3Array()
 	var face := PackedVector3Array()
 	var wide := PackedFloat32Array()

@@ -39,6 +39,16 @@ void main() {
 	if (d <= 0.00001) return;                      // sky
 	float z = lin_depth(d);
 	if (z > 120.0) return;
+	// Enclosed decks have no direct sun. The near-field pass still
+	// contributes below ten metres, independently of the key light.
+	if (p.light_dir.w == 0.0) {
+		vec3 attenuation = imageLoad(response, px).rgb;
+		if (all(equal(attenuation, vec3(1.0)))) return;
+		vec4 lit = imageLoad(color_image, px);
+		lit.rgb *= attenuation;
+		imageStore(color_image, px, lit);
+		return;
+	}
 	vec3 P = view_pos(uv, z);
 	vec3 L = normalize(p.light_dir.xyz);
 	const int STEPS = 20;
@@ -62,6 +72,8 @@ void main() {
 			float edge = smoothstep(0.0, 0.08, min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y)));
 			shadow = max(shadow, (1.0 - float(i) / float(STEPS)) * edge * smoothstep(bias, bias*2.,delta) * (1.-smoothstep(limit*.65,limit,delta)));
 		}
+		// Every remaining sample is bounded by its decreasing weight.
+		if (shadow >= 1.0 - float(i + 1) / float(STEPS)) break;
 	}
 	float fade = 1.0 - smoothstep(60.0, 120.0, z);
 	vec4 c = imageLoad(color_image, px);

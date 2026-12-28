@@ -36,13 +36,6 @@ vec3 tangent_at(ivec2 pixel, ivec2 off, float z, vec3 ray, vec2 step_uv) {
 
 vec3 nearby(ivec2 pix, float z, float edge) {
 	vec2 step_uv=vec2(p.aspect,-1.)*(2.*p.tan_half_y)/p.size;
-	vec3 ray=vec3((vec2(pix)+.5-.5*p.size)*step_uv,-1.);
-	vec3 dx=tangent_at(pix,ivec2(1,0),z,ray,step_uv);
-	vec3 dy=tangent_at(pix,ivec2(0,1),z,ray,step_uv);
-	vec3 normal=cross(dy,dx);
-	if(dot(normal,normal)<1.e-18) return vec3(1.);
-	normal=normalize(normal);
-
 	float pitch=z*abs(step_uv.y);
 	// 6 cm is the maximum distance between the two visible surfaces.
 	// Bound the projected kernel as well, so it never crosses the viewport.
@@ -52,6 +45,13 @@ vec3 nearby(ivec2 pix, float z, float edge) {
 	float lum=dot(local,luma);
 	float blend=(1.-smoothstep(5.,10.,z))*(1.-smoothstep(.55,1.9,lum))*smoothstep(2.6,7.,radius);
 	if(blend<.001) return vec3(1.);
+	vec3 ray=vec3((vec2(pix)+.5-.5*p.size)*step_uv,-1.);
+	vec3 dx=tangent_at(pix,ivec2(1,0),z,ray,step_uv);
+	vec3 dy=tangent_at(pix,ivec2(0,1),z,ray,step_uv);
+	vec3 normal=cross(dy,dx);
+	if(dot(normal,normal)<1.e-18) return vec3(1.);
+	normal=normalize(normal);
+
 	float blocked=0.;
 	vec3 reflected=vec3(0.);
 	// Fixed directions: the result is stable without a temporal history.

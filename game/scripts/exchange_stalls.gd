@@ -683,4 +683,3 @@ static func stock(f:F,x:float,k:int):
 			_tailor(f)
 		3:_resale(f)
 	f.at=old
-

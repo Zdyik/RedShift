@@ -56,6 +56,13 @@ func setup(city,quality:int) -> void:
 	splashes.visible=false
 	city.add_child(splashes)
 
+func release() -> void:
+	# The avenue finish is shared across visits. A later low-detail
+	# landing has no wetness texture of its own to replace this one.
+	var finish: ShaderMaterial = preload("res://scripts/vesper/avenue.gd").finish
+	if sheet and finish and finish.get_shader_parameter("flow_field") == sheet:
+		finish.set_shader_parameter("flow_field", null)
+
 func update(dt:float) -> void:
 	if not sheet: return
 	accumulator+=minf(dt,TICK*3.)

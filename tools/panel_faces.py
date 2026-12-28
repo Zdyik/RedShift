@@ -82,4 +82,3 @@ for i,(name,mode,*labels) in enumerate(units):
     put(320,227,"LOCAL   CHANNEL",13,tone)
     atlas.paste(tile,(i%4*512,i//4*256))
 atlas.save(root/"ui/panel_faces.png",optimize=True)
-

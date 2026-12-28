@@ -22,6 +22,13 @@ func run():
 	var faults:=0
 	print("LENS ",RenderingServer.get_video_adapter_name()," ",root.size," q=",game.quality," ",tag)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(),true)
+	# UPDATE_ONCE returns to UPDATE_DISABLED as soon as the frame is
+	# presented. Track actual draws since the last cull, including wake-up.
+	var drawn := {}
+	if not bench and not args.has("live"):
+		for vp in ch.pit.find_children("*", "SubViewport", true, false):
+			var display := vp.get_child(0) as Mfd
+			display.draw.connect(func(): drawn[display.kind] = true)
 	await create_timer(1.55).timeout
 	if dock:
 		views={
@@ -29,6 +36,7 @@ func run():
 			"cabin":[Vector3(0,5.66,14),Vector3(0,5.52,-2),69.,ch.vessel],
 			"pad":[Vector3(6,-180,353),Vector3(88,-193,406),48],
 			"hangar":[Vector3(60,-203.2,466),Vector3(55,-190,319),64],
+			"wall":[Vector3(138,-203.4,393),Vector3(149,-203.5,405.9),58],
 			"hall":[Vector3(4,-203.25,187),Vector3(-2,-200,152),68],
 			"pub":[Vector3(-31,-203.3,159),Vector3(-60,-202,162),73],
 			"gallery":[Vector3(19,-153.35,201.75),Vector3(-24,-151.7,202),63],
@@ -80,6 +88,9 @@ func run():
 		if not active.current or not ch.pit.visible:faults+=1
 		if root.get_texture().get_image().save_jpg(dir+tag+"_"+label+".jpg",.97)!=OK:faults+=1
 	elif bench:
+		if not dock:
+			ch.throttle = 0.
+			ch.spd = 0.
 		for i in RUNS.size():
 			var r:Array=RUNS[i]
 			if (i>=4)!=dock or (not only.is_empty() and not r[0] in only):continue
@@ -88,7 +99,9 @@ func run():
 			cam.near=.25
 			cam.fov=r[6]
 			await _fly(cam,r,0.,1.65,false)
+			if not cam.current: return
 			await _fly(cam,r,0.,float(args.get("secs",3.)),true)
+			if not cam.current: return
 		# Optional repeat after streaming the other routes. Keep the first
 		# pass in the CSV and give this warm measurement a separate key.
 		if dock and args.has("repeat_hangar"):
@@ -100,7 +113,7 @@ func run():
 				await _fly(cam,revisit,0.,1.65,false)
 				await _fly(cam,revisit,0.,float(args.get("secs",3.)),true)
 		var f:=FileAccess.open(dir+tag+("_foot" if dock else "_flight")+".csv",FileAccess.WRITE)
-		f.store_line("path,description,fps,low_1pct,avg_ms,worst_ms,gpu_ms,cpu_render_ms,script_ms,draws,triangles")
+		f.store_line(CSV_COLUMNS)
 		for row in rows:f.store_csv_line(PackedStringArray(row))
 		f.close()
 	else:
@@ -134,12 +147,23 @@ func run():
 			if want_dash or id in ["hall","park","gallery"]:
 				if ch.pit.visible!=want_dash or ch.pit.panels.size()!=5:faults+=1
 				for panel in ch.pit.panels:
-					if (panel.render_target_update_mode==SubViewport.UPDATE_ALWAYS)!=want_dash:faults+=1
-					if panel.get_child(0).refresh!=want_dash:faults+=1
+					var display := panel.get_child(0) as Mfd
+					if display.refresh != want_dash: faults += 1
+					if want_dash:
+						if not drawn.has(display.kind): faults += 1
+					else:
+						if panel.render_target_update_mode != SubViewport.UPDATE_DISABLED: faults += 1
+						drawn.erase(display.kind)
 			if id in ["hall","hangar","gallery","street","pub","tea","park","walk"]:
 				if ch.sun_light.visible or ch.station.city.terrace.visible!=(id in ["park","walk"]):faults+=1
 			if id=="hangar" and game.quality>=2:
 				if not root.use_taa or not ch.bay or not ch.bay.effect or ch.bay.effect._failed or ch.bay.camera!=cam:faults+=1
+			if id in ["wall","pad"] and game.quality >= 2 and ch.bay.mirror:
+				var drawing:bool = ch.bay.mirror.render_target_update_mode == SubViewport.UPDATE_ALWAYS
+				if drawing != (id == "pad") or drawing != (ch.bay.effect.planar != null) or ch.bay.camera != cam:faults+=1
+			if id in ["street","park","bridge_return","pad"]:
+				var street:bool = id in ["street","park"]
+				if ch.station.on_street != street or ch.station.hangar.visible == street or ch.vessel.visible == street:faults+=1
 			if faults:printerr("LIGHT CHECK ",id," cumulative failures ",faults)
 			if root.get_texture().get_image().save_jpg(dir+tag+"_"+id+".jpg",.97)!=OK:quit(1);return
 			print("SHOT ",id," ",ch.mood.settled," draws=",RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)," sun=",ch.sun_light.light_energy)

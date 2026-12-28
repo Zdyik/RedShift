@@ -32,7 +32,7 @@ void fragment(){
 	float line=abs(across-3.45);
 	float metal=(1.-smoothstep(.014,.019+px.y,abs(line-.055)))*.04/(.04+px.y);
 	float slot=(1.-smoothstep(.045,.05+px.y,abs(across-4.42)))*(1.-smoothstep(.025,.03+px.x,abs(fract(x*12.)-.5)/12.))*close;
-	Mineral tile=stone_face(p,slab,c,.85);
+	Mineral tile=stone_face(p,slab,c,.40);
 	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
 	float fres=arch_fresnel(dot(NORMAL,VIEW));
 	EMISSION=skylight(reflected,2.9)*(.052+.214*fres)*(1.-slot);
@@ -44,8 +44,8 @@ void fragment(){
 	vec2 scan_uv=p*.36;
 	float response=clamp(1.-metal,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(concrete_floor_d,scan_uv).g-0.244;
-	ALBEDO*=1.+response*clamp(variation*3.6,-.57,.56);
+	ALBEDO*=1.+response*clamp(variation*1.,-.16,.16);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(concrete_floor_n,scan_uv).rg,response*.51);
 	float micro_r=texture(concrete_floor_r,scan_uv).r-0.834;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.76*micro_r,NORMAL);
+	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.5*micro_r,NORMAL);
 }

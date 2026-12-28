@@ -7,6 +7,8 @@ const Furniture=preload("res://scripts/relay_furniture.gd")
 const Devices=preload("res://scripts/shop_devices.gd")
 var loose:=[]
 var fittings:=[]
+var _building := false
+var _seats: Array = []
 var contacts:Forge
 var contact_mesh:Mesh
 var contact_height:=.0095
@@ -40,6 +42,25 @@ const SEATS:=["res://assets/furniture/ArmChair_01/ArmChair_01_1k.gltf","res://as
 # One imported mesh per design. Map the actual foot plane and envelope
 # onto this floor's furniture plan, keeping the collider in the same frame.
 func seating(kind_id:int,foot:Vector3,size:Vector3,orientation:=Basis.IDENTITY,loaded:=false):
+	if _building:
+		# Loading a scene or reading the shared material cache must wait
+		# for the main thread. Reserve the original slot in painter order.
+		_seats.append([fittings.size(),kind_id,foot,size,orientation,loaded])
+		fittings.append(null)
+	else:
+		fittings.append(_seat(kind_id,foot,size,orientation,loaded))
+	collider(foot+orientation.y*size.y*.48,size*Vector3(.975,.96,.966),orientation)
+	# Foot centres in normalised mesh bounds, measured on the lowest
+	# eight millimetres of the two imported frames.
+	contact(foot,Vector2(size.x*.72,size.z*.57),.39,.245,.85,orientation)
+	var shoes:=[Vector2(.46,.45),Vector2(.34,-.36)] if kind_id==0 else [Vector2(.484,.445),Vector2(.465,-.343)]
+	for s in [-1.,1.]:
+		for shoe:Vector2 in shoes:
+			var at:=foot+orientation*Vector3(shoe.x*s*size.x,0.,shoe.y*size.z)
+			contact(at,Vector2(.052,.052),.128,.75,1.,orientation,foot.y+.00085,Color("36251c"))
+		if kind_id==1:contact(foot+orientation.z*size.z*(.47 if s>0. else -.41),Vector2(.036,.036),.121,.67,1.)
+
+func _seat(kind_id:int,foot:Vector3,size:Vector3,orientation:Basis,loaded:bool)->Array:
 	var path:String=SEATS[kind_id]
 	if not Mats.cache.has(path):
 		var scene:Node3D=load(path).instantiate()
@@ -55,17 +76,7 @@ func seating(kind_id:int,foot:Vector3,size:Vector3,orientation:=Basis.IDENTITY,l
 	var box:=model.get_aabb()
 	var bottom:=Vector3(box.get_center().x,box.position.y,box.get_center().z)
 	var frame:=orientation*Basis.from_scale(size/box.size)
-	fittings.append([model,Transform3D(frame,foot-frame*bottom)])
-	collider(foot+orientation.y*size.y*.48,size*Vector3(.975,.96,.966),orientation)
-	# Foot centres in normalised mesh bounds, measured on the lowest
-	# eight millimetres of the two imported frames.
-	contact(foot,Vector2(size.x*.72,size.z*.57),.39,.245,.85,orientation)
-	var shoes:=[Vector2(.46,.45),Vector2(.34,-.36)] if kind_id==0 else [Vector2(.484,.445),Vector2(.465,-.343)]
-	for s in [-1.,1.]:
-		for shoe:Vector2 in shoes:
-			var at:=foot+orientation*Vector3(shoe.x*s*size.x,0.,shoe.y*size.z)
-			contact(at,Vector2(.052,.052),.128,.75,1.,orientation,foot.y+.00085,Color("36251c"))
-		if kind_id==1:contact(foot+orientation.z*size.z*(.47 if s>0. else -.41),Vector2(.036,.036),.121,.67,1.)
+	return [model,Transform3D(frame,foot-frame*bottom)]
 
 func install(parent:Node3D):
 	install_contacts(parent)
@@ -188,6 +199,9 @@ func curtain(a:float,b:float):
 		surface(TRIM,Vector3((a+b)*.5,y,0),Vector3(b-a,.088,.29),false,32)
 
 func collider(p:Vector3,s:Vector3,basis:=Basis.IDENTITY) -> void:
+	if _building:
+		shapes.append([s,Transform3D(basis,p)])
+		return
 	var b:=BoxShape3D.new()
 	b.size=s
 	shapes.append([b,Transform3D(basis,p)])
@@ -203,7 +217,8 @@ func post(a:Vector3,b:Vector3,r:float,c:=SILVER) -> void:
 func plant(p:Vector3,h:float) -> void:
 	preload("res://scripts/relay_botany.gd").pot(f,p,h,maxi(0,district-3))
 
-func make(residential:bool,theme:int,ground:bool,top:bool,size:Vector2,exits:=0,deck:=3,variant:=0,storefront:=false):
+func make(residential:bool,theme:int,ground:bool,top:bool,size:Vector2,exits:=0,deck:=3,variant:=0,storefront:=false,bake_only:=false):
+	_building=bake_only
 	district=deck
 	home=residential
 	kind=theme
@@ -305,6 +320,26 @@ func make(residential:bool,theme:int,ground:bool,top:bool,size:Vector2,exits:=0,
 		shell.box(desk+Vector3(0,-.06,.613),Vector3(1.94,.096,.009))
 	_finish(ground,top)
 	if deck>3:_district(deck,top)
+	if bake_only:
+		for part in [f,shell,panes,contacts]:
+			if part:part.prepare_lods()
+		return self
+	return finish_build()
+
+func _finish_shapes(records:Array):
+	for shape in records:
+		var box:=BoxShape3D.new()
+		box.size=shape[0]
+		shape[0]=box
+
+func finish_build():
+	if _building:
+		for seat in _seats:
+			fittings[seat[0]]=_seat(seat[1],seat[2],seat[3],seat[4],seat[5])
+		_seats.clear()
+		_finish_shapes(shapes)
+		_building=false
+	var deck:=district
 	mesh=f.mesh()
 	finish_mesh=shell.mesh()
 	shell=null

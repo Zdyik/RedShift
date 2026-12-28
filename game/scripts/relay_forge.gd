@@ -20,9 +20,16 @@ var _col := PackedColorArray()
 var _pay := PackedByteArray()
 var _idx := PackedInt32Array()
 var _c := Color.WHITE
+# What sort of face is being laid down, carried in the alpha of COLOR: 0 curved, ROUND the end of a rod, and
+# above that a rectangle whose UV2 is its half size, with a number of its own. shaders/relief.gdshaderinc
+# fits rims, screws and louvres to the rectangles.
+const ROUND := .04
+var _tag := 0.
+var _made := 0
 var _p := PackedByteArray([128,0,0,0])
 var _slot := ""
 var _cached: ArrayMesh
+var _simplified: ImporterMesh
 var _store
 
 # Restore geometry only. The builder still places collisions, signs, lights and doors.
@@ -31,8 +38,6 @@ func _init(loading = null, slot := ""):
 	_slot = slot
 	_store = loading.cache.meshes
 	_cached = _store.read(slot).get("mesh")
-
-const CORNERS := [Vector2(-1.,-1.),Vector2(1.,-1.),Vector2(-1.,1.),Vector2(1.,1.)]
 
 ## Paint for what follows. Colour as you would pick it on screen; glow in emission units.
 func paint(colour: Color, rough := .5, metal := 0., glow := 0., kind := PLAIN):
@@ -61,15 +66,25 @@ func _v(p: Vector3, n: Vector3, uv: Vector2, uv2: Vector2):
 	_nor.append((at.basis*n).normalized())
 	_uv.append(uv)
 	_uv2.append(uv2 if pivot==Vector2.INF else pivot)
-	_col.append(_c)
+	_col.append(Color(_c.r,_c.g,_c.b,_tag) if _c.a == 1. else _c)
 	_pay.append_array(_p)
+
+func _rectangle():
+	_made += 1
+	_tag = .08+.92*fposmod(_made*.61803399,1.)
 
 const FACES := [[Vector3(0,0,1),Vector3(1,0,0),Vector3(0,1,0)],[Vector3(0,0,-1),Vector3(-1,0,0),Vector3(0,1,0)],[Vector3(1,0,0),Vector3(0,0,-1),Vector3(0,1,0)],
 	[Vector3(-1,0,0),Vector3(0,0,1),Vector3(0,1,0)],[Vector3(0,1,0),Vector3(1,0,0),Vector3(0,0,-1)],[Vector3(0,-1,0),Vector3(1,0,0),Vector3(0,0,1)]]
 
+const CORNERS := [Vector2(-1.,-1.),Vector2(1.,-1.),Vector2(-1.,1.),Vector2(1.,1.)]
+
 func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 	if _cached: return
 	var h := size*.5
+	_rectangle()
+	var tint := Color(_c.r,_c.g,_c.b,_tag) if _c.a == 1. else _c
+	# All four vertices on a flat share the transformed normal and pivot.
+	# Keep the corner order and UVs used by the relief shader and mesh LODs.
 	for f in FACES:
 		var n: Vector3 = f[0]
 		var u: Vector3 = f[1]
@@ -78,7 +93,6 @@ func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 		var hw := absf(w.dot(h))
 		var hn := absf(n.dot(h))
 		var k := _pos.size()
-		# A face shares a normal and pivot. Keep the local material's vertex alpha.
 		var normal := (at.basis*(turn*n)).normalized()
 		var extent := Vector2(hu,hw)
 		var chart := extent if pivot == Vector2.INF else pivot
@@ -90,9 +104,10 @@ func box(centre: Vector3, size: Vector3, turn := Basis.IDENTITY):
 			_nor.append(normal)
 			_uv.append(extent*corner)
 			_uv2.append(chart)
-			_col.append(_c)
+			_col.append(tint)
 			_pay.append_array(_p)
 		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	_tag = 0.
 
 ## Rolled or routed edges on hand-scale objects. The inset box is the
 ## centre of the fillet. Adjacent faces meet at the same point and share
@@ -138,16 +153,18 @@ func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
 		box(centre,size,turn)
 		return
 	var span:=h-Vector3.ONE*r
+	_rectangle()
 	for f in FACES:
 		var n:Vector3=f[0]
 		var u:Vector3=f[1]
 		var v:Vector3=f[2]
 		var limits:=Vector2(absf(span.dot(u)),absf(span.dot(v)))
 		var k:=_pos.size()
-		for sign2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
+		for sign2:Vector2 in CORNERS:
 			var uv:Vector2=limits*sign2
 			_v(centre+turn*(n*h+u*uv.x+v*uv.y),turn*n,uv,limits)
 		_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	_tag=0.
 	# u cross v is the tangent. The UVs on the cut are separate from
 	# the flats so no derivatives cross a texture seam.
 	for pair in [[Vector3.RIGHT,Vector3.UP],[Vector3.UP,Vector3.BACK],[Vector3.BACK,Vector3.RIGHT]]:
@@ -186,11 +203,13 @@ func support_patch(centre:Vector3,size:Vector2,turn:Basis,feather:float,strength
 func panel(centre: Vector3, size: Vector2, turn := Basis.IDENTITY, cell := -1, cells := Vector2.ONE):
 	if _cached: return
 	var k := _pos.size()
+	_rectangle()
 	for c in [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]]:
 		var uv := Vector2(c[0]*size.x,c[1]*size.y)
 		if cell>=0: uv = (Vector2(cell%int(cells.x),cell/int(cells.x))+Vector2(.5+c[0],.5-c[1]))/cells
 		_v(centre+turn*Vector3(c[0]*size.x,c[1]*size.y,0),turn.z,uv,size*.5)
 	_idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	_tag = 0.
 
 func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true):
 	if _cached: return
@@ -209,6 +228,7 @@ func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true)
 		var i := k+j*2
 		_idx.append_array(PackedInt32Array([i,i+1,i+2,i+2,i+1,i+3]))
 	if not caps: return
+	_tag = ROUND
 	for e in [[a,-d,r0],[b,d,r1]]:
 		if e[2]<.004: continue
 		k = _pos.size()
@@ -219,6 +239,7 @@ func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true)
 		for j in segs:
 			if e[1]==d: _idx.append_array(PackedInt32Array([k,k+2+j,k+1+j]))
 			else: _idx.append_array(PackedInt32Array([k,k+1+j,k+2+j]))
+	_tag = 0.
 
 func pipe(path: Array, r: float, segs := 8):
 	if _cached: return
@@ -325,11 +346,19 @@ func mesh() -> ArrayMesh:
 	if _store: _store.save(_slot, result)
 	return result
 
+# Called only after the last vertex. A worker can simplify its own CPU
+# arrays ahead of time. The final GPU mesh stays on the scene thread.
+func prepare_lods() -> void:
+	if _idx.size()>6000 and not _simplified:
+		_simplified = _source()
+		_simplified.generate_lods(55.,-1.,[])
+
 func _build_mesh() -> ArrayMesh:
-	if _idx.size()>6000:
-		var im := _source()
-		im.generate_lods(55.,-1.,[])
-		return im.get_mesh()
+	prepare_lods()
+	if _simplified:
+		var result := _simplified.get_mesh()
+		_simplified = null
+		return result
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_arrays(),[],{},FORM)
 	return m
@@ -351,6 +380,13 @@ func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadow
 ## Many copies of one mesh. They are split into blocks along the ring, because the engine culls and fades a
 ## MultiMesh as a whole: without blocks a bench 600 m away would keep every other bench in the scene.
 static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0.) -> MultiMeshInstance3D:
+	var blocks := partition(spots,range_end,cell)
+	var last: MultiMeshInstance3D
+	for key in blocks:
+		last = batch(parent,key,blocks[key],title,m,mat,spots,custom,range_end,shadows,margin,blocks.size()==1)
+	return last
+
+static func partition(spots: Array, range_end: float, cell: float) -> Dictionary:
 	if cell<=0.: cell = clampf(range_end*.55,70.,1500.) if range_end>0. else 1500.
 	var blocks := {}
 	for i in spots.size():
@@ -358,27 +394,28 @@ static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: A
 		var key := Vector3i((o/cell).round())
 		if not blocks.has(key): blocks[key] = []
 		blocks[key].append(i)
-	var last: MultiMeshInstance3D
-	for key in blocks:
-		var list: Array = blocks[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = not custom.is_empty()
-		mm.mesh = m
-		mm.instance_count = list.size()
-		for j in list.size():
-			mm.set_instance_transform(j,spots[list[j]])
-			if not custom.is_empty(): mm.set_instance_custom_data(j,custom[list[j]])
-		last = MultiMeshInstance3D.new()
-		last.name = title if blocks.size()==1 else "%s_%d_%d" % [title,key.x,key.y]
-		last.multimesh = mm
-		last.material_override = mat
-		last.extra_cull_margin = margin
-		# Repeated architectural details and foliage can switch before the
-		# subpixel threshold used on isolated close models.
-		if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
-		_common(last,range_end,shadows)
-		parent.add_child(last)
+	return blocks
+
+static func batch(parent: Node3D, key: Vector3i, list: Array, title: String, m: Mesh, mat: Material,
+		spots: Array, custom: Array, range_end: float, shadows: bool, margin: float, single: bool) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = not custom.is_empty()
+	mm.mesh = m
+	mm.instance_count = list.size()
+	for j in list.size():
+		mm.set_instance_transform(j,spots[list[j]])
+		if not custom.is_empty(): mm.set_instance_custom_data(j,custom[list[j]])
+	var last := MultiMeshInstance3D.new()
+	last.name = title if single else "%s_%d_%d" % [title,key.x,key.y]
+	last.multimesh = mm
+	last.material_override = mat
+	last.extra_cull_margin = margin
+	# Repeated architectural details and foliage can switch before the
+	# subpixel threshold used on isolated close models.
+	if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
+	_common(last,range_end,shadows)
+	parent.add_child(last)
 	return last
 
 static func _common(mi: GeometryInstance3D, range_end: float, shadows: bool):

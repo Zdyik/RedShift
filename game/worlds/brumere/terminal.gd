@@ -38,7 +38,7 @@ var roof: Color
 var flag: Color
 var fittings := preload("station_fittings.gd").new()
 
-func build(batch: Batch, place: int, level: int) -> void:
+func build(batch: Batch, place: int, level: int, resume := Signal()) -> void:
 	b = batch
 	city = place
 	lod = level
@@ -91,15 +91,18 @@ func build(batch: Batch, place: int, level: int) -> void:
 		cupola.rings = 20
 		b.palette.meshes.cupola = cupola
 	_shed()
+	if not resume.is_null(): await resume
 	_hall()
+	if not resume.is_null(): await resume
 	if lod == 0: _passenger_services()
+	if not resume.is_null(): await resume
 	match city:
 		0: _belfry()
 		1: _foundry()
 		2: _winter_garden()
 		3: _observatory()
 		4: _aerodrome()
-	if lod <= 1: _square()
+	if lod <= 1: await _square(resume)
 	b = null
 
 func _block(p: Vector3, s: Vector3, c: Color, finish := "stone") -> void:
@@ -361,7 +364,8 @@ func _passenger_services() -> void:
 			b.part("travel",panel,Vector3(3.19,4.57,1.),Color(1.,1.,1.,design/8.),
 				"enamel_ad",Basis(Y,PI))
 			for edge: float in BOTH:
-				b.box(panel+X*edge*1.61,Vector3(.038,4.64,.049),COPPER,"brass")
+				# The uprights fit between the two full-width brass rails.
+				b.box(panel+X*edge*1.61,Vector3(.038,4.562,.049),COPPER,"brass")
 				b.box(panel+Y*edge*2.3,Vector3(3.25,.038,.049),COPPER,"brass")
 			for dx: float in BOTH:
 				var q := p+X*dx*2.03-Z*.15
@@ -381,13 +385,15 @@ func _passenger_services() -> void:
 				var u := p+X*(j-1)*.86+Y*.36
 				b.box(u,Vector3(.82,.72,1.17),Color("754327"),"wood")
 				for dz: float in BOTH:
-					b.box(u+Z*dz*.41,Vector3(.84,.72,.048),IRON,"iron")
+					# At the platform the straps wrap over the lid, rather
+					# than sharing its upper face. Keep the feet on the paving.
+					b.box(u+Z*dz*.41+Y*.004,Vector3(.84,.728,.048),IRON,"iron")
 			for j in 2:
 				var u := p+X*(j-.5)*1.26+Y*.995
 				b.box(u,Vector3(1.17,.55,.74),Color("683b26") if j else flag,"leather")
 				b.box(u+Y*.125,Vector3(1.181,.028,.751),COPPER,"brass")
 				for dx: float in BOTH:
-					b.box(u+X*dx*.37,Vector3(.063,.55,.767),Color("39271f"),"leather")
+					b.box(u+X*dx*.37,Vector3(.063,.562,.767),Color("39271f"),"leather")
 			fittings.luggage(b,p,city)
 
 func _portal() -> void:
@@ -732,7 +738,7 @@ func _aerodrome() -> void:
 		for dx: float in BOTH:
 			b.rod(p+Vector3(dx*7.,-10.,s*2.3),p+Vector3(dx*12.,-3.,s*6.),.12,IRON,"iron")
 
-func _square() -> void:
+func _square(resume: Signal) -> void:
 	if not b.palette.has("meridian"):
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("terminal_square.gdshader")
@@ -749,9 +755,9 @@ func _square() -> void:
 		for z: float in posts:
 			var x := 9. if city==0 and z==76. else (11.5 if city==0 or z==29. else 14.8)
 			_lamp(Vector3(s*x,.12,z),s,z == 76. or z == 79. or z == 29.)
-		_kiosk(Vector3(s*23.,.12,57.),"ROYAL   MAIL" if s > 0 else "RAIL   TICKETS")
+		await _kiosk(Vector3(s*23.,.12,57.),"ROYAL   MAIL" if s > 0 else "RAIL   TICKETS",resume)
 		if lod > 0: continue
-		_kiosk(Vector3(s*23.,.12,98.),"NEWS   AGENT" if s > 0 else "TEA   ROOM")
+		await _kiosk(Vector3(s*23.,.12,98.),"NEWS   AGENT" if s > 0 else "TEA   ROOM",resume)
 		for z: float in [30.,50.,80.,105.]:
 			for dx: float in [15.8,28.]:
 				var seat := Vector3(s*dx,.12,z)
@@ -924,7 +930,7 @@ func _bench(p: Vector3, facing := 1.) -> void:
 					Basis(axis,s*1.43+j*2.4)*(Basis.IDENTITY if flat else rake*Basis(X,PI*.5)))
 	b.solid(p+Y*.56-front*.04,Vector3(3.24,1.12,.74))
 
-func _kiosk(p: Vector3, title: String) -> void:
+func _kiosk(p: Vector3, title: String, resume: Signal) -> void:
 	var front := 1. if p.z<80. else -1.
 	if lod>0:
 		_block(p+Y*2.,Vector3(6.4,4.,4.6),roof,"wood")
@@ -940,7 +946,9 @@ func _kiosk(p: Vector3, title: String) -> void:
 		b.box(face+Y*3.45,Vector3(3.32,1.1,1.2),roof,"wood")
 		Joinery.board(b,"oak",face+Y*1.07+Z*front*.153,Vector3(6.4,.16,1.522),
 			Basis(Y,0. if front>0. else PI),Color("74492e"),posmod(int(p.x)+city,3),Batch.Wear.COUNTER)
-		fittings.kiosk(b,p,front,title,city)
+		if not resume.is_null(): await resume
+		await fittings.kiosk(b,p,front,title,city,resume)
+		if not resume.is_null(): await resume
 	b.box(p+Y*4.12,Vector3(7.2,.4,5.48),IRON,"iron")
 	_dome(p+Y*4.34,2.26,1.47,roof)
 	_needle(p+Y*5.8,.49,.99)

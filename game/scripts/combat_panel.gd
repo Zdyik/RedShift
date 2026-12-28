@@ -13,10 +13,20 @@ var k:=1.
 var dim:=Vector2.ZERO
 var mid:=Vector2.ZERO
 var icons:Texture2D
+const Visor = preload("res://scripts/visor_instruments.gd")
+var instruments := Visor.new()
+var brand := FontVariation.new()
+var model := FontVariation.new()
 
 func bind(system):
 	c=system
 	icons=D.sheet("icons")
+	c.bag.game.hud.combat_panel=self
+	brand.base_font=Ui.body_m
+	brand.spacing_glyph=2
+	model.base_font=Ui.body
+	model.spacing_glyph=2
+	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	hide()
@@ -70,11 +80,7 @@ func _draw():
 		_numbers()
 		_emblem()
 		_feed()
-		if c.patrol.alarm>0.:
-			var at:=Vector2(mid.x-123.,98.)
-			draw_rect(Rect2(at,Vector2(246,34)),Color("391c20ec"))
-			label(at+Vector2(0,23),"SECURITY   /   %02d s"%ceili(c.patrol.alarm),17,RED,Ui.mono,246,HORIZONTAL_ALIGNMENT_CENTER)
-			block(at.x,at.y+34,246.*c.patrol.alarm/15.,2,RED)
+		if c.patrol.alarm>0. and not Input.is_key_pressed(KEY_TAB):_security()
 	_vitals()
 	if c.weapon>=0:_weapon()
 	if c.shock>0.:
@@ -91,82 +97,143 @@ func _draw():
 		label(mid-Vector2(350,12),"EMERGENCY RECOVERY",36,WHITE,Ui.head_wide,700,HORIZONTAL_ALIGNMENT_CENTER)
 		meter(mid+Vector2(-183,18),366,6,1.-c.recovery/2.8,RED,25)
 
-func _vitals():
-	var x:=200.
-	var y:=dim.y-146.
-	var tone:=RED if c.hp>28. or sin(c.tick_time*8.)<0. else GOLD
-	draw_colored_polygon([Vector2(x,y),Vector2(x+292,y),Vector2(x+313,y+21),Vector2(x+313,y+87),Vector2(x,y+87)],DARK)
-	block(x,y,3,87,tone)
-	block(x+14,y+21,17,5,tone)
-	block(x+20,y+15,5,17,tone)
-	label(Vector2(x+43,y+34),"%03d"%ceili(c.hp),31,WHITE,Ui.head)
-	label(Vector2(x+108,y+32),"/ 100",15,WHITE)
-	label(Vector2(x+192,y+31),"DEF  %02d%%"%c.defense,17,ICE)
-	meter(Vector2(x+15,y+44),282.,11.,c.hp*.01,tone,10,c.tail*.01)
-	if c.capacity>0.:
-		meter(Vector2(x+15,y+67),189.,5.,c.shield/c.capacity,ICE,8)
-		label(Vector2(x+212,y+75),"%02d / %02d"%[ceili(c.shield),int(c.capacity)],14,ICE)
-	else:label(Vector2(x+15,y+76),"K    /    FIT ARMOR",14,ICE)
-	if c.hp<80.:label(Vector2(x+1,y-12),"T    USE PROVISIONS",16,GOLD)
+func _security():
+	var at:=Vector2(62.,61.)
+	Ui.soft(self,Rect2(0,12,312,100),Color("080d19ad"),0,108,18,20)
+	instruments.security(self,at,k,c.tick_time)
+	label(at+Vector2(43,-6),"SECURITY",19,Visor.MED,Ui.head_wide)
+	label(at+Vector2(43,25),"%d s"%ceili(c.patrol.alarm),25,WHITE,Ui.mono)
+	Ui.hgrad(self,Rect2(at+Vector2(114,16),Vector2(81,3)),Color(WHITE,.35),Color(WHITE,.13))
+	block(at.x+114.,at.y+16.,81.*clampf(c.patrol.alarm/15.,0.,1.),3.,Visor.MED)
 
-# ------------------------------------------------------------------ the weapon in hand
+func _vitals():
+	# The unarmed display keeps the local radar to its left.
+	var at:=Vector2(75. if c.weapon>=0 else 249.,dim.y-123.)
+	var hp:float=clampf(c.hp*.01,0.,1.)
+	var tone:=Visor.MED if hp>.28 else Color("ff6956")
+	var glow:=ICE if c.shield>0. else tone
+	Ui.soft(self,Rect2(at-Vector2(119,92),Vector2(544,242)),Color("030c1ab3"),110,154,84,25)
+	if c.shock>0.:
+		Ui.soft(self,Rect2(at-Vector2(57,45),Vector2(363,153)),Color(glow,c.shock*.24),65,73,43,40)
+	instruments.vital(self,at,k,c)
+	label(at+Vector2(43,21),str(ceili(c.hp)),62,WHITE if hp>.28 else tone,Ui.head)
+	for j in 5:
+		var a:=at+Vector2(150.+j*25.,-4.)
+		for layer in [Color("41505b"),GOLD,tone]:
+			var fill:=1. if layer==Color("41505b") else clampf((c.tail*.01 if layer==GOLD else hp)*5.-j,0.,1.)
+			var d:=Vector2(21.*fill,0)
+			var bevel:=Vector2(-2,8)
+			if fill>0.:draw_colored_polygon([a,a+d,a+d+bevel,a+bevel],layer)
+	label(at+Vector2(43,60),"ARMOR",17,Visor.ICE,Ui.head_wide)
+	label(at+Vector2(190,62),"%d%%"%c.defense,26,WHITE,Ui.head,80,HORIZONTAL_ALIGNMENT_RIGHT)
+	if c.capacity>0.:
+		meter(at+Vector2(44,76),164.,4.,c.shield/c.capacity,Visor.ICE,8)
+		label(at+Vector2(210,83),"%d/%d"%[ceili(c.shield),int(c.capacity)],14,Visor.ICE,Ui.mono,60,HORIZONTAL_ALIGNMENT_RIGHT)
+	elif c.weapon<0:
+		label(at+Vector2(43,85),"K   FIT ARMOR",14,Visor.ICE)
+	if c.hp<80. and c.hp>0.:label(at+Vector2(-19,-50),"T    USE PROVISIONS",16,GOLD)
+
+func _keys():
+	var gun:bool=c.gun()
+	var technique: String = "RELOAD"
+	if not gun:
+		technique = {C.KATANA:"SPIRIT",C.KNIFE:"DASH",C.ECLIPSE:"MORPH",C.HAMMER:"SLAM",C.GLAIVE:"THROW"}[c.weapon]
+	var actions:=[["RMB", "AIM" if gun else "GUARD"],["LMB", "FIRE" if gun else "STRIKE"],["R",technique]]
+	if gun and c.reserve[c.weapon]==0 and c.clip[c.weapon]<c.stats[2]:actions[2]=["B","RESUPPLY"]
+	var x:=mid.x-188.
+	var y:=dim.y-39.
+	for item in actions:
+		var lit:bool=Input.is_action_pressed("aim" if item[0]=="RMB" else "fire") if item[0].length()>1 else c.loading>0.
+		var w:=43. if item[0].length()>1 else 30.
+		Ui.vgrad(self,Rect2(x,y-22.,w,29.),Color("344857c5"),Color("080e16e5"))
+		var color:=GOLD if lit else WHITE
+		block(x,y+6.,w,1.6,color)
+		label(Vector2(x,y-2),item[0],15,color,Ui.mono,w,HORIZONTAL_ALIGNMENT_CENTER)
+		label(Vector2(x+w+10,y-1),item[1],17,color,Ui.head)
+		x+=123.
+
+# A slashed, oval zero distinguishes the chamber count from the smaller
+# reserve digits. Build it in the same pixel grid as the bundled typeface.
+func _rounds(p:Vector2, value:String, sz:int, ink:Color) -> float:
+	var step:=sz*.564
+	for i in value.length():
+		var a:=p+Vector2(i*step,0.)
+		if value[i]!="0":
+			label(a,value[i],sz,ink,Ui.mono)
+			continue
+		var path:=PackedVector2Array()
+		for j in 49:
+			var t:=TAU*j/48.
+			path.append(a+Vector2(.287+.208*cos(t),-.365+.326*sin(t))*sz)
+		var start:=a+Vector2(.10,-.17)*sz
+		var end:=a+Vector2(.475,-.56)*sz
+		for offset in [Vector2(0,sz*.06),Vector2.ZERO]:
+			var col:=ink if offset.y==0. else Color(0,0,0,.55)
+			var shifted:=Transform2D(0.,offset)*path
+			draw_polyline(shifted,col,sz*.098,true)
+			draw_line(start+offset,end+offset,col,sz*.085,true)
+	return value.length()*step
+
+# A time-limited quick-slot reminder preserves the sibling silhouette.
+func _switch_hint(at:Vector2):
+	var slot:=C.slot(c.weapon)
+	for id in C.KEYS[slot-1]:
+		if id!=c.weapon and c.bag.stock.has(id):
+			icon(id,at+Vector2(46,-74),86.,Color(WHITE,.76))
+			label(at+Vector2(-20,-69),str(slot),15,GOLD)
+	label(at+Vector2(102,-68),"MMB   WHEEL     H   STOW",14,WHITE)
+
 func _weapon():
-	var x:=dim.x-375.
-	var y:=dim.y-176.
-	var w:=320.
-	var r:=Vector2(x,y)
+	var lift:float=pow(1.-clampf(c.state.drawn/.32,0.,1.),3.)
+	var at:=Vector2(dim.x-318.,dim.y-102.+16.*lift)
 	var tone:=hue()
-	draw_colored_polygon([r+Vector2(16,0),r+Vector2(w,0),r+Vector2(w,119),r+Vector2(0,119),r+Vector2(0,16)],DARK)
-	block(x+w-3,y,3,119,tone)
-	icon(c.weapon,r+Vector2(w-92,64),158.,Color(WHITE,.92))
-	label(r+Vector2(18,26),C.title(c.weapon).to_upper(),20,WHITE,Ui.head)
-	label(r+Vector2(w-112,25),c.stats[0],14,tone,Ui.mono,96,HORIZONTAL_ALIGNMENT_RIGHT)
+	Ui.soft(self,Rect2(at-Vector2(176,128),Vector2(550,264)),Color("030a16bb"),148,57,88,30)
+	instruments.weapon(self,at,k,c,tone)
+	var title:=C.title(c.weapon).to_upper()
+	var first:=title.get_slice(" ",0)
+	var other:=title.substr(first.length())
+	var sz:=19 if title.length()<18 else 17
+	var p:=at+Vector2(77,-32)
+	label(p,first,sz,WHITE,brand)
+	label(p+Vector2(Ui.tw(first,sz,brand),0),other,sz,Color("c4cfda"),model)
+	var status:=""
 	if c.gun():
 		var n:int=c.clip[c.weapon]
-		var most:int=c.stats[2]
-		var low:=n<=most*.2
-		label(r+Vector2(16,83),"%02d"%n,52,WHITE if not low else RED,Ui.head)
-		label(r+Vector2(86 if n<100 else 108,81),"/ %03d"%c.reserve[c.weapon],19,ICE)
-		var bar:=r+Vector2(18,96)
-		if c.loading>0.:
-			block(bar.x,bar.y,w-36.,6.,LINE)
-			block(bar.x,bar.y,(w-36.)*clampf(c.state.reload,0.,1.),6.,GOLD)
-		elif most<=40:meter(bar,w-36.,6.,n/float(most),RED if low else tone,most)
-		else:
-			block(bar.x,bar.y,w-36.,6.,LINE)
-			block(bar.x,bar.y,(w-36.)*n/float(most),6.,RED if low else tone)
-			for j in range(1,10):block(bar.x+(w-36.)*j*.1,bar.y,2.,6.,DARK)
-		var text:=""
-		if c.loading>0.:text="LOADING"
-		elif n==0:text="R   LOAD" if c.reserve[c.weapon]>0 else "B   CELL"
-		elif n<most*.34:text="R   LOAD"
-		if text!="":label(r+Vector2(18,-10),text,16,GOLD)
+		var rounds:="%02d"%n
+		var number_size:=71 if n<100 else 57
+		var ammo_color:=Visor.MED if n<=maxi(1,int(c.stats[2]*.15)) and c.loading<=0. else Color.WHITE
+		var gap:=_rounds(p+Vector2(-3,68),rounds,number_size,ammo_color)+5.
+		label(p+Vector2(gap,65),"/",23,Visor.GOLD,Ui.mono)
+		label(p+Vector2(gap+24,65),"%02d"%c.reserve[c.weapon],31,Color("d2dde7"),Ui.mono)
+		if c.loading>0.:status="LOADING"
+		elif c.vent>0.:status="VENTING"
+		elif n==0:status="R   LOAD" if c.reserve[c.weapon]>0 else "B   RESUPPLY"
+		elif c.weapon==C.RAIL and c.state.charge>0.:status="CHARGE  %d%%"%roundi(c.state.charge*100.)
+		elif c.weapon==C.BEAM and c.heat>.05:status="HEAT  %d%%"%roundi(c.heat*100.)
+		elif c.weapon==C.LMG and c.state.spin>.05:status="SPIN  %d%%"%roundi(c.state.spin*100.)
 	else:
 		var b=c.blade
-		var line:="READY"
-		if c.guard:line="GUARD"
-		elif b.level>0:line="CHARGE   %d"%b.level
-		elif b.busy() or b.chain>0.:line="CHAIN   %d"%b.combo
-		if c.weapon==C.ECLIPSE and b.level==0 and not c.guard:line="AXE" if b.axe else "SWORD"
-		label(r+Vector2(18,62),line,24,tone,Ui.head)
-		var bar:=r+Vector2(18,96)
+		var action:="READY"
+		var info:=""
 		match c.weapon:
-			C.ECLIPSE:meter(bar,150.,8.,b.phials*.2,tone,5)
-			C.KATANA:meter(bar,150.,8.,b.gauge,tone if b.gauge>=.3 else ICE,10)
-			C.HAMMER:meter(bar,150.,8.,b.level/3.,tone,3)
-			_:meter(bar,150.,8.,1.-b.tired/1.2,tone,8)
-		var what:String={C.KATANA:"R   SPIRIT",C.KNIFE:"R   DASH",C.ECLIPSE:"R   MORPH",C.HAMMER:"HOLD   CHARGE",C.GLAIVE:"R   THROW"}[c.weapon]
-		label(r+Vector2(18,86),what,14,WHITE)
-	# The other weapon on the same key.
-	var key:int=C.slot(c.weapon)
-	var list:Array=C.KEYS[key-1]
-	for id in list:
-		if id==c.weapon or not c.bag.stock.has(id):continue
-		var at:=r+Vector2(w-152,-34)
-		block(at.x,at.y,152,28,Color(DARK,.72))
-		label(at+Vector2(10,20),str(key),15,GOLD)
-		icon(id,at+Vector2(84,14),92.,Color(WHITE,.62))
-	label(r+Vector2(0,141),"1–9  SWITCH    MMB  WHEEL    H  STOW",14,WHITE,Ui.mono,w,HORIZONTAL_ALIGNMENT_RIGHT)
+			C.KATANA:info="SPIRIT    %d%%"%roundi(b.gauge*100.)
+			C.ECLIPSE:
+				action="AXE" if b.axe else "SWORD"
+				info="PHIALS   %d / 5"%b.phials
+			C.HAMMER:
+				action="CHARGE  %d"%b.level if b.charge>0. else "READY"
+				info="RELEASE   SLAM" if b.charge>0. else "HOLD   CHARGE"
+			C.KNIFE,C.GLAIVE:
+				info="DASH" if c.weapon==C.KNIFE else "THROW"
+				info+="   %.1f s"%b.tired if b.tired>0. else "   READY"
+		if c.guard:action="GUARD"
+		elif b.level>0:action="CHARGE  %d"%b.level
+		elif b.combo>0 and (b.busy() or b.chain>0.) and c.weapon!=C.ECLIPSE:action="CHAIN  %d"%b.combo
+		label(p+Vector2(0,43),action,39,WHITE,Ui.head)
+		label(p+Vector2(0,71),info,19,tone,Ui.mono)
+	if status!="":label(at+Vector2(77,-64),status,17,GOLD,Ui.head_wide)
+	elif c.state.drawn<1.6 and not c.ring.open:_switch_hint(at)
+	if not c.ring.open and c.bag.game.hud.sub_txt=="" and not Input.is_key_pressed(KEY_TAB):_keys()
 
 func name_of(a:Actor)->String:
 	var tag:=str(a.name).to_upper().replace("CH01_","")
@@ -189,13 +256,18 @@ func _tags():
 		if s.y<90. or s.x<width*.5 or s.x>dim.x-width*.5:continue
 		var x:=s.x-width*.5
 		var y:=s.y-6.
-		var tone:=RED if a.guard_unit or a.exposed>0. else ICE
+		var tone:=Visor.MED if a.guard_unit or a.exposed>0. else ICE
 		if width>100.:
-			block(x-5,y-29,width+10,43,DARK)
-			label(Vector2(x,y-8),"RECOVERING" if a.incapacitated() else name_of(a),14,WHITE)
-			label(Vector2(x+110,y-8),str(ceili(a.health)),14,tone,Ui.mono,43,HORIZONTAL_ALIGNMENT_RIGHT)
+			# Lift the callout clear of the head and the line of fire.
+			var off:=1. if s.x+width+52.<dim.x else -1.
+			x=s.x+43. if off>0. else s.x-43.-width
+			y-=25.
+			draw_line(s,Vector2(x if off>0 else x+width,y),Color(WHITE,.72),1.2,true)
+			Ui.hgrad(self,Rect2(x-5,y-33,width+10,38),Color("07111ddd"),Color("060b16b3"))
+			label(Vector2(x+4,y-10),"RECOVERING" if a.incapacitated() else name_of(a),16,WHITE,Ui.head)
+			label(Vector2(x+105,y-10),str(ceili(a.health)),16,tone,Ui.mono,43,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:block(x-3,y-3,width+6,12,DARK)
-		meter(Vector2(x,y),width,6,a.health/a.max_health,tone,5,a.trailing/a.max_health)
+		meter(Vector2(x,y),width,5,a.health/a.max_health,tone,1,a.trailing/a.max_health)
 		if a.shield_limit>0.:meter(Vector2(x,y+8),width,3,a.shield/a.shield_limit,ICE,5)
 
 # ------------------------------------------------------------------ at the point of aim

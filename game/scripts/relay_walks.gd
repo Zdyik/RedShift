@@ -29,25 +29,26 @@ var f:F
 var lamps:Array
 var tint:Color
 var world
+var loader
 var rng:=RandomNumberGenerator.new()
 
-func build(parent):
+func build(parent, loading):
 	world=parent
+	loader=loading
 	rng.seed=43190
-	_balcony()
-	_market()
-	_exchange(false)
-	_exchange(true)
-	_park()
-	for s:float in [-1.,1.]:_orchard(s)
+	for venue in [_balcony, _market, _exchange.bind(false), _exchange.bind(true),
+			_park, _orchard.bind(-1.), _orchard.bind(1.)]:
+		if loading: await loading.step()
+		venue.call()
 
 func _start(parent:Node3D,title:String,tr:Transform3D,c:Color):
 	host=Node3D.new()
+	world.shore.stage_branch(host)
 	host.name=title
 	parent.add_child(host)
 	host.transform=tr
 	body=Kit.collision_body(host)
-	f=F.new()
+	f=F.new(loader,"walk_"+title)
 	lamps=[]
 	tint=c
 

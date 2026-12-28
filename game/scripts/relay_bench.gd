@@ -1,6 +1,7 @@
 extends RefCounted
 ## Outdoor slats are swept along X in metres. Each section keeps its cut
 ## and front face in local coordinates when it is tilted onto the backrest.
+const DetailGrid=preload("res://scripts/relay_detail_grid.gd")
 const F=preload("res://scripts/relay_forge.gd")
 const X=Vector3.RIGHT
 const Y=Vector3.UP
@@ -26,9 +27,9 @@ static func install(host:Node3D,places:Array,deck:int):
 	var cuts:=[]
 	for j in places.size():
 		cuts.append(Color(posmod(j*43+deck*9,97)/97.,0.,0.,1.))
-	F.many(host,"SeasonedSlats",slats.mesh(),Mats.sm("relay_bench",TIMBER),places,cuts,163.,true,0.,92.)
+	DetailGrid.many(host,"SeasonedSlats",slats.mesh(),Mats.sm("relay_bench",TIMBER),places,cuts,163.,true,0.,92.)
 	# Screws below a pixel at 35 m need neither shadow maps nor distant LODs.
-	F.many(host,"BenchFixings",hardware.mesh(),Mats.sm("relay_prop"),places,[],35.,false,0.,45.)
+	DetailGrid.many(host,"BenchFixings",hardware.mesh(),Mats.sm("relay_prop"),places,[],35.,false,0.,45.)
 
 static func _plank(f:F,anchor:Vector3,tilt:Basis,id:int):
 	var wear:=1. if id in [0,4,7] else .46

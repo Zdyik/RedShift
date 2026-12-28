@@ -150,14 +150,28 @@ func _group(label: String, geometry: Mesh, material: Material, count: int) -> Mu
 	return pool
 
 
+# Build one group under the transfer panel. Pools have zero visible
+# instances until update_view supplies real poses, and the clock stays put.
+var _cars: Fleet.Models
+var _model_index := 0
+
+func warm_next() -> void:
+	if _parked: return
+	if _model_index < Fleet.TYPES.size()*2:
+		if not _cars: _cars=Fleet.Models.new()
+		_cars.build(Fleet.TYPES[_model_index/2],0,_model_index%2==1)
+		_model_index+=1
+	elif not _fleet:
+		_fleet = Fleet.new(_group,_surface,_cars)
+		_cars=null
+	elif not _metro: _metro = _group("InductionExpress", _saloon(), _surface, 72)
+	elif not _cabs: _cabs = _group("CabFairings", _nose(), _surface, 24)
+	elif not _express: _express = _group("Line03", _rail.coach(COACH), _surface, 18)
+	elif not _fairings: _fairings = _group("Streamliners", _rail.cab(), _surface, 6)
+	else: _parked = _group("ChargingBays", _berth(), _surface, 100)
+
 func update_view(local_player: Vector3, origin_cell: Vector2i, delta: float) -> void:
-	if not _fleet:
-		_fleet = Fleet.new(_group,_surface)
-		_metro = _group("InductionExpress", _saloon(), _surface, 72)
-		_cabs = _group("CabFairings", _nose(), _surface, 24)
-		_express = _group("Line03", _rail.coach(COACH), _surface, 18)
-		_fairings = _group("Streamliners", _rail.cab(), _surface, 6)
-		_parked = _group("ChargingBays", _berth(), _surface, 100)
+	while not _parked: warm_next()
 	var at := Plan.cell_at(local_player, origin_cell)
 	if _park_center != at or _park_origin != origin_cell:
 		_park_center = at

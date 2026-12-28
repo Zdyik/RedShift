@@ -124,7 +124,7 @@ static func valve(root:Node3D,side:float)->Node3D:
 	var n:=Node3D.new()
 	root.add_child(n)
 	n.name="CoolantPort" if side<0. else "CoolantStarboard"
-	n.position=Vector3(side*4.30,1.4,8.)
+	n.position=Vector3(side*4.27,.60,8.5) # clear the hold console readout
 	n.rotation.y=-side*PI*.5
 	var f:=F.new()
 	f.paint(BLUE,.44,.2)

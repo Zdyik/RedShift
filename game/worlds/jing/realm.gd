@@ -37,7 +37,7 @@ func _anchor(site: Dictionary) -> Vector3:
 func rebase() -> void:
 	for key in sites: sites[key].position = _anchor(world.atlas.sites[key])
 
-func refresh(at: Vector2) -> void:
+func refresh(at: Vector2, resume := Signal()) -> void:
 	for key in sites.keys():
 		var site: Dictionary = world.atlas.sites[key]
 		if at.distance_to(site.pos) > (2450. if site.city >= 0 else 950.):
@@ -56,7 +56,7 @@ func refresh(at: Vector2) -> void:
 		group.position = _anchor(site)
 		sites[key] = group
 		match site.city:
-			0: _shrine(group)
+			0: await _shrine(group,resume)
 			1:
 				var docks := preload("quay.gd").new()
 				group.add_child(docks)
@@ -183,10 +183,11 @@ func _island(parent: Node3D, at: Vector3, scale_factor: float) -> Node3D:
 	group.add_child(body)
 	return group
 
-func _shrine(district: Node3D) -> void:
+func _shrine(district: Node3D, resume: Signal) -> void:
 	var style := 0
 	var sanctuary := _island(district,SHRINE,1.)
 	_add(sanctuary,"court",Vector3.ZERO)
+	if not resume.is_null(): await resume
 	for row in [["pagoda",0,-12],["pavilion",15,1],["pavilion",-15,1],["arch",0,10]]:
 		var m := MeshInstance3D.new()
 		m.mesh = world.district.architecture.mesh(row[0],style,0)
@@ -200,7 +201,9 @@ func _shrine(district: Node3D) -> void:
 			_block(sanctuary,m.position+Vector3.UP*5,Vector3(7,2,7))
 			for x in [-2.75,2.75]:
 				for z in [-2.75,2.75]: _block(sanctuary,m.position+Vector3(x,2,z),Vector3(.45,4,.45))
+	if not resume.is_null(): await resume
 	_copse(sanctuary,1.,20)
+	if not resume.is_null(): await resume
 	var halo := kit.make("halo")
 	halo.rotation.x=PI*.5
 	halo.scale=Vector3.ONE*7.8
@@ -210,6 +213,7 @@ func _shrine(district: Node3D) -> void:
 	for a in [["circle",0,0],["censer",5,5],["chest",12,-7],["herb",-9,-6],["ore",9,5],["herb",-8,-6.7]]:
 		_add(sanctuary,a[0],Vector3(a[1],.02,a[2]))
 	for side in [-1,1]:
+		if not resume.is_null(): await resume
 		_fall(sanctuary,Vector3(side*14.,0,19.6),82.)
 		var wing := _island(sanctuary,Vector3(side*68.,0,0),.72)
 		var hall := MeshInstance3D.new()
@@ -217,7 +221,9 @@ func _shrine(district: Node3D) -> void:
 		hall.mesh = world.district.architecture.mesh("hall",1 if side>0 else 0,0)
 		hall.position.z = -3.
 		_block(wing,Vector3(0,7,-3),Vector3(22,14,14))
+		if not resume.is_null(): await resume
 		_copse(wing,.72,13)
+		if not resume.is_null(): await resume
 		_bridge(sanctuary,side)
 		_fall(wing,Vector3(5,0,16.2),66.)
 		for i in 8:

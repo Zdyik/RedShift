@@ -53,40 +53,164 @@ const LOG_TEXT := {
 ## Called once the player first steps out of the pilot's seat (ch01._go_on_foot).
 func equip_pack():
 	if cargo:return
-	cargo=preload("res://scripts/cargo_hold.gd").new()
-	add_child(cargo)
-	cargo.build(self)
+	if _prepared_cargo:
+		cargo = _prepared_cargo
+		_prepared_cargo = null
+	else:
+		cargo = Hold.new()
+		add_child(cargo)
+		cargo.prepare_stock(self, null, false)
+	cargo.equip()
 
-func begin(chapter) -> void:
+const Hold = preload("res://scripts/cargo_hold.gd")
+var _prepared_cargo: Hold
+var _seed_stall: MeshInstance3D
+var _bay_actions: Array
+var _resident_actions: Array
+var _ramp_key: Node3D
+var _wheels: Array[Node3D] = []
+var _talk_actions: Array
+var _venue_actions: Array
+var _district_actions: Array
+var _staged: Array[Node3D] = []
+
+# The market and the train platforms belong to different deck roots.
+# Disable processing as well as visibility so their bodies stay out of
+# physics until the original disembarkation event.
+func stage_branch(node: Node3D):
+	node.hide()
+	node.process_mode = Node.PROCESS_MODE_DISABLED
+	_staged.append(node)
+
+func _take_actions(first: int) -> Array:
+	var actions: Array = ch.interactables.slice(first)
+	ch.interactables.resize(first)
+	return actions
+
+func prepare(chapter, loading) -> void:
 	ch = chapter; game = ch.game; hud = ch.hud; st = ch.station; vessel = ch.vessel
 	ri = st.interiors
-	st.service.pedestrian=ch.pl
 	cy = st.city as RingCity
+	stage_branch(self)
 	lift = Lift.new()
+	stage_branch(lift)
 	st.add_child(lift)
 	lift.build(self)
-	_city_dressing()
-	ri.on_door = func(at: Vector3): game.sfx.play_at("door", S(at), st, -7., 1., 18.)
-	_ship_interactables()
+	if loading: await loading.step()
+	await _city_dressing(loading)
+	if loading: await loading.step()
+	# Keep the original order for nearby prompts with equal priority.
+	var first: int = ch.interactables.size()
 	_station_npcs()
-	_station_interactables()
-	ops=BayOps.new()
+	_talk_actions = _take_actions(first)
+	if loading: await loading.step()
+	explore = preload("res://scripts/relay_explore.gd").new()
+	st.add_child(explore)
+	await explore.prepare(self, loading)
+	_venue_actions = _take_actions(first)
+	_prepared_cargo = Hold.new()
+	add_child(_prepared_cargo)
+	await _prepared_cargo.prepare_stock(self, loading, true)
+	await cy.districts.prepare_people(self, loading)
+	_district_actions = _take_actions(first)
+	if loading: await loading.step()
+	ops = BayOps.new()
+	stage_branch(ops)
 	st.add_child(ops)
 	ops.build(self)
+	_bay_actions = _take_actions(first)
+	if loading: await loading.step()
+	residents = preload("res://scripts/relay_residents.gd").new()
+	stage_branch(residents)
+	st.add_child(residents)
+	residents.build(self)
+	_resident_actions = _take_actions(first)
+	if loading: await loading.step()
+	# Ship hardware follows the vessel during approach. Its world-space
+	# interaction points must wait until the ship is actually parked.
+	var first_child := vessel.model.get_child_count()
+	build_ship_doors()
+	lighting_key = Hardware.panel(vessel.model, false)
+	_ramp_key = Hardware.panel(vessel.model, true)
+	for side in [-1., 1.]: _wheels.append(Hardware.valve(vessel.model, side))
+	for i in range(first_child, vessel.model.get_child_count()):
+		stage_branch(vessel.model.get_child(i))
+	if loading:
+		await _warm_views(loading.staging_camera)
+
+# The loading cover still owns the screen. Draw the actual bridge and pad
+# once so Forward+ can finish the walk camera, shadow and exposure variants
+# here. The chapter, bodies and interaction lists remain inactive.
+func _warm_views(probe: Camera3D) -> void:
+	var opening := get_viewport().get_camera_3d()
+	for node in _staged: node.show()
+	probe.environment = null
+	probe.attributes = CameraAttributesPractical.new()
+	probe.attributes.auto_exposure_enabled = true
+	probe.cull_mask = 0xfffff
+	probe.near = 0.05
+	probe.far = 30000.0
+	probe.fov = 58.0
+	probe.global_position = st.to_global(st.pad + Vector3(-18, 2, 52))
+	probe.look_at(st.to_global(st.pad + Vector3(-22, 1.5, 58)), st.global_basis.y)
+	probe.make_current()
+	# Exercise the real high-quality mirror while the chapter cover owns
+	# the screen. Its compute pipelines and history buffers are otherwise
+	# created on the first camera cut into the hall.
+	ch._update_bay()
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	# Warm the two distinct street entrances before giving back control.
+	# Physics, passengers and interaction dispatch remain disabled.
+	for deck in [2, 3]:
+		var eye:Vector3=lift.stops[deck]+Vector3(0,1.62,-1.98)
+		probe.global_position=st.to_global(eye)
+		var view:=Vector3(-19.2,0,31.) if deck==2 else Vector3(.5,0,1.)
+		probe.look_at(st.to_global(eye+view),st.global_basis.y)
+		ch._update_bay()
+		await RenderingServer.frame_post_draw
+		await get_tree().process_frame
+	probe.global_position = vessel.to_global(vessel.spawn_bridge + Vector3(-0.55, 1.6, -2.7))
+	probe.look_at(vessel.to_global(Vector3(0, 4.8, -25)), vessel.global_basis.y)
+	ch._update_bay()
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	for node in _staged: node.hide()
+	if opening:
+		opening.make_current()
+		ch._update_bay()
+
+func begin() -> void:
+	for node in _staged:
+		node.process_mode = Node.PROCESS_MODE_INHERIT
+		node.show()
+	_staged.clear()
+	st.service.pedestrian=ch.pl
+	# The packet rotations consume the same global RNG as pedestrian
+	# wait times. Sample them at disembarkation, in their original order.
+	Vendors.fill_trays(_seed_stall)
+	ri.on_door = func(at: Vector3): game.sfx.play_at("door", S(at), st, -7., 1., 18.)
+	_ship_interactables()
+	ch.interactables.append_array(_talk_actions)
+	_talk_actions.clear()
+	_station_interactables()
+	ops.p = ch.pl
+	ch.interactables.append_array(_bay_actions)
+	_bay_actions.clear()
 	ri.wing.connect_rooms(self)
-	explore=preload("res://scripts/relay_explore.gd").new()
-	st.add_child(explore)
-	explore.build(self)
+	ch.interactables.append_array(_venue_actions)
+	_venue_actions.clear()
+	explore.open()
 	equip_pack()
 	cy.blocks.bind(self)
 	cy.routes.bind(self)
-	cy.districts.bind(self)
+	ch.interactables.append_array(_district_actions)
+	_district_actions.clear()
 	traffic=preload("res://scripts/street_traffic.gd").new()
 	st.add_child(traffic)
 	traffic.bind(self)
-	residents=preload("res://scripts/relay_residents.gd").new()
-	st.add_child(residents)
-	residents.build(self)
+	ch.interactables.append_array(_resident_actions)
+	_resident_actions.clear()
 	_job("archive", "Relay archive: 0 / 6 terminals read")
 	_refresh_side()
 
@@ -177,7 +301,6 @@ func build_ship_doors() -> void:
 	_ship_door_bridge(DOORM)
 
 func _ship_interactables() -> void:
-	build_ship_doors()
 	var lk = null
 	for d in ship_doors:
 		if d.locked == "armory": lk = d
@@ -185,9 +308,8 @@ func _ship_interactables() -> void:
 		if lk.locked != "": _say([{"s": "orin", "k": "Armory's sealed while we're docked, Captain. Station rules. You can lift it from the terminal in your quarters."}]), 1.6)
 	# bridge light switch: normal / night / red alert
 	ch.add_use(V(1.45, 25.1, 5.35), func(): return ["Cabin lights: Normal (switch to Night)", "Cabin lights: Night (switch to Red alert)", "Cabin lights: Red alert (switch to Normal)"][light_mode], _cycle_lights, 1.6)
-	lighting_key=Hardware.panel(vessel.model,false)
 	# hold: ramp control at the ramp head
-	var ramp_key:=Hardware.panel(vessel.model,true)
+	var ramp_key := _ramp_key
 	ramp_key.position.y=-.105 if vessel.target["ramp"]>.5 else .007
 	ch.add_use(V(-4.42, -21.0, 1.35), func(): return "Raise the ramp" if vessel.target["ramp"] > 0.5 else "Lower the ramp", func():
 		if vessel.ch["legs"] < 0.95: return
@@ -238,8 +360,8 @@ func _ship_interactables() -> void:
 			_say([{"s": "orin", "k": "Sidearm checked out. I'll note it in the log as 'precaution', not 'mood'."}]), 1.6)
 	# engineering: coolant loop B (ORIN's job)
 	for s in [-1.0, 1.0]:
-		var vp := V(s * 4.3, -8.0, 1.4)
-		var wheel:=Hardware.valve(vessel.model,s)
+		var vp := V(s * 4.3, -8.5, 1.1)
+		var wheel := _wheels[0 if s < 0. else 1]
 		var key := "valve_%d" % int(s)
 		ch.add_use(vp, func(): return "Reseat coolant valve (hold)" if jobs.has("coolant") and not flags.has(key) else ("Coolant valve: seated" if flags.has(key) else "Coolant valve"), func():
 			if not jobs.has("coolant") or flags.has(key): return
@@ -255,7 +377,7 @@ func _ship_interactables() -> void:
 func _ship_door_x(wx: float, wy: float, mat: Material, locked: String) -> void:
 	var body := AnimatableBody3D.new(); body.sync_to_physics = false
 	var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.06, 2.3, 1.3); cs.shape = bs; body.add_child(cs)
-	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.05, 2.3, 1.3); bm.material = mat; mi.mesh = bm; mi.layers = 4; body.add_child(mi)
+	Kit.box(body, Vector3(0.05, 2.3, 1.3), mat, Vector3.ZERO, Vector3.ZERO, 0.012).layers = 4
 	var lm := Mats.std(Color(0.1, 0.1, 0.1), 0.3, 0.0, Color(1.0, 0.25, 0.2) if locked != "" else Color(0.4, 0.9, 1.0), 3.0)
 	var stripe := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(0.07, 0.05, 1.0); sm.material = lm; stripe.mesh = sm; stripe.layers = 4
 	stripe.position = Vector3(0, 0.3, 0); body.add_child(stripe)
@@ -269,7 +391,7 @@ func _ship_door_bridge(mat: Material) -> void:
 	for s in [-1.0, 1.0]:
 		var body := AnimatableBody3D.new(); body.sync_to_physics = false
 		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.85, 2.3, 0.06); cs.shape = bs; body.add_child(cs)
-		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.85, 2.3, 0.05); bm.material = mat; mi.mesh = bm; mi.layers = 4; body.add_child(mi)
+		Kit.box(body, Vector3(0.85, 2.3, 0.05), mat, Vector3.ZERO, Vector3.ZERO, 0.012).layers = 4
 		var closed := Vector3(s * 0.425, 4.0 + 1.15, -25.0 + 0.08)
 		preload("res://scripts/kestrel_interior.gd").leaf(body,0.)
 		body.position = closed; vessel.model.add_child(body)
@@ -503,10 +625,12 @@ func _ring_node(phi: float, rf: float, h: float, z: float) -> Node3D:
 
 const Vendors=preload("res://scripts/shore_vendors.gd")
 
-func _city_dressing() -> void:
+func _city_dressing(loading) -> void:
 	var floor_r:=RingCity.TF-RingCity.PAVING
-	Vendors.seeds(_ring_node(4.,RingCity.deck_r(4.,floor_r),0.,455.))
+	_seed_stall = Vendors.seeds(_ring_node(4., RingCity.deck_r(4.,floor_r), 0., 455.))
+	if loading: await loading.step()
 	Vendors.skewers(_ring_node(-3.,RingCity.deck_r(-3.,floor_r),0.,405.))
+	if loading: await loading.step()
 	Vendors.flowers(_ring_node(3.5,RingCity.LF,0.,442.))
 	var bench:=Vendors.bench()
 	var finish:=Mats.sm("relay_prop",{"wear":.44})
@@ -515,13 +639,15 @@ func _city_dressing() -> void:
 		Kit.col_box(bn,Vector3(2.4,.12,.6),Vector3(0,.45,0))
 		Kit.mi(bn,bench,finish).visibility_range_end=103.
 	# the far-side chapel, built on the inner face facing the hollow: tiny from here, clear in the telescope
-	var CH := Mats.std(Color(0.85, 0.82, 0.76), 0.6, 0.0)
+	var CH := Mats.solid(Color(0.85, 0.82, 0.76), 0.6, 0.0)
 	var WIN := Mats.std(Color(0.5, 0.35, 0.15), 0.3, 0.0, Color(1.0, 0.76, 0.42), 4.0)
 	var cn := Node3D.new(); add_child(cn)
 	cn.global_transform = st.global_transform * Transform3D(Station.ring_basis(PI), Station.ring_at(PI, Station.R_IN - 2.0, 270.0))
 	Kit.box(cn, Vector3(46.0, 16.0, 26.0), CH, Vector3(0, 8.0, 0), Vector3.ZERO, 0.3)
 	Kit.box(cn, Vector3(46.0, 4.0, 18.0), CH, Vector3(0, 18.0, 0), Vector3.ZERO, 0.3)
-	Kit.box(cn, Vector3(12.0, 34.0, 12.0), CH, Vector3(-17.0, 17.0, 0), Vector3.ZERO, 0.3)
+	# Only the exposed belfry rises above the 20 m nave. The west wall
+	# used to have two layers all the way down to the foundation.
+	Kit.box(cn, Vector3(12.0, 14.0, 12.0), CH, Vector3(-17.0, 27.0, 0), Vector3.ZERO, 0.3)
 	Kit.cyl(cn, 6.0, 30.0, CH, Vector3(-17.0, 49.0, 0), Vector3.ZERO, 8, 0.4)
 	for k in 6:
 		Kit.box(cn, Vector3(3.0, 8.0, 0.4), WIN, Vector3(-8.0 + k * 5.6, 8.0, 13.1), Vector3.ZERO, 0.0, false)
@@ -686,7 +812,7 @@ func _station_interactables() -> void:
 	ch.add_use(S(cy.pt.telescope + Vector3(0, 1.4, 0)), func(): return "Look through the telescope", _telescope, 2.4)
 	# Vasquez's manifest, blinking by pad 5's crates
 	var mp := S(Vector3(-118.0, -204.75, 268.0))
-	var pad := Kit.box(self, Vector3(0.3, 0.04, 0.22), Mats.std(Color(0.1, 0.1, 0.12), 0.4, 0.4), Vector3.ZERO, Vector3.ZERO, 0.01)
+	var pad := Kit.box(self, Vector3(0.3, 0.04, 0.22), Mats.solid(Color(0.1, 0.1, 0.12), 0.4, 0.4), Vector3.ZERO, Vector3.ZERO, 0.01)
 	pad.global_position = mp
 	var blink:=Hardware.manifest(pad)
 	var bl := OmniLight3D.new(); bl.light_color = Color(0.35, 0.8, 1.0); bl.light_energy = 0.8; bl.omni_range = 2.5; bl.light_cull_mask = 0xFFFFF & ~4; pad.add_child(bl)
@@ -936,6 +1062,8 @@ func _ship_doors(delta: float, p: Node3D) -> void:
 			for lf in d.leaves: (lf[0] as Node3D).position = (lf[1] as Vector3).lerp(lf[2], e)
 		if d.stripe and d.locked == "":
 			(d.stripe as StandardMaterial3D).emission = Color(0.4, 1.0, 0.55) if d.k > 0.5 else Color(0.4, 0.9, 1.0)
+	var view := get_viewport().get_camera_3d()
+	if view and vessel.living: vessel.living.view(vessel.model.to_local(view.global_position), ship_doors)
 
 func _npcs(delta: float, p: Node3D) -> void:
 	for id in npcs:

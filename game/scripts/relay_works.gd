@@ -67,9 +67,50 @@ static func suit(f: Forge, at: Vector3, yaw := 0., lean := 0.):
 	f.at = keep
 
 static func railing(f: Forge, a: Vector3, b: Vector3, high := 1.1, step := 2.):
+	# Tube on bolted feet, handrail, knee rail and toe plate. The handrail runs past the last post and comes back
+	# down to the knee rail, so no tube ends in the air.
 	var n := maxi(1,int(a.distance_to(b)/step))
-	for i in n+1: f.rod(a.lerp(b,float(i)/n),a.lerp(b,float(i)/n)+Vector3.UP*high,.035,.035,5,false)
-	for h in [.55,1.]: f.rod(a+Vector3.UP*high*h,b+Vector3.UP*high*h,.03,.03,5,false)
+	var run := (b-a).normalized()
+	var flat := Vector3(run.x,0,run.z).normalized()
+	var turn := Basis(flat.cross(Vector3.UP),Vector3.UP,-flat) if flat.length_squared()>.5 else Basis.IDENTITY
+	var level := absf(run.y)<.05
+	for i in n+1:
+		var p := a.lerp(b,float(i)/n)
+		if i==0: p += run*.10
+		if i==n: p -= run*.10
+		f.rod(p,p+Vector3.UP*(high-.02),.024,.024,8,false)
+		f.box(p+Vector3.UP*.008,Vector3(.11,.016,.15),turn)
+	f.pipe([a+run*.10+Vector3.UP*high*.55,a+Vector3.UP*high*.55,a+Vector3.UP*high,b+Vector3.UP*high,b+Vector3.UP*high*.55,b-run*.10+Vector3.UP*high*.55],.026,8)
+	f.rod(a+Vector3.UP*high*.55,b+Vector3.UP*high*.55,.020,.020,8,false)
+	if level: f.box((a+b)*.5+Vector3.UP*.075,Vector3(.008,.13,a.distance_to(b)),turn)
+
+## A flight of open steel stairs from 'low' to 'high' (the line through the middle of the treads): two channel
+## stringers, bent-plate treads bolted between them, each with a gripped nose in the edge colour. 'top' is how far
+## the walking face stands above that line.
+static func flight(f: Forge, low: Vector3, high: Vector3, wide: float, n: int, steel: Color, tread: Color, edge: Color, top := .025):
+	var dir := Vector3(high.x-low.x,0,high.z-low.z).normalized()
+	var across := dir.cross(Vector3.UP)
+	var level := Basis(across,Vector3.UP,-dir)
+	var along := (high-low).normalized()
+	var up := across.cross(along)
+	var slope := Basis(across,up,-along)
+	var step := (high-low)/n
+	var go := absf(step.dot(dir))
+	var length := low.distance_to(high)
+	f.paint(steel,.46,.35)
+	for s in [-1.,1.]:
+		var c: Vector3 = (low+high)*.5+across*s*(wide*.5-.008)-up*.08+Vector3.UP*top
+		f.box(c,Vector3(.014,.34,length+.16),slope)
+		for h in [-1.,1.]: f.box(c+across*s*.034+up*h*.163,Vector3(.076,.014,length+.16),slope)
+	for i in n:
+		var p := low+step*(i+.5)+Vector3.UP*(top-.014)
+		f.paint(tread,.52,.35)
+		f.box(p,Vector3(wide-.05,.026,go+.022),level)
+		f.box(p-dir*(go*.5+.004)-Vector3.UP*.030,Vector3(wide-.05,.060,.010),level)
+		f.box(p+dir*(go*.5-.004)+Vector3.UP*.026,Vector3(wide-.05,.050,.008),level)
+		for s in [-1.,1.]: f.box(p+across*s*(wide*.5-.028)-Vector3.UP*.045,Vector3(.010,.075,go*.74),level)
+		f.paint(edge,.62,.10)
+		f.box(p-dir*(go*.5-.024)+Vector3.UP*.0145,Vector3(wide-.12,.005,.042),level)
 
 func _pier() -> ArrayMesh:
 	var f := Forge.new()

@@ -29,7 +29,14 @@ Godot manages the graphics pipeline cache. REDSHIFT keeps a warmup record for ea
 
 ## Explore the three planets
 
-The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
+Choose **Free flight** on the title screen or press **P** during Chapter 1 when you have control. The pause menu and the concourse planet projection also offer **Flight plan**. In the chart, use the mouse, arrows or **1–3** for a world and **4** or **R** for the relay. **Enter** sets a course. **Esc** cancels the edit. On the ground, **P** then **X** clears a planned departure.
+
+1. On a planet, follow the distance marker back to the boarding point. Look for the **07 Skyport** lightbox in Vesper, the wooden courier sign under the red lantern by Jinglan’s south gate, or the **Kestrel Air Express** luggage trolley on Belford Square. Approach on foot within 8 m and press **F**. If you already plotted a course, the ship launches. Otherwise choose a destination and press **Enter** to launch or **Esc** to go back to walking. The same controls work at the station pilot seat. When the story requires departure, the seat continues the mission unless you plot a side trip with **P** first.
+2. In flight, steer with the mouse or arrow keys. **W / S** raise and lower thrust, **A / D** roll, **V** switches cameras. Align the nose with the amber marker to within 4.5 degrees. Reach 320 m/s along the route and hold **Space** for 2.2 seconds while aligned. Release to bleed off charge.
+3. After breakout, tap **F** once to request docking. Kestrel turns toward the gate, brakes and waits for clearance if needed. An overshoot is recoverable. Press **F** again during assisted approach to resume manual flight. To fly the approach yourself, get within 2.2 km at 180 m/s or less, align within 10 degrees and press **F**. Final descent is automatic.
+4. From any surface, plot the relay and fly the return leg. If you left the hangar on a Chapter 1 excursion, Kestrel docks again at Bay 3. The session keeps your player, inventory and objectives in memory until the game closes. A trip begun in free flight during a mission returns to that flight. The story jump still uses the original controls when no optional course is set.
+
+The following standalone entry points remain available for testing.
 
 | Planet | Windows launcher | Godot scene |
 | --- | --- | --- |
@@ -39,7 +46,7 @@ The three surface scenes share the same Godot project. **F5** and `Run_Game.bat`
 
 The [natural environment guide](WORLD_NATURE.md) covers all four maps, including the [local capture comparison](全地图自然对照.html) and how to reproduce the views.
 
-On a planet, press **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
+You can also plan from anywhere on the surface with **P** or **M** → **P**. The local marker points back to the boarding point even if you clear your course. Dismount or leave interiors before boarding.
 
 [Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
 
@@ -59,6 +66,8 @@ The shipped Ogg files live in `game/audio/mix` and `game/audio/dialogue`. Playba
 
 ## Living Station
 
+- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect Kestrel. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance. **F** requests docking and toggles manual flight until the guidance rings lock on. Once the channel is locked, hold **Space** for 0.8 seconds to cut to the final gear descent. Touchdown and clamping still run. The central display shows speed, bank and thrust.
+- The center horizon follows pitch and bank. The blue scale tracks speed and the amber scale tracks thrust. The left display shows range and heading, then switches to cruise charge on departure. The right display tracks wing position and hull integrity. If damaged, cut thrust and hold **R** until the scan turns blue again.
 - Fly past the new traffic lanes to Bay 03. Keep right on approach. The pressure lock leads to the hangar with moving cranes, freight equipment and service arms.
 - Follow the customs lights past the planet projection to Ring Transfer. Approach the central car, press **F** and choose a stop. The express boards and exits automatically. Look around with the mouse while the car follows the rail. Walking resumes on the landing.
 - Take the lift to the market, visit Kessari Leaf, then ride Line 3 to Garden Gate or Foundry. Follow the lit service walks to the outer shops and high-rises.
@@ -79,7 +88,7 @@ Open **N** on M2 or R3–R6 and select a landmark under Places. Follow the line 
 
 All 9,639 original building addresses remain. The 482 new buildings bring the total to 10,121. The original multistorey service core still measures 15.2 × 11.4 m. Typical outer towers occupy 1,088 to 1,600 m², with larger 2,600 to 5,328 m² blocks and five 6,400 m² landmarks beyond the crossing. These are exterior footprints. The space between the front door and rear wall is playable. Suites use eight furniture layouts, with stock linked to the building, floor and room. Compact shops and shallow blocks get deeper shop floors or a rear seating and storage bay.
 
-The outer blocks use six street-front families. Look for red brick lofts with split windows, iron escape stairs, stepped Art Deco crowns, glazed exchanges, limestone arches and metal arcades. The roof structures contain mechanical equipment. Playable storeys end at the roof deck. The operable window, sill, entry and ladder have their normal human scale.
+The outer blocks use six street-front families. Look for graphite modules with copper trim, pearl modules with round ports and glazed outside stairs, ribbed spires with stepped crowns, dark glass exchanges, blocks with capsule windows and green modules with hooded ports. The roof structures contain mechanical equipment. Playable storeys end at the roof deck. The operable window, sill, entry and ladder have their normal human scale.
 
 ## Residential habitats
 
@@ -98,6 +107,8 @@ Each residential deck combines ten room functions with two furnishing variants. 
 
 The inventory holds 129 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 21 weapons and pieces of armour. A new Chapter 1 session starts with 34 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
 
+Closed, unlocked shop windows can catch a round. A pistol has a 35% chance to break fresh glass outright. Otherwise the hit leaves a chipped depression, a wider cone on the opposite face and a persistent web of cracks. Some chips peel off and bounce on the local deck. The remaining pieces tilt away from the laminate and shift the image behind them as you move. A second round within 27 cm of the first impact breaks the pane. More distant impacts can leave a second web, and a third solid hit releases the remaining sheet. The frame, handle and pressure hull stay intact.
+
 - Press **C** near a loose item with empty hands. Use **X** to inspect the next item, **E** to collect or **Q** to take it in hand. **Esc** or the right mouse button returns to play.
 - In the pack, **Space** opens a larger 3D inspection view. Drag to rotate, scroll to zoom, then use **A** and **D** to move between models. The dimensions come from the actual mesh.
 - **9** opens the supply market. Browse all 57 provisions and components anywhere. Visit a trade counter and press **F** to purchase one unit. Check the resale price before buying. Use **T** in your personal inventory to sell.
@@ -114,7 +125,7 @@ The inventory holds 129 different types across 9 gear modules, 25 provisions, 32
 
 ## Personal arsenal
 
-On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twelve firearms, five melee weapons and four pieces of protective gear are in the backpack from the start. Weapons ride on their own sling. Armour counts toward the 24 kg pack limit. Select an item and press **F** to equip or remove it. Drag the preview to rotate it and use the wheel to zoom. The torso slot holds either the Weave Vest or the Atlas Plate. Combine the latter with the helmet and bracers for 43% damage reduction and 52 shield points.
+On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twelve firearms, five melee weapons and four pieces of protective gear are in the backpack from the start. Weapons ride on their own sling and no longer count toward the 24 kg limit. Armour still does. Select an item and press **F** to equip or remove it. Drag the preview to rotate it and use the wheel to zoom. The torso slot holds either the Weave Vest or the Atlas Plate. Combine the latter with the helmet and bracers for 43% damage reduction and 52 shield points.
 
 | Key | First weapon | Second weapon |
 | --- | --- | --- |
@@ -140,6 +151,8 @@ On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twe
 | Y | Look over the firearm in hand |
 | B | Convert one flux cell into up to three spare magazines |
 | T | Use a provision for first aid |
+
+Drawing a weapon brings up its own instrument in the lower right. Vesper indexes a six-chamber cylinder, Bore fills its tube one shell at a time, and Gale spins three barrels. Helion shows cooling fins and a heat warning. Melee instruments show the current technique, including Eclipse's five phials and Anvil's three charge rings. Hold **Tab** to see objectives and their world marker while armed. Holster with **H** to restore the local radar.
 
 Every firearm shows its rounds on the weapon itself. The count changes as the magazine seats. Each weapon has its own muzzle light, tracer, impact, mark on the wall and finisher. Numbers, a hit marker and a flash across the target confirm a hit. Gold means critical, ice blue means the shield took it and red means down.
 
@@ -167,7 +180,14 @@ Inter-deck flight still uses the Transfer Atrium. Its aircraft and the hangar fl
 
 ## Station architecture
 
-Open **N** on foot, tap **W** twice from the first place, then **Enter**. Visit the mixed façades on Orchard Walk (R3) or the market streets under the illuminated canopy on M2. Use the exterior ladder for a view of the skyline. The side lights and fixed glass stay solid. The marked sliding window above each split canopy still opens with **F**. The steel fire escapes are architectural detail. The existing vertical ladder and grab rail are the playable climbing route.
+Open **N** on foot, tap **W** twice from the first place, then **Enter**. Visit the mixed fronts on Orchard Walk (R3) or the market streets under the illuminated canopy on M2. Use the exterior ladder for a view of the skyline. The side lights and fixed glass stay solid. The marked sliding window above each split canopy still opens with **F**. The glazed outside stairs are architectural detail. The existing vertical ladder and grab rail are the playable climbing route.
+
+## Personal terminal
+
+Press **J** on foot in Chapter 1 to open the terminal. When the seat prompt is visible, **J** sits or stands and **Shift+J** opens the terminal. **Tab** or the two headings switch pages. **J**, **Esc**, a right click or the upper-right cross returns to play.
+
+- **Route** shows the current objective. Press **E** or click **Track route** to light the path along the Kestrel's aisle, stairs and ramp. On the station a short indicator points toward the next waypoint. A destination picked in the **N** directory takes priority. Use the same control to stop tracking.
+- **Cargo** starts on the nearby item in focus. Use **A / D**, the arrow keys or the on-screen arrows to browse nearby objects and pack contents. Drag the model to rotate it and scroll over it to zoom. **E** takes a reachable item. While the terminal stays open you can put it back on a clear surface with **E**. **I** opens the full backpack.
 
 ## Personal cargo
 
@@ -182,9 +202,13 @@ On foot, open the backpack with **I**. The bridge has a transit case and repair 
 | **Z** | Toggle the surveyor if owned. Its 9 m range is longer than the 2.75 m pickup reach. |
 | **F** | Use the normal door, device, vendor service, quest cargo or conversation. |
 
-Inside the backpack, click an item or navigate with **WASD**. **Tab** cycles filters, **1–9** selects a section and **R** sorts. Use **Page Up / Page Down** or scroll over the grid for more pages. Drag the model to inspect it. Scroll over it to zoom. **Esc** backs out of a record or closes the pack.
+Opening the pack raises your left glove and brings the selected item into focus over your palm. The view behind it is your current surroundings. The world stays paused until the glove lowers. You can press **Esc** partway through the lift to cancel.
 
-- **F** fits equipment, consumes a provision, reads a record or holds an object. **Q** takes an item in hand. **G** places one unit directly from a stack. **T** sells one unit at a nearby shop counter while COUNTER ONLINE is visible.
+Click an item on the arc, scroll over the arc or use **A / D** to move one item at a time. **W / S** jumps four items. **Page Up / Page Down** moves between groups of twelve. **Tab** and **Shift + Tab** cycle the sections. Number shortcuts still use **1** for All, **2–6** for Gear through Objects, **7** for Workshop, **8** for Arsenal and **9** for Market. **R** switches between pack order and alphabetical order where available.
+
+Click the projection or press **Space** for a closer look. Drag to rotate and scroll over the model to zoom. **C** compares compatible weapons or armour. The comparison favours the weapon you have drawn, then a weapon on the same shortcut. Armour comparisons use the same body slot. **Esc** or right-click backs out one level. Opening the backpack from the personal terminal keeps the selected item if it is already in your pack.
+
+- **F** fits equipment, consumes a provision, reads a record or holds an object. **Q** takes an item in hand. **G** places one unit directly from a stack. **T** sells one unit when the Sell action appears at a nearby trade counter.
 - **7** opens Workshop. Select a blueprint and press **F**. A lamp requires a cell and lens. A surveyor also needs a logic wafer. A drive uses a cell and two coils.
 - The drive increases sprint speed by 12%. Provisions give another 8% for a limited time. Further servings extend the timer up to five minutes.
 - The pack carries 24 kg by default, including held items and fitted armour. Weapons are not counted. Each pickup comes from a specific world location. Loose stock, placed items and equipment persist when returning to a floor or leaving the station in the same chapter session. Restarting the chapter resets them. Mission objects, infrastructure, fixed machinery, large furnishings and decorative elements still use their existing rules.
@@ -216,7 +240,7 @@ Open **N** on foot. From the first entry in Places, tap **W** twice, then **Ente
 | R5 | Kiln Square | Terracotta, bronze and sunshades |
 | R6 | Frostlight | Faceted roofs, snow pines and blue light |
 
-The residential strips grow from 458 to 1,168 m across the ring. Six architectural families share these streets. Look for brick lofts with rooftop water tanks, walk-ups with steel fire escapes, stepped Art Deco spires, glazed offices, limestone courts and cast-iron arcades. The appearance is fixed by address. The distant skyline uses the placement and heights of the playable buildings. Room layouts and props are shared and load near you.
+The residential strips grow from 458 to 1,168 m across the ring. Six architectural families share these streets. They are the six makes of residential module described above, with foil-wrapped cisterns, stepped spires or radiators on their roofs. Tall blocks have rounded edges and a lit service ring every seven storeys. The appearance is fixed by address. The distant skyline uses the placement and heights of the playable buildings. Room layouts and props are shared and load near you.
 
 Try the four workshops on the inner side of the new promenade, near the central crossing. Stand by the desk, press **F** and follow the controls below. **Space** leaves the activity. The first completion of each activity per deck awards 28 cr in the current chapter session.
 
@@ -350,9 +374,15 @@ After leaving Bay 03, hold **Space** for two seconds to engage auto-cruise. Walk
 
 Select a planet with the mouse or **Tab**, zoom in with the wheel or **+**, then press **F** to mark it. Drag with the left button to orbit or the right button to pan. **R** restores the system overview. **L** opens the captain's flight log. Closing the log starts the emergency sequence. Exiting the map before reading the log leaves the terminal available.
 
-**Star Map** on the title screen opens the survey independently. Once the tutorial is complete, **M** reopens the map during free movement. Markers are for reference only. The three planets are visual previews. The story cuts out during the descent to Nereid.
+**Star Map** on the title screen opens the survey independently. Once the tutorial is complete, **M** reopens the map during free movement. Markers are for reference only. Press **P** on the free survey for the separate list of playable destinations. The story survey keeps its original navigation targets. The story cuts out during the descent to Nereid.
 
 For a quick review, start Godot with `--path game -- launch=0` and choose **Begin Journey** to start at the outbound launch. Omit the launch argument for the full station visit.
+
+## Breakable props on the station
+
+At an accessible shop on the M2 deck, aim at the glass in a sliding window. The pane can shatter while its frame stays solid. Check the noodle shop for a clear shot. Exterior pressure windows are protected. Damage remains when you leave the block and return during the same chapter.
+
+Pick up a fragile item with **Q**, or use **I**, select a drink or ceramic item and press **Q** to hold it. With a fragile item in hand and no weapon drawn, **left click** throws it. **G** sets the item down gently and **E** stows it. You can also fire at exposed breakable stock and placed items.
 
 ## Light and surface update
 
@@ -367,15 +397,34 @@ godot --path game --windowed --resolution 1600x900 --fixed-fps 30 --script res:/
 godot --path game --windowed --resolution 1600x900 --fixed-fps 30 --script res://tests/ch01_light.gd -- test=relay ch=1 q=2 clarity=1 tag=review docked=1
 ```
 
+## Materials and lived-in spaces
+
+Every hard surface is now put together from parts at real size. Panels have joints of a few millimetres, rolled edges and fasteners sized for the job, and the material's own grain on top. Surfaces are clean: paint is one even colour, and nothing is stained, smeared or worn by noise. The only marks are faint tyre tracks in the hangar's drive lanes and chipped corners on freight cases. The code is in [relief.gdshaderinc](game/shaders/relief.gdshaderinc) and the tiles are described in [assets/relief](game/assets/relief/SOURCES.md).
+
+The Kestrel's mess, berths, captain's cabin, medical bay, armoury, navigation room, engine room and hold are furnished for the people who use them, and Hangar Bay 3 has the ground equipment a parked ship needs. A room is drawn only while its door is open. The models come from the scripts in [art](art/README.md).
+
+Lamps are fittings with a housing and a diffuser. In the ship's rooms an area light the size of the ceiling panels casts the soft light. The [redshift_surface](native/README.md) extension traces short shadows for lamps that have no shadow map. It runs on High only and the game works without it.
+
+The city is modelled the same way. Shops, homes, Line 3 and everything on the deck come from the scripts in [art/town](art/README.md), as pressure modules, ports, service mains and ceramic pavers. Each model stores the light of its own lamps and signs, so a building costs three or four draws on every preset.
+
+Before and after pictures from the player's own camera, with costs, are in [review](review/README.md). To take them again:
+
+```text
+godot --path game --windowed --resolution 1920x1080 --script res://tests/ch01_stills.gd -- ch=1 docked=1 q=2 tag=mine
+```
+
+The pictures go to Godot's user folder unless you add out= with a folder ending in a slash.
+
 ## Performance checks
 
-After the first import, Windows users can drag a Godot 4.8 executable onto Run_Benchmark.bat. It runs nine camera routes on High and writes ch01_bench.csv beside this file. It replaces an earlier CSV. Save any previous run before starting. Include hardware, resolution, average FPS and 1% lows when reporting performance.
+After the first import, Windows users can drag a Godot 4.8 executable onto Run_Benchmark.bat. It runs thirteen camera routes on High and writes ch01_bench.csv beside this file. It replaces an earlier CSV. Save any previous run before starting. Include hardware, resolution, average FPS and 1% lows when reporting performance.
 
 ## Project layout
 
 - [game/scripts](game/scripts) contains gameplay, chapter logic, dialogue and the audio mixer. The entry scene is [main.tscn](game/scenes/main.tscn).
-- [game/assets](game/assets) contains models, fonts, textures and UI resources. See the credits for [plants](game/assets/botanical/SOURCES.md), [furniture](game/assets/furniture/SOURCES.md) and [surfaces](game/assets/surfaces/SOURCES.md).
-- [game/addons](game/addons), [game/shaders](game/shaders) and [game/bin](game/bin) contain the rendering code, shaders and native lighting extension. Keep the libraries alongside the extension descriptor.
+- [game/assets](game/assets) contains models, fonts, textures and UI resources. See the credits for [plants](game/assets/botanical/SOURCES.md), [furniture](game/assets/furniture/SOURCES.md), [surfaces](game/assets/surfaces/SOURCES.md), [equipment](game/assets/aboard/SOURCES.md) and [the city](game/assets/town/SOURCES.md).
+- [game/addons](game/addons), [game/shaders](game/shaders) and [game/bin](game/bin) contain the rendering code, shaders and the two native extensions. Keep the libraries alongside the extension descriptor.
+- [art](art) builds the props and printed matter, and [native](native) is the source of the surface extension.
 - [tools/arsenal](tools/arsenal) contains the sources of the weapons, the gloves, their stencils, icons and sounds. The finished files are game/assets/arsenal and game/audio/arsenal.res, so nothing there has to be run to play. bank.gd gathers the loose sounds and pictures into arsenal.res and sheets.res. To replace one weapon sound, put an .ogg with its name (such as rifle_0.ogg) in game/audio/arsenal.
 - [game/tests](game/tests) contains the playable routes and automated checks. Keep resource `.import` and `.uid` files in Git. Godot recreates the local `game/.godot` cache.
 
@@ -400,6 +449,11 @@ godot --path game --windowed --resolution 1440x810 --fixed-fps 60 --script res:/
 godot --headless --path game --script res://tests/ch01_arcade_rules.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_combat.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
 godot --headless --path game --fixed-fps 60 --script res://tests/ch01_arsenal.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_optics.gd -- test=combat ch=1 q=2 docked=1 manual_dialog=1
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_flight_deck.gd -- test=deck ch=1 q=2
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_terminal.gd -- test=terminal ch=1 q=2 docked=1
+godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_palm.gd -- test=palm ch=1 q=2 docked=1 walk=1
+godot --path game --windowed --resolution 1280x800 --audio-driver Dummy --fixed-fps 30 --script res://tests/ch01_palm.gd -- test=palm ch=1 q=0 docked=1 catalogue=1 capture_set=glove_compact
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --path game --windowed --resolution 1600x900 --fixed-fps 20 --script res://tests/ch01_arcade.gd -- test=arcade ch=1 docked=1 q=2 manual_dialog=1
 godot --headless --path game --fixed-fps 30 --script res://tests/ch01_crew.gd -- test=crew ch=1 docked=1 q=2 manual_dialog=1 survey=1

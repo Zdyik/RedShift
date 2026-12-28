@@ -21,9 +21,11 @@ func setup(system):
 	add_child(body)
 	body.setup(system)
 
-func _exit_tree():
-	# The first-person rig lives under a camera that can go away before this does.
-	if is_instance_valid(view) and not view.is_inside_tree():view.free()
+func _notification(what:int):
+	# A parked chapter temporarily leaves the tree. Keep the detached
+	# camera rig and its muzzle pools alive until the chapter is freed.
+	if what==NOTIFICATION_PREDELETE and is_instance_valid(view) and not view.get_parent():
+		view.free()
 
 func rebind():
 	fitted.clear()

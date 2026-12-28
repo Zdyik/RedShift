@@ -10,6 +10,7 @@ var t := 0.0              # time since start
 var env: Environment
 var world_env: WorldEnvironment
 var sun_light: DirectionalLight3D
+var lamp_shadows: Node            # LocalShadowRig, see RenderFx
 var interactables: Array = []    # {pos, r, key, cb, hold, on}
 var marker = null                # {pos: Vector3, label: String, dist: bool, fmt: String}
 var player: Node3D               # active player node (for distance/radar)

@@ -1,4 +1,4 @@
-extends WorldEnvironment
+extends "res://scripts/planet_environment.gd"
 const Atlas = preload("atlas.gd")
 # Clock district, furnaces, glasshouses, the high observatory and the docks.
 const SMOG := [Color("88959a"),Color("968e88"),Color("839791"),Color("8794a6"),Color("789399")]
@@ -93,30 +93,21 @@ func track(origin: Vector2, atlas: Atlas, cam: Camera3D) -> void:
 	key.directional_shadow_max_distance = lerpf(155.,465.,high) * (1. if quality>0 else .64)
 
 func _ready() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("twilight.gdshader")
 	mat.set_shader_parameter("storm",preload("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))
 	mat.set_shader_parameter("overcast",preload("res://worlds/jing/materials/kloppenheim_03_puresky_2k.hdr"))
-	env.sky.sky_material = mat
-	env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	var env := build_profile(Profile.BRUMERE, quality, mat, key)
 	env.ambient_light_sky_contribution = .58
 	env.ambient_light_color = Color("8ba2aa")
 	env.ambient_light_energy = .98
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = .91
 	env.tonemap_white = 5.2
-	env.fog_enabled = true
 	env.fog_density = .0054
 	env.fog_light_color = Color("86989a")
 	env.fog_light_energy = .55
 	env.fog_sky_affect = .09
 	env.fog_sun_scatter = .02
-	env.volumetric_fog_enabled = quality>=1
 	env.volumetric_fog_density = .00128
 	env.volumetric_fog_length = 182.
 	env.volumetric_fog_detail_spread = 2.
@@ -129,27 +120,18 @@ func _ready() -> void:
 	layer.shape = RenderingServer.FOG_VOLUME_SHAPE_WORLD
 	layer.material = mist
 	add_child(layer)
-	env.ssao_enabled = true
 	env.ssao_radius = .69
 	env.ssao_intensity = 2.34
 	env.ssao_power = 1.31
 	env.ssao_sharpness = .88
 	env.ssao_light_affect = .22
 	env.ssao_detail = .87
-	env.ssil_enabled = quality>=2
 	env.ssil_radius = 1.21
 	env.ssil_intensity = 1.18
 	env.ssil_sharpness = .9
-	env.glow_enabled = true
 	env.glow_intensity = .18
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	for i in 7: env.set_glow_level(i,[.26,.52,.73,.42,.19,.0,.0][i])
 	env.glow_hdr_threshold = 1.68
-	env.ssr_enabled = quality>=1
-	env.ssr_fade_in = .09
-	env.ssr_fade_out = 2.65
-	env.ssr_max_steps = 64 if quality>=2 else 24
-	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.061
 	env.adjustment_saturation = .91
 	environment = env
@@ -160,19 +142,8 @@ func _ready() -> void:
 	# Cloud cover spreads the bright solar reflection over a broad area.
 	sun.light_specular = .135
 	sun.light_volumetric_fog_energy = .32
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 306
-	sun.directional_shadow_split_1 = .058
-	sun.directional_shadow_split_2 = .19
-	sun.directional_shadow_split_3 = .52
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = .023
-	sun.shadow_normal_bias = .47
 	sun.light_angular_distance = 3.9 if quality==2 else 0.
 	add_child(sun)
 	sun.look_at(Vector3(.58,-.56,.68))
 	if RenderingServer.get_rendering_device():
 		if quality==2: camera_attributes = lens
-		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-		get_viewport().use_taa = true

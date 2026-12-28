@@ -10,6 +10,7 @@ const PANEL:=Color("525c62")
 var rooms:=[]
 var details:=[]
 var roof_mesh:Mesh
+var _roof:Forge
 var roof_shapes:Array
 var lanes:=[]
 var spine_end:=12.8
@@ -33,7 +34,8 @@ func _deck(roof:bool):
 	for side in [-1.,1.]:
 		_slab(Vector3(side*(wide+7.6)*.5,0,-5.7),Vector3(wide-7.6,.2,11.4),roof)
 
-func assemble(size:Vector2,exits:int):
+func assemble(size:Vector2,exits:int,bake_only:=false):
+	_building=bake_only
 	# Terrazzo finishes 3.5 mm above the physical deck.
 	contact_height=.005
 	wide=size.x*.5
@@ -45,7 +47,10 @@ func assemble(size:Vector2,exits:int):
 		surface(SILVER,p+Y*.327,Vector3(.28,.04,depth),false,32)
 		surface(PANEL,Vector3(side*(wide+7.6)*.5,H+.31,-.18),Vector3(wide-7.6,.62,.29),true,4)
 	surface(PANEL,Vector3(0,H+.31,-depth+.14),Vector3(2.*wide,.62,.23),true,4)
-	roof_mesh=shell.mesh()
+	if _building:
+		_roof=shell
+		_roof.prepare_lods()
+	else:roof_mesh=shell.mesh()
 	roof_shapes=shapes
 	shell=Forge.new()
 	shapes=[]
@@ -63,6 +68,20 @@ func assemble(size:Vector2,exits:int):
 	_glaze(Z*(-depth+.1),wide*2.,false)
 	if depth<20.:_alcoves()
 	else:_suites()
+	if _building:
+		for part in [f,shell,panes,contacts]:
+			if part:part.prepare_lods()
+		return self
+	return finish_build()
+
+func finish_build():
+	if _building:
+		_finish_shapes(shapes)
+		_finish_shapes(roof_shapes)
+		roof_mesh=_roof.mesh()
+		_roof=null
+		for i in details.size():details[i]=details[i].mesh()
+		_building=false
 	if not faces.is_empty():
 		occlusion=ArrayOccluder3D.new()
 		occlusion.set_arrays(points,faces)
@@ -171,7 +190,10 @@ func _room(x:float,front:float,w:float,d:float,reverse:=false):
 		surface(Color("876248"),margin+Y*3.468,Vector3(w-.22,.192,.253),false,23)
 		surface(BRONZE,margin+Y*3.391-Z*side*.129,Vector3(w-.26,.023,.027),false,32)
 	_register(centre+Y*3.542+Z*orient*minf(d*.5-.682,2.89))
-	details.append(shell.mesh())
+	if _building:
+		shell.prepare_lods()
+		details.append(shell)
+	else:details.append(shell.mesh())
 	shell=structural
 	surface(Color("b3b0a5"),centre+Y*3.572,Vector3(w-.26,.05,d-.26),false,28)
 	for side in [-1.,1.]:

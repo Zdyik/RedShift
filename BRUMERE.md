@@ -14,7 +14,7 @@
 | G、鼠标、滚轮 | 定点俯瞰、旋转、升降 |
 | M、Esc | 打开或收起[铁路全图](qa/evidence/brumere/rail_map.png)，点站名、编号行或圆点标记目的地，再点一次取消。右键收起 |
 | 1–9 | 标记或取消对应地点。右上角[罗盘](qa/evidence/brumere/waypoint.png)显示方位和直线距离，角色留在原地 |
-| 地图中按 P | 选择另一颗星球，按 Enter 确认或 Esc 返回地图。跨星球后从目的地的初始落点开始 |
+| 地图中按 P | 选目的地并按 Enter 设定航线，步行返回标记点按 F 登船，再[驾驶飞船跃迁](README.md#explore-the-three-planets) |
 | F1 | 隐藏或恢复界面 |
 
 ## 五座城市与四处沿线景观

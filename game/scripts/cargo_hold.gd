@@ -3,7 +3,10 @@ extends Node
 ## shelf, so unloading an interior never resets or duplicates its contents.
 const C=preload("res://scripts/cargo_list.gd")
 const Models=preload("res://scripts/cargo_models.gd")
+const Fragile=preload("res://scripts/cargo_fragile.gd")
 const Screen=preload("res://scripts/cargo_screen.gd")
+const Terminal=preload("res://scripts/personal_terminal.gd")
+var guidance:=preload("res://scripts/terminal_route.gd").new()
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -52,8 +55,21 @@ var grasp:=false
 var delay:=0.
 var starting:=true
 var combat
+var fragile:=Fragile.new()
+var toss:=-1
 
-func build(shore):
+# Deck bags and repair gear beside the bridge, well outside the centre aisle.
+const BRIDGE_STOCK = [
+		[C.BOX,Vector3(2.48,4.017,-28.52),-.23],[C.TOOL,Vector3(2.59,4.024,-29.04),.49],
+		[C.COIL,Vector3(2.04,4.027,-28.8)],[C.LENS,Vector3(2.15,4.028,-29.15),.25],
+		[C.CAMERA,Vector3(-2.46,4.02,-28.1),-.38],[C.LOG,Vector3(-2.3,4.02,-28.49)],
+		[C.TABLET,Vector3(-2.77,4.02,-28.13)],[C.CIRCUIT,Vector3(2.46,4.02,-29.34)],
+		[C.ORBIT,Vector3(-2.71,4.02,-28.49),.28],[C.ROTOR,Vector3(2.04,4.02,-29.54)],
+		[C.WATER,Vector3(-2.12,4.02,-28.12)],[C.SCOPE,Vector3(-2.58,4.02,-28.8),-.7]]
+
+# Stock is attached to the actual shelf so paths, tokens and breakable
+# shape owners are the same whether we preload or board directly.
+func prepare_stock(shore, loading, staged: bool) -> void:
 	sh=shore
 	ch=sh.ch
 	game=ch.game
@@ -63,29 +79,42 @@ func build(shore):
 	contact_mat=Mats.sm("cargo_contact")
 	contact_plane=PlaneMesh.new()
 	contact_plane.size=Vector2(2.,2.)
-	process_mode=Node.PROCESS_MODE_PAUSABLE
+	add_child(fragile)
+	fragile.bag=self
 	# Stock staged by scene builders (bar, stalls, gardens and ship).
 	for node in get_tree().get_nodes_in_group("cargo_stock"):
 		if ch.is_ancestor_of(node):
-			mount(node,str(ch.get_path_to(node)),node.get_meta("cargo_stock"),node.get_meta("checkout",Vector3.INF))
-	# Deck bags and repair gear beside the bridge, well outside the centre aisle.
-	mount(vessel,"bridge",[
-		[C.BOX,Vector3(2.48,4.017,-28.52),-.23],[C.TOOL,Vector3(2.59,4.024,-29.04),.49],
-		[C.COIL,Vector3(2.04,4.027,-28.8)],[C.LENS,Vector3(2.15,4.028,-29.15),.25],
-		[C.CAMERA,Vector3(-2.46,4.02,-28.1),-.38],[C.LOG,Vector3(-2.3,4.02,-28.49)],
-		[C.TABLET,Vector3(-2.77,4.02,-28.13)],[C.CIRCUIT,Vector3(2.46,4.02,-29.34)],
-		[C.ORBIT,Vector3(-2.71,4.02,-28.49),.28],[C.ROTOR,Vector3(2.04,4.02,-29.54)],
-		[C.WATER,Vector3(-2.12,4.02,-28.12)],[C.SCOPE,Vector3(-2.58,4.02,-28.8),-.7]])
+			if loading: await loading.step()
+			_stock(node,str(ch.get_path_to(node)),node.get_meta("cargo_stock"),staged,node.get_meta("checkout",Vector3.INF))
+	_stock(vessel,"bridge",BRIDGE_STOCK,staged)
 	for box in get_tree().get_nodes_in_group("recovery"):
 		if not ch.is_ancestor_of(box):continue
 		var key:=str(ch.get_path_to(box))
 		var pt:=Vector3(0,.31,.51)
 		var slot:={"group":key,"token":key,"host":box,"id":C.BOX,"pt":pt,"locker":true}
 		groups[key]={"node":box,"slots":[slot],"centre":pt,"radius":1.,"trade":Vector3.INF,"ship":false}
+
+	_prepare_equipment()
+
+func _stock(host: Node3D, key: String, rows: Array, staged: bool, trade := Vector3.INF):
+	var first := host.get_child_count()
+	mount(host,key,rows,trade)
+	if staged:
+		# Only the new meshes, case bodies and fragile areas are ours.
+		# Do not hide or disable the shelf, which may be part of the ship.
+		for i in range(first,host.get_child_count()):
+			sh.stage_branch(host.get_child(i))
+
+func equip():
+	process_mode=Node.PROCESS_MODE_PAUSABLE
+	hud.show()
+
+func _prepare_equipment():
 	var layer:=CanvasLayer.new()
 	layer.layer=10
 	add_child(layer)
 	hud=Control.new()
+	hud.hide()
 	hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -136,6 +165,7 @@ func mount(host:Node3D,key:String,rows:Array,trade:=Vector3.INF):
 	var casters:=[]
 	for block in cells:
 		casters.append(_mount_cell(host,cells[block],ship))
+	fragile.mount(host,key,slots,models)
 	shadow_tick=0.
 	groups[key]={"node":host,"slots":slots,"centre":center,"radius":radius,"trade":trade,"ship":ship,"casters":casters}
 
@@ -329,20 +359,30 @@ func _aboard()->bool:
 	var v:=vessel.to_local(p.global_position)
 	return absf(v.x)<5.6 and v.y>-.6 and v.y<12. and v.z> -32. and v.z<41.
 
+func _can_sit()->bool:
+	return not offer_seat.is_empty() and is_instance_valid(offer_seat.node) and hand<0 and combat.weapon<0
+
 func handle(event:InputEvent)->bool:
 	if menu!=null:
 		menu.handle(event)
 		return true
 	if awake() and not game.ui_mouse and delay<=0. and combat.handle(event):return true
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if combat.weapon<0 and Fragile.can_break(hand) and combat.active and awake() and delay<=0. and not combat.ring.open and not game.ui_mouse:
+			toss=hand
+			return true
 	if not event is InputEventKey or not event.pressed or event.echo:return false
 	if not awake() or game.ui_mouse or delay>0.:return false
-	match event.keycode:
+	match event.keycode if event.keycode else event.physical_keycode:
 		KEY_J:
-			if is_instance_valid(p.rest_target):
+			if combat.ring.open or combat.recovery>0.:return false
+			if not event.shift_pressed and is_instance_valid(p.rest_target):
 				p.rest_target=null
-			elif not offer_seat.is_empty() and is_instance_valid(offer_seat.node) and hand<0 and combat.weapon<0:
+			elif not event.shift_pressed and _can_sit():
 				return offer_seat.response.foam.sit(offer_seat.node,p)
-			else:return false
+			else:
+				_refresh()
+				_open(true)
 		KEY_K:
 			_refresh()
 			_open()
@@ -379,17 +419,19 @@ func handle(event:InputEvent)->bool:
 		_:return false
 	return true
 
-func _open():
-	game.sfx.play("bag",-5.)
+func _open(terminal:=false):
+	game.sfx.play("tablet" if terminal else "bag",-5.)
 	var layer:=CanvasLayer.new()
 	layer.layer=26
 	layer.process_mode=Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
-	menu=Screen.new()
+	menu=Terminal.new() if terminal else Screen.new()
 	menu.bag=self
 	layer.add_child(menu)
 	get_tree().paused=true
 	game.hud.hide()
+	combat.panel.hide()
+	guidance.hide()
 	game.set_ui_mouse(true)
 	game.take_mouse()
 	hud.hide()
@@ -434,6 +476,7 @@ func _process(dt:float):
 		_update_shadows()
 	delay=maxf(delay-dt,0.)
 	if not is_instance_valid(p) or p!=ch.pl:
+		if fragile.is_physics_processing():fragile.clear()
 		p=ch.pl
 		held=null
 		lamp=null
@@ -442,6 +485,7 @@ func _process(dt:float):
 			_show_hand()
 	var free:=awake()
 	hud.visible=free
+	if guidance.tracked:guidance.tick(self,free,dt)
 	if is_instance_valid(p):p.actor.cargo_grip=(2 if hand in [C.BOX,C.PILLOW] else 1) if free and hand>=0 else 0
 	if is_instance_valid(held):
 		held.visible=free
@@ -463,13 +507,14 @@ func _process(dt:float):
 	_feedback(dt)
 	if not free:
 		pending=-1
+		toss=-1
 		pickup=""
 		target={}
 		sample=0.
 		return
 	if starting:
 		starting=false
-		notify("I   Backpack      /      K   Arsenal      /      Z   Survey      /      E   Collect",6.)
+		notify("J   Terminal      /      I   Backpack      /      K   Arsenal      /      Z   Survey      /      E   Collect",6.)
 	boost=maxf(0.,boost-dt)
 	p.cargo_pace=1.+(.12 if enabled.has(C.DRIVE) else 0.)+(.08 if boost>0. else 0.)
 	if pickup!="":
@@ -480,6 +525,14 @@ func _process(dt:float):
 	if pending>=0:
 		_place(pending)
 		pending=-1
+	if toss>=0:
+		if toss==hand and stock.has(hand) and menu==null and combat.weapon<0 and combat.active and not game.ui_mouse:
+			if fragile.launch(hand):
+				hold(-1)
+				remove(toss)
+				notify("Thrown   /   "+C.title(toss),.8)
+			else:notify("Make room to throw   /   Item kept")
+		toss=-1
 	cycle-=dt
 	fade=maxf(0.,fade-dt)
 	sample-=dt
@@ -563,40 +616,7 @@ func _collect(wield:bool,expected:=""):
 	if not can_fit(id):
 		notify("Load limit reached   /   I  Manage backpack")
 		return
-	if target.has("solid"):
-		target.solid.collision_layer=0
-		target.solid.queue_free()
-	var group:Dictionary=groups[target.group]
-	if target.group.begins_with("drop/"):
-		group.node.hide()
-		group.node.queue_free()
-		drops.erase(target.group)
-		drop_revision+=1
-		groups.erase(target.group)
-	else:
-		consumed[target.token]=true
-		# Move the last visible instance into the gap. The inactive tail
-		# contributes neither depth nor shadows, even at the host origin.
-		var batch:MultiMesh=target.mm
-		var last:=batch.visible_instance_count-1
-		if target.index!=last:
-			for slot in group.slots:
-				if slot.mm==batch and slot.index==last:
-					batch.set_instance_transform(target.index,slot.tr)
-					if batch.use_custom_data:
-						batch.set_instance_custom_data(target.index,batch.get_instance_custom_data(last))
-					slot.index=target.index
-					break
-		batch.visible_instance_count=last
-		if target.has("contact_mm"):
-			target.contact_mm.set_instance_custom_data(target.contact_index,Color(0.,0.,0.,0.))
-		if id==C.TEA and group.has("response"):
-			var at:Vector3=target.tr.origin
-			if absf(at.y-.47)<.002:
-				water_marks[target.group]=Vector3(at.x,room_time,at.z)
-				group.response.leave_ring(at,0.)
-		group.slots.erase(target)
-	shadow_tick=0.
+	take_from_world(target)
 	stock[id]=stock.get(id,0)+1
 	if wield:hold(id)
 	else:notify("+  "+C.title(id)+"     /     %d in pack"%stock[id])
@@ -604,6 +624,50 @@ func _collect(wield:bool,expected:=""):
 	cycle=0.
 	sample=0.
 	target={}
+
+# Picking up and shattering share the same persistent world transaction.
+# Only a pickup credits the backpack.
+func take_from_world(item:Dictionary):
+	if item.has("solid"):
+		item.solid.collision_layer=0
+		item.solid.queue_free()
+	if item.has("fragile_owner"):
+		item.fragile_body.shape_owner_set_disabled(item.fragile_owner,true)
+	var group:Dictionary=groups[item.group]
+	if item.group.begins_with("drop/"):
+		group.node.hide()
+		group.node.queue_free()
+		drops.erase(item.group)
+		drop_revision+=1
+		groups.erase(item.group)
+	else:
+		consumed[item.token]=true
+		# Move the last visible instance into the gap. The inactive tail
+		# contributes neither depth nor shadows, even at the host origin.
+		var batch:MultiMesh=item.mm
+		var last:=batch.visible_instance_count-1
+		if item.index!=last:
+			for slot in group.slots:
+				if slot.mm==batch and slot.index==last:
+					batch.set_instance_transform(item.index,slot.tr)
+					if batch.use_custom_data:
+						batch.set_instance_custom_data(item.index,batch.get_instance_custom_data(last))
+					slot.index=item.index
+					break
+		batch.visible_instance_count=last
+		if item.has("contact_mm"):
+			item.contact_mm.set_instance_custom_data(item.contact_index,Color(0.,0.,0.,0.))
+		if item.id==C.TEA and group.has("response"):
+			var at:Vector3=item.tr.origin
+			if absf(at.y-.47)<.002:
+				water_marks[item.group]=Vector3(at.x,room_time,at.z)
+				group.response.leave_ring(at,0.)
+		group.slots.erase(item)
+	if target.get("token","")==item.token:target={}
+	nearby.erase(item)
+	marks.erase(item)
+	shadow_tick=0.
+	sample=0.
 
 func _unlock(slot:Dictionary):
 	if not stock.has(C.TOOL):
@@ -844,6 +908,8 @@ func _draw():
 		hud.draw_polyline(diamond,Color("021224a1"),3.5,true)
 		hud.draw_polyline(diamond,Color(ice,.86),1.35,true)
 	var active:=hand<0 and not target.is_empty() and is_instance_valid(target.host)
+	# Keep the aiming point clear when a small bottle fills the sights.
+	if active and combat.weapon>=0 and Fragile.can_break(target.id):active=false
 	if active or hand>=0:
 		var id:int=target.id if active else hand
 		var drawer:=active and target.has("locker")
@@ -865,10 +931,16 @@ func _draw():
 			hud.draw_circle(focus,5.,red)
 			hud.draw_circle(focus,11.,Color.WHITE,false,1.4,true)
 			caption=C.code(id)+"    /    %d G    /    %d CR"%[C.weight(id),offer(id)]
+			if Fragile.can_break(id):caption=C.code(id)+"  /  %d G  /  %d CR  /  FRAGILE"%[C.weight(id),offer(id)]
 			if drawer:
 				caption="RECOVERY   /   LOCKED"
 				keys="E   Unlock with torque driver" if stock.has(C.TOOL) else "Requires torque driver"
 			elif not can_fit(id):keys="Pack full      C  Inspect      I  Manage"
+		elif Fragile.can_break(hand):
+			caption="IN HAND   /   "+C.code(id)+"   /   FRAGILE"
+			keys="LMB  Throw      G  Place      E  Stow"
+			hud.draw_circle(size*.5,3.,ink)
+			hud.draw_circle(size*.5,1.7,Color.WHITE)
 		else:keys="E  Stow      G  Place      I  Backpack"
 		var end:=point+Vector2(382,111)
 		hud.draw_colored_polygon([point,point+Vector2.RIGHT*382,end-Vector2.DOWN*13,end-Vector2.RIGHT*13,point+Vector2.DOWN*111],ink)
@@ -877,13 +949,14 @@ func _draw():
 		hud.draw_string(Ui.head,point+Vector2(18,57),label.to_upper(),0,350,25,Color.WHITE)
 		hud.draw_line(point+Vector2(18,71),point+Vector2(360,71),Color("345371"))
 		hud.draw_string(Ui.body_m,point+Vector2(19,98),keys,0,351,18,Color("e3eef6"))
-	var info:="I   PACK    %05.2f kg"%(weight()*.001)
+	var terminal_key := "Shift+J" if is_instance_valid(p.rest_target) or _can_sit() else "J"
+	var info:="%s   TERMINAL     I   PACK    %05.2f kg"%[terminal_key,weight()*.001]
 	if combat.weapon<0:info+="    K   ARSENAL"
 	if boost>0.:info+="    +%ds"%ceili(boost)
 	if enabled.has(C.SCAN):info+="    SCAN 14M" if enabled.has(C.ARRAY) else "    SCAN 9M"
 	if vendor:info+="    TRADE"
 	if is_instance_valid(p.rest_target):info+="    J  STAND"
-	elif not offer_seat.is_empty():info+="    J  SIT"
+	elif _can_sit():info+="    J  SIT"
 	var w:=Ui.mono.get_string_size(info,0,-1,14).x
 	var at:=Vector2(size.x-75.-w,size.y-115.)
 	if combat.weapon<0:

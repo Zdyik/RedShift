@@ -16,7 +16,7 @@ var ride:={}
 var saved:={}
 var board:=Control.new()
 
-func build(s):
+func build(s, loading):
 	shore=s
 	service=s.cy.transit
 	var overlay:=CanvasLayer.new()
@@ -29,6 +29,7 @@ func build(s):
 	board.draw.connect(_draw)
 	for index in 3:
 		for way in [1,-1]:
+			if loading: await loading.step()
 			_platform(index,way)
 
 func _platform(index:int,way:int):
@@ -37,6 +38,7 @@ func _platform(index:int,way:int):
 	var side:=1 if way>0 else 2
 	var sign_text:="%02d    /    %s"%[side,T.NAMES[destination].to_upper()] if destination in range(3) else "ARRIVALS   /   EXIT"
 	var n:=Node3D.new()
+	shore.stage_branch(n)
 	shore.cy.canyon.add_child(n)
 	n.transform=frame
 	var pt:=Vector3(T.DOOR,0,-7.03)
@@ -53,10 +55,10 @@ func _platform(index:int,way:int):
 		g.rod(rod+Y*.578,rod+Y*.658,.09,.06,10)
 	var c:=Color("50ffda") if way>0 else Color("ffbf61")
 	g.paint(c,.3,.28,1.8)
-	g.box(pt+Vector3(0,3.08,-1.86),Vector3(7.6,.06,.23))
+	g.box(pt+Vector3(0,2.78,-1.80),Vector3(7.6,.035,.17))
 	for i in 2:
 		var yaw:=180. if i else 0.
-		var l:=Kit.label(n,sign_text,pt+Vector3(0,3.66,-1.75-i*.22),80,c,1.3,Vector3(0,yaw,0),Ui.head)
+		var l:=Kit.label(n,sign_text,pt+Vector3(0,3.08,-1.72-i*.17),66,c,1.3,Vector3(0,yaw,0),Ui.head)
 		l.pixel_size=.0054
 		l.visibility_range_end=80.
 		# The entrance and the return route are on opposite sides of the tracks.

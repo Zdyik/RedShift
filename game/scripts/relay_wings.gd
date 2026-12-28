@@ -4,6 +4,7 @@ const Cargo=preload("res://scripts/cargo_list.gd")
 ## corridor, negative Z into the room. Thresholds share the walking surface.
 const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
+const Bay=preload("res://scripts/bay_dressing.gd")
 const Atlas=preload("res://scripts/atlas_space.gd")
 const Detail=preload("res://scripts/annex_fittings.gd")
 const X:=Vector3.RIGHT
@@ -138,7 +139,7 @@ func _portal(ri,i:int):
 	var n:=_node(self,"Entry"+str(i),AT[i])
 	var c:Color=ACC[i]
 	var f:=F.new()
-	ri._door(AT[i]-Z*(.98 if i<2 else .5),2.48,4.52,Mats.std(NAVY,.31,.51),Mats.std(c*.19,.3,.1,c,1.22))
+	ri._door(AT[i]-Z*(.98 if i<2 else .5),2.48,4.52,Mats.solid(NAVY,.31,.51),Mats.std(c*.19,.3,.1,c,1.22))
 	var gate:Dictionary=ri.doors.back()
 	gate.r=7.7
 	for j in 2:
@@ -717,10 +718,13 @@ func _promenade():
 func _gallery_details():
 	# Continuous cable racks and light strips run out from the transfer hall.
 	var n:=_node(self,"DockControl",Vector3(0,-155,192))
+	var bay:=0
 	for s in [-1.,1.]:
 		var f:=F.new()
 		f.paint(NAVY,.33,.44)
 		f.box(Vector3(s*37.,9.15,1.12),Vector3(68.,1.15,2.18))
+		# a duct is lengths of folded sheet with a flange at each end and a crease to stiffen the middle
+		for j in 36:f.box(Vector3(s*(3.06+1.886*j),9.15,1.12),Vector3(.052,1.23,2.26))
 		for j in 5:
 			f.paint(COPPER if j==1 else ALLOY,.29,.6)
 			f.rod(Vector3(s*3.,8.91,2.56+j*.49),Vector3(s*71.,8.91,2.56+j*.49),.168)
@@ -758,13 +762,13 @@ func _gallery_details():
 				f.box(Vector3(x+3.87*h,4.19,.18),Vector3(.72,8.38,.37))
 				f.paint(c,.26,.19,1.24)
 				f.box(Vector3(x+3.87*h,4.19,.399),Vector3(.127,7.62,.073))
-				f.box(Vector3(x+2.21*h,.027,7.09),Vector3(.061,.027,2.19))
+				f.box(Vector3(x+2.21*h,.004,7.09),Vector3(.061,.006,2.19))
 			f.paint(c,.3,.13,1.18)
-			f.box(Vector3(x,.027,8.13),Vector3(4.47,.033,.049))
+			f.box(Vector3(x,.004,8.13),Vector3(4.47,.006,.049))
 			for k in 16:
 				var dist:=absf(x)-13.+k*1.81
 				if dist<5. or dist>62.:continue
-				f.box(Vector3(s*dist,.024,10.8),Vector3(1.7,.022,.061))
+				f.box(Vector3(s*dist,.004,10.8),Vector3(1.7,.006,.061))
 			_light(n,Vector3(x,6.37,6.19),c.lerp(BONE,.45),2.96,12.4)
 		for i in 4:
 			var x:float=s*(i+1)*16.

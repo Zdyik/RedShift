@@ -104,13 +104,20 @@ func install(b: Batch, door: Vector3, x: Vector3, f: Vector3, bay: float, seed: 
 func remaining() -> int:
 	return GRILLE+1-_models.size()
 
-func warm_next() -> void:
+var _pending := -1
+
+func finish_pending() -> void:
+	if _pending>=0:
+		WorkerThreadPool.wait_for_task_completion(_pending)
+		_pending = -1
+
+func warm_next(resume := Signal()) -> void:
 	for model in GRILLE+1:
 		if not _models.has(model):
-			_prepare(model)
+			await _prepare(model,resume)
 			return
 
-func _prepare(model: int) -> void:
+func _prepare(model: int, resume := Signal()) -> void:
 	if model in [ACCESS,GRILLE]:
 		_prepare_drains()
 		_lettering.clear()
@@ -124,7 +131,9 @@ func _prepare(model: int) -> void:
 			_press.set_shader_parameter(parameter,_material.get_shader_parameter(parameter))
 	if not _models.has(model):
 		var f := F.new()
-		if model < ENTRY: _frame(f,model)
+		if model < ENTRY:
+			_frame(f,model)
+			if not resume.is_null(): await resume
 		match model:
 			CLOCKS: _clockmaker(f)
 			IRONWARE: _ironmonger(f)
@@ -137,6 +146,13 @@ func _prepare(model: int) -> void:
 			BENCH: _bench(f)
 			DRAY: _dray(f)
 			LAMP: _lamp(f)
+		# Only the immutable vertex buffers go to the worker. Text, print
+		# materials and final surfaces stay on the loading thread.
+		# Fixed-step headless tools can exhaust their frame budget polling.
+		if not resume.is_null() and DisplayServer.get_name()!="headless":
+			_pending = WorkerThreadPool.add_task(f.prepare_lods)
+			while not WorkerThreadPool.is_task_completed(_pending): await resume
+			finish_pending()
 		_models[model] = _finish(f)
 		if model<ENTRY:
 			_window_stock[model] = [_wares(model,0),_wares(model,1)]

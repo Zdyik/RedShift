@@ -78,4 +78,3 @@ static func volume(f:F,at:Vector3,width:float,h:float,depth:float,col:Color,inde
 		f.box(Vector3(0,h*y,z+.0005),Vector3(width-.008,.0032,.0013))
 	face(f,29+index%5,Z*(z+.0017),h*.613,width*.784,Basis(Z,PI*.5))
 	f.at=old
-

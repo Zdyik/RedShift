@@ -11,6 +11,8 @@ const Exterior = preload("res://scripts/relay_exterior.gd")
 const Works = preload("res://scripts/relay_works.gd")
 const Fleet = preload("res://scripts/relay_fleet.gd")
 const Service = preload("res://scripts/relay_service.gd")
+const Dressing = preload("res://scripts/bay_dressing.gd")
+const Structure = preload("res://scripts/bay_structure.gd")
 const TugForge = preload("res://scripts/relay_forge.gd")
 var service: Service
 var detail := 1.0                          # how crowded the lanes, streets and decks are; set from the quality preset
@@ -50,7 +52,6 @@ static func ring_at(phi: float, r: float, z: float) -> Vector3:
 static func ring_basis(phi: float) -> Basis:
 	return Basis(Vector3(0, 0, 1), phi)
 var city: Node3D
-var on_street := false
 var outside: Exterior
 var exterior: Array[Node3D] = []                 # everything out of sight from the sealed decks
 var mouth := Vector3(0, -140.0, 861.0)            # the portal (Dock 3)
@@ -78,7 +79,7 @@ func build(loading = null) -> void:
 	if loading: await loading.step(0.13, "ASSEMBLING DOCKING BAY")
 	var rng := RandomNumberGenerator.new(); rng.seed = 11
 	# metallic station plating: large plates with tone variation, no window grid
-	var MET := Mats.sm("hull", {"base_col": Color(0.56, 0.56, 0.57), "alt_col": Color(0.46, 0.46, 0.47), "accent_col": Color(0.85, 0.45, 0.12), "accent": 0.0, "scale": 0.09, "grime": 0.45, "wear": 0.35, "metal": 0.78, "rough": 0.32, "macro_var": 0.3, "lights": 0.012, "light_col": Color(1.0, 0.85, 0.6), "emit_e": 6.0, "world_space": true, "groove": 2.0})
+	var MET := Mats.sm("hull", {"base_col": Color(0.56, 0.56, 0.57), "alt_col": Color(0.51, 0.51, 0.52), "accent_col": Color(0.85, 0.45, 0.12), "accent": 0.0, "scale": 0.09, "grime": 0.45, "wear": 0.35, "metal": 0.78, "rough": 0.40, "macro_var": 0.12, "lights": 0.012, "light_col": Color(1.0, 0.85, 0.6), "emit_e": 6.0, "world_space": true, "groove": 2.0})
 	var DK := Mats.sm("hull", {"base_col": Color(0.17, 0.175, 0.18), "alt_col": Color(0.13, 0.135, 0.14), "scale": 0.25, "grime": 0.4, "wear": 0.4, "metal": 0.8, "rough": 0.35, "macro_var": 0.15, "world_space": true})
 	var BRZ := Mats.sm("hull", {"base_col": Color(0.52, 0.4, 0.26), "alt_col": Color(0.44, 0.33, 0.21), "scale": 0.3, "grime": 0.3, "wear": 0.3, "metal": 0.9, "rough": 0.3, "macro_var": 0.2, "world_space": true})
 	var LIT := Mats.std(Color(0.2, 0.18, 0.15), 0.3, 0.0, Color(1.0, 0.86, 0.62), 5.0)
@@ -127,7 +128,7 @@ func _mega() -> void:
 		"ST_WHITE": white, "ST_GREY": grey, "ST_DARK": dark, "ST_TRADE": trade, "ST_RES": res, "ST_GLASS": glass,
 		"ST_WIN_B": Mats.std(Color(0.1, 0.2, 0.35), 0.3, 0.0, Color(0.42, 0.72, 1.0), 2.5),
 		"ST_WIN_W": Mats.std(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.5),
-		"ST_GOLD": Mats.std(Color(0.78, 0.58, 0.3), 0.28, 0.95),
+		"ST_GOLD": Mats.solid(Color(0.78, 0.58, 0.3), 0.28, 0.95),
 		"ST_LIGHT": Mats.std(Color(0.7, 0.75, 0.8), 0.3, 0.0, Color(0.85, 0.93, 1.0), 4.0),
 		"ST_AMBER": Mats.std(Color(0.5, 0.3, 0.1), 0.3, 0.0, Color(1.0, 0.6, 0.25), 4.0)}
 	var mg := ShipModel.instance("station_ring", mats)
@@ -186,11 +187,9 @@ func _weld(parent: Node3D, keep: Array, stretch := 90.0, loading = null) -> int:
 		if loading: await loading.step()
 		var list: Array = sets[key]
 		if list.size() < 2: continue
-		var tool := SurfaceTool.new()
-		for mi: MeshInstance3D in list: tool.append_from(mi.mesh, 0, mi.transform)
 		var one := MeshInstance3D.new()
 		one.name = "Welded%d" % gone
-		one.mesh = tool.commit()
+		one.mesh = Geo.weld(list.map(func(mi): return [mi.mesh, mi.transform]))
 		one.material_override = list[0].get_active_material(0)
 		one.cast_shadow = list[0].cast_shadow
 		one.layers = list[0].layers
@@ -260,7 +259,7 @@ func _catwalk(parent: Node3D, origin: Vector3, length: float, mat: Material, rai
 func _case(parent: Node3D, p: Vector3, mat: Material, rng: RandomNumberGenerator, orange: bool) -> void:
 	var n := Node3D.new(); n.position = p; n.rotation_degrees.y = rng.randf_range(-6, 6) + (90.0 if rng.randf() < 0.3 else 0.0); parent.add_child(n)
 	var sz := Vector3(rng.randf_range(1.8, 2.6), rng.randf_range(1.0, 1.6), rng.randf_range(1.2, 1.6))
-	var m: Material = Mats.std(Color(0.8, 0.35, 0.08), 0.5, 0.1) if orange else mat
+	var m: Material = Mats.solid(Color(0.8, 0.35, 0.08), 0.5, 0.1) if orange else mat
 	Kit.box(n, sz, m, Vector3(0, sz.y * 0.5, 0), Vector3.ZERO, 0.12)
 	Kit.box(n, Vector3(sz.x + 0.06, 0.12, sz.z + 0.06), Mats.get_m("gunmetal"), Vector3(0, sz.y * 0.62, 0), Vector3.ZERO, 0.04)
 	for x in [-1.0, 1.0]:
@@ -457,8 +456,11 @@ func set_clamps(t: float) -> void:
 func _physics_process(delta:float) -> void:
 	if service:service.move_carts(delta)
 
+var _placed := Transform3D(Basis(), Vector3.INF)
+var on_street := false
 func tick(delta: float) -> void:
 	tt += delta
+	if global_transform != _placed: _placed = global_transform; Structure.settle(self)
 	_pad_tick(delta)
 	for f in tun_frames:
 		var ph := fmod(tt * 1.4 - float(f[1]) * 0.06, 1.0)
@@ -478,7 +480,7 @@ func tick(delta: float) -> void:
 	if not sun_scanned and tt > 0.5: _find_suns()
 	var cam := get_viewport().get_camera_3d()
 	if cam and city:
-		var eye := to_local(cam.global_position)
+		var eye := to_local(cam.get_meta(&"lift_arrival",cam.global_position))
 		# Both street decks are enclosed behind the front and back bulkheads.
 		city.visible = eye.z > RING_CZ - 970.0 and eye.z < maxf(RingCity.TZ1, RingCity.LZ1) + 40.
 		var zone := (city as RingCity).zone_of(eye)
@@ -488,7 +490,7 @@ func tick(delta: float) -> void:
 		interiors.visible = not on_street and eye.z < PORTAL_Z + 160.0
 		hangar.visible = not on_street and eye.z < PORTAL_Z + 470.0
 		# The rim cannot be seen from any sealed deck: the hall, the concourse and gallery, or the trade canyon.
-		var sealed := zone in ["canyon","transfer","west","terrace"] or (absf(eye.x) < HALL_X and eye.y > HALL_Y0 - 2.0 and eye.y < HALL_Y1 and eye.z > 100.0 and eye.z < HALL_Z1)
+		var sealed := zone != "" or (absf(eye.x) < HALL_X and eye.y > HALL_Y0 - 2.0 and eye.y < HALL_Y1 and eye.z > 100.0 and eye.z < HALL_Z1)
 		for part in exterior: part.visible = not sealed
 		(city as RingCity).tick(delta, eye, sealed)
 	if cam and sun_lights.size() > 0:
@@ -662,34 +664,39 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	var FLOOR := Mats.sm("relay_deck", {"origin": Vector3(0, HALL_Y0 - WALL_T * 0.5, (HALL_Z0 + HALL_Z1) * 0.5), "rough": 0.42, "grime": 0.55, "groove": 1.6})
 	FLOOR.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(FLOOR)
-	var LINER := Mats.sm("hull", {"base_col": Color(0.3, 0.31, 0.33), "alt_col": Color(0.25, 0.26, 0.28), "scale": 0.1, "grime": 0.35, "wear": 0.3, "metal": 0.6, "rough": 0.38, "macro_var": 0.2, "lights": 0.006, "light_col": Color(0.7, 0.85, 1.0), "emit_e": 5.0, "world_space": true, "groove": 1.8})
+	var LINER := Mats.sm("hull", {"base_col": Color(0.3, 0.31, 0.33), "alt_col": Color(0.28, 0.29, 0.31), "scale": 0.1, "grime": 0.35, "wear": 0.3, "metal": 0.6, "rough": 0.44, "macro_var": 0.10, "lights": 0.006, "light_col": Color(0.7, 0.85, 1.0), "emit_e": 5.0, "world_space": true, "groove": 1.8})
 	var PANEL := Mats.std(Color(0.8, 0.84, 0.9), 0.4, 0.0, Color(0.86, 0.93, 1.0), 3.4)
 	var CYAN := Mats.std(Color(0.1, 0.3, 0.4), 0.3, 0.0, Color(0.35, 0.85, 1.0), 3.2)
 	var AMB := Mats.std(Color(0.4, 0.25, 0.08), 0.3, 0.0, Color(1.0, 0.62, 0.22), 2.8)
 	var WARM := Mats.std(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.4)
-	var YEL := Mats.std(Color(0.85, 0.62, 0.12), 0.45, 0.3)
+	# Light fittings, not neon: an extruded housing and a diffuser at the level a tube of that size really has.
+	var TUBE := Mats.lamp(Color(0.80, 0.93, 1.0), 2.6, {"pitch": .34})
+	var SODIUM := Mats.lamp(Color(1.0, 0.84, 0.62), 2.6, {"pitch": .34})
+	var YEL := Mats.solid(Color(0.85, 0.62, 0.12), 0.45, 0.3)
 	var hy := (HALL_Y0 + HALL_Y1) * 0.5; var hz := (HALL_Z0 + HALL_Z1) * 0.5
 	var L := HALL_Z1 - HALL_Z0; var Hh := HALL_Y1 - HALL_Y0; var W := HALL_X * 2.0
 	# ---- hall shell: plated outside (H), lined inside; floor and walls are solid
-	Kit.solid(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), FLOOR, Vector3(0, HALL_Y0 - WALL_T * 0.5, hz), Vector3.ZERO, 0.5)
-	Kit.solid(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), H, Vector3(0, HALL_Y1 + WALL_T * 0.5, hz), Vector3.ZERO, 0.5)
+	var shell := preload("res://scripts/relay_occlusion.gd").new()
+	shell.wall(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), FLOOR, Vector3(0, HALL_Y0 - WALL_T * 0.5, hz), 0.5)
+	shell.wall(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), H, Vector3(0, HALL_Y1 + WALL_T * 0.5, hz), 0.5)
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(WALL_T, Hh, L), H, Vector3(s * (HALL_X + WALL_T * 0.5), hy, hz), Vector3.ZERO, 0.5)
+		shell.wall(dk, Vector3(WALL_T, Hh, L), H, Vector3(s * (HALL_X + WALL_T * 0.5), hy, hz), 0.5)
 		Kit.box(dk, Vector3(0.6, Hh, L), LINER, Vector3(s * (HALL_X - 0.3), hy, hz), Vector3.ZERO, 0.05)
 	# back wall: pieces around the concourse doorway (floor level) and the control gallery window band
 	for pc in _wall_pieces():
 		var ps: Vector3 = pc[1]; var pp: Vector3 = pc[0]
-		Kit.solid(dk, Vector3(ps.x, ps.y, WALL_T), H, Vector3(pp.x, pp.y, HALL_Z0 - WALL_T * 0.5), Vector3.ZERO, 0.3)
+		shell.wall(dk, Vector3(ps.x, ps.y, WALL_T), H, Vector3(pp.x, pp.y, HALL_Z0 - WALL_T * 0.5), 0.3)
 		Kit.box(dk, Vector3(ps.x, ps.y, 0.6), LINER, Vector3(pp.x, pp.y, HALL_Z0 + 0.3), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(W, 0.6, L), D, Vector3(0, HALL_Y1 - 0.3, hz), Vector3.ZERO, 0.05)
 	var fz := HALL_Z1 + WALL_T * 0.5
 	var w2 := HALL_X - TUN_HX
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(w2, Hh, WALL_T), H, Vector3(s * (TUN_HX + w2 * 0.5), hy, fz), Vector3.ZERO, 0.5)
+		shell.wall(dk, Vector3(w2, Hh, WALL_T), H, Vector3(s * (TUN_HX + w2 * 0.5), hy, fz), 0.5)
 		Kit.box(dk, Vector3(w2, Hh, 0.6), LINER, Vector3(s * (TUN_HX + w2 * 0.5), hy, HALL_Z1 - 0.3), Vector3.ZERO, 0.05)
 	var top_h := HALL_Y1 - (TUN_CY + TUN_HY); var bot_h := (TUN_CY - TUN_HY) - HALL_Y0
-	Kit.solid(dk, Vector3(TUN_HX * 2, top_h, WALL_T), H, Vector3(0, HALL_Y1 - top_h * 0.5, fz), Vector3.ZERO, 0.5)
-	Kit.solid(dk, Vector3(TUN_HX * 2, bot_h, WALL_T), H, Vector3(0, HALL_Y0 + bot_h * 0.5, fz), Vector3.ZERO, 0.5)
+	shell.wall(dk, Vector3(TUN_HX * 2, top_h, WALL_T), H, Vector3(0, HALL_Y1 - top_h * 0.5, fz), 0.5)
+	shell.wall(dk, Vector3(TUN_HX * 2, bot_h, WALL_T), H, Vector3(0, HALL_Y0 + bot_h * 0.5, fz), 0.5)
+	shell.install(dk)
 	# lit lip around the tunnel opening on the hall side
 	for e in [[Vector3(TUN_HX * 2 + 4, 1.4, 1.0), Vector3(0, TUN_CY + TUN_HY + 0.7, HALL_Z1 - 0.8)], [Vector3(TUN_HX * 2 + 4, 1.4, 1.0), Vector3(0, TUN_CY - TUN_HY - 0.7, HALL_Z1 - 0.8)],
 			[Vector3(1.4, TUN_HY * 2, 1.0), Vector3(-TUN_HX - 0.7, TUN_CY, HALL_Z1 - 0.8)], [Vector3(1.4, TUN_HY * 2, 1.0), Vector3(TUN_HX + 0.7, TUN_CY, HALL_Z1 - 0.8)]]:
@@ -700,10 +707,14 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for i in nb + 1:
 		var z := HALL_Z0 + i * L / nb
 		for s in [-1.0, 1.0]:
-			Kit.solid(dk, Vector3(5.0, Hh, 6.0), H, Vector3(s * (HALL_X - 2.5), hy, z), Vector3.ZERO, 0.3)
-			Kit.box(dk, Vector3(0.4, Hh - 24.0, 0.5), CYAN, Vector3(s * (HALL_X - 5.1), hy + 4.0, z), Vector3.ZERO, 0.02, false)
+			Kit.solid(dk, Vector3(5.0, Hh, 6.0), Structure.CrewKit.coat("girder"), Vector3(s * (HALL_X - 2.5), hy, z), Vector3.ZERO, 0.3)
+			Dressing.fittings(dk, Vector3(s * (HALL_X - 5.36), HALL_Y0 + 17.5, z), Vector3(s * (HALL_X - 5.36), HALL_Y1 - 8.0, z), Vector3(0.12, 2.4, 0.22), 9.6, TUBE)
 		Kit.box(dk, Vector3(W, 7.0, 3.5), D, Vector3(0, HALL_Y1 - 3.5, z), Vector3.ZERO, 0.2)
 		col_x.append(z)
+	if loading: await loading.step()
+	await Dressing.walls(dk, HALL_X, HALL_Y0, HALL_Z0, nb, L / nb, loading)
+	if loading: await loading.step(0.155)
+	Structure.new().build(dk, HALL_X, HALL_Y0, HALL_Y1, HALL_Z0, HALL_Z1, nb)
 	if loading: await loading.step(0.16)
 	var panels: Array = []
 	for i in nb:
@@ -714,7 +725,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	Kit.multi(dk, Kit.unit_box(), PANEL, panels, false)
 	for s in [-1.0, 1.0]:
 		for yb in [HALL_Y0 + 10.0, HALL_Y0 + 46.0, HALL_Y0 + 92.0]:
-			Kit.box(dk, Vector3(0.5, 0.9, L - 8.0), CYAN if yb > HALL_Y0 + 20 else AMB, Vector3(s * (HALL_X - 0.9), yb, hz), Vector3.ZERO, 0.02, false)
+			Dressing.fittings(dk, Vector3(s * (HALL_X - 1.16), yb, HALL_Z0 + 4.0), Vector3(s * (HALL_X - 1.16), yb, HALL_Z1 - 4.0), Vector3(0.26, 0.20, 2.4), 2.6, TUBE if yb > HALL_Y0 + 20 else SODIUM)
 	_pressure_bays(dk)
 	preload("res://scripts/relay_dockworks.gd").new().build(dk)
 	# Stagger the existing ceiling keys over the service runs. Preserve the
@@ -774,8 +785,8 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for s in [-1.0, 1.0]:
 		var dashes: Array = []
 		for k in int(L / 12.0):
-			dashes.append(Transform3D(Basis().scaled(Vector3(1.2, 0.06, 6.0)), Vector3(s * 40.0, HALL_Y0 + 0.03, HALL_Z0 + 8.0 + k * 12.0)))
-		Kit.multi(dk, Kit.unit_box(), Mats.std(Color(0.5, 0.3, 0.1), 0.4, 0.0, Color(1.0, 0.6, 0.25), 0.9), dashes, false)
+			dashes.append(Transform3D(Basis().scaled(Vector3(1.2, 0.004, 6.0)), Vector3(s * 40.0, HALL_Y0 + 0.006, HALL_Z0 + 8.0 + k * 12.0)))
+		Kit.multi(dk, Kit.unit_box(), Mats.sm("floor_paint", {"colour": Color(0.78, 0.42, 0.10), "glow": .10}), dashes, false)
 	var pad_list := [[Vector3(-88.0, -204.8, 530.0), "1"], [Vector3(-88.0, -204.8, 410.0), "2"], [PAD3, "3"],
 			[Vector3(88.0, -204.8, 530.0), "4"], [Vector3(-88.0, -204.8, 290.0), "5"], [Vector3(88.0, -204.8, 290.0), "6"]]
 	for pd in pad_list:
@@ -783,8 +794,8 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 		_pad(dk, pd[0], str(pd[1]), pd[1] == "3", YEL, rng)
 	# guide chevrons on the floor from the tunnel mouth to pad 3 (blink in sequence while a ship is called in)
 	for k in 9:
-		var gp := Vector3(18.0 + k * 8.0, HALL_Y0 + 0.04, 640.0 - k * 26.0)
-		var ch := Kit.box(dk, Vector3(6.0, 0.08, 2.2), Mats.std(Color(0.1, 0.4, 0.2), 0.3, 0.0, Color(0.4, 1.0, 0.55), 2.2), gp, Vector3(0, -17.0, 0), 0.02, false)
+		var gp := Vector3(18.0 + k * 8.0, HALL_Y0 + 0.005, 640.0 - k * 26.0)
+		var ch := Kit.box(dk, Vector3(6.0, 0.05, 2.2), Mats.std(Color(0.1, 0.4, 0.2), 0.3, 0.0, Color(0.4, 1.0, 0.55), 2.2), gp, Vector3(0, -17.0, 0), 0.02, false)
 		guide_floor.append(ch)
 	# parked ships, crews, ground equipment
 	var keel:=ConvexPolygonShape3D.new()
@@ -832,17 +843,18 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	var crate_paint:=Works.lit([],{"wear":.52,"grime":.38})
 	for variant in 2:
 		TugForge.many(dk,"FreightCases%d"%variant,_freight_case(variant),crate_paint,freight[variant],[],560.,true,0.,136.)
+	if loading: await loading.step()
+	Dressing.berth(dk, PAD3, HALL_Y0)
 	if loading: await loading.step(0.17)
-	preload("res://scripts/bay_dressing.gd").berth(dk, PAD3, HALL_Y0)
 	# Keep the sightline from the gallery to pad 3 clear. Haze builds at the tunnel mouth.
 	var fv := FogVolume.new(); fv.size = Vector3(W, Hh, L); fv.position = Vector3(0, hy, hz)
-	var fm := FogMaterial.new(); fm.density = 0.0013; fm.albedo = Color(0.68, 0.76, 0.88); fm.edge_fade = 0.2
+	var fm := FogMaterial.new(); fm.density = 0.0013; fm.albedo = Color(0.80, 0.84, 0.88); fm.edge_fade = 0.2
 	fv.material = fm; dk.add_child(fv)
 	var mist := FogVolume.new()
 	mist.size = Vector3(160, Hh, 95)
 	mist.position = Vector3(0, hy, HALL_Z1 - 35)
 	var mist_mat := FogMaterial.new()
-	mist_mat.density = 0.005; mist_mat.albedo = Color(0.64, 0.8, 0.95); mist_mat.edge_fade = 0.5
+	mist_mat.density = 0.005; mist_mat.albedo = Color(0.79, 0.85, 0.91); mist_mat.edge_fade = 0.5
 	mist.material = mist_mat; dk.add_child(mist)
 	# The approach stays visible at ranges where the enclosed hall is culled.
 	dk = Node3D.new(); dk.name = "Approach"; add_child(dk)
@@ -1054,7 +1066,11 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 	Kit.cyl(p, 30.0, 0.2, plate, Vector3(0, -0.1, 0), Vector3.ZERO, 64)
 	var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); var sh := CylinderShape3D.new(); sh.radius = 30.0; sh.height = 0.2
 	cs.shape = sh; sb.add_child(cs); sb.position = Vector3(0, -0.1, 0); p.add_child(sb)
-	for rr in [[27.5, 0.28, 2.6], [24.0, 0.1, 2.2], [16.0, 0.12, 1.9], [8.0, 0.1, 1.6]]:
+	# The lamp channels are let into the plate: a steel frame and a strip of light, no wider than they need to be
+	# to be read from the tunnel mouth.
+	var frame := Mats.solid(Color(0.30, 0.31, 0.32), 0.42, 0.75)
+	Kit.mi(p, Geo.lathe(PackedVector2Array([Vector2(30.46, -0.198), Vector2(30.42, -0.17), Vector2(30.06, -0.004), Vector2(30.0, 0.008), Vector2(29.90, 0.008), Vector2(29.89, 0.0)]), 128), frame)
+	for rr in [[27.5, 0.065, 1.05], [24.0, 0.055, 1.0], [16.0, 0.06, 0.95], [8.0, 0.055, 0.9]]:
 		var pm := Mats.std(Color(0.2, 0.15, 0.1), 0.3, 0, Color(1.0, 0.8, 0.5), rr[2])
 		if ours: pad_mats.append([pm, float(rr[2])])
 		Kit.mi(p, Geo.torus(rr[0], rr[1], 128, 6), pm, Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1, 0.3, 1))
@@ -1127,13 +1143,15 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 func _tunnel(dk: Node3D, H: Material, D: Material, LINER: Material, CYAN: Material, AMB: Material) -> void:
 	var tz := (HALL_Z1 + PORTAL_Z) * 0.5; var tl := PORTAL_Z - HALL_Z1
 	var ox := TUN_HX + WALL_T; var oy := TUN_HY + WALL_T
-	Kit.solid(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY - TUN_HY - WALL_T * 0.5, tz), Vector3.ZERO, 0.4)
-	Kit.solid(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY + TUN_HY + WALL_T * 0.5, tz), Vector3.ZERO, 0.4)
+	var shell := preload("res://scripts/relay_occlusion.gd").new()
+	shell.wall(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY - TUN_HY - WALL_T * 0.5, tz), 0.4)
+	shell.wall(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY + TUN_HY + WALL_T * 0.5, tz), 0.4)
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(WALL_T, TUN_HY * 2, tl), H, Vector3(s * (TUN_HX + WALL_T * 0.5), TUN_CY, tz), Vector3.ZERO, 0.4)
+		shell.wall(dk, Vector3(WALL_T, TUN_HY * 2, tl), H, Vector3(s * (TUN_HX + WALL_T * 0.5), TUN_CY, tz), 0.4)
 		Kit.box(dk, Vector3(0.5, TUN_HY * 2, tl), LINER, Vector3(s * (TUN_HX - 0.25), TUN_CY, tz), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(TUN_HX * 2, 0.5, tl), LINER, Vector3(0, TUN_CY + TUN_HY - 0.25, tz), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(TUN_HX * 2, 0.5, tl), D, Vector3(0, TUN_CY - TUN_HY + 0.25, tz), Vector3.ZERO, 0.05)
+	shell.install(dk)
 	# light frames every 12 m: a structural rib with a lit inner edge; they chase inward (tick)
 	var n := int(tl / 12.0)
 	for i in n:

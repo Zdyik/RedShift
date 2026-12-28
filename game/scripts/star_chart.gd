@@ -2,11 +2,14 @@ extends Control
 ## The atlas keeps its own camera and runs while the underlying chapter is paused.
 signal closed(stage: int, read_log: bool)
 const Space = preload("res://scripts/atlas_space.gd")
-const FIELD := Rect2(0,94,1160,638)
-const PIN := Rect2(1180,573,348,55)
-const NEXT := Rect2(1190,764,346,59)
-const EXIT := Rect2(1392,36,145,44)
-const RESET := Rect2(52,669,182,45)
+const FIELD := Rect2(0,85,1185,709)
+const PIN := Rect2(1207,661,330,48)
+const INSPECT := Rect2(1207,710,330,48)
+const NEXT := Rect2(1207,817,330,48)
+const EXIT := Rect2(62,818,174,48)
+const AMBER := Color("ffca7c")
+const MIST := Color("c5d4e1")
+const INK := Color("060b14")
 const BODIES := [
 	["High Council Relay","Orbital station","Docking berth","Bay 03","Operator","High Council"],
 	["Nereid","Ocean world","Atmosphere","Nitrogen / oxygen","Surface","Open seas"],
@@ -21,7 +24,7 @@ const GUIDE := [
 ]
 var game: Node
 var archive := false
-var selected := 0
+var selected := 3
 var progress := 0
 var reading := false
 var clk := 0.
@@ -39,6 +42,10 @@ var hover := -1
 var label_zones := [Rect2(),Rect2(),Rect2(),Rect2()]
 var placed: Array[Rect2] = []
 var focus_time := 1.
+var route_time := 1.
+var caps := FontVariation.new()
+var tracked := FontVariation.new()
+var title := FontVariation.new()
 var locked_flash := 0.
 
 func _ready() -> void:
@@ -63,7 +70,12 @@ func _ready() -> void:
 	ui.draw.connect(_paint)
 	resized.connect(_layout)
 	_layout()
-	if selected>0: space.visit(selected,1.34)
+	caps.base_font = Ui.body_m
+	caps.spacing_glyph = 2
+	tracked.base_font = Ui.mono
+	tracked.spacing_glyph = 2
+	title.base_font = Ui.body
+	title.spacing_glyph = -2
 	game.sfx.play("scan",-11.)
 
 func _layout() -> void:
@@ -77,9 +89,10 @@ func _layout() -> void:
 func _process(delta:float) -> void:
 	clk+=delta
 	focus_time+=delta
+	route_time+=delta
 	locked_flash=maxf(0.,locked_flash-delta)
 	if not reading:
-		space.step(delta,selected,game.chart_pin)
+		space.step(delta,selected)
 		hover=_pick(pointer)
 	ui.queue_redraw()
 
@@ -90,14 +103,14 @@ func _pos(i:int) -> Vector2:
 	return space.project(i)
 
 func _pick(p:Vector2) -> int:
-	if not FIELD.has_point(p) or RESET.has_point(p): return -1
+	if not FIELD.has_point(p): return -1
 	var best := -1
 	var depth := INF
 	for i in 4:
 		if not space.objects[i].visible: continue
 		var r := space.radius(i)
 		if p.distance_to(_pos(i))<r+12. or label_zones[i].has_point(p):
-			var d := space.eye.position.distance_to(Space.POINTS[i])
+			var d := -space.eye.to_local(Space.POINTS[i]).z
 			if d<depth:
 				depth=d
 				best=i
@@ -105,15 +118,15 @@ func _pick(p:Vector2) -> int:
 
 func _choose(i:int) -> void:
 	selected=posmod(i,4)
-	if selected>0: progress=maxi(progress,1)
+	if selected>0: progress=maxi(progress,2 if space.zoom>1. else 1)
 	focus_time=0.
-	space.visit(selected,1.68 if selected!=3 else 1.42)
+	if space.zoom>1.: space.visit(1.38)
 	game.sfx.play("select",-9.)
 
 func _zoom(f:float) -> void:
-	space.visit(selected,space.zoom*f)
+	space.visit(space.zoom*f)
 	if space.zoom<=1.: space.reset()
-	if f>1. and selected>0 and progress==1: progress=2
+	if f>1. and selected>0: progress=maxi(progress,2)
 
 func _pin() -> void:
 	if archive and (progress<2 or (progress==2 and selected==0)):
@@ -125,7 +138,21 @@ func _pin() -> void:
 		game.chart_pin=selected
 	else:
 		game.chart_pin=selected if game.chart_pin!=selected else -1
+	route_time=0.
 	game.sfx.play("objective",-7.)
+
+func _inspect() -> void:
+	if space.zoom>1.:
+		_choose(selected+1)
+	else:
+		_zoom(1.38)
+		game.sfx.play("scan",-11.)
+
+func _back() -> void:
+	if not archive and space.zoom>1.:
+		space.reset()
+	else:
+		_exit()
 
 func _next() -> void:
 	if reading or not archive:
@@ -142,9 +169,16 @@ func _exit() -> void:
 	game.sfx.play("blip",-9.)
 	closed.emit(progress,reading)
 
+func _travel() -> void:
+	if archive: return
+	_exit()
+	game.open_planets()
+
 func handle(e:InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode in [KEY_ESCAPE,KEY_M]: _exit(); return
+		if e.keycode==KEY_P and not archive: _travel(); return
+		if e.keycode==KEY_ESCAPE: _back(); return
+		if e.keycode==KEY_M: _exit(); return
 		if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_L]:
 			if e.keycode!=KEY_L or (archive and not reading): _next()
 			return
@@ -178,10 +212,16 @@ func handle(e:InputEvent) -> void:
 				dragging=false
 			return
 		if e.button_index==MOUSE_BUTTON_LEFT:
-			if EXIT.has_point(pointer): _exit(); return
-			if NEXT.has_point(pointer): _next(); return
+			if EXIT.has_point(pointer): _back(); return
+			if NEXT.has_point(pointer):
+				if archive: _next()
+				else: _travel()
+				return
 			if not reading and PIN.has_point(pointer): _pin(); return
-			if not reading and RESET.has_point(pointer): space.reset(); return
+			if not reading and INSPECT.has_point(pointer): _inspect(); return
+			if not reading and e.double_click and _pick(pointer)==selected and space.zoom<=1.:
+				_inspect()
+				return
 		if reading or not FIELD.has_point(pointer): return
 		match e.button_index:
 			MOUSE_BUTTON_WHEEL_UP: _zoom(1.32)
@@ -194,131 +234,142 @@ func handle(e:InputEvent) -> void:
 func _t(x:float,y:float,s:String,fs:float,col:Color,font:Font=null) -> void:
 	Ui.text(ui,Vector2(x,y),s,fs,col,font)
 
-func _button(r:Rect2,key:String,label:String,active:=true,bright:=false) -> void:
-	var over := r.has_point(pointer) and active
-	var c := Ui.ACC_HI if over else (Ui.TXT if active else Ui.TXT3)
-	var solid := active and bright
-	var ink := Ui.BG if solid else c
-	ui.draw_rect(r,Ui.ACC_HI if solid and over else (Ui.ACC if solid else Color(c,.12 if over else .045)))
-	ui.draw_rect(r,Color(c,.74 if over else .24),false,1.)
-	var x := r.position.x+16.
-	var y := r.get_center().y
-	var wide := maxf(31.,Ui.tw(key,16,Ui.mono)+14)
-	ui.draw_rect(Rect2(x,y-13,wide,26),Color(ink,.66),false,1.)
-	Ui.text(ui,Vector2(x,y+5),key,16,ink,Ui.mono,HORIZONTAL_ALIGNMENT_CENTER,wide,0.)
-	Ui.text(ui,Vector2(x+wide+14,y+6),label,18,ink,Ui.head,HORIZONTAL_ALIGNMENT_LEFT,-1,0.)
-
-func _target(i:int) -> void:
-	label_zones[i]=Rect2()
-	var p := _pos(i)
-	if not space.objects[i].visible or not FIELD.has_point(p): return
-	var r := space.radius(i)
-	var active := i==selected
-	var pinned:bool = game.chart_pin==i
-	var col := Ui.ACC if pinned else Ui.DATA if active or i==hover else Ui.TXT
-	if active or i==hover or pinned:
-		var a := r+17.+(18.*exp(-focus_time*9.) if active else 0.)
-		Ui.ring(ui,p,a,0,TAU,Color(col,.28),1.)
-		for j in 4:
-			var angle := j*PI*.5+.63
-			Ui.ring(ui,p,a,angle-.16,angle+.16,col,2.)
-			ui.draw_line(p+Vector2.from_angle(angle)*(a+3.),p+Vector2.from_angle(angle)*(a+8.),col,1.4,true)
-	if pinned: Ui.diamond(ui,p+Vector2(0,-r-32),8,Ui.ACC,true)
-	var label := str(BODIES[i][0]).to_upper()
-	var w := Ui.tw(label,19,Ui.head)+33.
-	var dir := 1. if p.x+r+40.+w<1145. else -1.
-	var vertical := -1. if p.y<410. else 1.
-	if p.y+r+52.>713.: vertical=-1.
-	if p.y-r-52.<125.: vertical=1.
-	var d := Vector2(.72*dir,.69*vertical)
-	var mark := p+d*(r+23.)
-	var end := mark+d*31.
-	var x := end.x+dir*8. - (w if dir<0 else 0.)
-	if x<26. or x+w>1155. or end.y<104. or end.y>715.: return
-	if not active and p.distance_to(_pos(selected))<space.radius(selected)+r+40.: return
-	var label_rect := Rect2(x,end.y-17,w,36)
-	for used in placed:
-		if used.intersects(label_rect): return
-	placed.append(label_rect.grow(7.))
-	label_zones[i] = label_rect
-	ui.draw_line(mark,end,Color(col,.72),1.3,true)
-	ui.draw_line(end,end+Vector2(dir*10.,0),col,1.4,true)
-	Ui.soft(ui,label_zones[i].grow(9.),Color(.006,.022,.047,.66),16.,16.,12.,12.)
-	Ui.diamond(ui,Vector2(x+12,end.y),5.,col,pinned or active)
-	_t(x+26,end.y+7.,label,19,col,Ui.head)
-
 func _paint() -> void:
 	ui.draw_set_transform(origin,0.,Vector2.ONE*k)
-	Ui.vgrad(ui,Rect2(0,0,1600,176),Color("020811e6"),Color("02081100"))
-	Ui.vgrad(ui,Rect2(0,640,1600,260),Color("02081100"),Color("020811fa"))
-	Ui.hgrad(ui,Rect2(1030,0,570,900),Color("02081100"),Color("020811eb"))
-	if reading: ui.draw_rect(Rect2(0,0,1600,900),Color("040b16a6"))
-	# Compass and navigation header.
-	var centre := Vector2(84,68)
-	Ui.ring(ui,centre,25.,0,TAU,Color(Ui.DATA,.75),1.2)
-	Ui.diamond(ui,centre,14.,Ui.DATA)
-	Ui.diamond(ui,centre,5.,Ui.TXT,true)
-	for i in 4:
-		var ray := Vector2.from_angle(PI*.5*i-space.angle.x)
-		ui.draw_line(centre+ray*20.,centre+ray*31.,Ui.TXT,2.,true)
-	_t(132,68,"FLIGHT LOG" if reading else "STAR MAP",37,Ui.TXT,Ui.head_wide)
-	_t(134,94,"KESTREL    /    ARCHIVES" if archive else "KESTREL    /    NAVIGATION",14,Ui.DATA,Ui.mono)
-	_button(EXIT,"ESC","EXIT")
+	Ui.hgrad(ui,Rect2(970,0,380,900),Color(INK,0.),Color(INK,.78))
+	Ui.hgrad(ui,Rect2(1350,0,250,900),Color(INK,.78),Color(INK,.9))
+	Ui.vgrad(ui,Rect2(0,0,1600,128),Color(INK,.38),Color(INK,0.))
+	Ui.vgrad(ui,Rect2(0,742,1600,158),Color(INK,0.),Color(INK,.95 if archive else .51))
+	for j in 2:
+		var p := Vector2(72+j*6,55+j*6)
+		var w := 28.-j*12.
+		ui.draw_colored_polygon(PackedVector2Array([p,p+Vector2(w,0),p+Vector2(w-4,4),p+Vector2(4,4)]),Ui.TXT)
+	ui.draw_colored_polygon(PackedVector2Array([Vector2(83,67),Vector2(89,67),Vector2(86,70)]),Ui.TXT)
+	_t(115,69,"LOCAL SYSTEM",17,MIST,caps)
 	if reading:
 		_log()
 		return
+	var fade := 1.-smoothstep(.0,.48,space.detail)
 	placed.clear()
-	_target(selected)
-	for i in 4:
-		if i!=selected: _target(i)
+	for i in 4: label_zones[i]=Rect2()
+	if fade>.0:
+		if game.chart_pin>=0: _route(game.chart_pin,fade)
+		for j in 4:
+			_label(posmod(j+selected,4),fade)
 	_details()
-	_button(RESET,"R","OVERVIEW")
-	_t(256,698,"%.2f×"%(Space.RANGE/space.distance),16,Ui.TXT2,Ui.mono)
-	_footer()
+	_action(EXIT,"Esc","Overview" if space.zoom>1. and not archive else "Return",MIST)
+	if not archive: _action(NEXT,"P","Flight plan",AMBER)
+	if archive: _guide()
+	elif dragging or abs(space.yaw)>.01 or space.pan.length()>1.:
+		_t(258,848,"R   Reset view",17,MIST,Ui.body_m)
 
 func _details() -> void:
-	var row:Array=BODIES[selected]
-	var col := Space.TINT[selected] as Color
-	var x := 1180.
-	Ui.soft(ui,Rect2(1092,160,508,540),Color(.006,.018,.032,.77),104.,0.,104.,92.)
-	ui.draw_line(Vector2(x,230.),Vector2(x+348.,230.),Color(col,.45))
-	ui.draw_rect(Rect2(x,228,58,4),col)
-	_t(x,270,"0%d   /   %s"%[selected+1,str(row[1]).to_upper()],16,col,Ui.mono)
-	var title := "High Council" if selected==0 else str(row[0])
-	_t(x-2,339,title,57,Ui.TXT,Ui.head)
-	_t(x,380,"RELAY" if selected==0 else "LOCAL SYSTEM",19,Ui.TXT2,Ui.head_wide)
-	for j in 2:
-		var y := 428.+j*57.
-		_t(x,y,str(row[2+j*2]).to_upper(),14,Ui.DATA,Ui.mono)
-		_t(x,y+26.,row[3+j*2],21,Ui.TXT,Ui.body_m)
-	var allowed := not archive or progress==3 or (progress==2 and selected!=0)
-	var pinned:bool = game.chart_pin==selected and (not archive or progress==3)
-	_button(PIN,"F","REMOVE WAYPOINT" if pinned else "SET WAYPOINT",allowed,allowed and not pinned)
-
-func _footer() -> void:
-	ui.draw_line(Vector2(56,736),Vector2(1536,736),Color(Ui.TXT,.24))
-	if archive:
-		var stage := progress
-		if stage in [1,2] and selected==0: stage=0
-		for j in 3:
-			ui.draw_rect(Rect2(56+j*42,735,36,3),Ui.ACC if j<=stage else Ui.TXT3)
-		_t(57,781,"0%d   /   03"%(stage+1) if stage<3 else "LINKED",17,Ui.ACC,Ui.mono)
-		_t(214,784,GUIDE[stage][0],29,Ui.TXT,Ui.head)
-		_t(57,822,GUIDE[stage][1],21,Ui.TXT,Ui.body)
-		_button(NEXT,"L","OPEN FLIGHT LOG",progress==3,progress==3)
-		if locked_flash>0.: _t(1190,855,"Complete the chart tutorial first",18,Ui.ACC_HI)
+	var body:Array = BODIES[selected]
+	var slide := exp(-focus_time*13.)
+	var x := 1216.+roundf(slide*15.)
+	Ui.diamond(ui,Vector2(x+5,171),6.5,AMBER,true)
+	_t(x+22,176,body[1].to_upper(),16,AMBER,tracked)
+	if selected==0:
+		_t(x,243,"High Council",52,Ui.TXT,title)
+		_t(x,294,"Relay",52,Ui.TXT,title)
 	else:
-		_t(57,789,"LOCAL SYSTEM",23,Ui.TXT,Ui.head_wide)
-		_t(57,825,"01  RELAY    /    03  PLANETS",16,Ui.DATA,Ui.mono)
-		_button(NEXT,"ENTER","RETURN")
-	var hint := "LMB  Orbit     RMB  Pan     Wheel  Zoom     Tab  Focus     F  Waypoint"
-	_t(57 if archive else 406,869 if archive else 804,hint,16,Ui.TXT2,Ui.mono)
+		_t(x,260,body[0],68,Ui.TXT,title)
+	for j in 2:
+		var y := 321.+76.*j+(31. if selected==0 else 0.)
+		_t(x,y,body[j*2+2],17,Color("9eb3c8"),Ui.body_m)
+		_t(x,y+32.,body[j*2+3],22,Color("e0eaf2"),Ui.body_m)
+	ui.draw_line(Vector2(1216,659),Vector2(1536,659),Color(MIST,.3))
+	var allowed := not archive or progress==3 or (progress==2 and selected!=0)
+	_action(PIN,"F","Clear waypoint" if game.chart_pin==selected else "Set waypoint",AMBER if allowed else Color(MIST,.5))
+	_action(INSPECT,"","Next body" if space.zoom>1. else "Inspect",MIST)
+
+func _action(rect:Rect2,key:String,label:String,color:Color) -> void:
+	var p := Vector2(rect.position.x+9.,rect.get_center().y)
+	if rect.has_point(pointer) and color.a>.6:
+		Ui.hgrad(ui,rect.grow(-1.),Color(color,.16),Color(color,0.))
+		color=Color.WHITE
+	var w := 24.
+	if key.is_empty():
+		var c := p+Vector2(10,-2)
+		Ui.ring(ui,c,7.5,0,TAU,color,1.8)
+		ui.draw_line(c+Vector2(5,5),c+Vector2(13,13),color,1.8,true)
+		if space.zoom>1.:
+			ui.draw_polyline(PackedVector2Array([c+Vector2(-2,-4),c+Vector2(2,0),c+Vector2(-2,4)]),color,1.6,true)
+		else:
+			for d in [Vector2.UP,Vector2.RIGHT]:
+				ui.draw_line(c-d*3.5,c+d*3.5,color,1.4,true)
+	else:
+		w=maxf(w,Ui.tw(key,15,Ui.mono)+10.)
+		ui.draw_rect(Rect2(p.x,p.y-12,w,24),color,false,1.)
+		Ui.text(ui,p+Vector2(0,5),key,15,color,Ui.mono,HORIZONTAL_ALIGNMENT_CENTER,w)
+	_t(p.x+w+13.,p.y+6.,label,18,color,Ui.body_m)
+
+func _label(i:int,fade:float) -> void:
+	var p := _pos(i)
+	var r := space.radius(i)
+	var active := selected==i
+	var name_text:String = BODIES[i][0]
+	if not FIELD.grow(r).has_point(p): return
+	if active or hover==i:
+		var reach := r+18.+18.*exp(-focus_time*11.)+1.4*sin(clk*2.3)
+		var band := minf(.16,13./reach)
+		for j in 4:
+			var a := (j+.5)*PI*.5
+			var ink := AMBER if active else MIST
+			Ui.ring(ui,p,reach,a-band,a+band,Color(ink,fade),2.5 if active else 1.5)
+	var w := Ui.tw(name_text,17,Ui.body_m)
+	var shift := 8. if active else 0.
+	for side in [1.,-1.]:
+		var c := p+Vector2(0,side*(r+21.))
+		var rect := Rect2(c-Vector2(w*.5+18.,15.),Vector2(w+36.,30.))
+		if not FIELD.encloses(rect): continue
+		if placed.any(func(other):return other.intersects(rect)): continue
+		placed.append(rect)
+		label_zones[i]=rect
+		Ui.soft(ui,rect.grow(9.),Color(INK,.59*fade),24.,24.,16.,16.)
+		if active: Ui.diamond(ui,c-Vector2(w*.5+8.,0),5.6,Color(AMBER,fade),true)
+		if i==game.chart_pin: Ui.diamond(ui,c+Vector2(w*.5+shift+13.,0),6.,Color(AMBER,fade))
+		_t(c.x-w*.5+shift,c.y+6.,name_text,17,Color(AMBER if active else Ui.TXT,fade),Ui.body_m)
+		break
+
+func _route(pin:int,fade:float) -> void:
+	# A projected ship marker stays in the orbital plane while the map rotates.
+	var start := space.project_point(Vector3(-1.35,0.,3.92))
+	var target := _pos(pin)
+	var delta := target-start
+	if delta.length()<space.radius(pin)+18.: return
+	var bend := start.lerp(target,.5) + delta.orthogonal()*.28
+	var end := target+target.direction_to(bend)*(space.radius(pin)+10.)
+	var points := PackedVector2Array()
+	var extent := smoothstep(.0,.48,route_time)
+	for j in 49:
+		points.append(start.bezier_interpolate(bend,bend,end,j/48.*extent))
+	ui.draw_polyline(points,Color(AMBER,.13*fade),5.,true)
+	ui.draw_polyline(points,Color(AMBER,.85*fade),1.6,true)
+	var head := start.bezier_interpolate(bend,bend,end,extent*fmod(route_time*.38,1.))
+	ui.draw_circle(head,6.,Color(AMBER,.24*fade),true,-1.,true)
+	ui.draw_circle(head,2.8,Color(Color.WHITE,fade),true,-1.,true)
+	var d := start.direction_to(bend)
+	var side := d.orthogonal()
+	ui.draw_colored_polygon(PackedVector2Array([start+d*13.,start-d*9.+side*8.,start-d*4.,start-d*9.-side*8.]),Color(AMBER,fade))
+
+func _guide() -> void:
+	var stage := progress
+	if stage in [1,2] and selected==0: stage=0
+	Ui.soft(ui,Rect2(208,778,1004,122),Color(INK,.86),72,76,30,0)
+	var c := AMBER.lerp(Color.WHITE,locked_flash)
+	_t(271,838,"0%d  /  03"%(stage+1) if stage<3 else "LINKED",16,c,tracked)
+	_t(409,838,GUIDE[stage][0],24,Ui.TXT,Ui.body_m)
+	_t(409,868,GUIDE[stage][1],17,MIST)
+	_action(NEXT,"L","Open flight log",AMBER if progress==3 else Color(MIST,.51))
 
 func _log() -> void:
-	Ui.panel(ui,Rect2(186,160,1228,490),1.,.95)
-	_t(246,237,"01    /    CAPTAIN’S LOG",18,Ui.ACC,Ui.mono)
-	_t(246,310,"Outbound from the relay",46,Ui.TXT,Ui.head)
-	ui.draw_line(Vector2(246,348),Vector2(1350,348),Color(Ui.TXT,.26))
-	_t(246,430,"……",36,Ui.TXT,Ui.body)
-	_t(246,595,"KESTREL      /      PRIVATE RECORD",16,Ui.TXT3,Ui.mono)
-	_button(NEXT,"ENTER","CLOSE ARCHIVE",true,true)
+	ui.draw_rect(Rect2(0,0,1600,900),Color(INK,.77))
+	Ui.hgrad(ui,Rect2(0,0,1600,900),Color(INK,.89),Color(INK,.06))
+	_t(177,217,"01    /    CAPTAIN’S LOG",17,AMBER,tracked)
+	_t(177,302,"Outbound from the relay",62,Ui.TXT,title)
+	ui.draw_line(Vector2(177,349),Vector2(1390,349),Color(MIST,.29))
+	_t(177,426,"……",36,Ui.TXT)
+	_t(177,673,"KESTREL      /      PRIVATE RECORD",16,MIST,tracked)
+	_action(EXIT,"Esc","Return",MIST)
+	_action(NEXT,"Enter","Close archive",AMBER)

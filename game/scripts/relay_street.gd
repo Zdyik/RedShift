@@ -363,7 +363,7 @@ func _furniture(spots: Dictionary):
 		face.append(Vector3(1,.3,0).normalized())
 		wide.append(lerpf(.17,.04,t))
 		thick.append(lerpf(.12,.03,t))
-	_many(Exterior.blade(path,face,wide,thick,10),Mats.std(Color(.10,.14,.17),.4,.3),stems,"Stems")
+	_many(Exterior.blade(path,face,wide,thick,10),Mats.solid(Color(.10,.14,.17),.4,.3),stems,"Stems")
 	var ball := SphereMesh.new()
 	ball.radius = 1.
 	ball.height = 2.
@@ -542,7 +542,8 @@ func _strung():
 	var at := []
 	var lamps := [[],[],[]]
 	var n := 0
-	for phi in [-9.7,-7.9,-6.6,-5.1,-3.9,-2.35,-1.15,.75,2.05,3.4,4.7,6.1,7.6,9.3]:
+	# Each hangs in a gap between two shops.
+	for phi in [-9.7,-7.9,-6.6,-5.135,-3.79,-2.11,-1.0,.75,1.93,3.534,4.7,6.1,7.6,9.3]:
 		var f := RingCity.Tf(phi,TF,430)*Transform3D(Basis(Vector3.UP,.16*sin(phi*3.)),Vector3.ZERO)
 		at.append(f)
 		at.append(f*Transform3D(Basis(Vector3.UP,.05),Vector3(1.2,-.7,0)))
@@ -550,7 +551,7 @@ func _strung():
 			var t := (i+1.)/24.
 			lamps[(i+n)%3].append(f*Transform3D(Basis.IDENTITY,Vector3(0,sag.call(t)-.62,lerpf(-96.,96.,t))))
 		n += 1
-	_many(cable,Mats.std(Color(.02,.022,.028),.6,.2),at,"Cables")
+	_many(cable,Mats.solid(Color(.02,.022,.028),.6,.2),at,"Cables")
 	var ball := CapsuleMesh.new()
 	ball.radius = .24
 	ball.height = .86

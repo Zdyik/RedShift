@@ -1,5 +1,18 @@
-# Hangar equipment
+# Furniture, ground equipment, readouts and paper
 
-`bay_kit.glb` and its Godot import settings come from [wjn-tech's RedShift contribution](https://github.com/Zdyik/RedShift/pull/2), commit `02d8956de60a4084ab9525998ba7553e3516b417`. The original [asset notes](https://github.com/wjn-tech/RedShift/blob/02d8956de60a4084ab9525998ba7553e3516b417/game/assets/aboard/SOURCES.md) identify the models as project originals, made with [art/bay.py](https://github.com/wjn-tech/RedShift/blob/02d8956de60a4084ab9525998ba7553e3516b417/art/bay.py). The unmodified GLB has Git blob ID `0a19c619b6db0dff8cc7e820134137f6e34ebbf5`.
+Everything here was made for this project and is built by the scripts in [art](../../../art). No outside model or texture was used.
 
-The berth layout and finishes adapt the contributor's `bay_dressing.gd` and `crew_kit.gd` to the existing deck, service hatches and lighting.
+| File | Made by | Contents |
+| --- | --- | --- |
+| `crew_kit.glb` | `art/aboard.py` | 67 pieces for the Kestrel: galley, table, berths, medical bay, armoury, desks, consoles, tools and belongings |
+| `bay_kit.glb` | `art/bay.py` | 18 pieces for Hangar Bay 3: tow tractor, propellant bowser, container, freight case, maintenance steps, tool cabinet, ground power, kerb, rub rail, column foot, service point and small equipment |
+| `hall_kit.glb` | `art/hall.py` | 18 modules for Hangar Bay 3: offices with rooms, galleries, cladding, columns, wall feet with a door or a shutter, ducts, louvres and a rolling work platform |
+| `hold_kit.glb` | `art/hold.py` | The Kestrel's cargo deck: stair, landing, racking, side walls, bulkheads, deck rails, ramp and ramp foot |
+| `engine_kit.glb` | `art/engine.py` | Engine room: reactor stand, circulators, consoles, switchboards, walls, pipework and floor |
+| `passage_kit.glb` | `art/passage.py` | Corridor on the living deck, in three lengths |
+| `control_kit.glb` | `art/control.py` | Dock control: operator desks, chair, equipment wall, chart table and the casing under the window |
+| `screens.webp` | `art/displays.py` | Eight readouts for the ship |
+| `dock.webp` | `art/displays.py` | Eight readouts for dock control |
+| `papers.webp` | `art/displays.py` | Notices, tags and labels |
+
+Lettering uses the Barlow and mono faces already in `assets/fonts`. A slot named `paint` in a model takes whatever livery the script gives it. Each prop has a coarse twin whose name ends in `_shade`; only shadow maps draw it.

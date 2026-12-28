@@ -271,4 +271,3 @@ static func grilled(f:F,centre:Vector3,b:Basis,key:int,size:=1.):
 		var p:=positions[index]
 		f.paint(IVORY if j%3 else Color("351f13"),.54)
 		f.ball(centre+b*(p+Y*.001),Vector3(.0054,.0022,.0028),5,3,b*Basis(Y,cut+j))
-

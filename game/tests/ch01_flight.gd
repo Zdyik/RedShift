@@ -15,9 +15,9 @@ var flight_deployments := 0
 var last_mode := ""
 var movie: FileAccess
 var frame_count := 0
-# The direct diagonal to Hale crosses the parked Pipit at (-17, 52).
-# Follow the clear side of the apron both ways, leaving the shuttle solid.
-var route := [Vector2(1.15,-29.8), Vector2(1.15,-26.9), Vector2(0,-25.95), Vector2(0,16.68), Vector2(3.8,16.68), Vector2(3.8,22.64), Vector2(0,22.64), Vector2(0,41.8), Vector2(-6,58)]
+# Continue down the aisle before turning toward Hale. Pipit's first berth
+# now sits on the diagonal from the ramp to the commander.
+var route := [Vector2(1.15,-29.8), Vector2(1.15,-26.9), Vector2(0,-25.95), Vector2(0,16.68), Vector2(3.8,16.68), Vector2(3.8,22.64), Vector2(0,22.64), Vector2(0,41.8), Vector2(0,58.)]
 var walking := false
 var target := Vector3.ZERO
 var tolerance := 0.28
@@ -171,7 +171,11 @@ func check_shot():
 				return fail("hero shot framing")
 	var moment := {"orbit":2.1,"flyby":.72,"rings":2.3,"reveal":2.15,"wing":1.36,"traverse":5.86,"descent":1.65,"gear":1.79,"parked":1.4,
 		"ignition":1.5,"turn":2.6,"depart":2.78,"escape":3.05}
-	if moment.has(shot) and not angles[shot].has("capture") and ch.t > angles[shot].first + moment[shot]:
+	# The pad traverse now eases into a faster slide. Sample the original
+	# camera pose on its animation timeline, independent of wall time.
+	if not moment.has(shot) or angles[shot].has("capture"): return
+	var at_pose:bool = ch.dock_t > 7.55 + moment[shot] if shot == "traverse" else ch.t > angles[shot].first + moment[shot]
+	if at_pose:
 		angles[shot].capture = ch.t
 		save_image(shot)
 

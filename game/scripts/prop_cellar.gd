@@ -92,4 +92,3 @@ static func bottle(f:F,p:Vector3,i:int,r:float,h:float,display:=false,yaw:=0.):
 	for j in (2 if display else 3):
 		f.rod(Y*r*(.264+.044*j),Y*r*(.282+.044*j),r*1.006,-1.,steps,false)
 	f.at=old
-

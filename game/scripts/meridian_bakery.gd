@@ -443,4 +443,3 @@ static func place_setting(f:F):
 			light+axis*.052+Y*.182,light+axis*.03+Y*.192],.0017,5)
 	f.ring(light+Y*.191,Y,.03,.0028,24,5)
 	f.ring(light+Y*.016,Y,.057,.002,24,5)
-

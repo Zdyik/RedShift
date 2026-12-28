@@ -76,6 +76,11 @@ static func make(g: Node, spec := {}, rig: Actor = null) -> PlayerTP:
 	p._build(spec)
 	return p
 
+static func pilot_rig(spec := {}) -> Actor:
+	var s := {"female": true, "height": 1.7, "top": Color("405463"), "pants": Color("222d39"), "hair": "ponytail", "hair_col": Color(0.06, 0.045, 0.035), "backpack": true, "skin": Color(0.74, 0.55, 0.45)}
+	s.merge(spec, true)
+	return Actor.make("C01", s)
+
 func _build(spec: Dictionary) -> void:
 	var c := CollisionShape3D.new(); var cs := CapsuleShape3D.new(); cs.radius = RADIUS; cs.height = HEIGHT
 	c.shape = cs; c.position.y = HEIGHT * 0.5; add_child(c)
@@ -85,9 +90,7 @@ func _build(spec: Dictionary) -> void:
 	floor_constant_speed = true
 	floor_snap_length = SNAP
 	floor_max_angle = deg_to_rad(50)
-	var s := {"female": true, "height": 1.7, "top": Color("405463"), "pants": Color("222d39"), "hair": "ponytail", "hair_col": Color(0.06, 0.045, 0.035), "backpack": true, "skin": Color(0.74, 0.55, 0.45)}
-	s.merge(spec, true)
-	if not actor: actor = Actor.make("C01", s)
+	if not actor: actor = pilot_rig(spec)
 	add_child(actor)
 	_meshes.assign(actor.find_children("*", "GeometryInstance3D", true, false))
 	_lens.configure(collision_mask, [get_rid()])
@@ -107,6 +110,10 @@ func _ready() -> void:
 	_reset_after_warp()
 	game.take_mouse()
 	cam.current = true
+
+func settle_camera() -> void:
+	_reset_after_warp()
+	_place_camera(global_position, global_basis * Basis.from_euler(Vector3(_view_pitch, _view_yaw, 0.0)), 0.0)
 
 func face(deg: float) -> void:
 	yaw = deg

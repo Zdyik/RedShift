@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2368" height="288" viewBox="-4 -4 592 72">
+  <!-- The centre stroke of the E is lit independently by wordmark.gdshader. -->
+  <path stroke="#fff" fill="none" stroke-width="5.5" d="
+    M4 60V5H36C60 5 60 34 36 34H15M31 34L55 60
+    M84 5H135M84 58H135
+    M169 5H188C230 5 230 58 188 58H169Z
+    M296 5H264C243 5 243 31 264 31H283C304 31 304 58 283 58H247
+    M328 2V61M328 31H377M377 2V61
+    M416 2V61
+    M455 61V5H505M455 31H496
+    M526 5H581M553 5V61"/>
+</svg>

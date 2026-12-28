@@ -62,4 +62,3 @@ func routes():
 	check(shore.flags.has("skewer") and shore.credits==before-38,"Buy skewer")
 	await counter("ines",flower,-1.)
 	check(shore.jobs.get("seeds",{}).get("done",false),"Deliver seeds")
-

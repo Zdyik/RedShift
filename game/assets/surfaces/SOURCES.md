@@ -8,8 +8,8 @@ The [Poly Haven asset license](https://polyhaven.com/license) releases the origi
 | [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | Parquet insets and contrasting perimeter borders | Colour, OpenGL normal, roughness |
 | [Marble 01](https://polyhaven.com/a/marble_01) | Honed stone floors, commercial counters and sideboards | Colour, OpenGL normal, roughness |
 | [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) | Cabin upholstery and console | Colour, OpenGL normal, roughness |
-| [Metal Plate](https://polyhaven.com/a/metal_plate) | Raised tread on deck plates | Colour, OpenGL normal, roughness |
-| [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Secondary wear on painted steel, casings, hulls, vehicle paint, equipment and landing pads | Colour, OpenGL normal, roughness |
+| [Metal Plate](https://polyhaven.com/a/metal_plate) | Service craft and fleet hulls | Colour, OpenGL normal, roughness |
+| [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Secondary wear on fleet hulls | Colour, OpenGL normal, roughness |
 | [Concrete Floor](https://polyhaven.com/a/concrete_floor) | Aggregate on the station concourse, paving and creek stones | Colour, OpenGL normal, roughness |
 | [Sparse Grass](https://polyhaven.com/a/sparse_grass) | Fine detail on the planted decks | Colour, OpenGL normal, roughness |
 | [Asphalt 01](https://polyhaven.com/a/asphalt_01) | Exposed dry surfaces between wet areas on the trade deck | Colour, OpenGL normal, roughness |

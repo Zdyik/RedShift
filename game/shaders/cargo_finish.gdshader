@@ -15,6 +15,7 @@ uniform sampler2D rough_linen_n : hint_normal, repeat_enable, filter_linear_mipm
 uniform sampler2D rough_linen_r : repeat_enable, filter_linear_mipmap;
 uniform bool studio = false;
 uniform sampler2D hairlines : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform bool projection = false;
 varying vec3 paint;
 varying vec3 finish;
 varying vec3 pos;
@@ -273,5 +274,11 @@ void fragment(){
 		ALBEDO*=vec3(.84,.85,.86);
 		EMISSION+=card*(metal*coating+.035+fres*.29)*(1.-ROUGHNESS*.8)*(spec/.43);
 		EMISSION+=vec3(.35,.63,.93)*fres*.13*(household ? .35 : 1.);
+		if (projection) {
+			// Cool grazing light from the terminal, with the original alloy
+			// and printed colours still visible on the face of the part.
+			EMISSION += vec3(.12,.65,.84) * (.036 + .75*fres + .16*strip);
+			ALBEDO *= vec3(.59,.91,1.);
+		}
 	}
 }

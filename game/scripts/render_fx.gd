@@ -3,12 +3,14 @@ extends RefCounted
 ## Rendering upgrade applied to every chapter after it is built:
 ##  · soft, contact-hardening shadows (PCSS light sizes, ultra filtering)
 ##  · baked voxel GI + box-projected reflection probes for interiors (baked at load)
-##  · screen-space contact shadows (Compositor extension, compute shader)
+##  · contact shadows under everything: the engine's for the sun, ours for the lamps (native/src/local_shadows.cpp)
 ##  · per-chapter colour grade as a 3D LUT
 ##  · film post (grain, vignette, lens fringing) on a canvas layer under the HUD
 
 const GRADES := {
 	"relay":   {"shadow": Color(.035, .047, .063), "high": Color(1., .987, .965), "contrast": .067, "sat": 1., "lift": .003},
+	# What a camera balanced for the lamps of the place records: neutral greys, blacks that stay black.
+	"camera":  {"shadow": Color(0.022, 0.026, 0.031), "high": Color(1.0, 0.98, 0.95), "contrast": 0.13, "sat": 0.97, "lift": 0.0},
 	"space":   {"shadow": Color(0.04, 0.09, 0.14), "high": Color(1.0, 0.93, 0.84), "contrast": 0.12, "sat": 1.05, "lift": 0.0},
 	"dusk":    {"shadow": Color(0.12, 0.1, 0.16), "high": Color(1.0, 0.9, 0.78), "contrast": 0.1, "sat": 1.04, "lift": 0.01},
 	"warm":    {"shadow": Color(0.14, 0.07, 0.04), "high": Color(1.0, 0.9, 0.75), "contrast": 0.14, "sat": 1.06, "lift": 0.005},
@@ -52,7 +54,10 @@ static func apply(ch: Node3D, opts: Dictionary) -> void:
 			var c := ch.get_viewport().get_camera_3d()
 			if c: cs.cam_near = c.near; cs.cam_far = c.far
 		frames.connect(sync_camera)
-		ch.tree_exiting.connect(func(): frames.disconnect(sync_camera), CONNECT_ONE_SHOT)
+		ch.tree_exiting.connect(func(): frames.disconnect(sync_camera))
+		# Reattach the same callback when a surface visit ends.
+		ch.tree_entered.connect(func(): frames.connect(sync_camera))
+	if ch.world_env: _lamp_shadows(ch)
 	# interior GI + reflections
 	for v in (opts.get("gi", []) if not ch.game.targs.has("novgi") else []):
 		var parent: Node3D = v[0]
@@ -67,6 +72,25 @@ static func apply(ch: Node3D, opts: Dictionary) -> void:
 		rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED; rp.intensity = 1.0; rp.max_distance = v[2].length()
 		parent.add_child(rp)
 	film(ch, opts)
+
+## Hardly any of the hundreds of lamps can afford a shadow map, so nothing under them touched the floor. This
+## traces the few that matter at each pixel through the depth buffer. High only: it needs resolved buffers,
+## and TAA to settle the dither. The game runs without the extension.
+static func _lamp_shadows(ch: Node3D) -> void:
+	if ch.game.targs.has("nols") or not ClassDB.class_exists("LocalShadowEffect"): return
+	var fx: CompositorEffect = ClassDB.instantiate("LocalShadowEffect")
+	fx.enabled = ch.game.quality >= 2
+	var passes: Compositor = ch.world_env.compositor
+	if not passes:
+		passes = Compositor.new()
+		ch.world_env.compositor = passes
+	var effects := passes.compositor_effects
+	effects.append(fx)
+	passes.compositor_effects = effects
+	ch.lamp_shadows = ClassDB.instantiate("LocalShadowRig")
+	ch.lamp_shadows.name = "LampShadows"
+	ch.lamp_shadows.set("effect", fx)
+	ch.add_child(ch.lamp_shadows)
 
 ## Colour grade: split-toning (shadow/highlight tints), filmic S-curve contrast, saturation, lift.
 static func lut(g: Dictionary) -> ImageTexture3D:

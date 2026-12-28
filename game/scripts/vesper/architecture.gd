@@ -620,12 +620,13 @@ func _front(batch, at: Vector3, normal: Vector3, deck: float, kind: int, lamp: C
 					else:
 						batch.box(lip + Vector3.UP * .54, x * .25 + z * 2.76 + Vector3.UP * 1.12, metal, _surface)
 
-# Six interleaved panels form a twelve-sided drum. The tiny crown setbacks
-# prevent the horizontal faces from fighting for depth.
+# Each of the six overlapping panels meets the next storey at the
+# same angle. Step the entire panel, keeping the joint closed while
+# separating the soffits seen from the street as well as the roofs.
 func _drum(batch, at: Vector3, r: float, base: float, end: float, tint: Color) -> void:
 	for i in 6:
-		var h := end - base - .012 * i
-		batch.box(at + Vector3.UP * (base + h * .5), Vector3(r * .536, h, r * 2.),
+		var midpoint := (base + end) * .5 - .012 * i
+		batch.box(at + Vector3.UP * midpoint, Vector3(r * .536, end - base, r * 2.),
 				tint, _surface, PI * i / 6.)
 
 func _rotunda(batch, at: Vector3, r: float, base: float, stories: int, lamp: Color, lod: int, landmark: bool) -> void:
@@ -636,9 +637,11 @@ func _rotunda(batch, at: Vector3, r: float, base: float, stories: int, lamp: Col
 	_drum(batch, at, r + 2.3, crown, end, _ink(lamp, 3))
 	_drum(batch, at, r * .66, end, end + 7., _ink(ALLOY, GRATE))
 	if lod == 2: return
-	_drum(batch, at, r + 2.55, crown, crown + .46, glow)
+	# Wrap the luminous skirt under the wider storey, clear of the
+	# lowest panel of its underside and over the top of the lower drum.
+	_drum(batch, at, r + 2.55, crown - .084, crown + .46, glow)
 	_drum(batch, at, r + 2.77, end - .88, end + .15, _ink(IRON, GRATE))
-	_drum(batch, at, r + 2.85, end - .42, end, glow)
+	_drum(batch, at, r + 2.85, end - .42, end + .076, glow)
 	if lod == 0:
 		for floor_index in range(8,stories-3,12):
 			var lo := base + floor_index*4.

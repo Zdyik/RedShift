@@ -618,4 +618,3 @@ for i in range(64):
         text(375,"R%02d"%i,30,accent,299,bold=True)
     sheet.paste(tile,(i%8*W,i//8*H))
 sheet.save(ROOT/"ui/prop_print.png",optimize=True)
-

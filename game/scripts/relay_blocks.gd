@@ -32,6 +32,7 @@ var streets:Dictionary={}
 var live:Dictionary={}
 var memory:Dictionary={}
 var kits:Dictionary={}
+var _kit_jobs:Dictionary={}
 const Plate=preload("res://scripts/relay_floorplate.gd")
 const Suite=preload("res://scripts/relay_suite.gd")
 var plates:={}
@@ -328,9 +329,17 @@ func bind(host) -> void:
 	prompt=shore.ch.add_use(Vector3.ZERO,func():return action_text,_use,2.45)
 	prompt.on=false
 
-func _stream(lp:Vector3,force:=false) -> void:
-	if not force and previous.distance_squared_to(lp)<1.0:return
-	previous=lp
+func prepare_landing(at:Vector3) -> void:
+	# Both the sill and the first few metres of the exit are visible at
+	# door opening. Prepare their exact kits without mounting live rooms.
+	_stream(at,false,true)
+	_stream(at+Vector3.BACK*3.48,false,true)
+
+func _stream(lp:Vector3,force:=false,preview:=false,spread:=false) -> void:
+	var mounted:=false
+	if not preview:
+		if not force and previous.distance_squared_to(lp)<1.0:return
+		previous=lp
 	var zone:=city.zone_of(lp)
 	var deck:=city.residential_deck(lp) if zone=="terrace" else (L.west(lp) if zone=="west" else 2)
 	var keep:Dictionary={}
@@ -346,11 +355,23 @@ func _stream(lp:Vector3,force:=false) -> void:
 				var level:=floori(v.y/H)
 				for i in range(maxi(0,level-3),mini(d.n,level+4)):
 					var id:=Vector2i(d.id,i)
+					if preview:
+						if dist<=RANGE*RANGE and absf(i*H+H*.5-v.y)<=H*2.6:
+							_storey(d,i,true)
+							if d.style>=0:_plate(d,i,true)
+						continue
 					if not live.has(id):
 						if dist>RANGE*RANGE or absf(i*H+H*.5-v.y)>H*2.6:continue
+						# The cabin is still sealed. Attach at most one storey
+						# per tick and keep the existing rooms until the last.
+						if spread and (mounted or not _kit_jobs.is_empty()):
+							previous=Vector3.INF
+							return
 						_spawn(d,i,id)
+						mounted=true
 					_furnish(live[id],v-Vector3.UP*i*H)
 					keep[id]=true
+	if preview:return
 	for id in live.keys():
 		if keep.has(id):continue
 		var r:Dictionary=live[id]
@@ -367,7 +388,7 @@ func _theme(d:Dictionary,i:int)->int:
 	if d.expanded:count+=4
 	return posmod(d.theme+i,count)
 
-func _storey(d:Dictionary,i:int):
+func _storey(d:Dictionary,i:int,preview:=false):
 	var ground:=i==0
 	var top:bool=i==d.n-1
 	var theme:=_theme(d,i)
@@ -376,13 +397,44 @@ func _storey(d:Dictionary,i:int):
 	var exits:=0 if d.style<0 else 3
 	var variant:=posmod(int(d.id)/10+int(d.style)+i/2,2) if d.home else 0
 	var key:=Vector4i(d.deck,theme,int(ground)+2*variant,int(top)+exits*2)
-	if not kits.has(key):kits[key]=Storey.new().make(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0)
+	if kits.has(key):return kits[key]
+	if preview:
+		if not _kit_jobs.has(key):
+			var kit:=Storey.new()
+			# Bind values only. No plot, mutable player state, shared mesh
+			# dictionary or scene node is accessible to this job.
+			var bake:=kit.make.bind(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0,true)
+			_kit_jobs[key]=[WorkerThreadPool.add_task(bake),kit]
+		return null
+	if _kit_jobs.has(key):
+		_finish_kit(key)
+	else:
+		kits[key]=Storey.new().make(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0)
 	return kits[key]
 
-func _plate(d:Dictionary,i:int):
+func _finish_kit(key:Variant) -> void:
+	var job:Array=_kit_jobs[key]
+	WorkerThreadPool.wait_for_task_completion(job[0])
+	var store:=plates if key is Vector3i else kits
+	store[key]=job[1].finish_build()
+	_kit_jobs.erase(key)
+
+func _exit_tree() -> void:
+	for job in _kit_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(job[0])
+	_kit_jobs.clear()
+
+func _plate(d:Dictionary,i:int,preview:=false):
 	var exits:int=d.openings if i==d.link else 0
 	var key:=Vector3i(roundi(d.size.x*10.),roundi(d.size.y*10.),exits)
-	if not plates.has(key):plates[key]=Plate.new().assemble(d.size,exits)
+	if plates.has(key):return plates[key]
+	if preview:
+		if not _kit_jobs.has(key):
+			var plate:=Plate.new()
+			_kit_jobs[key]=[WorkerThreadPool.add_task(plate.assemble.bind(d.size,exits,true)),plate]
+		return null
+	if _kit_jobs.has(key):_finish_kit(key)
+	else:plates[key]=Plate.new().assemble(d.size,exits)
 	return plates[key]
 
 func _collisions(node:StaticBody3D,shapes:Array):
@@ -523,6 +575,13 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	r.panel=_leaf(node,"entry",d.style)
 	r.door_z=0. if ground else -5.66
 	r.pane=_leaf(node,"glass",-1,d.deck)
+	if state.get("shattered",false):
+		_clear_glass(r.pane)
+	else:
+		r.pane.set_meta("break_pane",_strike_pane.bind(id))
+		if state.has("scars"):Relief.new().rebuild(r.pane.get_node("GlassSheet"),state.scars)
+		for scar in state.get("scars",[]):
+			Fracture.Web.new().mount(r.pane.get_node("GlassSheet"),scar,false)
 	if not kit.compact:
 		Kit.label(node,"%02d"%(i+1),Vector3(6.21,2.1,.31 if ground else .347),132 if ground else 100,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.31),53,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
@@ -650,8 +709,52 @@ func _leaf(parent:Node3D,type:String,style:=-1,deck:=3) -> AnimatableBody3D:
 	b.shape_owner_add_shape(b.create_shape_owner(b),data[0])
 	Kit.mi(b,data[1],data[2])
 	if type=="glass":
-		Kit.mi(b,data[3],glass[deck]).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sheet:=Kit.mi(b,data[3],glass[deck])
+		sheet.name="GlassSheet"
+		sheet.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return b
+
+# Only the sliding glass in a streamed street room can fail. The pressure
+# hull, structural glazing, frame, and any coupled vehicle remain intact.
+const Relief=preload("res://scripts/glass_relief.gd")
+const Fracture=preload("res://scripts/fracture.gd")
+func _strike_pane(at:Vector3,chance:float,roll:float,seed_value:int,id:Vector2i)->int:
+	var r:Dictionary=live.get(id,{})
+	if r.is_empty() or r.state.get("shattered",false) or r.state.locked:return Fracture.Hit.BLOCKED
+	if r.window>.01 or r.state.window or (shore and shore.traffic and shore.traffic.sockets.has(id)):return Fracture.Hit.BLOCKED
+	var local:Vector3=r.pane.to_local(at)
+	var point:=Vector2(local.x,local.y)
+	if absf(point.x)>.985 or absf(point.y)>1.31:return Fracture.Hit.BLOCKED
+	if point.x<-.824 and absf(point.y+.55)<.073:return Fracture.Hit.BLOCKED
+	var scars:Array=r.state.get("scars",[])
+	var result:=Fracture.outcome(scars,point,chance,roll)
+	if result==Fracture.Hit.WEB:
+		var wound:={"point":point,"seed":seed_value,"side":1. if local.z>=0. else -1.}
+		scars.append(wound)
+		r.state.scars=scars
+		Relief.new().rebuild(r.pane.get_node("GlassSheet"),scars)
+		var debris=shore.cargo.fragile if shore and shore.cargo else null
+		wound.shed=debris.chip_budget(at) if debris else 0
+		var sheet:MeshInstance3D=r.pane.get_node("GlassSheet")
+		var loose:=Fracture.Web.new().mount(sheet,wound,true)
+		if not loose.is_empty():debris.shed_glass(sheet,wound,loose)
+	else:
+		r.state.shattered=true
+		r.state.erase("scars")
+		_clear_glass(r.pane)
+	memory[id]=r.state
+	return result
+
+func _clear_glass(pane:AnimatableBody3D):
+	var sheet:=pane.get_node("GlassSheet") as MeshInstance3D
+	sheet.hide()
+	Fracture.new().lip(pane,sheet.material_override,hash(pane.get_parent().position))
+	if pane.has_meta("break_pane"):pane.remove_meta("break_pane")
+	# Do not change the shared BoxShape. Replace only this sash's owner.
+	pane.remove_shape_owner(pane.get_shape_owners()[0])
+	for side in [-1.,1.]:
+		Kit.box_part(pane,Vector3(1.04*side,0,0),Vector3(.11,2.78,.1))
+		Kit.box_part(pane,Vector3(0,1.35*side,0),Vector3(1.97,.08,.12))
 
 func _pose(r:Dictionary) -> void:
 	r.panel.position=Vector3(ENTRY-2.13*smoothstep(0.,1.,r.door),1.4,r.door_z)
@@ -666,7 +769,18 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 			var phi:=snappedf(rad_to_deg(atan2(lp.x,Station.AY+L.shift(city.residential_deck(lp)).y-lp.y)),RingCity.STEP)
 			normal=(city.global_basis*Station.ring_basis(deg_to_rad(phi))).y.normalized()
 		p.deck_up(normal)
-	_stream(lp)
+	if not _kit_jobs.is_empty():
+		for key in _kit_jobs.keys():
+			if WorkerThreadPool.is_task_completed(_kit_jobs[key][0]):
+				_finish_kit(key)
+				break
+	# A sealed express cannot see or enter buildings along the shaft.
+	# Switch once to the actual destination, with time for rooms to mount.
+	if shore and shore.lift_busy and shore.lift.phase=="run":
+		var ride=shore.lift
+		if ride.duration-ride.time<1.4:_stream(ride.stops[ride.dest],false,false,true)
+	else:
+		_stream(lp)
 	prompt.on=false
 	focus={}
 	interior_deck=-1
@@ -718,7 +832,7 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 		if not near or absf(pt.y)>.92 or not travel.is_empty() or not p.control:continue
 		var targets:=[["door",Vector3(ENTRY,.78,r.door_z),2.08]]
 		if pt.z<-.33:
-			var grab:bool=r.i>0 and r.window>.99 and pt.z>-.96 and absf(pt.x-WINDOW)<.79
+			var grab:bool=r.i>0 and (r.window>.99 or r.state.get("shattered",false)) and pt.z>-.96 and absf(pt.x-WINDOW)<.79
 			targets.append(["ledge" if grab else "window",Vector3(WINDOW,.72,0),1.87])
 		if pt.z<-.35 and pt.z>-5.45:
 			targets.append(["desk",r.kit.desk-Vector3.UP*.23,2.22])
@@ -861,7 +975,9 @@ func _label(r:Dictionary,type:String) -> String:
 			var text:="Close" if r.state.door else "Open"
 			if r.state.locked:text="Request access"
 			return "%s   /   %s   %s · %02d"%[text,r.kit.title,r.d.address,r.i+1]
-		"window":return "Slide window shut" if r.state.window else "Slide window open  /  step out"
+		"window":
+			if r.state.get("shattered",false):return "Slide frame back" if r.state.window else "Slide empty frame aside"
+			return "Slide window shut" if r.state.window else "Slide window open  /  step out"
 		"ledge":return "Grab facade rail   /   step out to drop"
 		"lift":return "Call lift   ·   %02d floors"%r.d.n
 		"rail":return "Climb facade   /   W  S"

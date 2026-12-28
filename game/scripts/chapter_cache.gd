@@ -4,9 +4,9 @@ extends RefCounted
 const MeshStore = preload("res://scripts/chapter_mesh_cache.gd")
 const ROOT := "user://ch01_cache"
 const VERSION := "chapter1-v1"
-# The slots in RelayForge contain station geometry only. Editing the player,
-# inventory or menus must not force the city to be regenerated.
+# Only static geometry builders invalidate the station and cabin mesh slots.
 const BUILDERS := [
+	"crew_kit", "kestrel_living", "kestrel_hold", "geo", "bay_dressing",
 	"station", "ring_city", "kit", "mats", "boarding_details", "cargo_list",
 	"exchange_stalls", "prop_print", "task_lighting", "traffic_hull", "service_hardware"
 ]

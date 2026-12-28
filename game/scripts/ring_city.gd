@@ -101,10 +101,14 @@ static func box_into(s: SurfaceTool, T: Transform3D, size: Vector3) -> void:
 
 ## A box in the ring frame at angle phi: 'h' metres above the floor radius rf, centred at axial z,
 ## size = (along the ring, up, axial). off moves it in the local frame.
+var _slabs := preload("res://scripts/relay_occlusion.gd").new()
+
 func put(mat: String, phi: float, rf: float, h: float, z: float, size: Vector3, off := Vector3.ZERO) -> void:
 	var T := Tf(phi, rf - h, z)
 	T.origin += T.basis * off
 	box_into(_st(_key(mat, phi)), T, size)
+	if size.y >= 10. and mat in ["deckway", "floor"]:
+		_slabs.panel(T.origin, size, T.basis)
 
 ## A shop sign in the air: one cell of the 4 x 6 sheet assets/ui/signs/holo_shops.png (same order as SHOP_NAMES).
 func shop_sign(phi: float, h: float, z: float, side: float, dx: float, cell: int) -> void:
@@ -129,6 +133,7 @@ func _flush() -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		host.add_child(mi)
 	batches.clear()
+	_slabs.install(host)
 
 func _light(p: Vector3, col: Color, e: float, r: float, att := 0.5) -> OmniLight3D:
 	var l := OmniLight3D.new(); l.position = p; l.light_color = col; l.light_energy = e; l.omni_range = r
@@ -139,10 +144,11 @@ func _light(p: Vector3, col: Color, e: float, r: float, att := 0.5) -> OmniLight
 func _mats() -> void:
 	M["floor"] = Finish.material("relay_plaza",3)
 	M["deckway"] = Finish.material("relay_floor",2)
+
 	M["paving"] = Finish.material("relay_paving",3)
 	M["home"] = Mats.sm("relay_home",{"storey":3.8,"bay":5.1,"lit":.24})
-	M["truss"] = Mats.std(Color(0.10, 0.12, 0.15), 0.4, 0.5)
-	M["dark"] = Mats.std(Color(0.12, 0.12, 0.13), 0.45, 0.6)
+	M["truss"] = Mats.solid(Color(0.10, 0.12, 0.15), 0.4, 0.5)
+	M["dark"] = Mats.solid(Color(0.12, 0.12, 0.13), 0.45, 0.6)
 	M["lamp"] = Mats.sm("relay_lamp", {"tint": Color(1.0, 0.86, 0.66), "power": 2.2, "baked": true})
 	var shop_cols := [Color(1.,.55,.22),Color(.18,.68,1.),Color(1.,.24,.42),Color(.16,.92,.66),Color(.62,.50,1.)]
 	for i in 5:
@@ -464,7 +470,7 @@ func _car_mesh() -> ArrayMesh:
 	var bm := StandardMaterial3D.new(); bm.vertex_color_use_as_albedo = true; bm.albedo_color = Color.WHITE; bm.metallic = 0.45; bm.roughness = 0.26
 	bm.clearcoat_enabled = true
 	m.surface_set_material(0, bm)
-	m.surface_set_material(1, Mats.std(Color(0.01, 0.015, 0.025), 0.08, 0.3))
+	m.surface_set_material(1, Mats.solid(Color(0.01, 0.015, 0.025), 0.08, 0.3))
 	m.surface_set_material(2, Mats.std(Color(0.9, 0.95, 1.0), 0.3, 0.0, Color(0.85, 0.95, 1.0), 5.0))
 	m.surface_set_material(3, Mats.std(Color(0.6, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.12, 0.08), 5.0))
 	m.surface_set_material(4, Mats.sm("relay_beam", {"form": 1, "tint": Color(1.0, 0.16, 0.08), "power": 1.5}))
@@ -664,6 +670,14 @@ func tick(delta: float, cam_local: Vector3, sealed := false) -> void:
 	if transit and zone == "canyon": transit.tick(t)
 	people_t.visible = zone == "canyon"
 	people_l.visible = tier==3
+	# The invisible city still advances the timetable (and its seeded
+	# routes). Reconstruct exact poses from t on the first visible tick.
+	if not is_visible_in_tree():
+		for s in shuttles:
+			if (t - float(s.t0)) / float(s.dur) > 1.0:
+				s.t0 = t
+				_new_route(s)
+		return
 	# shuttles across the hollow
 	for s in shuttles:
 		var u := (t - float(s.t0)) / float(s.dur)

@@ -262,4 +262,3 @@ func _pool(b: Batch, p: Vector3, color: Color, power: float) -> void:
 	lamp.omni_range = 7.
 	lamp.light_volumetric_fog_energy = 1.49
 	b.root.add_child(lamp)
-

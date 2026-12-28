@@ -35,3 +35,12 @@ desktop.ini
 *.tmp
 *.bak
 __pycache__/
+
+# Extension build output
+/native/build/
+/native/godot-cpp/
+.sconsign.dblite
+
+# What art/town works out on the way to game/assets/town
+/art/town/build/
+__pycache__/

@@ -149,13 +149,17 @@ static func _finish(hot:bool) -> ShaderMaterial:
 	m.set_shader_parameter("skin_stock",OXIDE if hot else PLATING)
 	return m
 
-static func mount(model:Node3D,skin:Mesh):
+static var _panels: ArrayMesh
+static var _rails: ArrayMesh
+static var _skirt: ArrayMesh
+
+static func _build(skin: Mesh) -> void:
 	# Build only the starboard assemblies. Both sides and all six engines
 	# reuse three mesh buffers, with no per-frame mesh work.
 	var f:=F.new()
 	var glazing:=F.new()
 	_canopy(glazing,skin)
-	var rails:=glazing.mesh()
+	_rails=glazing.mesh()
 	_service(f,_mount(Vector3(2.14,11.981,-28.),Vector3(.09,.99,-.08)),1.37,2.06)
 	_vent(f,_mount(Vector3(5.,12.093,-16.),Vector3(.25,.97,-.01)),1.45,3.36,10)
 	_service(f,_mount(Vector3(5.,12.069,-11.),Vector3(.24,.97,.03)),1.48,2.83)
@@ -167,25 +171,28 @@ static func mount(model:Node3D,skin:Mesh):
 	_service(f,_mount(Vector3(11.2,6.999,6.),Vector3(.24,.97,-.01)),1.02,1.81)
 	_vent(f,_mount(Vector3(13.6,6.696,10.35),Vector3(.06,1.,0.)),1.55,2.63,8)
 	_service(f,_mount(Vector3(15.45,6.612,12.3),Vector3(.04,1.,.01)),1.16,1.85)
-	var panels:=f.mesh()
+	_panels=f.mesh()
+	_skirt=_nozzle()
+
+static func mount(model:Node3D,skin:Mesh):
+	if not _panels: _build(skin)
 	var surface:=_finish(false)
 	for side:float in [-1.,1.]:
-		var caps:=Kit.mi(model,rails,surface,Vector3.ZERO,Vector3.ZERO,Vector3(side,1.,1.),false)
+		var caps:=Kit.mi(model,_rails,surface,Vector3.ZERO,Vector3.ZERO,Vector3(side,1.,1.),false)
 		caps.layers=2
 		caps.visibility_range_end=145.
 		caps.visibility_range_end_margin=12.
-		var plate:=Kit.mi(model,panels,surface,Vector3.ZERO,Vector3.ZERO,Vector3(side,1.,1.))
+		var plate:=Kit.mi(model,_panels,surface,Vector3.ZERO,Vector3.ZERO,Vector3(side,1.,1.))
 		plate.name="SkinAccessL" if side<0. else "SkinAccessR"
 		plate.layers=2
 		plate.visibility_range_end=242.
 		plate.visibility_range_end_margin=24.
 	var hot:=_finish(true)
-	var skirt:=_nozzle()
 	for nozzle:Node3D in model.find_children("ENGINE_*","Node3D",true,false):
 		var size:=float(nozzle.get_meta("extras").r)/.845
 		# The shell directly under each sleeve already casts into every
 		# cascade. Keep only the high-frequency silhouette in the colour pass.
-		var sleeve:=Kit.mi(model,skirt,hot,Vector3(nozzle.position.x,nozzle.position.y,0.),Vector3.ZERO,Vector3(size,size,1.),false)
+		var sleeve:=Kit.mi(model,_skirt,hot,Vector3(nozzle.position.x,nozzle.position.y,0.),Vector3.ZERO,Vector3(size,size,1.),false)
 		sleeve.name="ExitLeaves_"+str(nozzle.name)
 		sleeve.visibility_range_end=245.
 		sleeve.visibility_range_end_margin=24.

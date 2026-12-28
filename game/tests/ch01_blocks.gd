@@ -148,7 +148,20 @@ func upper_homes():
 		await walk_to(basis_node,Vector3(6.36,H,-6.72),"f","Climb R%d"%deck)
 		check(st.city.residential_deck(st.to_local(p.global_position))==deck,"Storey R%d"%deck)
 
+func noodle_entry():
+	var site: Array = B.D.PLAN.noodle[0]
+	var shop := address(site[0], site[1])
+	check(not shop.is_empty(), "Noodle shop address")
+	if shop.is_empty(): return
+	var outside := Vector3(B.ENTRY, 0, 1.42)
+	await visit(shop, outside)
+	if not room().state.door: await press("noodle shop", 2.)
+	check(room().door > .99, "Noodle shop door opens under the curtain")
+	await walk_to(basis_node, Vector3(B.ENTRY, 0, -1.6), "f", "walk under the curtain")
+	await walk_to(basis_node, outside, "b", "leave across the sill")
+
 func trial():
+	await noodle_entry()
 	var tower:=address(0.,337.)
 	var high:=address(23.,470.)
 	var locked={}

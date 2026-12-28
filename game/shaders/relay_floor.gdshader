@@ -203,7 +203,7 @@ void fragment(){
 	float relief=grit*.0028-grout*.0052-bevel*.0044+paint*.0014;
 	relief+=.0009*aggregate*close-.004*chip-.0016*fines-.0021*silt;
 	relief+=.0018*husk-.0032*split-.0019*lip;
-	float dry_rough=.534+.213*porous+.056*grit-.10*tracks;
+	float dry_rough=.472+.198*porous+.056*grit-.10*tracks;
 	// Rubber aggregate on the pedestrian apron. Stop at the steel
 	// drains and the road. The existing water layer flattens relief.
 	if(az>47.8 && az<89. && detail>0.){

@@ -1,4 +1,5 @@
 extends RefCounted
+const DetailGrid=preload("res://scripts/relay_detail_grid.gd")
 ## Full-width street walls on a metre grid. The central bay is owned by
 ## relay_housefronts, including the retractable panel and service ladder.
 const F=preload("res://scripts/relay_forge.gd")
@@ -1000,10 +1001,10 @@ func build(b, loading = null):
 		_part(ZINC,Vector3(0,-.035,.721),Vector3(1.012,.062,.744))
 		for i in 36:
 			_part(STONE,Vector3((i-17.5)/36.,-.49,.56),Vector3(.009,.254,.324),4)
-		if not cornices.is_empty():F.many(nearby,"StoneCoping",f.mesh(),b.envelope[deck],cornices,[],202.,true,0.,112.)
+		if not cornices.is_empty():DetailGrid.many(nearby,"StoneCoping",f.mesh(),b.envelope[deck],cornices,[],202.,true,0.,112.)
 		if not ladders.is_empty():
 			_escape()
-			F.many(nearby,"IronGalleries",f.mesh(),b.cladding[deck],ladders,[],153.,true,0.,92.)
+			DetailGrid.many(nearby,"IronGalleries",f.mesh(),b.cladding[deck],ladders,[],153.,true,0.,92.)
 		var wall_mat:=Mats.sm("relay_rainscreen",b.ELEVATIONS)
 		wall_mat.set_shader_parameter("quarry_stock",preload("res://assets/patina/relay_3.png"))
 		wall_mat.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
@@ -1011,19 +1012,19 @@ func build(b, loading = null):
 			wall_mat.set_shader_parameter(texture,load("res://assets/botanical/"+texture+"_diff_1k.jpg"))
 		for dims in walls:
 			if loading: await loading.step()
-			F.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
+			DetailGrid.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
 		for k in relief:
-			F.many(host,"SolarScreen",screens[k][0],b.envelope[deck],relief[k],[],374.,true,0.,184.)
+			DetailGrid.many(host,"SolarScreen",screens[k][0],b.envelope[deck],relief[k],[],374.,true,0.,184.)
 		for k in skyline:
-			F.many(host,"Setback",roofs[k][0],b.envelope[deck],skyline[k],[],633.,true,0.,242.)
+			DetailGrid.many(host,"Setback",roofs[k][0],b.envelope[deck],skyline[k],[],633.,true,0.,242.)
 		for k in retail:
-			F.many(nearby,"Storefront",shops[k][0],b.envelope[deck],retail[k],[],152.,true,0.,113.)
+			DetailGrid.many(nearby,"Storefront",shops[k][0],b.envelope[deck],retail[k],[],152.,true,0.,113.)
 		for k in 2:
-			F.many(nearby,"BalconyGardens",gardens[k],b.neighbourhoods.mat,balconies[k],[],133.,true,0.,99.)
+			DetailGrid.many(nearby,"BalconyGardens",gardens[k],b.neighbourhoods.mat,balconies[k],[],133.,true,0.,99.)
 		var feet:=[]
 		var foot_shades:=[]
 		for k in tables:
-			F.many(nearby,"CafeTables",terraces[k][0],b.cladding[deck],tables[k],[],118.,true,0.,96.)
+			DetailGrid.many(nearby,"CafeTables",terraces[k][0],b.cladding[deck],tables[k],[],118.,true,0.,96.)
 			for tr in tables[k]:
 				feet.append(tr.translated_local(Y*.012).scaled_local(Vector3(1.4,1.,1.4)))
 				foot_shades.append(Color(.386,.386,.37,.76))
@@ -1033,11 +1034,11 @@ func build(b, loading = null):
 		if not feet.is_empty():
 			var plane:=PlaneMesh.new()
 			plane.size=Vector2(2.,2.)
-			F.many(nearby,"CafeContacts",plane,Mats.sm("relay_street_contact"),feet,foot_shades,85.,false,0.,81.)
+			DetailGrid.many(nearby,"CafeContacts",plane,Mats.sm("relay_street_contact"),feet,foot_shades,85.,false,0.,81.)
 		# Use the campaign atlas' cell size and culling distance for both
 		# meshes so blank housings never outlive their illuminated faces.
-		if not signs.is_empty():F.many(host,"SignRigs",rig,b.cladding[deck],signs,[],292.,true,0.,110.)
-		if not compressors.is_empty():F.many(nearby,"HeatPumps",service_unit,b.cladding[deck],compressors,[],104.,true,0.,87.)
+		if not signs.is_empty():DetailGrid.many(host,"SignRigs",rig,b.cladding[deck],signs,[],292.,true,0.,110.)
+		if not compressors.is_empty():DetailGrid.many(nearby,"HeatPumps",service_unit,b.cladding[deck],compressors,[],104.,true,0.,87.)
 	f=null
 
 func _escape():

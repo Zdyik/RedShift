@@ -5,6 +5,9 @@ var views:=0
 
 func fixtures():
 	var ramp:Node3D=ch.vessel.find_child("RAMP",true,false)
+	expect(ramp,Vector3(2.81,.62,.62),false,"open passage from the starboard stair")
+	expect(ramp,Vector3(-2.81,.62,.62),true,"port guard reaches the sill")
+	expect(ramp,Vector3(2.81,.62,1.65),true,"starboard guard resumes after the stair")
 	for x in [-1.,1.]:
 		expect(ramp,Vector3(x*2.81,.62,5.),true,"deployed ramp side guard")
 		expect(ramp,Vector3(x*2.25,.62,5.),false,"ramp approach remains free")

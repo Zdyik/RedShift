@@ -133,7 +133,7 @@ static func gable_ends(k,w: float,d: float,eave: float) -> void:
 			if k._lod==0:
 				k._rib(k.TIMBER,f-Y*.37+Z*.12,c-Y*.37+Z*.12,.28,.24,true)
 		if k._lod < 2:
-			k._box(k.TIMBER,0,eave+.067,z,d+.34,.22,.29)
+			k._box(k.TIMBER,0,eave+.067,z,d+.34,.22,.308)
 			k._box(k.POST,0,eave+rise*.45,z,.18,rise*.9,.24,false)
 			for s in [-1.,1.]:
 				k._panel(k.TIMBER,s*.87,eave+.84,z+.035,1.04,.87)
@@ -534,7 +534,10 @@ static func fire_gable(k) -> void:
 		var x := s*9.404
 		for j in 4:
 			var z := 10.2-j*2.39
-			k._box(k.PLASTER,x,16.611+j*1.183,0,.377,1.654,z)
+			# The first course grows out of the roof. Stack all others
+			# above the last course instead of doubling 471 mm of face.
+			var height := 1.654 if j==0 else 1.183
+			k._box(k.PLASTER,x,17.438+j*1.183-height*.5,0,.377,height,z)
 			k._box(k.RIDGE,x,17.492+j*1.183,0,.652,.219,z+.337)
 			if k._lod==0:
 				for sign_z: float in [-1.,1.]:

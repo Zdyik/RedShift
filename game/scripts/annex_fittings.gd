@@ -127,4 +127,3 @@ static func projector(f:F,o:Vector3):
 			f.box(p+b.x*(k-2)*.11+Y*.637+b.z*.043,Vector3(.017,.009,.172 if k==2 else .086),b)
 		f.paint(Color("7bd9df"),.31,.05,1.31)
 		f.rod(p+Y*.635-b.z*.064,p+Y*.66-b.z*.064,.039,.024,8)
-

@@ -71,6 +71,7 @@ var _next_bounce_tick := 0
 # While docked, sample static fixtures at 30 Hz and leave the native
 # per-frame smoothing active. Flight still samples every fresh frame.
 func _schedule_bounce() -> void:
+	if not is_inside_tree(): return
 	var frame := Engine.get_process_frames()
 	var tick := Engine.get_physics_frames()
 	var trace_now := frame != _last_bounce_frame and tick >= _next_bounce_tick
@@ -93,7 +94,7 @@ func setup() -> void:
 	hud.compact_mission = true
 	hud.show_weapon = false
 	var sky := Mats.sm("sky_space", {"neb_a": Color(0.08, 0.14, 0.32), "neb_b": Color(0.3, 0.12, 0.25), "neb_amt": 0.72, "star_amt": 1.55, "band_dir": Vector3(-0.3, 0.9, 0.3), "sun_size": 0.006, "sun_glow": 2.0})
-	make_env(sky, {"amb": 0.25, "sky_amb": 0.4, "exposure": 1.0, "glow": 0.32, "glow_thr": 1.45, "bloom": 0.015, "ssr": true, "ssil": true, "contrast": 1.08, "fog": 0.0, "fog_len": 280.0, "fog_amb": 0.05})
+	make_env(sky, {"amb": 0.25, "sky_amb": 0.4, "exposure": 1.0, "glow": 0.20, "glow_thr": 1.7, "bloom": 0.006, "ssr": true, "ssil": true, "contrast": 1.08, "fog": 0.0, "fog_len": 280.0, "fog_amb": 0.05})
 	var sunl := make_sun(Vector3(13.0, 118, 0), Color(1.0, 0.86, 0.7), 3.2, true, 30.0)
 	sunl.light_specular = 0.34
 	# put the sun over the pilot's left shoulder on the way in, so the ring's front face is lit, not backlit
@@ -145,7 +146,7 @@ func setup() -> void:
 	pit = vessel.pit
 	exterior = vessel
 	cam = Camera3D.new(); cam.fov = 74; cam.near = 0.03; cam.far = 200000.0
-	cam.cull_mask = 0xFFFFF & ~2          # skip the nose (render layer 2): one-way view from the pilot's seat
+	cam.cull_mask = 0xFFFFF & ~2          # layer 2 holds the nose and exterior-only orbit number
 	ship.add_child(cam)
 	cam.rotation_degrees.x = -7.0
 	ext_cam = Camera3D.new(); ext_cam.fov = 50; ext_cam.far = 200000.0; add_child(ext_cam)
@@ -176,7 +177,7 @@ func setup() -> void:
 	game.sfx.scene("flight", "drift", "bridge")
 	# Start on the same inbound trajectory. Both cuts hand back the same
 	# transform and speed, including when the player skips the opening.
-	opening = game.test_mode in ["", "flight", "arrival"]
+	opening = game.launch_target<0 and game.test_mode in ["", "flight", "arrival"]
 	for fixture in ["docked","land","launch","autodock","stcam","chaseoff"]:
 		if game.targs.has(fixture): opening = false
 	if opening:
@@ -184,7 +185,7 @@ func setup() -> void:
 		_outside()
 		hud.letterbox = 1.0
 		_opening(0.0)
-	else:
+	elif game.launch_target<0:
 		_flight_hint()
 
 func _flight_hint() -> void:
@@ -220,7 +221,7 @@ func _make_windshield_fx() -> void:
 	# without leaking out through the pressure liner or changing the HUD.
 	for surface: GeometryInstance3D in pit.find_children("*", "GeometryInstance3D", true, false):
 		surface.layers |= DASH_MASK
-	for lamp: OmniLight3D in vessel.interior_lights:
+	for lamp: Light3D in vessel.interior_lights:
 		lamp.light_cull_mask |= DASH_MASK
 	var task := Kit.omni(pit,Vector3(.36,.42,-.38),Color(.85,.91,1.),.43,2.85)
 	task.light_cull_mask = DASH_MASK
@@ -296,7 +297,9 @@ func update(delta: float) -> void:
 		_adapt(delta)
 		return
 	_update_motion(delta)
-	if not on_foot and not outbound:
+	if not leg:
+		_update_projections(delta)
+	if not on_foot and not outbound and not leg:
 		game.sfx.drive(-1. if dock_state == "docked" else clampf(absf(throttle),0.,1.))
 		if dock_state in ["enter","corridor"] or (dock_state == "docked" and step < 4):
 			game.sfx.scene("approach","docks","bridge","hub")
@@ -309,17 +312,55 @@ func update(delta: float) -> void:
 		# The parked ship is below both streets. Keep its simulation and
 		# collision shapes live, including while travelling in a lift.
 		vessel.visible = not station.on_street
-	# Shadow cascades cover the hull at exterior follow distances, then
-	# concentrate back on the cockpit when control returns to the seat.
+	# The pilot sees a fixed, shallow slice of the ship. With the 8192
+	# atlas one orthographic map covers it without rendering the same
+	# occluding hull into four overlapping cascades. Keep the full reach,
+	# filtering and contact pass, and use cascades for all other cameras.
+	var seated: bool = cam.current and game.quality >= 2
+	var projection := DirectionalLight3D.SHADOW_ORTHOGONAL if seated else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	if sun_light.directional_shadow_mode != projection:
+		sun_light.directional_shadow_mode = projection
 	var reach := 235.0 if ext_cam.current else 30.0
 	if sun_light.directional_shadow_max_distance != reach:
 		sun_light.directional_shadow_max_distance = reach
 	_fx(delta)
-	_windshield_fx()
+	if not leg:_windshield_fx()
+	_update_bay()
+	_floors()
+	_adapt(delta)
+
+func _update_bay() -> void:
 	if not bay and game.quality >= 2 and not game.targs.has("bay_stock"):
 		bay = BayLight.new(self)
 	if bay: bay.tick(self)
-	_adapt(delta)
+
+func _update_projections(delta: float) -> void:
+	var pilot: bool = cam.current and not on_foot and hud.mode=="fly"
+	if pilot and not busy and not game.paused and not is_instance_valid(game.planet_panel):
+		if Input.is_action_just_pressed("ab1"):pit.projections.toggle(1)
+		if Input.is_action_just_pressed("ab2"):pit.projections.toggle(2)
+	pit.projections.update_display(pit.data,t,delta,pilot)
+	hud.fly.focus = pit.projections.focus
+	if pilot:
+		var optics := pit.projections
+		hud.fly.relay_anchor = cam.unproject_position(optics.relay.global_position)
+		hud.fly.ship_anchor = cam.unproject_position(optics.ship.global_position)
+
+## Boots, hands and dust mark a wall by its height above the floor (shaders/relief.gdshaderinc), so tell the
+## shaders where the floors are: the hangar's, the nearest deck's, and the ship's two while she stands level.
+var floors := Vector4()
+func _floors() -> void:
+	const Levels = preload("res://scripts/relay_levels.gd")
+	const NONE := -100000.0
+	var view := get_viewport().get_camera_3d()
+	if not view: return
+	var base := station.global_position.y
+	var level := dock_state == "docked"
+	var now := Vector4(base + Station.HALL_Y0, base + Levels.LANDINGS[Levels.nearest(view.global_position.y - base)],
+		vessel.global_position.y if level else NONE, vessel.global_position.y + 4.0 if level else NONE)
+	if now.is_equal_approx(floors): return
+	floors = now
+	RenderingServer.global_shader_parameter_set("relief_floors", now)
 
 func _update_motion(delta: float) -> void:
 	bump_cd -= delta
@@ -333,6 +374,16 @@ func _update_motion(delta: float) -> void:
 		ext_cam.current = true; ext_cam.fov = float(game.targs.get("fov", "50"))
 		ext_cam.global_position = station.to_global(Vector3(float(a[0]), float(a[1]), float(a[2])))
 		ext_cam.look_at(station.to_global(Vector3(float(b[0]), float(b[1]), float(b[2]))), station.global_transform.basis.y)
+	if dock_state=="" and flight_target>=0:
+		if not leg:
+			leg=preload("res://scripts/jump_flight.gd").new()
+			leg.ch=self
+			leg.target=flight_target
+			add_child(leg)
+		leg.tick(delta,game.take_mouse())
+		spd=leg.speed
+		throttle=leg.throttle
+		return
 	if Input.is_action_just_pressed("view") and dock_state in ["", "approach"]: _toggle_view()
 	if on_foot: _foot_update(delta); _mfd(); return
 	if dock_state == "docked":
@@ -349,7 +400,15 @@ func _update_motion(delta: float) -> void:
 			if land_hold < 2.36: shots.gear(1.0 + land_hold / 2.36)
 			else: shots.parked(clampf((land_hold - 2.36) / 3.24, 0.0, 1.0))
 		_mfd(); return
-	if dock_state != "" and dock_state != "docked": _autopilot(delta); _mfd(); _radar(); return
+	if dock_state != "" and dock_state != "docked":
+		game.take_mouse()
+		if dock_state == "approach" and Input.is_action_just_pressed("interact"):
+			_release_dock()
+		else:
+			_autopilot(delta)
+		_mfd()
+		_radar()
+		return
 	var md: Vector2 = game.take_mouse()
 	if dock_state == "":
 		_fly(delta, md)
@@ -364,14 +423,14 @@ func _update_motion(delta: float) -> void:
 	if step <= 1 and dock_state == "" and d < 16000.0:
 		# close to the approach lane the station's docking beam takes the ship by itself; further out, F asks for it
 		var ad := ship.global_position.distance_to(_approach_point())
-		if ad < 3500.0:
+		if ad < 3500.0 and not manual_approach:
 			if game.targs.has("autodock"): print("AUTODOCK engaged at %.0f m from the lane, %.1f s" % [ad, t])
 			_begin_dock()
 			hud.show_hint(Loc.t("c1_autocap"), 5.0)
 			game.sfx.play("select", -4.0, 0.8)
 		else:
 			hud.prompt_txt = Loc.t("p_dock")
-			if not busy and Input.is_action_just_pressed("interact"): _begin_dock()
+			if Input.is_action_just_pressed("interact"): _begin_dock()
 	if step == 5:
 		if Input.is_action_pressed("jump"):
 			jump_hold += delta
@@ -446,9 +505,9 @@ func _fly(delta: float, md: Vector2) -> void:
 	roll = lerpf(roll, roll_command, clampf(delta * 4.0, 0, 1))
 	if Input.is_action_pressed("f"): throttle = minf(throttle + delta * 0.4, 1.0)
 	if Input.is_action_pressed("b"): throttle = maxf(throttle - delta * 0.4, 0.0)
-	ship.rotate_object_local(Vector3.RIGHT, -vstick.y * deg_to_rad(38.0) * delta)
-	ship.rotate_object_local(Vector3.UP, -vstick.x * deg_to_rad(30.0) * delta)
-	ship.rotate_object_local(Vector3.BACK, roll * deg_to_rad(70.0) * delta)
+	if vstick.y != 0.: ship.rotate_object_local(Vector3.RIGHT, -vstick.y * deg_to_rad(38.0) * delta)
+	if vstick.x != 0.: ship.rotate_object_local(Vector3.UP, -vstick.x * deg_to_rad(30.0) * delta)
+	if roll != 0.: ship.rotate_object_local(Vector3.BACK, roll * deg_to_rad(70.0) * delta)
 	hull.tick(delta)
 	if hull.repair(delta,Input.is_action_pressed("reload") and throttle<.05):
 		hud.show_hint("Kestrel   /   Hull sealed",2.2)
@@ -463,7 +522,7 @@ func _fly(delta: float, md: Vector2) -> void:
 			hud.show_hint("Hull breach   /   %d%%   ·   Cut throttle and hold R to repair"%int(hull.integrity),4.)
 		spd *= 0.3; throttle = minf(throttle, 0.15); shake = 0.6
 		if bump_cd <= 0.0: game.sfx.play("explosion", -8.0, 1.6); bump_cd = 1.0; hud.vignette = 0.6
-	ship.position = fixed
+	if ship.position != fixed: ship.position = fixed
 	shake = maxf(0.0, shake - delta)
 	# head sway lives on the camera; the flight deck stays bolted to the hull
 	sway = sway.lerp(Vector3(vstick.y * 1.4, vstick.x * 1.4, -roll * 1.2), delta * 4.0)
@@ -481,12 +540,19 @@ func _mfd() -> void:
 	var mouth := station.to_global(station.mouth)
 	dd.dist = ship.global_position.distance_to(mouth)
 	dd.speed = spd
+	var attitude := ship.global_basis.get_euler()
+	dd.bank = attitude.z
+	dd.pitch = attitude.x
+	dd.hull = hull.integrity*.01
+	dd.repair = hull.service
+	dd.bearing = fposmod(rad_to_deg(atan2(-ship.global_basis.z.x,ship.global_basis.z.z)),360.)
 	dd.nav_target = "HIGH COUNCIL RELAY · BAY 3"
 	var lp := ship.global_transform.affine_inverse() * mouth
 	dd.align = Vector2(lp.x, -lp.y) / maxf(absf(lp.z), 1.0) * 4.0
 	dd.dock_msg = {"": "DOCKING: CLEARED · BAY 3", "approach": "AUTOPILOT: APPROACH", "corridor": "GUIDE CHANNEL: LOCKED", "enter": "AUTOPILOT: FINAL", "docked": "CLAMPS ENGAGED", "out": "AUTOPILOT: DEPARTURE"}[dock_state]
 	dd.wing_fold = vessel.sweep
 	if dock_state == "docked" and station.clamp_stroke < 1.0: dd.dock_msg = "CLAMPS CLOSING"
+	if flight_target>=0:dd.nav_target=game.PlanetRoutes.WORLDS[flight_target]
 	if departure: dd.dock_msg = "AUTOPILOT  ·  DEPARTURE"
 	if dd.outbound:
 		dd.nav_target = "OUTBOUND VECTOR"
@@ -497,23 +563,28 @@ func _mfd() -> void:
 	hud.fly.throttle = dd.throttle
 	hud.fly.stick = vstick if dock_state == "" else Vector2.ZERO
 	hud.fly.pilot = dd.dock_msg if departure or dock_state in ["approach", "corridor", "enter"] or (dock_state=="" and hull.integrity<100. and not jumping) else ""
+	if dock_state == "approach": hud.fly.pilot = "AUTO DOCK   /   F   RESUME MANUAL FLIGHT"
+	if dock_state == "corridor" and short_hold >= 0.0:
+		hud.fly.pilot = "CHANNEL LOCKED   /   HOLD SPACE TO SKIP TO TOUCHDOWN"
+		if short_hold > 0.0: hud.fly.pilot = "SKIP TO TOUCHDOWN   /   %d%%" % int(minf(1.0, short_hold / SHORT_HOLD) * 100.0)
 	hud.fly.departing = departure
 	hud.fly.chase = chase_on
 	hud.fly.view_allowed = dock_state in ["", "approach"]
 	hud.fly.jump_ready = ready
 	hud.fly.charge = dd.jump_charge
+	hud.fly.hull = dd.hull
+	hud.fly.stage = dock_state
+	hud.fly.distance = dd.dist
+	if dock_state=="approach":
+		var eye := ext_cam if chase_on else cam
+		hud.fly.lock_point = Vector2.INF if eye.is_position_behind(mouth) else eye.unproject_position(mouth)
 	dd.speaker = Loc.speaker("hale").to_upper() if hud.sub_spk == Loc.speaker("hale") and hud.sub_txt != "" else ""
-	var inv := ship.global_transform.affine_inverse()
-	var bl := []
-	var rel: Vector3 = inv * relay_pos
-	bl.append([Vector3(rel.x, rel.y, -rel.z) / 8000.0, Color(1.0, 0.75, 0.3), "RELAY"])
-	for s in traffic:
-		var r2: Vector3 = inv * s.global_position
-		bl.append([Vector3(r2.x, r2.y, -r2.z) / 8000.0, Color(0.4, 0.85, 1.0)])
-	dd.blips3d = bl
+	# The forward instruments use the projected approach vector. The
+	# scanner's 3D blip array is only needed on ships with a scanner LCD.
 	dd.power = [0.4 + throttle * 0.55, 0.55, 0.15, 0.3 + (jump_hold / 2.0 if step == 5 else 0.0) * 0.7]
 
 func _radar() -> void:
+	if hud.mode not in ["tp", "fleet"]: return
 	var b := []
 	var inv := ship.global_transform.affine_inverse()
 	var rel: Vector3 = inv * relay_pos
@@ -527,8 +598,23 @@ func _radar() -> void:
 var ap_from: Transform3D
 var ap_t := 0.0
 var ap_vel := Vector3.ZERO
+var manual_approach := false
+const LANE_SPEED := 238.0
+const THRESHOLD_SPEED := 64.0
+const SHORT_HOLD := 0.8
+var short_hold := -1.0
+
+func _release_dock() -> void:
+	# An explicit handover must survive the automatic capture radius.
+	manual_approach = true
+	dock_state = ""
+	hud.marker = {"pos": station.to_global(station.mouth), "label": Loc.t("c1_relay"), "unit": "km", "dist": true}
+	hud.show_hint("Manual flight   /   F   Request docking", 2.4)
+	game.sfx.play("select", -6.0, 0.8)
 
 func _begin_dock() -> void:
+	short_hold = -1.0
+	manual_approach = false
 	vessel.roll_jets(0.0)
 	dock_state = "approach"; dock_t = 0.0
 	hud.hint_t = 0.0
@@ -539,7 +625,7 @@ func _begin_dock() -> void:
 	if step == 0: complete(0)
 	game.sfx.play("select")
 	ap_vel = -ship.global_transform.basis.z * spd
-	say([{"s": "orin", "k": "c1_ap"}])
+	if not busy: say([{"s": "orin", "k": "c1_ap"}])
 
 func _approach_point() -> Vector3:
 	return station.to_global(station.corr_entry + Vector3(0, 0, 450))
@@ -568,6 +654,27 @@ func _autopilot(delta: float) -> void:
 		_departure(delta, sb, prev)
 		return
 	var tgt := _dock_target()
+	# Only offer the cut after channel lock. A held jump key from the
+	# previous leg cannot activate it. Keep the real gear, clamps and
+	# disembark sequence on both the first arrival and a return trip.
+	var cut := false
+	if dock_state == "corridor" or (dock_state == "enter" and short_hold > 0.0):
+		if short_hold < SHORT_HOLD:
+			if not Input.is_action_pressed("jump"): short_hold = 0.0
+			elif short_hold >= 0.0: short_hold += delta
+		if short_hold >= SHORT_HOLD:
+			hud.fade_target = 1.0
+			if hud.fade >= 0.99:
+				cut = true
+				hud.fade_target = 0.0
+				short_hold = -1.0
+				dock_state = "enter"
+				dock_t = 17.4
+				corr_cam = false
+				field_done = true
+				station.set_pad("approach")
+				vessel.set_mode("landing", true)
+				_outside()
 	var hover := tgt.origin + sb.y * 9.0
 	# inbound lane (starboard half of the tunnel) and outbound lane (port half)
 	var in_portal := _sp(Vector3(18.0, Station.TUN_CY - 2.0, Station.PORTAL_Z + 40.0))
@@ -578,32 +685,44 @@ func _autopilot(delta: float) -> void:
 		var ap := _approach_point()
 		var to := ap - ship.global_position
 		var dist := to.length()
-		var want_v := to.normalized() * clampf(dist * 0.45, 150.0, 560.0)
-		ap_vel = ap_vel.move_toward(want_v, 160.0 * delta)
+		# Match the lane velocity on a straight-in pass. A side entry needs
+		# more room to shed lateral velocity before joining the same lane.
+		var axis := ap.direction_to(in_portal)
+		var inline := clampf(to.normalized().dot(axis), 0.0, 1.0)
+		var entry := lerpf(65.0, LANE_SPEED, inline * inline)
+		var closing := minf(650.0, sqrt(entry * entry + 2.0 * 175.0 * dist))
+		ap_vel = ap_vel.move_toward(to.normalized() * closing, 240.0 * delta)
+		var before := ship.global_position
 		ship.global_position += ap_vel * delta
-		var look := ap_vel.normalized() if ap_vel.length() > 5.0 else -sb.z
-		if dist < 300.0: look = look.lerp(-sb.z, 1.0 - dist / 300.0).normalized()
-		var want_b := Basis.looking_at(look, sb.y)
-		ship.global_transform.basis = Basis(ship.global_transform.basis.get_rotation_quaternion().slerp(want_b.get_rotation_quaternion(), clampf(delta * 1.2, 0, 1)))
+		var look := ap_vel.normalized() if ap_vel.length() > 5.0 else axis
+		look = look.lerp(axis, 1.0 - smoothstep(60.0, 570.0, dist)).normalized()
+		if look.is_zero_approx(): look = axis
+		var want_b := Basis.looking_at(look, sb.y if absf(look.dot(sb.y)) < 0.999 else sb.x)
+		ship.global_basis = ship.global_basis.orthonormalized().slerp(want_b, 1.0 - exp(-delta * 2.4))
 		spd = ap_vel.length()
 		throttle = clampf(spd / 650.0, 0.0, 1.0)
 		pit.tick(delta, Vector2.ZERO, 0.0, throttle)
 		if chase_on: _chase(delta)
-		if dist < 30.0:
+		# Swept capture also works on a long frame, or after the pilot has
+		# flown past the start of the lane and asked to dock from inside it.
+		var cross := Geometry3D.get_closest_point_to_segment(ap, before, ship.global_position)
+		var on_lane := Geometry3D.get_closest_point_to_segment(ship.global_position, ap, in_portal)
+		if cross.distance_to(ap) < 30.0 or (on_lane.distance_to(ship.global_position) < 28.0 and -ship.global_basis.z.dot(axis) > 0.93):
 			dock_state = "corridor"; dock_t = 0.0
 			ap_from = ship.global_transform
 			corr_cam = false; field_done = false
 			say([{"s": "orin", "k": "c1_ch"}])
 			game.sfx.play("select", -6.0)
 	elif dock_state == "corridor":
-		# final approach: ride the inbound lane through the guide rings to the portal, 150 -> 55 m/s
+		# Constant deceleration through the rings. Avoid crawling through
+		# the last third of the corridor at nearly the threshold speed.
 		var a0 := _approach_point()
 		var a1 := in_portal
 		var axis := (a1 - a0).normalized()
 		var total := a0.distance_to(a1)
 		var along := clampf((ship.global_position - a0).dot(axis), 0.0, total)
 		var prog := along / total
-		spd = lerpf(150.0, 55.0, _ease(prog))
+		spd = sqrt(lerpf(LANE_SPEED * LANE_SPEED, THRESHOLD_SPEED * THRESHOLD_SPEED, prog))
 		var np2 := ship.global_position + axis * spd * delta
 		var foot := a0 + axis * (np2 - a0).dot(axis)
 		ship.global_position = np2.lerp(foot, clampf(delta * 1.8, 0, 1))
@@ -618,7 +737,7 @@ func _autopilot(delta: float) -> void:
 				corr_cam = true
 				_outside()
 				station.set_pad("approach")
-				say([{"s": "orin", "k": "c1_cfg"}])
+				if not returning:say([{"s": "orin", "k": "c1_cfg"}])
 			shots.rings(_ease((prog - 0.5) / 0.36))
 		elif prog >= 0.86 and corr_cam:
 			corr_cam = false
@@ -631,6 +750,9 @@ func _autopilot(delta: float) -> void:
 		# through the field, down the tunnel, out into the hall; flare and close the collar, slide over pad 3,
 		# gear down, a short final descent, touch and settle.
 		var p: Vector3
+		# Keep the sweep and field crossing at actuator speed. Shorten the
+		# long slide over the pad while preserving the gear and touchdown cuts.
+		dock_t += delta * 0.62 * smoothstep(7.55, 8.55, dock_t) * (1.0 - smoothstep(17.0, 17.8, dock_t))
 		var ts := dock_t
 		var T_TUN := 4.4; var T_FLARE := 9.4; var T_SLIDE := 14.4; var T_DOWN := 19.4
 		if ts < T_TUN:
@@ -651,7 +773,7 @@ func _autopilot(delta: float) -> void:
 		sway *= 1.0 - 0.70 * vessel.stabilization
 		var attitude := Basis(sb.z, bank + sway) * Basis(sb.x, flare) * tgt.basis
 		var centre := p - sb * vessel.pilot_local
-		spd = centre.distance_to(vessel.global_position) / maxf(0.0001, delta)
+		spd = 1.6 if cut else centre.distance_to(vessel.global_position) / maxf(0.0001, delta)
 		ship.global_transform = Transform3D(attitude, centre + attitude * vessel.pilot_local)
 		_field_crossing(centre, false)
 		if ts > T_TUN + 0.2 and vessel.target["vtol"] < 0.5: vessel.set_mode("hover")
@@ -678,6 +800,10 @@ func _autopilot(delta: float) -> void:
 			get_tree().create_timer(1.9).timeout.connect(func(): vessel.set_engines(false))
 			var tw := create_tween(); tw.tween_interval(0.6); tw.tween_method(station.set_clamps, 0.0, 1.0, 1.4)
 			tw.tween_callback(func(): game.sfx.play("clamp_lock", -2.0))
+			if returning:
+				land_hold=.0
+				get_tree().create_timer(4.,false).timeout.connect(_back_on_board)
+				return
 			complete(1)
 			say([{"wait": 1.4}, {"s": "orin", "k": "c1_landed"}])
 			land_hold = 0.0
@@ -747,7 +873,7 @@ func _departure(delta: float, sb: Basis, prev: float) -> void:
 		dock_state = ""
 		game.take_mouse() # discard movement accumulated during the automatic sequence
 		spd = exit_speed
-		say([{"s": "orin", "k": "c1_l7"}])
+		if flight_target<0:say([{"s": "orin", "k": "c1_l7"}])
 
 ## test hooks: the final approach from the portal / a lift-off from pad 3
 func _test_land() -> void:
@@ -792,6 +918,9 @@ func _test_launch() -> void:
 	get_tree().create_timer(float(game.targs.get("launch", "1.0"))).timeout.connect(func(): dock_state = "out"; dock_t = 0.0)
 
 func _test_docked() -> void:
+	# A title-screen launch can yield while preparing the station. Do not
+	# let the landing timer activate a partially assembled district.
+	while game.loading: await get_tree().process_frame
 	ship.global_transform = _dock_target()
 	vessel.set_engines(false)
 	vessel.set_mode("docked", true)
@@ -819,13 +948,41 @@ func _test_docked() -> void:
 			if game.targs.has("sltest"): shore.call("selftest", str(game.targs["sltest"])))
 
 # ------------------------------------------------------------------ on foot: disembark, Commander, back to the helm
+# Keep the unoccupied station separate from the live shore visit. In
+# particular a direct planetary departure may never disembark at the relay.
+var _prepared_shore: ShoreLeave
+var _pilot_rig: Actor
+var _commander: Actor
+
+func _make_commander() -> Actor:
+	return Actor.make("CH01_HALE", {"top": Color(0.16, 0.18, 0.22), "pants": Color(0.1, 0.1, 0.12), "hair": "short", "hair_col": Color(0.4, 0.4, 0.42), "coat": true, "height": 1.8, "skin": Color(0.62, 0.46, 0.38)})
+
+func prepare_shore(loading) -> void:
+	_prepared_shore = ShoreLeave.new()
+	add_child(_prepared_shore)
+	# Build the two rigs with the other station actors. The player's
+	# camera and input are only attached when the pilot stands up.
+	_pilot_rig = PlayerTP.pilot_rig()
+	_commander = _make_commander()
+	for actor in [_pilot_rig, _commander]:
+		_prepared_shore.stage_branch(actor)
+		add_child(actor)
+	_pilot_rig.global_position = vessel.to_global(vessel.spawn_bridge)
+	_commander.global_position = station.to_global(station.pad + Vector3(-22.0, 0.25, 58.0))
+	if loading: await loading.step()
+	await _prepared_shore.prepare(self, loading)
+
 func _go_on_foot() -> void:
 	land_hold = -1.0
 	vessel.set_mode("docked")
 	hud.fade_target = 1.0
 	get_tree().create_timer(0.8).timeout.connect(func():
 		on_foot = true
-		pl = PlayerTP.make(game)
+		if _pilot_rig:
+			remove_child(_pilot_rig)
+			_pilot_rig.transform = Transform3D.IDENTITY
+		pl = PlayerTP.make(game, {}, _pilot_rig)
+		_pilot_rig = null
 		pl.minimum_y = station.to_global(Vector3(0, -214., 0)).y
 		pl.surface = "metal"
 		add_child(pl)
@@ -841,7 +998,17 @@ func _go_on_foot() -> void:
 		game.sfx.scene("cabin", "docks", "bridge", "hub")
 		_spawn_hale()
 		if shore == null:
-			shore = ShoreLeave.new(); add_child(shore); shore.begin(self)
+			shore = _prepared_shore
+			_prepared_shore = null
+			if not shore:
+				shore = ShoreLeave.new()
+				add_child(shore)
+				shore.prepare(self, null)
+			shore.begin()
+		# A top-level camera does not follow its parent to the bridge.
+		# Give it a valid pose before the first render, even when the
+		# timer fired after the player processing phase of this frame.
+		pl.settle_camera()
 		var fill := add_char_fill(pl.cam, 1.05)
 		fill.light_volumetric_fog_energy = 0.0
 		# Cap dark adaptation so signs and work lights keep their colour.
@@ -851,8 +1018,11 @@ func _spawn_hale() -> void:
 	# Commander Hale waits on the deck off the ship's port bow
 	var b := station.global_transform.basis
 	hale_pos = station.to_global(station.pad + Vector3(-22.0, 0.25, 58.0))
-	hale = Actor.make("CH01_HALE", {"top": Color(0.16, 0.18, 0.22), "pants": Color(0.1, 0.1, 0.12), "hair": "short", "hair_col": Color(0.4, 0.4, 0.42), "coat": true, "height": 1.8, "skin": Color(0.62, 0.46, 0.38)})
-	add_child(hale)
+	hale = _commander
+	_commander = null
+	if not hale:
+		hale = _make_commander()
+		add_child(hale)
 	hale.global_position = hale_pos
 	var key := Kit.omni(self, hale_pos + Vector3(1.6, 2.4, -1.7), Color(1.0, 0.79, 0.59), 1.25, 4.8, false)
 	key.light_cull_mask = Actor.CHAR_LAYER
@@ -865,6 +1035,12 @@ func _spawn_hale() -> void:
 var shore: ShoreLeave = null
 func _foot_update(delta: float) -> void:
 	if shore: shore.tick(delta)
+	# A mission departure owns the seat until a side trip is explicitly plotted.
+	if trip_helm.is_empty():_add_trip_helm()
+	trip_helm.on = pl and pl.control and (flight_target >= 0 or step < 4)
+	if flight_target>=0:
+		if not helm_i.is_empty():helm_i.on=false
+		hud.marker={"pos":trip_helm.pos+Vector3.UP,"label":"KESTREL   /   HELM","dist":true}
 	if hale and step==3 and not busy:hale_i.on=not hale.incapacitated()
 	if pl and hale and step == 3:
 		var offset := pl.global_position - hale.global_position
@@ -878,7 +1054,7 @@ func _foot_update(delta: float) -> void:
 		if int(pl.get_meta("lyr", 1)) != want:
 			pl.set_meta("lyr", want)
 			for g in pl.find_children("*", "GeometryInstance3D", true, false): (g as GeometryInstance3D).layers = want
-	if step == 2 and pl and pl.global_position.y < vessel.global_position.y - 2.5:
+	if flight_target<0 and step == 2 and pl and pl.global_position.y < vessel.global_position.y - 2.5:
 		# stepped off the ramp onto the deck
 		complete(2)
 		hale_i.on = not hale.incapacitated()
@@ -892,6 +1068,7 @@ func _talk_hale() -> void:
 		{"choice": ["On my way.", "Give me an hour on the relay first."], "then": [
 			[{"s": "hale", "k": "Good. Kestrel's cleared to leave whenever you take the helm."}],
 			[{"s": "hale", "k": "One hour. The concourse is through the big doors at the back of the hangar: customs, the Last Light, lifts up to the gallery. Don't make me come and find you."}, {"call": func(): if shore: shore.flags["hour"] = true}]]}], func():
+		if flight_target>=0:plot_course(-1)
 		complete(3)
 		var helm := vessel.to_global(vessel.pilot_local + Vector3(0, -1.1, 0.9))
 		helm_i = add_interact(helm, "p_helm", _take_helm, 1.6)
@@ -906,6 +1083,8 @@ func _take_helm() -> void:
 	get_tree().create_timer(0.8).timeout.connect(func():
 		set_auto_exposure(false)
 		on_foot = false
+		# The pack survives takeoff and is used again on the outbound bridge.
+		# Detach the view and its effect pools before destroying the walk camera.
 		if shore and shore.cargo: shore.cargo.combat.leave_player()
 		if pl: pl.queue_free(); pl = null
 		player = ship
@@ -973,3 +1152,172 @@ func skip_step() -> void:
 
 func render_opts() -> Dictionary:
 	return {"grade": "relay", "adaptive_detail": true, "exposure_boost": 1.0, "grain": 0.006, "vignette": .12, "fringe": 0.00009, "contact": 0.45, "contact_dist": 0.6, "contact_thick": 0.25}
+
+# Optional planetary sorties borrow the Chapter 1 vessel and flight deck.
+# Leave objectives, crew and inventory attached to this exact chapter.
+var leg
+var flight_target := -1
+var trip_helm := {}
+var trip_marker
+var returning := false
+var boarded: PlayerTP
+var saved_pose := Transform3D.IDENTITY
+var saved_speed := 0.
+var saved_throttle := 0.
+var free_flight := false
+
+func plot_course(id:int) -> void:
+	if flight_target<0 and id>=0:
+		trip_marker=hud.marker
+		free_flight=game.launch_target>=0
+		saved_pose=ship.global_transform
+		saved_speed=spd
+		saved_throttle=throttle
+		jump_hold=.0
+	flight_target=id
+	hud.planned_port=game.PlanetRoutes.WORLDS[id] if id>=0 else ""
+	if id<0:
+		if leg:
+			stow_flight()
+			if boarded:
+				return_from_trip()
+				return
+		if not trip_helm.is_empty():trip_helm.on=false
+		if not helm_i.is_empty():helm_i.on=step==4
+		hud.marker=trip_marker
+		hud.show_hint("Course cleared",2.)
+		return
+	if leg:leg.plot_course(id)
+	if on_foot:
+		if trip_helm.is_empty():_add_trip_helm()
+		trip_helm.on=true
+		if not helm_i.is_empty():helm_i.on=false
+		hud.show_hint("Return to the flight deck   /   F   Take the helm",6.)
+	else:
+		hud.marker=null
+		game.take_mouse()
+
+func _add_trip_helm() -> void:
+	var seat:=vessel.to_global(vessel.pilot_local+Vector3(0,-1.1,.9))
+	trip_helm=add_use(seat,_trip_label,_use_trip_helm,2.4)
+
+func _trip_label() -> String:
+	if flight_target<0:return "Kestrel   /   Plan flight"
+	return "Pilot Kestrel to "+game.PlanetRoutes.WORLDS[flight_target].capitalize()
+
+func _use_trip_helm() -> void:
+	if flight_target>=0:
+		_board_for_trip()
+		return
+	game.open_planets()
+	if is_instance_valid(game.planet_panel):
+		game.planet_panel.begin_boarding(_board_for_trip)
+
+func _board_for_trip() -> void:
+	if not on_foot or not pl or flight_target<0 or not pl.control:return
+	hud.hint_t=0.
+	trip_helm.on=false
+	pl.control=false
+	hud.marker=null
+	hud.fade_target=1.
+	await get_tree().create_timer(.72,false).timeout
+	on_foot=false
+	boarded=pl
+	pl=null
+	boarded.hide()
+	boarded.process_mode=Node.PROCESS_MODE_DISABLED
+	if shore and shore.cargo:shore.cargo.combat.leave_player()
+	set_auto_exposure(false)
+	player=ship
+	_seat()
+	hud.fade_target=.0
+	hud.radar_range=4000.
+	game.sfx.scene("flight","drift","bridge")
+	vessel.set_mode("landed")
+	var tw:=create_tween()
+	tw.tween_interval(2.6)
+	tw.tween_method(station.set_clamps,1.,0.,1.)
+	tw.tween_callback(func():
+		dock_state="out"
+		dock_t=.0
+		game.sfx.play("jump",-14.,1.5))
+
+func stow_flight() -> void:
+	if leg:leg.queue_free()
+	leg=null
+	flight_target=-1
+	hud.planned_port=""
+	jump_field.hide()
+	jump_material.set_shader_parameter("veil",1.)
+	pit.data.erase("vector_error")
+	pit.data.erase("destination")
+	dash_light.light_energy=.19
+	cam.fov=74.
+	ext_cam.fov=50.
+	cam.position=Vector3.ZERO
+	cam.rotation_degrees=Vector3(-7.,0.,0.)
+	roll=0.
+	vstick=Vector2.ZERO
+	for x in orbit:x.show()
+	station.show()
+	for x in traffic:x.show()
+	hud.show()
+	_seat()
+
+func return_from_trip() -> void:
+	game.take_mouse()
+	hud.marker=trip_marker
+	if boarded or free_flight:
+		returning=boarded!=null
+		relay_entry()
+	else:
+		ship.global_transform=saved_pose
+		spd=saved_speed
+		throttle=saved_throttle
+		_seat()
+		hud.show_hint("Relay orbit   /   Flight controls restored",3.)
+
+func relay_entry() -> void:
+	short_hold = -1.0
+	if not returning:
+		hud.check(0)
+		step=1
+	ship.global_transform=Transform3D(station.global_basis.orthonormalized(),_approach_point())
+	vessel.set_mode("flight",true)
+	vessel.set_engines(true)
+	station.set_pad("approach")
+	dock_state="corridor"
+	field_done=false
+	corr_cam=false
+	dock_t=.0
+	ap_from=ship.global_transform
+	_seat()
+	spd=LANE_SPEED
+	throttle=spd/650.
+	jump_hold=0.
+
+func _back_on_board() -> void:
+	returning=false
+	land_hold=-1.
+	vessel.set_mode("docked")
+	pl=boarded
+	boarded=null
+	player=pl
+	pl.process_mode=Node.PROCESS_MODE_INHERIT
+	pl.show()
+	pl.control=true
+	pl.global_position=vessel.to_global(vessel.spawn_bridge)
+	pl.velocity=Vector3.ZERO
+	pl.face(rad_to_deg(ship.global_basis.get_euler().y)+180.)
+	pl.cam.make_current()
+	on_foot=true
+	if not helm_i.is_empty():helm_i.on=step==4
+	hud.mode="tp"
+	hud.letterbox_target=0.
+	hud.radar_range=80.
+	hud.marker=trip_marker
+	hud.show_hint("Bay 3   /   Welcome back aboard",3.)
+	set_auto_exposure(true,84.,121.,.32,1.25)
+	game.take_mouse()
+	game.sfx.drive()
+	game.sfx.scene("cabin","docks","bridge","hub")

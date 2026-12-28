@@ -61,8 +61,8 @@ func _build() -> void:
 
 func _arms() -> void:
 	var white := Mats.sm("hull", {"base_col": Color(0.6, 0.6, 0.58), "alt_col": Color(0.52, 0.52, 0.5), "accent_col": Color(0.12, 0.12, 0.12), "accent": 0.25, "scale": 7.0, "grime": 0.8, "wear": 0.9, "metal": 0.2, "rough": 0.55, "groove": 0.5})
-	var dark := Mats.std(Color(0.06, 0.06, 0.065), 0.7)
-	var glove := Mats.std(Color(0.08, 0.075, 0.07), 0.65)
+	var dark := Mats.solid(Color(0.06, 0.06, 0.065), 0.7)
+	var glove := Mats.solid(Color(0.08, 0.075, 0.07), 0.65)
 	for side in [[Vector3(0.0, -0.13, 0.1), Vector3(0.12, -0.32, 0.42)], [Vector3(-0.02, -0.12, -0.36), Vector3(-0.2, -0.36, 0.05)]]:
 		var hand: Vector3 = side[0]; var elbow: Vector3 = side[1]
 		Kit.box(rifle, Vector3(0.08, 0.1, 0.09), glove, hand, Vector3(-15, 0, 0), 0.02)

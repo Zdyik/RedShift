@@ -5,11 +5,13 @@ const Plan = preload("res://scripts/vesper/plan.gd")
 const RADIUS := 7
 const TOTAL := (2 * RADIUS + 1) * (2 * RADIUS + 1)
 var street := preload("res://scripts/vesper/streetscape.gd").new()
+var port:=preload("res://scripts/surface_port.gd").new(preload("boarding.gd"))
 var weather := preload("res://scripts/vesper/weather.gd").new()
 var transit := preload("res://scripts/vesper/transit.gd").new()
 var crowd := preload("res://scripts/vesper/crowd.gd").new()
 var player: PlayerTP
 var overlook := Camera3D.new()
+var _survey_layers := overlook.cull_mask
 var hud := preload("res://scripts/vesper/atlas.gd").new()
 var visits := preload("res://scripts/vesper/visits.gd").new()
 var sfx := Sfx.new()
@@ -65,9 +67,6 @@ func _ready() -> void:
 	water.setup(self,quality)
 	street.deck.set_shader_parameter("rain_detail",quality)
 	add_child(weather)
-	get_viewport().msaa_3d = Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_DISABLED
-	get_viewport().use_taa = quality >= 2
-	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 	add_child(transit)
 	# An analytic plane avoids precision loss when a capsule sweeps across
 	# a multi-kilometre box. The perimeter walls still bound the city.
@@ -107,6 +106,7 @@ func _ready() -> void:
 	layer.add_child(visits)
 	hud.map_changed.connect(_map_changed)
 	arrive(Plan.STOPS[0])
+	add_child(port)
 
 func _map_changed(open: bool) -> void:
 	player.control = not open and not hud.aerial
@@ -212,7 +212,9 @@ func _stream() -> void:
 	while not jobs.is_empty():
 		var cell: Vector2i = jobs.front()
 		var lod := Plan.lod(cell-center)
-		var node := street.build(cell,lod,transit) if loading else street.stream(cell,lod,transit)
+		# Reuse the walking streamer's exact frontage order during descent.
+		# Leave the incomplete block off-tree until all four sides are ready.
+		var node := street.stream(cell,lod,transit)
 		if not node:
 			if Time.get_ticks_usec() >= until: break
 			continue
@@ -243,7 +245,18 @@ func _process(delta: float) -> void:
 	if loading:
 		hud.level = 1. - jobs.size()/float(job_count)
 		hud.queue_redraw()
-		if not jobs.is_empty(): return
+		if not jobs.is_empty():
+			transit.warm_next()
+			# Only the opaque transfer panel is visible here. Stagger sky,
+			# street and skyline pipelines before the first walking frame.
+			if hud.level>=.18 and not hud.open:
+				overlook.global_transform=player.cam.global_transform
+				overlook.cull_mask=0 if hud.level<.29 else _survey_layers
+				overlook.far=lerpf(6.,player.cam.far,smoothstep(.37,.85,hud.level))
+				overlook.current=true
+			return
+		overlook.cull_mask=_survey_layers
+		overlook.far=player.cam.far
 		loading = false
 		player.process_mode = Node.PROCESS_MODE_INHERIT
 		player.cam.current = true
@@ -255,8 +268,11 @@ func _process(delta: float) -> void:
 	visits.update(self,delta)
 	weather.rain.visible = not hud.aerial and not visits.inside
 	var lens := overlook if hud.aerial else player.cam
+	var flying:bool=port.handoff and is_instance_valid(port.view) and port.view.current
+	if flying:lens=port.view
 	street.update_profiles(blocks,center,lens.global_position)
 	weather.follow(player.position,lens,origin,delta,visits.inside)
+	if flying:weather.env.fog_sky_affect=.98
 	if quality>0:
 		if not hud.aerial and not visits.inside: water.update(delta)
 		_footfalls(delta)
@@ -334,6 +350,7 @@ func _footfalls(dt: float) -> void:
 		water.spray(footprints,Vector2(origin)*Plan.BLOCK,player.position)
 
 func _exit_tree() -> void:
+	water.release()
 	street.discard_pending()
 	for child in sfx.get_children():
 		if child is AudioStreamPlayer or child is AudioStreamPlayer3D: child.stop()

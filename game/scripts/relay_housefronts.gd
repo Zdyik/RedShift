@@ -1,4 +1,5 @@
 extends RefCounted
+const DetailGrid=preload("res://scripts/relay_detail_grid.gd")
 ## Address-stable residential frontages. Trim is independent of the streamed
 ## room, so the silhouette survives as the real doors and windows load.
 const F=preload("res://scripts/relay_forge.gd")
@@ -65,8 +66,8 @@ func build(b, loading = null):
 			var host:Node3D=b.city.districts.hosts[idx]
 			var range_end:=485. if key.z==2 else (164. if key.z==1 else 239.)
 			meshes[key]=f.mesh()
-			F.many(host,"House%d_%d"%[key.y,key.z],meshes[key],b.envelope[idx],stock[key],[],range_end,true,0.,93.)
-			if not details.empty():F.many(host,"Fittings",details.mesh(),b.envelope[idx],stock[key],[],74.,false,0.,45.)
+			DetailGrid.many(host,"House%d_%d"%[key.y,key.z],meshes[key],b.envelope[idx],stock[key],[],range_end,true,0.,93.)
+			if not details.empty():DetailGrid.many(host,"Fittings",details.mesh(),b.envelope[idx],stock[key],[],74.,false,0.,45.)
 	details=null
 	f=null
 

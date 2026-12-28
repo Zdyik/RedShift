@@ -50,21 +50,21 @@ func set_photo(enable: bool) -> void:
 	_cache.clear()
 	_material.set_shader_parameter("photo",enable)
 	if not enable: return
-	_material.set_shader_parameter("timber",load("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
-	_material.set_shader_parameter("timber_n",load("res://worlds/jing/materials/weathered_planks_nor_gl_2k.jpg"))
-	_material.set_shader_parameter("timber_r",load("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
+	_material.set_shader_parameter("timber",preload("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
+	_material.set_shader_parameter("timber_n",preload("res://worlds/jing/materials/weathered_planks_nor_gl_2k.jpg"))
+	_material.set_shader_parameter("timber_r",preload("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
 	_material.set_shader_parameter("hardwood",preload("res://assets/surfaces/wood_table_worn_diff_1k.jpg"))
 	_material.set_shader_parameter("dressed",preload("materials/mossy_rock_diff_1k.jpg"))
 	_material.set_shader_parameter("dressed_n",preload("materials/mossy_rock_nor_gl_1k.jpg"))
-	_material.set_shader_parameter("plaster",load("res://assets/surfaces/white_plaster_02_diff_1k.jpg"))
-	_material.set_shader_parameter("plaster_n",load("res://assets/surfaces/white_plaster_02_nor_gl_1k.jpg"))
-	_material.set_shader_parameter("plaster_r",load("res://assets/surfaces/white_plaster_02_rough_1k.jpg"))
-	_material.set_shader_parameter("stone",load("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
-	_material.set_shader_parameter("stone_n",load("res://assets/surfaces/sandstone_blocks_05_nor_gl_1k.jpg"))
-	_material.set_shader_parameter("stone_r",load("res://assets/surfaces/sandstone_blocks_05_rough_1k.jpg"))
-	_material.set_shader_parameter("rubble",load("res://worlds/jing/materials/scans/stone_wall_diff_1k.jpg"))
-	_material.set_shader_parameter("rubble_n",load("res://worlds/jing/materials/scans/stone_wall_nor_gl_1k.jpg"))
-	_material.set_shader_parameter("rubble_arm",load("res://worlds/jing/materials/scans/stone_wall_arm_1k.jpg"))
+	_material.set_shader_parameter("plaster",preload("res://assets/surfaces/white_plaster_02_diff_1k.jpg"))
+	_material.set_shader_parameter("plaster_n",preload("res://assets/surfaces/white_plaster_02_nor_gl_1k.jpg"))
+	_material.set_shader_parameter("plaster_r",preload("res://assets/surfaces/white_plaster_02_rough_1k.jpg"))
+	_material.set_shader_parameter("stone",preload("res://assets/surfaces/concrete_floor_diff_1k.jpg"))
+	_material.set_shader_parameter("stone_n",preload("res://assets/surfaces/sandstone_blocks_05_nor_gl_1k.jpg"))
+	_material.set_shader_parameter("stone_r",preload("res://assets/surfaces/sandstone_blocks_05_rough_1k.jpg"))
+	_material.set_shader_parameter("rubble",preload("res://worlds/jing/materials/scans/stone_wall_diff_1k.jpg"))
+	_material.set_shader_parameter("rubble_n",preload("res://worlds/jing/materials/scans/stone_wall_nor_gl_1k.jpg"))
+	_material.set_shader_parameter("rubble_arm",preload("res://worlds/jing/materials/scans/stone_wall_arm_1k.jpg"))
 	_material.set_shader_parameter("art_paper",preload("materials/artisan/paper.png"))
 	_material.set_shader_parameter("art_lamps",preload("materials/artisan/lamps.png"))
 	_material.set_shader_parameter("art_panels",preload("materials/artisan/panels.png"))
@@ -574,7 +574,9 @@ func _floor(y: float,w: float,d: float,h: float,bays: int,entry: bool,grand := f
 	_box(PLASTER,0,y+h*0.5,0,w,h,d,false)
 	if _lod == 2:
 		return
-	_box(TIMBER,0,y+h-0.34,0,w+0.29,0.53,d+0.29)
+	# The heads of the 290 mm posts used to share the beam's outer plane
+	# on every elevation. Let the tie beam project 9 mm past the tenons.
+	_box(TIMBER,0,y+h-0.34,0,w+.308,.53,d+.308)
 	if _lod == 0:
 		_box(TIMBER,0,y+0.2,0,w+0.19,0.4,d+0.19)
 		_box(PAINT,0,y+h-0.23,0,w+0.42,0.24,d+0.42)
@@ -696,7 +698,8 @@ func _house(shop: bool) -> void:
 			_box(RIDGE,x,eave+1.09,0,0.56,0.2,d+0.96)
 			for i in 2:
 				var depth := d*(0.77-0.39*i)
-				_box(PLASTER,x,eave+1.53+i*0.98,0,0.35,1.01,depth)
+				# End each plaster course inside the slate cap above it.
+				_box(PLASTER,x,eave+1.53+i*.98,0,.35,.98,depth)
 				_box(RIDGE,x,eave+2.05+i*0.98,0,0.64,0.18,depth+0.47)
 			if _lod == 0:
 				_box(STONE,x,0.45,0,0.44,0.92,d+0.61)
@@ -760,10 +763,14 @@ func _pagoda() -> void:
 			_ring(GILT,Vector3(0,35.9+0.48*i,0),0.35,0.85-0.09*i,0.20)
 
 func _wall() -> void:
-	_box(STONE,0,3.46,0,12,8.68,5)
+	# The parapet coping occupies the top 450 mm of the stone core.
+	var top := 7.8 if _lod==2 else 7.35
+	_box(STONE,0,(top-.88)*.5,0,12,top+.88,5)
 	if _photo and _lod<2:
-		_box(RUBBLE,0,.75,0,12.,1.85,5.26)
-		_box(ASHLAR,0,1.68,0,12.,.19,5.37)
+		# Return both courses into the end piers, leaving only the solid
+		# core at the 12 m module seam and at exposed wall ends.
+		_box(RUBBLE,0,.75,0,11.52,1.85,5.26)
+		_box(ASHLAR,0,1.68,0,11.64,.19,5.37)
 		for x in [-5.35,5.35]:
 			_box(STONE,x,3.85,0,1.05,7.75,5.48)
 			_box(ASHLAR,x,7.62,0,1.21,.52,5.78)
@@ -772,14 +779,19 @@ func _wall() -> void:
 		return
 	_box(COPING,0,7.58,0,12,0.46,5.5)
 	for z in [-2.25,2.25]:
-		_box(STONE,0,8.1,z,12,0.62,0.56)
+		_box(STONE,0,8.11,z,12,.60,.56)
 		for i in 6:
 			var x := i*2.0-5.0
 			_box(STONE,x,8.76,z,1.14,0.7,0.54)
 			if _lod == 0:
 				_box(COPING,x,9.14,z,1.24,0.13,0.61)
 		if _lod == 0:
-			_box(COPING,0,0.36,z,12,0.78,0.98)
+			# Stop the kick course in the pier instead of skinning the
+			# stone uprights with a second face at z = +/-2.74.
+			if _photo:
+				_box(COPING,0,.36,z,9.65,.78,.98)
+			else:
+				_box(COPING,0,.36,signf(z)*2.62,12,.78,.24)
 
 func _tower(gate: bool) -> void:
 	var w := 24.0 if gate else 10.0
