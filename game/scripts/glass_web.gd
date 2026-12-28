@@ -8,7 +8,7 @@ var scales
 var rng:=RandomNumberGenerator.new()
 var mesh:=SurfaceTool.new()
 
-func mount(sheet:MeshInstance3D, scar:Dictionary, fresh:bool) -> void:
+func mount(sheet:MeshInstance3D, scar:Dictionary, fresh:bool) -> Array[PackedVector2Array]:
 	rng.seed=scar.seed
 	scales=preload("res://scripts/glass_scales.gd").new(scar)
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -39,6 +39,7 @@ func mount(sheet:MeshInstance3D, scar:Dictionary, fresh:bool) -> void:
 			part.material_override.set_shader_parameter("neighbour",Vector2(other.position.x,other.position.y))
 	if fresh:
 		mark.create_tween().tween_property(material,"shader_parameter/reach",1.,.109).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	return scales.chips
 
 func _point(p:Vector2,side:float,value:float) -> void:
 	mesh.set_uv(Vector2(side,value))

@@ -1,8 +1,11 @@
 extends Node3D
 ## Fragile cargo belongs to the current hold. Static stock stays instanced.
-## Only a throw or an impact needs a simulation, with no per-shard bodies.
+## Only small chips shed by a surviving pane use individual rigid bodies.
 const C=preload("res://scripts/cargo_list.gd")
 const Fracture=preload("res://scripts/fracture.gd")
+const Fall=preload("res://scripts/glass_fall.gd")
+const MAX_CHIPS:=8
+var falls:Array[Fall]=[]
 const TARGET_LAYER:=1<<11
 const TRACE_MASK:=1|TARGET_LAYER
 const MAX_BURSTS:=4
@@ -69,9 +72,9 @@ func impact(hit:Dictionary,direction:Vector3,weapon:=-1)->bool:
 		var result:int=open.call(hit.position,chance,rng.randf(),rng.randi())
 		if result==Fracture.Hit.BLOCKED:return false
 		if result==Fracture.Hit.WEB:
-			# A stopped round consumes the hit and sheds only fine grit.
+			# The window has already released its loose cells. Add fine grit.
 			var fx=bag.combat.fx
-			fx.spray(fx.SPLINTER,hit.position,hit.normal,7,1.42,.65,.009,.22,Color(.93,1.21,1.34),7.,1.4)
+			fx.spray(fx.SPLINTER,hit.position,hit.normal,5,1.42,.65,.004,.19,Color(.71,.86,.91),7.,1.4)
 			bag.combat.voice.at_any("ward",3,hit.position,-10.,1.77)
 			return true
 		_window(body,hit.position,direction)
@@ -178,7 +181,32 @@ func _flight(q:Dictionary,dt:float)->bool:
 	prop.position=-(prop.basis*q.center)
 	return true
 
+# Reserve the budget before cutting a cell out of the retained mesh.
+# At distance or under sustained fire, keep the remaining pieces bonded.
+func chip_budget(at:Vector3) -> int:
+	if not is_instance_valid(bag.p):return 0
+	var d:float=bag.p.global_position.distance_squared_to(at)
+	if d>24.*24.:return 0
+	var near:=d<=9.*9.
+	var high:bool=bag.game.quality>=2
+	var left:=MAX_CHIPS if high else MAX_CHIPS/2
+	for batch in falls:left-=batch.bodies.size()
+	return clampi(left,0,(Fall.MAX_PIECES if high else 2) if near else 1)
+
+func shed_glass(sheet:MeshInstance3D,scar:Dictionary,parts:Array[PackedVector2Array]):
+	var batch:=Fall.new()
+	add_child(batch)
+	batch.launch(sheet,scar,parts,bag.p)
+	falls.append(batch)
+	set_physics_process(true)
+
+func chip_sound(at:Vector3):
+	if is_instance_valid(bag.p) and bag.p==bag.ch.pl and not bag.game.transitioning:
+		bag.combat.voice.at_any("case",4,at,-16.,1.86)
+
 func clear():
+	for batch in falls:batch.queue_free()
+	falls.clear()
 	for q in flying:q.cast.queue_free()
 	for q in bursts:q.node.queue_free()
 	flying.clear()
@@ -334,4 +362,8 @@ func _physics_process(dt:float):
 				bag.combat.voice.at_any("case",4,q.node.to_global(Vector3(0,-1.6,0)),-12.-q.clink*2.,rng.randf_range(1.38,1.82))
 				q.clink+=1
 		else:_debris(q,dt)
-	if bursts.is_empty() and flying.is_empty():set_physics_process(false)
+	for i in range(falls.size()-1,-1,-1):
+		if not falls[i].advance(dt):
+			falls[i].queue_free()
+			falls.remove_at(i)
+	if bursts.is_empty() and flying.is_empty() and falls.is_empty():set_physics_process(false)

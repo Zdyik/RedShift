@@ -681,7 +681,11 @@ func _strike_pane(at:Vector3,chance:float,roll:float,seed_value:int,id:Vector2i)
 		scars.append(wound)
 		r.state.scars=scars
 		Relief.new().rebuild(r.pane.get_node("GlassSheet"),scars)
-		Fracture.Web.new().mount(r.pane.get_node("GlassSheet"),wound,true)
+		var debris=shore.cargo.fragile if shore and shore.cargo else null
+		wound.shed=debris.chip_budget(at) if debris else 0
+		var sheet:MeshInstance3D=r.pane.get_node("GlassSheet")
+		var loose:=Fracture.Web.new().mount(sheet,wound,true)
+		if not loose.is_empty():debris.shed_glass(sheet,wound,loose)
 	else:
 		r.state.shattered=true
 		r.state.erase("scars")

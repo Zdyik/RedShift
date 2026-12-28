@@ -48,7 +48,7 @@ func _pt(p: Vector2, depth: float, edge: float, d := .0) -> void:
 	mesh.set_uv(Vector2(edge,d))
 	mesh.add_vertex(Vector3(p.x,p.y,depth))
 
-func _facet(poly: PackedVector2Array, hit: Vector2, force: Vector3, mobile: bool) -> void:
+func _facet(poly: PackedVector2Array, hit: Vector2, force: Vector3, mobile: bool, chip:=-1) -> void:
 	if poly.size()<3: return
 	var center := Vector2.ZERO
 	for p in poly: center+=p
@@ -61,10 +61,10 @@ func _facet(poly: PackedVector2Array, hit: Vector2, force: Vector3, mobile: bool
 	impulse+=Vector3(ray.x,ray.y,0.).normalized()*local*random.randf_range(.37,1.65)
 	impulse+=spin*random.randf_range(.3,1.83)+Vector3.UP*.24
 	var wait:=minf(.154,.019+r*random.randf_range(.044,.099))
-	mesh.set_custom(0,Color(center.x,center.y,wait,minf(.94,r)))
+	mesh.set_custom(0,Color(center.x,center.y,wait,float(chip) if chip>=0 else minf(.94,r)))
 	mesh.set_custom(1,Color(spin.x,spin.y,spin.z,random.randf_range(4.,13.)*(.76+local*.4)))
 	mesh.set_custom(2,Color(impulse.x,impulse.y,impulse.z,0.))
-	var depth := .0036 if mobile else .0042
+	var depth := .0029 if chip>=0 else (.0036 if mobile else .0042)
 	for i in poly.size():
 		var a:=poly[i]
 		var b:=poly[(i+1)%poly.size()]
@@ -73,7 +73,14 @@ func _facet(poly: PackedVector2Array, hit: Vector2, force: Vector3, mobile: bool
 		var normal := v.orthogonal().normalized()
 		var d := absf((center-a).dot(normal))
 		if d<.0001:continue
-		var bevel := minf(.29,.00155/d)
+		if chip>=0:
+			# Soft occlusion directly beneath the settled shard. The same
+			# surface submits this footprint, collapsed until contact.
+			mesh.set_normal(Vector3.BACK)
+			_pt(center,0.,-1.,1.)
+			_pt(a.lerp(center,-.16),0.,-1.,0.)
+			_pt(b.lerp(center,-.16),0.,-1.,0.)
+		var bevel := minf(.29,(.00081 if chip>=0 else .00155)/d)
 		var ai := a.lerp(center,bevel)
 		var bi := b.lerp(center,bevel)
 		mesh.set_normal(Vector3.BACK)
@@ -99,6 +106,16 @@ func _facet(poly: PackedVector2Array, hit: Vector2, force: Vector3, mobile: bool
 func _begin() -> void:
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for channel in 3: mesh.set_custom_format(channel,SurfaceTool.CUSTOM_RGBA_FLOAT)
+
+# Each polygon is expressed in its own rigid body's coordinates. The
+# fourth component of CUSTOM0 selects its transform in the shared draw.
+func chips(parts:Array[PackedVector2Array],key:int) -> ArrayMesh:
+	_begin()
+	random.seed=key
+	for i in parts.size():_facet(parts[i],Vector2.ZERO,Vector3.ZERO,false,i)
+	var result:=mesh.commit()
+	result.custom_aabb=AABB(Vector3(-4.,-5.,-4.),Vector3(8.,8.,8.))
+	return result
 
 func pane(contact: Vector3, force: Vector3, key: int, high: bool, old_hits:=PackedVector2Array()) -> ArrayMesh:
 	_begin()

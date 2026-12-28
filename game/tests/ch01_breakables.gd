@@ -74,11 +74,26 @@ func trial():
 	await snapshot("01-pane")
 	var before:int=combat.clip[C.PISTOL]
 	await click()
+	var loose=bag.fragile.falls
+	check(loose.size()==1,"Stopped pistol hit frees one batch of small fragments")
+	var group=loose.front() if not loose.is_empty() else null
+	var origins:=PackedVector3Array()
+	if group:
+		print("RIGID ",group.bodies.size()," surfaces ",group.mesh.get_surface_count())
+		check(group.bodies.size() in [2,3,4] and group.mesh.get_surface_count()==1,"Small rigid set in a single mesh")
+		for body:RigidBody3D in group.bodies:
+			origins.append(body.position)
+			check(body.collision_layer==0 and body.collision_mask==1 and body.continuous_cd,"Shard collides with scenery only and cannot block shots")
 	await create_timer(.55).timeout
+	if group:
+		for i in group.bodies.size():
+			var shard:RigidBody3D=group.bodies[i]
+			check(shard.position.y<origins[i].y-.65 and shard.position.z>.03,"Detached piece falls outside the window")
+		print("SHARD ",group.age," ",group.bodies[0].position)
 	check(combat.clip[C.PISTOL]==before-1 and room().state.get("scars",[]).size()==1,"Pistol bullet stopped in laminate")
 	var sheet=room().pane.get_node("GlassSheet")
 	check(sheet.visible and sheet.has_node("Spiderweb") and occupied(basis_node,pane),"Spiderweb visible and solid")
-	check(bag.fragile.bursts.is_empty(),"Surviving pane holds its shards")
+	check(bag.fragile.bursts.is_empty(),"Surviving pane has no full-sheet burst")
 	verify_profile(sheet,room().state.scars[0])
 	var plates=sheet.get_node("Spiderweb/RetainedGlass")
 	var data=plates.mesh.surface_get_arrays(0)
@@ -95,11 +110,20 @@ func trial():
 	print("PLATES ",plates.get_meta("retained_count")," normals ",slopes.size()," max lift ",snappedf((highest-.0305)*1000.,.01)," mm")
 	await snapshot("01-web")
 	if DisplayServer.get_name()=="headless":
+		await create_timer(.44).timeout
+		if group:
+			var first:RigidBody3D=group.bodies[0]
+			print("LANDING ",first.position," contact ",group.landed)
+			check(group.landed and first.position.y> -1.76 and first.position.y< -1.1,"Real impact on the sill or deck")
+		await create_timer(1.07).timeout
+		check(loose.is_empty() and not is_instance_valid(group) and not bag.fragile.is_physics_processing(),"Loose chips retire and simulation sleeps")
 		var old=room().state.get("scars",[]).duplicate(true)
 		await visit(elsewhere,entry)
 		check(not blocks.live.has(id),"Cracked storefront unloaded")
 		await visit(market,entry)
 		check(room().state.get("scars",[])==old and room().pane.has_node("GlassSheet/Spiderweb"),"Same web reconstructed on return")
+		var reloaded=room().pane.get_node("GlassSheet/Spiderweb/RetainedGlass")
+		check(loose.is_empty() and reloaded.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==data[Mesh.ARRAY_VERTEX],"Streaming keeps the same missing cells without another fall")
 	await aim(basis_node.to_global(pane))
 	await create_timer(.68).timeout
 	await click()
@@ -111,7 +135,8 @@ func trial():
 	await snapshot("02-impact")
 	await create_timer(1.77).timeout
 	await snapshot("03-open")
-	check(bag.fragile.bursts.is_empty(),"Debris expired")
+	check(bag.fragile.bursts.is_empty() and loose.is_empty(),"Debris expired")
+	check(bag.fragile.chip_budget(p.global_position+Vector3.RIGHT*30.)==0 and bag.fragile.chip_budget(p.global_position+Vector3.RIGHT*14.)==1,"Small fragments scale with distance")
 	await key(KEY_H)
 	await visit(elsewhere,entry)
 	check(not blocks.live.has(id),"Storefront unloaded")
@@ -128,6 +153,13 @@ func trial():
 		var both:=room().pane.get_node("GlassSheet") as MeshInstance3D
 		check(both.get_child_count()==2 and occupied(basis_node,pane),"Two distinct fractures keep the sash solid")
 		for scar in room().state.get("scars",[]):verify_profile(both,scar)
+		var total:=0
+		for batch in loose:total+=batch.bodies.size()
+		var limit:int=bag.fragile.MAX_CHIPS if bag.game.quality>=2 else bag.fragile.MAX_CHIPS/2
+		print("DROPS ",total," of ",limit)
+		check(loose.size()==2 and total==limit and bag.fragile.chip_budget(p.global_position)==0,"Two hits fill the rigid-body budget")
+		if loose.size()==2:
+			check(loose[0].bodies[0].position.z<0. and loose[1].bodies[0].position.z>0.,"Front and rear shots shed different sides")
 		for mark in both.get_children():
 			var retained=mark.get_node("RetainedGlass")
 			var other:Vector2=retained.material_override.get_shader_parameter("neighbour")

@@ -8,6 +8,10 @@ varying vec2 sheet;
 varying float separated;
 uniform float age = 0.0;
 uniform bool ballistic = false;
+uniform bool loose = false;
+uniform mat4 chip_frames[4];
+uniform vec4 seated;
+varying float contact;
 uniform vec3 tint : source_color = vec3(0.78,0.95,0.94);
 varying float cut;
 varying float edge;
@@ -25,7 +29,20 @@ void vertex(){
 	edge=UV.y;
 	fade=1.;
 	stress=0.;
-	if(ballistic){
+	contact=0.;
+	if(loose){
+		// The parent stays aligned with the window's reflection capture.
+		int piece=int(CUSTOM0.w+.5);
+		mat4 pose=chip_frames[piece];
+		contact=seated[piece];
+		if(cut<-.5){
+			VERTEX.xy*=contact;
+			VERTEX.z=-sign(pose[2].y)*.0021;
+		}
+		VERTEX=(pose*vec4(VERTEX,1.)).xyz;
+		NORMAL=mat3(pose)*NORMAL;
+		fade=1.-smoothstep(1.48,1.88,age);
+	}else if(ballistic){
 		// One local coordinate system per window. Every facet of a chip
 		// inherits the same centre, linear impulse and angular momentum.
 		vec3 pivot=vec3(CUSTOM0.xy,0.);
@@ -96,6 +113,22 @@ void fragment(){
 	vec3 split=mix(transmitted,radiance*1.58,reflectance);
 	vec3 intact=behind*.48+radiance*vec3(.126,.169,.202);
 	vec3 rim=(.056+.48*stress+.56*crack)*seam*tint;
+	if(loose){
+		// Chipped edges transmit some of the floor colour at rest. The
+		// bright line moves to faces catching the local environment.
+		float flash=smoothstep(.24,.92,abs(reflected.y));
+		float sparkle=(.022+.15*flash+.21*fresnel)*(1.-.52*contact);
+		rim=seam*sparkle*tint;
+		vec3 cut_glass=mix(transmitted*vec3(.64,.81,.85),radiance*.88,.16+.55*fresnel);
+		split=mix(split,cut_glass,.67*seam)*(1.-contact*(.14+.28*seam));
+		ALBEDO*=.58;
+	}
 	EMISSION=mix(intact,split,separated)+rim;
 	ALPHA=fade*clamp(.82+fresnel+seam,.0,1.);
+	if(cut<-.5){
+		ALBEDO=vec3(.0);
+		EMISSION=vec3(.0);
+		SPECULAR=.0;
+		ALPHA=.35*smoothstep(.0,.20,edge)*fade;
+	}
 }

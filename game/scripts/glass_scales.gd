@@ -6,15 +6,46 @@ const OPTICS:=preload("res://shaders/glass_scales.gdshader")
 var mesh:=SurfaceTool.new()
 var random:=RandomNumberGenerator.new()
 var count:=0
+var strike:Vector2
+var limit:int
+var chips:Array[PackedVector2Array]=[]
+var centers:=PackedVector2Array()
+var edges:=RandomNumberGenerator.new()
 
 func _init(scar:Dictionary) -> void:
 	random.seed=scar.seed^0x7147
+	# Edge detail must not advance the sector RNG when a plate is shed.
+	edges.seed=scar.seed^0x5197
+	strike=scar.point
+	limit=scar.get("shed",0)
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 func _put(p:Vector3,part:float,d:float,light:float) -> void:
 	mesh.set_uv(Vector2(part,d))
 	mesh.set_uv2(Vector2(light,0.))
 	mesh.add_vertex(p)
+
+# Keep the socket in the same place across room streaming. The original
+# budget travels with the seed, even if the graphics preset later changes.
+func _peel(points:PackedVector2Array,center:Vector2) -> bool:
+	if chips.size()>=limit:return false
+	var r:=center.length()
+	if r<.066 or r>.225:return false
+	for near in centers:
+		if near.distance_squared_to(center)<.0081:return false
+	var area:=.0
+	var prev:=points[-1]
+	for pt in points:
+		var q:=pt+strike
+		if absf(q.x)>.976 or absf(q.y)>1.30 or (q.x<-.81 and absf(q.y+.55)<.09):return false
+		if pt.distance_squared_to(center)>.0036:return false
+		area+=(prev-center).cross(pt-center)
+		prev=pt
+	# Twice the signed area. Reject needles and large sheet sections.
+	if absf(area)<.00105 or absf(area)>.0058:return false
+	centers.append(center)
+	chips.append(points)
+	return true
 
 func _plate(points:PackedVector2Array) -> void:
 	var center:=Vector2.ZERO
@@ -43,6 +74,9 @@ func _plate(points:PackedVector2Array) -> void:
 	var gap:=random.randf_range(.00016,.00069)
 	var rough:=random.randf_range(.18,1.)
 	var peak:=Vector3(center.x,center.y,.03085+slope*arm)
+	# A lifted, small cell can come away whole. Exclude the exact same
+	# polygon from the retained surface before it is ever submitted.
+	if lift>.0026 and _peel(points,center):return
 	var corners:=PackedVector3Array()
 	for pt in points:
 		var p:=pt.move_toward(center,gap)
@@ -67,14 +101,14 @@ func _plate(points:PackedVector2Array) -> void:
 		_put(left,0.,width*cut,rough)
 		_put(right,0.,width*cut,rough)
 		# A bright micro-bevel terminates in a rough, thicker fracture wall.
-		var rake:=random.randf_range(.70,1.29)
+		var rake:=edges.randf_range(.70,1.29)
 		var aa:=a-Vector3.BACK*drop
 		var bb:=b-Vector3.BACK*drop
-		mesh.set_normal((outward+head*rake*random.randf_range(.55,1.5)).normalized())
+		mesh.set_normal((outward+head*rake*edges.randf_range(.55,1.5)).normalized())
 		for p:Vector3 in [left,aa,bb,left,bb,right]:_put(p,.5,0.,rough)
 		var base_a:=Vector3(a.x,a.y,.0294)
 		var base_b:=Vector3(b.x,b.y,.0294)
-		mesh.set_normal((outward+head*random.randf_range(-.12,.32)).normalized())
+		mesh.set_normal((outward+head*edges.randf_range(-.12,.32)).normalized())
 		_put(aa,1.,1.,rough)
 		_put(bb,1.,1.,rough)
 		_put(base_b,1.,0.,rough)
