@@ -329,7 +329,7 @@ func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadow
 
 ## Many copies of one mesh. They are split into blocks along the ring, because the engine culls and fades a
 ## MultiMesh as a whole: without blocks a bench 600 m away would keep every other bench in the scene.
-static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0.) -> MultiMeshInstance3D:
+static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0., batch: StringName = &"") -> MultiMeshInstance3D:
 	if cell<=0.: cell = clampf(range_end*.55,70.,1500.) if range_end>0. else 1500.
 	var blocks := {}
 	for i in spots.size():
@@ -363,6 +363,7 @@ static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: A
 				# Full-length facade rows remain visible across the entire ring.
 				last.lod_bias = .7
 		_common(last,range_end,shadows)
+		if not batch.is_empty(): last.add_to_group(batch)
 		parent.add_child(last)
 	return last
 

@@ -1,5 +1,6 @@
 extends SceneTree
 ## Rendered integration test. Start with --script res://tests/ch01_flight.gd -- test=flight ch=1
+## airframe=2 swap=3 flies the transport in and changes to the survey vessel at Bay 03.
 ## Uses the game's auto-dialogue mode, ordinary input actions and collision-aware walking.
 var game
 var ch
@@ -11,7 +12,9 @@ var alignment := {}
 var angles := {}
 var gates := []
 var pivot_error := 0.0
+var contact_frames := {"enter":0, "out":0}
 var flight_deployments := 0
+var minimum_drive_clearance := INF
 var last_mode := ""
 var movie: FileAccess
 var frame_count := 0
@@ -33,8 +36,10 @@ func _initialize():
 	run.call_deferred()
 
 func snap(id: String, inputs: Array):
-	var state = {"chapter":game.chapter_idx+1, "step":ch.step, "dock":ch.dock_state, "mode":game.hud.mode,
+	var state = {"chapter":game.chapter_idx+1, "ship":ch.vessel.ship_index, "step":ch.step, "dock":ch.dock_state, "mode":game.hud.mode,
 		"jump":ch.jumping, "speed":game.hud.fly.speed, "mfd":ch.pit.data.speed, "t":ch.t}
+	state.planetshine = ch.planetshine.light_energy
+	state.sky = ch.env.ambient_light_energy
 	obs[id] = {"id":id, "inputs":inputs, "state":state}
 	print("OBS ", id, " ", state)
 
@@ -100,6 +105,40 @@ func key(code):
 	ev.physical_keycode = code
 	Input.parse_input_event(ev)
 
+func menu_press(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = true
+	root.push_input(e,true)
+	e.pressed = false
+	root.push_input(e,true)
+	trace.append([ch.t,"menu",code])
+	await process_frame
+
+func exchange(index: int) -> bool:
+	var old: int = game.ship_index
+	var player: Node3D = ch.pl
+	var pos := player.global_position
+	var pilot_camera := root.get_camera_3d()
+	await menu_press(KEY_ESCAPE)
+	for commit in [false,true]:
+		if not paused or not game.menu_root or game.menu_root.screen != "pause" or game.menu_root.items.size()!=5:
+			return false
+		await menu_press(KEY_DOWN)
+		await menu_press(KEY_ENTER)
+		if game.menu_root.screen!="fleet": return false
+		await menu_press(KEY_1+index)
+		if ch.vessel.ship_index!=index or game.ship_index!=old: return false
+		await create_timer(.65).timeout
+		await RenderingServer.frame_post_draw
+		if commit: save_image("swap")
+		await menu_press(KEY_ENTER if commit else KEY_ESCAPE)
+		if not commit and (game.ship_index!=old or ch.vessel.ship_index!=old): return false
+		if root.get_camera_3d()!=pilot_camera or ch.pl!=player or player.global_position.distance_to(pos)>.03: return false
+	print("FLEET exchange ",old," -> ",index)
+	return not paused and game.ship_index==index and ch.vessel.ship_index==index and ch.pit.data.ship_index==index
+
 func landing_fit() -> bool:
 	var hull: Node3D = ch.vessel.model
 	var systems:=hull.get_node_or_null("KestrelSystems") as Node3D
@@ -145,23 +184,54 @@ func check_shot():
 		if mode == "flight" and mode != last_mode: flight_deployments += 1
 		last_mode = mode
 	if ch.dock_state == "enter" and ch.dock_t >= 7.0 and ch.vessel.sweep != 1.0: return fail("late sweep")
+	if ch.dock_state in ["enter","docked","out"]:
+		var deck: Vector3 = ch.station.global_basis.y
+		var origin: Vector3 = ch.station.to_global(ch.station.pad)
+		# Verify the value delivered to the deck material in both directions.
+		if contact_frames.has(ch.dock_state):
+			var offset:Vector3 = ch.station.to_local(ch.vessel.global_position) - ch.station.pad - Vector3.UP * Vessel.GEAR_HEIGHT
+			if offset.y > .04 and offset.y < 2.0:
+				var pose = ch.station.landing_plate.get_shader_parameter("berth_pose")
+				if not pose is Vector3 or pose.distance_to(offset) > .008: return fail("deck shadow misaligned")
+				contact_frames[ch.dock_state] += 1
+		if ch.vessel.fixed_hull:
+			for node in ch.vessel.stock_skin:
+				if node.is_visible_in_tree(): return fail("stock geometry exposed in transit")
+			for panel in ch.vessel.outer_parts:
+				var bounds: AABB = panel.global_transform * panel.mesh.get_aabb()
+				var extent := bounds.size.dot(deck.abs())*.5
+				var height := (bounds.get_center()-origin).dot(deck)-extent
+				minimum_drive_clearance = minf(minimum_drive_clearance,height)
+				if height<.25: return fail("fixed hull contacts deck")
+		for i in range(2,2 if ch.vessel.fixed_hull else 6):
+			var drive: Node3D = ch.vessel.engine_nodes[i]
+			# Project the full 2.85 m radius of the gear race onto deck
+			# normal, including the bank and suspension dip on landing.
+			var axis := drive.global_basis.z
+			var radius := 2.85*axis.cross(deck).length()
+			var low := (drive.global_position-origin).dot(deck)-radius-.25
+			minimum_drive_clearance = minf(minimum_drive_clearance,low)
+			if low<.25: return fail("drive strikes the deck")
 	if not ch.ext_cam.current or shot in ["pilot","chase",""]: return
 	if game.hud.mode != "cine" or game.hud.letterbox_target != 1.0: return fail("exterior HUD")
 	if not angles.has(shot): angles[shot] = {"first":ch.t, "frames":0}
 	angles[shot].frames += 1
 	# Hero shots must retain both the bow and the exhaust housings inside the matte.
-	if shot == "wing":
+	if shot in ["wing","latch"] and ch.vessel.fixed_hull:
+		var anchor: Vector3=ch.vessel.to_global(Vector3(0,12,-10))
+		if ch.ext_cam.is_position_behind(anchor): return fail("fixed detail framing")
+	if shot == "wing" and not ch.vessel.fixed_hull:
 		var wing = ch.vessel.wings[0 if ch.dock_state == "enter" else 1]
-		for arc in wing.arcs:
-			var tip: Vector3 = wing.rotor.to_global(arc.frames[-1].origin)
+		for part in [wing.pod,wing.bells[0],wing.bells[1]]:
+			var tip: Vector3 = part.to_global(Vector3.BACK*5.8) if part!=wing.pod else part.to_global(Vector3(0,2,-13.5))
 			# unproject_position uses stretched viewport coordinates.
 			var coord: Vector2 = ch.ext_cam.unproject_position(tip) / root.get_visible_rect().size
-			if coord.x < .03 or coord.x > .97 or coord.y < .11 or coord.y > .89:
+			if ch.ext_cam.is_position_behind(tip) or coord.x < .03 or coord.x > .97 or coord.y < .11 or coord.y > .89:
 				print("WING CROP ",ch.dock_t," ",coord)
-				return fail("wingtip framing")
-		if ch.vessel.sweep < 1.0 and ch.vessel.stabilization > 0: return fail("unseated collar")
+				return fail("vector drive framing")
+		if ch.vessel.sweep < 1.0 and ch.vessel.stabilization > 0: return fail("unlocked drive")
 	if shot == "traverse" and ch.dock_t > 7.6 and ch.vessel.stabilization < .95:
-		return fail("unpowered collar")
+		return fail("unpowered drive")
 	if shot in ["traverse","parked","turn","depart","escape","rings"]:
 		for z in [-57.0, 53.0]:
 			var mark: Vector3 = ch.vessel.to_global(Vector3(0,5,z))
@@ -169,7 +239,7 @@ func check_shot():
 			if ch.ext_cam.is_position_behind(mark) or uv.x < .015 or uv.x > .985 or uv.y < .11 or uv.y > .89:
 				print("CROP ",shot," at ",ch.dock_t," z ",z," point ",uv)
 				return fail("hero shot framing")
-	var moment := {"orbit":2.1,"flyby":.72,"rings":2.3,"reveal":2.15,"wing":1.36,"traverse":5.86,"descent":1.65,"gear":1.79,"parked":1.4,
+	var moment := {"orbit":2.1,"flyby":.72,"rings":2.3,"reveal":2.15,"wing":.90,"latch":.68,"traverse":5.86,"descent":1.65,"gear":1.79,"parked":1.4,
 		"ignition":1.5,"turn":2.6,"depart":2.78,"escape":3.05}
 	if moment.has(shot) and not angles[shot].has("capture") and ch.t > angles[shot].first + moment[shot]:
 		angles[shot].capture = ch.t
@@ -200,6 +270,8 @@ func run():
 		await create_timer(2.0).timeout
 	snap("launch",[])
 	if not game.targs.has("docked"):
+		if not ch.planetshine.visible or ch.planetshine.light_cull_mask & 4 or ch.env.ambient_light_energy <= 0.:
+			return fail("orbital light isolation")
 		await create_timer(3.5).timeout
 		save_image("approach")
 		snap("render",["coast"])
@@ -212,6 +284,16 @@ func run():
 		save_image("chase")
 		await key(KEY_V)
 		if not ch.cam.current: return fail("pilot toggle")
+		if ch.vessel.fixed_hull:
+			await key(KEY_T)
+			if ch.vessel.sweep_goal!=0. or game.hud.fly.profile_allowed: return fail("fixed ship profile available")
+			save_image("steady")
+		elif game.targs.has("swap") and ch.vessel.bow:
+			await key(KEY_T)
+			await create_timer(float(ch.vessel.spec.change)+.32).timeout
+			if ch.vessel.bow.stroke!=1.: return fail("inbound forearm deployment")
+			save_image("grapple")
+			if game._can_change_ship(): return fail("flight exchange enabled")
 		await key(KEY_F)
 		if ch.dock_state != "approach": return fail("manual dock")
 		snap("input",["V","V","F"])
@@ -220,13 +302,32 @@ func run():
 			await process_frame
 			check_shot()
 			if ch.t > 110: return fail("docking timeout")
-	await create_timer(2.2).timeout
+	# A new top-level walk camera used to spend its first frame in space.
+	# A single check after the fade misses the resulting brief sun pulse.
+	var handoff: float = ch.t
+	while ch.t - handoff < 2.2:
+		if ch.pl.cam.global_position.distance_to(ch.pl.global_position) > 6.:
+			return fail("walk camera not at spawn")
+		if ch.planetshine.visible or ch.sun_light.visible or ch.env.ambient_light_energy > 0.:
+			return fail("exterior light during docked camera handoff")
+		await process_frame
 	save_image("bridge")
+	if ch.vessel.bow and ch.vessel.bow.stroke!=0.: return fail("arms out at berth")
 	if not landing_fit(): return fail("shoe/clamp alignment")
+	if game.targs.has("swap"):
+		if not await exchange(int(game.targs.swap)): return fail("berthed exchange")
+		if not landing_fit(): return fail("exchange moved ship")
 	if game.quality >= 2 and not game.targs.has("bay_stock"):
 		if not ch.bay or not ch.bay.inside or not ch.env.ssr_enabled or not root.use_taa: return fail("cabin lighting")
 		if not game.targs.has("docked") and (ch.bay.effect._failed or ch.bay.effect._last_frame < 0):
 			return fail("missing reflection pass")
+	# Pass through the train's side aisle or follow the starboard arc
+	# around the planetarium. The same path in reverse returns to the helm.
+	if ch.vessel.spec.get("kit","") in ["nightbell","nacre"]:
+		route.insert(3,Vector2(.0,-11.97))
+		route.insert(4,Vector2(1.14,-10.28))
+		route.insert(5,Vector2(1.14,-1.92))
+		route.insert(6,Vector2(0.,-.47))
 	for p in route: await walk(ch.vessel.to_global(Vector3(p.x,0,p.y)))
 	await walk(ch.hale_pos,2.1)
 	await create_timer(0.6).timeout
@@ -259,18 +360,34 @@ func run():
 			return fail("native return")
 		obs.coreLoop.state.lastReflectionFrame = ch.bay.effect._last_frame
 	if not game.targs.has("docked"):
+		if not ch.planetshine.visible or not is_equal_approx(ch.planetshine.light_energy, obs.launch.state.planetshine) or not is_equal_approx(ch.env.ambient_light_energy, obs.launch.state.sky):
+			return fail("orbital lighting not restored after departure")
 		if gates != [4,3,2,1,0]: return fail("guide order " + str(gates))
 		obs.coreLoop.state.guideOrder = gates
-		for shot in ["orbit","flyby","rings","reveal","wing","traverse","descent","gear","parked","ignition","turn","depart","escape"]:
+		for shot in ["orbit","flyby","rings","reveal","wing","latch","traverse","descent","gear","parked","ignition","turn","depart","escape"]:
 			if not angles.has(shot) or not angles[shot].has("capture"): return fail("missing shot " + shot)
 	obs.coreLoop.state.landing = alignment
 	obs.coreLoop.state.pivotErrorMetres = pivot_error
 	obs.coreLoop.state.deployments = flight_deployments
+	if not contact_frames.out or (not game.targs.has("docked") and not contact_frames.enter):
+		return fail("unsampled landing contact")
+	obs.coreLoop.state.berthContactFrames = contact_frames
+	print("BERTH CONTACT ",contact_frames)
+	obs.coreLoop.state.exteriorClearanceMetres = minimum_drive_clearance
+	print("MINIMUM EXTERIOR CLEARANCE ",minimum_drive_clearance)
 	obs.coreLoop.state.shots = angles
-	await create_timer(1).timeout
+	await key(KEY_T)
+	if ch.vessel.fixed_hull:
+		await create_timer(.44).timeout
+		if game.hud.fly.profile_allowed or ch.vessel.sweep_goal!=0. or ch.vessel.sweep_travel!=0.: return fail("unexpected outbound shift")
+	else:
+		await create_timer(float(ch.vessel.spec.change)+.22).timeout
+		if ch.vessel.sweep_travel != -1.: return fail("outbound combat profile")
+		if ch.vessel.bow and ch.vessel.bow.stroke!=1.: return fail("outbound forearm deployment")
 	trace.append([ch.t,"hold","jump"])
 	Input.action_press("jump")
 	await create_timer(0.65).timeout
+	if ch.vessel.sweep_goal != 0. or ch.vessel.sweep_travel <= -1.: return fail("cruise recovery")
 	save_image("charge")
 	Input.action_release("jump")
 	trace.append([ch.t,"release","jump"])
@@ -281,8 +398,8 @@ func run():
 	await create_timer(2.3).timeout
 	Input.action_release("jump")
 	trace.append([ch.t,"release","jump"])
-	if not ch.jumping or ch.step != 6 or game.hud.mode != "cine": return fail("jump")
-	snap("outcome",["Space 0.65s","release","Space 2.3s"])
+	if not ch.jumping or ch.step != 6 or game.hud.mode != "cine" or ch.vessel.sweep_travel != 0.: return fail("jump")
+	snap("outcome",["T","Space 0.65s","release","Space 2.3s"])
 	await create_timer(0.8).timeout
 	save_image("jump")
 	if not ch.jump_field.visible or ch.cam.fov < 76 or ch.cam.fov > 98.1: return fail("jump lens")
@@ -302,6 +419,7 @@ func run():
 	await game.start_chapter(0)
 	ch = game.chapter
 	await create_timer(1.8).timeout
+	if ch.vessel.ship_index!=game.ship_index: return fail("restart lost ship")
 	if not ch.opening or not ch.ext_cam.current: return fail("restart opening")
 	await key(KEY_ENTER)
 	if ch.opening or game.hud.mode != "fly" or game.hud.opening_alpha != 0: return fail("skip handoff")

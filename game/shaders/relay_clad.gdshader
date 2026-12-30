@@ -616,12 +616,35 @@ void fragment(){
 			float dirt=(1.-smoothstep(.004,.073,lip.y))*(.21+.69*track);
 			c*=.87+.23*track-.37*dirt;
 			rough=clamp(rough+.217-.09*tread+.133*dirt,.43,.92);
-			finish_ao=1.-.54*dirt;
+			// Top of the boulevard slabs. UV.x follows the long run so
+			// the saw cuts stay square to the kerb even on a tilted facet.
+			vec2 metres=vec2(UV.x,UV.y);
+			vec2 pitch=vec2(1.61,1.01);
+			vec2 tile_id=floor(metres/pitch+.5);
+			vec2 dist=abs(fract(metres/pitch+.5)-.5);
+			vec2 inset=(.5-dist)*pitch;
+			float footprint=max(.0001,length(fwidth(metres)));
+			float seam=min(inset.x,inset.y);
+			float fine=1.-smoothstep(.018,.14,footprint);
+			float cut=(1.-smoothstep(.002,.007+footprint*.55,seam))*.026/(.026+footprint);
+			float bevel=(1.-smoothstep(.006,.027+footprint,seam))*fine;
+			float mottling=texture(terrazzo_tiles_r,p*.47).r;
+			float grit=bevel*smoothstep(.18,.81,track+.34*mottling);
+			float hue=hash12(tile_id+24.1);
+			c*=mix(vec3(.85,.91,.97),vec3(1.12,1.06,.99),hue)*(1.-.52*cut-.18*grit);
+			rough+=.18*grit+.08*(hue-.5)-.079*track*tread;
+			bump-=.005*cut+.0028*bevel;
+			finish_ao=clamp(1.-.54*dirt-.49*cut-.18*grit,.18,1.);
 		}
 		glow=c*(abs(n.y)>.6?.077:.123)+skylight(r,2.4+rough*3.3)*(.011+.078*glancing);
 		scanned=texture(white_plaster_02_n,p*.73).rg-vec2(.008,.007);
 		depth_scale=.37;
 		pores=texture(white_plaster_02_r,p*.73).r-.907;
+		if(UV2.x>15. && UV2.x<120. && n.y>.5){
+			scanned=mix(scanned,texture(terrazzo_tiles_n,p*.47).rg,.65);
+			depth_scale=.84;
+			pores=clamp(pores*1.47,-.091,.083);
+		}
 	}else if(finish==6){
 		c=vec3(.014,.036,.049);
 		metal=0.;

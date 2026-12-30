@@ -9,6 +9,7 @@ const Bay=preload("res://scripts/bay_dressing.gd")
 ##   a glass observation deck on the hangar roof, looking out at the wheel and the planet.
 ## Gameplay (NPCs, dialogue, jobs) lives in ShoreLeave; this script only builds and exposes anchor points.
 
+const Optics = preload("res://scripts/relay_lighting.gd")
 const Wing=preload("res://scripts/relay_wings.gd")
 const Forge=preload("res://scripts/relay_forge.gd")
 const Works=preload("res://scripts/relay_works.gd")
@@ -180,14 +181,30 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 	for s in [-1.0, 1.0]:
 		for q in [Vector2(CZ0+2.,195.),Vector2(203.,CZ1-2.)]:
 			Kit.box(self,Vector3(.3,.5,q.y-q.x),WARM,Vector3(s*(CX-.2),CY0+3.2,(q.x+q.y)*.5),Vector3.ZERO,.02,false)
-	for ix in 3:
-		for iz in 2:
-			_omni(Vector3(-40.0 + ix * 40.0, CY1 - 4.0, CZ0 + 28.0 + iz * 42.0), Color(0.86, 0.92, 1.0), 3.62, 40.0, ix == 1 and iz == 1)
-	# floor-level fill: the ceiling is 24 m up, so the promenade gets its own lamps
-	for ix in 4:
-		for iz in 3:
-			if ix == 0 and iz > 0: continue      # the cantina keeps its own warm light
-			_omni(Vector3(-36.0 + ix * 26.0, CY0 + 8.0, CZ0 + 18.0 + iz * 30.0), Color(0.9, 0.94, 1.0), 1.56, 21.0)
+	# The luminaires sit below the louvres. Let the blades define the
+	# pools of light, leaving the flanking shopfronts free to set their hue.
+	for x: float in [-50., -10., 10., 50.]:
+		_omni(Vector3(x,CY1-2.,153.),Color("cbdcec"),2.19,37.).light_specular = .045
+		_omni(Vector3(x,CY1-2.,195.),Color("cbdcec"),1.89,36.).light_specular = .045
+	Optics.beam(self,Vector3(-10,CY1-1.48,195),Vector3(1,CY0,195),
+			Color("e1f2ff"),10.93,42.,34.,1.09,35.)
+	Optics.beam(self,Vector3(10,CY1-1.48,153),Vector3(-4,CY0,162),
+			Color("fff0d7"),11.36,45.,30.,1.15,34.)
+	Optics.beam(self,Vector3(30,CY1-1.48,195),Vector3(23,CY0,193),
+			Color("ffdfac"),8.65,36.,31.,.96,27.)
+	Optics.beam(self,Vector3(30,CY1-1.48,153),Vector3(39,CY0,159),
+			Color("c6dcff"),6.3,42.,42.)
+	Optics.beam(self,Vector3(-30,CY1-1.48,195),Vector3(-17,CY0,186),
+			Color("ffdfb3"),8.32,38.,29.,.92,28.)
+	for side: float in [-1.,1.]:
+		Optics.beam(self,Vector3(side*30,CY1-1.48,132),Vector3(side*31,CY0+2.,122),
+				Color("d7e6fa"),6.52,36.,50.)
+	# The transfer lift is visible through the scanner. Keep its sill
+	# readable between the brighter pools cast by the two wings.
+	Optics.strip(self,Vector3(0,CY0+5.76,119.6),Vector3(0,CY0,122.),
+			Vector2(6.5,.18),Color("8ddafa"),3.37,10.)
+	Optics.strip(self,Vector3(30.,CY0+6.21,119.11),Vector3(30.,CY0,118.93),
+			Vector2(8.41,.15),Color("ffdda7"),1.28,7.)
 	# doorway from the hangar: sliding doors in the wall at z 212
 	var DOORM := Mats.sm("hull", {"base_col": Color(0.6, 0.6, 0.62), "alt_col": Color(0.5, 0.5, 0.52), "accent_col": Color(1.0, 0.55, 0.15), "accent": 0.06, "scale": 0.4, "grime": 0.3, "wear": 0.4, "metal": 0.5, "rough": 0.4, "world_space": true, "groove": 1.0})
 	_door(Vector3(0, CY0, Station.HALL_Z0 - Station.WALL_T * 0.5), Station.DOOR_HW, Station.DOOR_H, DOORM, _emit(Color(1.0, 0.6, 0.2), 5.0))
@@ -200,6 +217,8 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 			Kit.solid(self, Vector3(0.8, 4.2, 1.2), D, Vector3(ax + s * 2.4, CY0 + 2.1, az), Vector3.ZERO, 0.1)
 		Kit.box(self, Vector3(5.6, 0.7, 1.4), D, Vector3(ax, CY0 + 4.5, az), Vector3.ZERO, 0.1)
 		Kit.box(self, Vector3(5.0, 0.12, 0.2), _emit(Color(0.4, 0.9, 1.0), 6.0), Vector3(ax, CY0 + 4.12, az + 0.62), Vector3.ZERO, 0.02, false)
+		Optics.strip(self,Vector3(ax,CY0+4.,196.62),Vector3(ax,CY0,196.62),
+				Vector2(3.75,.17),Color("6fe4ff"),4.65,6.7)
 		var pm := StandardMaterial3D.new(); pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.albedo_color = Color(0.4, 0.85, 1.0, 0.08)
 		pm.emission_enabled = true; pm.emission = Color(0.35, 0.8, 1.0); pm.emission_energy_multiplier = 0.6; pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -215,7 +234,12 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 	# centre: holo-sculpture of the High Council seal on a plinth, benches round it
 	Kit.solid(self, Vector3(8.0, 1.0, 8.0), WALL, Vector3(0, CY0 + 0.5, 158.0), Vector3.ZERO, 0.3)
 	holo = Node3D.new(); holo.position = Vector3(0, CY0 + 7.0, 158.0); add_child(holo)
-	_omni(Vector3(0, CY0 + 6.0, 158.0), Color(0.45, 0.85, 1.0), 1.6, 14.0)
+	# A single cyan core and the two different tints of the hanging ring.
+	_omni(Vector3(0,CY0+6.4,158.),Color("6bcbff"),4.27,15.).light_specular = .18
+	Optics.beam(self,Vector3(-8.06,CY0+15.96,166.06),Vector3(-4,CY0,160),
+			Color("ffce93"),5.37,24.,28.)
+	Optics.beam(self,Vector3(8.06,CY0+15.96,149.94),Vector3(4,CY0,156),
+			Color("b8dfff"),5.25,23.,32.)
 	for a in 4:
 		var ang := a * TAU / 4.0 + PI / 4.0
 		Kit.solid(self, Vector3(4.0, 0.5, 1.0), WALL, Vector3(cos(ang) * 8.0, CY0 + 0.25, 158.0 + sin(ang) * 8.0), Vector3(0, -rad_to_deg(ang) + 90.0, 0), 0.1)
@@ -367,7 +391,9 @@ func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
 	preload("res://scripts/relay_serviceware.gd").new().build(self,bottles)
 	pt["bartender"] = Vector3(-57.6, CY0, 164.0)
 	pt["bar_front"] = Vector3(-53.6, CY0, 164.0)
-	_omni(Vector3(-55.8, CY0 + 2.6, 164.0), Color(1.0, 0.8, 0.6), 1.4, 4.5)    # key light on the bartender
+	# A soft cross-key from the brass shade, missing the back-bar mirror.
+	Optics.beam(self, Vector3(-55.88,CY0+3.17,164.8),Vector3(-57.53,CY0+1.44,164.),
+			Color("ffdbad"),2.73,4.25,43.,.166,8.).light_specular = .08
 	for k in 7:
 		var sz := 151.0 + k * 3.4
 		Kit.col_cylinder(self,.32,.8,Vector3(-54.3,CY0+.4,sz))
@@ -381,16 +407,30 @@ func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
 		for s in [-1.0, 1.0]:
 			Kit.solid(self, Vector3(2.4, 0.45, 0.6), plinth, Vector3(tx, CY0 + 0.225, tz + s * 1.7), Vector3.ZERO, 0.04)
 			pt["seat_%d_%d" % [k, int(s)]] = Vector3(tx, CY0, tz + s * 1.66)
-		_omni(Vector3(tx, CY0 + 3.0, tz), Color(1.0, 0.7, 0.42), .46, 7.5)
-
-	_omni(Vector3(-58.0, CY0 + 5.0, 162.0), Color(1.0, 0.68, 0.45), 1.65, 19.0, true)
-	for k in 3:
-		for j in 2:
-			_omni(Vector3(-50.0 + j * 14.0, CY0 + 6.2, 142.0 + k * 20.0), Color(1.0, 0.71, 0.47), 1.36, 13.0)
+		# Tableware already has close-up task lamps. Light the seats
+		# obliquely from the wider shade, below the slatted ceiling.
+		Optics.beam(self,Vector3(tx,CY0+3.13,tz),Vector3(tx+.47,CY0+.42,tz-.62),
+				Color("ffc592"),1.82,5.45,49.,.36,7.8).light_specular = .085
+	# The chandelier over the carpet has a large opal globe and a warm rim.
+	Optics.strip(self,Vector3(-45.2,CY0+3.88,162.),Vector3(-45.2,CY0,162.),
+			Vector2(3.25,2.86),Color("ffce91"),4.25,9.8)
+	_omni(Vector3(-45.2,CY0+4.28,162.),Color("ffbc86"),1.53,13.7).light_specular = .04
+	# Uplight from the annular chandelier on the slatted timber soffit.
+	Optics.strip(self,Vector3(-45.2,CY0+5.18,162.),Vector3(-45.2,CY0+6.52,162.),
+			Vector2(6.82,5.27),Color("ffab66"),1.19,5.34).light_specular = .038
+	Optics.strip(self,Vector3(-55.12,CY0+.31,162.),Vector3(-54.2,CY0,162.),
+			Vector2(25.6,.058),Color("ffb968"),.48,2.6).light_specular = .044
+	for z: float in [144.5,179.5]:
+		Optics.strip(self,Vector3(-45.,CY0+5.23,z),Vector3(-45.,CY0,z),
+				Vector2(22.,.38),Color("ffbf95"),4.72,11.6)
 	for k in 4:
-		_omni(Vector3(-57.2, CY0 + 2.9, 150.0 + k * 8.0), Color(1.0, 0.72, 0.45), .82, 6.0)
-		Kit.cyl(self, 0.18, 0.25, WARM, Vector3(-57.2, CY0 + 3.1, 150.0 + k * 8.0), Vector3.ZERO, 10)
-	_omni(Vector3(-36.0, CY0 + 5.5, 162.0), Color(1.0, 0.4, 0.6), 0.8, 14.0)
+		var lamp_z := 150. + k * 8.
+		Kit.cyl(self,.18,.25,WARM,Vector3(-57.2,CY0+3.1,lamp_z),Vector3.ZERO,10)
+		Optics.beam(self,Vector3(-57.2,CY0+2.93,lamp_z), Vector3(-59.32,CY0+1.6,lamp_z+.4),
+				Color("ffbc72"),1.81,5.7,61.).light_specular = .046
+	# Keep the sign's pink spill local to the entrance.
+	Optics.strip(self,Vector3(-27.51,CY0+7.32,162.),Vector3(-32.,CY0,162.),
+			Vector2(12.,.29),Color("ff799e"),3.81,13.)
 	pt["cantina"] = Vector3(-40.0, CY0, 162.0)
 	pt["arch_bar"] = Vector3(-62.5, CY0, 140.0)
 	_terminal(Vector3(-62.8, CY0, 139.0), 90.0)
@@ -418,7 +458,16 @@ func _market(WALL: Material, D: Material, rng: RandomNumberGenerator) -> void:
 			rows.append([first+k,Vector3(0,0,-2.75+k*.9),-PI*.5])
 			rows.append([goods[k%4],Vector3(0,0,-3.2+k*.9),-PI*.5])
 		Cargo.stand(self,Transform3D(Basis.IDENTITY,Vector3(sx-5.65,CY0+1.181,sz)),rows,Vector3(0,.32,0))
-		_omni(Vector3(sx - 3.0, CY0 + 3.2, sz), sc.lerp(Color.WHITE, 0.5), 1.2, 9.0)
+		# Bounce the fascia onto the stone and pool the recessed spots
+		# over the line of goods. Keep the source clear of the metal lip.
+		Optics.strip(self,Vector3(sx-6.19,CY0+3.42,sz),Vector3(sx-8.28,CY0,sz),
+				Vector2(7.87,.13),sc.lerp(Color.WHITE,.12),4.12,7.9)
+		Optics.beam(self,Vector3(sx-5.46,CY0+3.32,sz-1.46),Vector3(sx-5.62,CY0+1.1,sz-.49),
+				Color("ffe1ba") if i<2 else Color("c7e9ff"),3.25,6.12,52.,.18,9.5)
+		Optics.beam(self,Vector3(sx-5.46,CY0+3.32,sz+2.43),Vector3(sx-4.96,CY0+1.1,sz+1.66),
+				sc.lerp(Color.WHITE,.72),2.63,6.14,51.)
+		Optics.strip(self,Vector3(sx-2.,CY0+3.02,sz),Vector3(sx+.5,CY0+1.64,sz),
+				Vector2(6.4,.18),sc.lerp(Color.WHITE,.22),1.32,4.5)
 		pt["stall_%d" % i] = Vector3(sx - 1.2, CY0, sz)
 		pt["stall_front_%d" % i] = Vector3(sx - 7.5, CY0, sz)
 	Forge.many(self,"MarketFittings",_stall_trim(),Works.lit([[Vector3(0,2.28,.39),5.42,Color("ffddb6"),1.32]]),locations,[],72.)
@@ -506,6 +555,12 @@ func _gallery(H: Material, D: Material, LINER: Material) -> void:
 		Kit.col_box(self, Vector3(6.0, 1.0, 1.4), desk * Vector3(0, .5, 0))
 		Kit.col_box(self, Vector3(5.5, .9, .2), desk * Vector3(0, 1.45, -.5))
 		Bay.stand(self, ["ops_desk_a", "ops_desk_b", "ops_desk_c"][i % 3], desk, {}, 90.)
+		# A pool from the overhead rail, offset from the seat so its
+		# silhouette falls towards the window. The screens light the ledge.
+		Optics.beam(self,Vector3(cx-2.,GY1-.48,gz),Vector3(cx,gy+.54,gz1-4.66),
+				Color("d7ebff"),6.35,19.5,24.,.79,18.).light_specular = .21
+		Optics.strip(self,Vector3(cx,gy+1.53,gz1-4.92),Vector3(cx,gy+.48,gz1-5.27),
+				Vector2(4.83,.42),Color("7bcaff"),.76,2.77)
 		for q in [-1.78, 1.78]:
 			var seat := desk * Transform3D(Basis(Vector3.UP, PI + .35 * sin(i * 2.3 + q)), Vector3(q + .1 * sin(i * 1.7), 0, .98 + .06 * sin(i * 3.1 + q)))
 			Bay.stand(self, "ops_chair", seat, {}, 60.)
@@ -515,7 +570,9 @@ func _gallery(H: Material, D: Material, LINER: Material) -> void:
 		else: things.add_xf("tablet", desk * Transform3D(Basis(Vector3.UP, .4), Vector3(.62, .748, .40)))
 	things.place(self, "OnTheDesks", 1, 40.)
 	for i in 5:
-		_omni(Vector3(-80.0 + i * 40.0, GY1 - 2.0, gz), Color(0.85, 0.92, 1.0), 1.8, 28.0, i == 2)
+		_omni(Vector3(-80.0 + i * 40.0, GY1 - 2.0, gz), Color("b9d4ed"), 1.38, 25.).light_specular = .06
+	Optics.beam(self,Vector3(-32.,gy+8.29,195.43),Vector3(-29.7,gy+.83,197.1),
+			Color("ffdbab"),5.1,12.,29.,.48,14.).light_specular = .12
 	Kit.box(self, Vector3(gx * 2 - 4.0, 0.2, 1.0), _emit(Color(0.85, 0.92, 1.0), 2.5), Vector3(0, GY1 - 0.1, gz), Vector3.ZERO, 0.0, false)
 	Cargo.stand(self,Transform3D(Basis.IDENTITY,Vector3(-30.,gy+1.06,GZ0+5.)),[
 		[Cargo.MAP,Vector3(-1.44,0,1.)],[Cargo.TABLET,Vector3(.7,0,1.2)],[Cargo.GYRO,Vector3(1.55,0,-.7)],[Cargo.TEA,Vector3(-.9,0,1.)]])

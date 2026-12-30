@@ -103,7 +103,7 @@ func _street(deck:int,host:Node3D,loading = null):
 		# A shell, promenade and habitat window span each facet.
 		ground.paint(STONE[idx],.81,.07)
 		ground.box(Vector3(0,-2.96,0),Vector3(w,6.,260.))
-		Kit.box_part(body,tr*Vector3(0,-.96,0),Vector3(w,2.,260.),tr.basis)
+		Kit.box_part(body,tr*Vector3(0,-.96,0),Vector3(w,2.,260.),tr.basis).set_meta(&"impact_surface",["stone","sand","snow"][idx])
 		for z in [-67.,0.,67.]:
 			ground.paint(PATH[idx],.52,.21)
 			ground.box(Vector3(0,.07,z),Vector3(w,.06,10.))
@@ -116,7 +116,7 @@ func _street(deck:int,host:Node3D,loading = null):
 		var extra:=RingCity.LZ1-560.
 		ground.paint(STONE[idx],.81,.07)
 		ground.box(Vector3(0,-2.96,130.+extra*.5),Vector3(w,6.,extra))
-		Kit.box_part(body,tr*Vector3(0,-.96,130.+extra*.5),Vector3(w,2.,extra+.04),tr.basis)
+		Kit.box_part(body,tr*Vector3(0,-.96,130.+extra*.5),Vector3(w,2.,extra+.04),tr.basis).set_meta(&"impact_surface",["stone","sand","snow"][idx])
 		ceiling.box(Vector3(0,158.,extra*.5),Vector3(w,.3,263.+extra))
 		for side in [-1.,1.]:
 			var pz:float=side*134.+(extra if side>0. else 0.)
@@ -158,7 +158,7 @@ func _street(deck:int,host:Node3D,loading = null):
 				var size:=Vector3(5.84,.141,13.6)
 				ground.paint(PATH[idx])
 				ground.box(pos,size)
-				Kit.box_part(body,tr*pos,size,tr.basis)
+				Kit.box_part(body,tr*pos,size,tr.basis).set_meta(&"impact_surface","metal")
 				for s in [-1.,1.]:
 					ground.paint(tint,.42,.27,.48)
 					ground.box(pos+Vector3(s*2.64,.078,0),Vector3(.077,.02,13.25))
@@ -195,7 +195,9 @@ func _street(deck:int,host:Node3D,loading = null):
 					finish.rod(pos,pos+Y*3.36,.139,.086,8)
 					finish.paint(tint,.22,.36,.97)
 					finish.rod(pos+Y*2.74,pos+Y*3.48,.186,.163,8)
-					Kit.cylinder_part(body,tr*(pos+Y*1.78),.146,3.48,tr.basis)
+					city.lamps.mount(deck,tr,pos+Vector3(0,2.98,-signf(z)*.228),
+						Vector3(x+1.02,.08,z*.65),tint.lerp(Color.WHITE,.58),3.75,7.,55.,.11,.043)
+					Kit.cylinder_part(body,tr*(pos+Y*1.78),.146,3.48,tr.basis).set_meta(&"impact_surface","metal")
 	var mat:=Mats.sm("relay_prop")
 	var paving:=preload("res://scripts/relay_finish.gd").material("relay_habitat",deck,{"region":idx})
 	ground.place(host,"Paving",paving,0.,false,loading)

@@ -134,9 +134,8 @@ func _bridge() -> void:
 	var pl: PlayerTP = ch.pl
 	pl.minimum_y = vessel.global_position.y - 10.
 	pl.surface = "metal"
-	pl.position = vessel.to_global(vessel.spawn_bridge)
 	ch.add_child(pl)
-	pl.face(180.)
+	pl.spawn_at(vessel.to_global(vessel.spawn_bridge), 180.)
 	ch.player = pl
 	ch.shore.hud=hud
 	ch.shore.equip_pack()
@@ -144,6 +143,7 @@ func _bridge() -> void:
 	ch.add_char_fill(pl.cam,1.05).light_volumetric_fog_energy = 0.
 	ch.set_auto_exposure(true,84.,121.,.32,1.25)
 	vessel.set_interior_lights(true)
+	vessel.cabin.passage_mode(0)
 	for l in vessel.interior_lights:
 		if l.has_meta("e0"):
 			l.light_energy = l.get_meta("e0")
@@ -263,6 +263,7 @@ func _closed(stage: int, read_log: bool) -> void:
 	spill.light_cull_mask = 4
 	spill.position = TABLE+Vector3.UP*.29
 	vessel.add_child(spill)
+	vessel.cabin.passage_mode(2)
 	for light: Light3D in vessel.interior_lights:
 		alarm_lights.append([light,light.light_energy])
 		light.light_color = Color(1.,.07,.023)

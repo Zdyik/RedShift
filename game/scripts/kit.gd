@@ -153,7 +153,7 @@ static func _exhaust_particles(e:Node3D,r:float,length:float,phase:float,quality
 	particles.name = "IonWake"
 	particles.add_to_group("engine_glow")
 	particles.local_coords = true
-	particles.amount = [56,104,168][quality] if r>1. else [24,44,72][quality]
+	particles.amount = _wake_count(r,quality)
 	particles.lifetime = .51 if r>1. else .32
 	particles.preprocess = particles.lifetime
 	particles.fixed_fps = 60
@@ -167,6 +167,18 @@ static func _exhaust_particles(e:Node3D,r:float,length:float,phase:float,quality
 	particles.draw_pass_1 = quad
 	e.add_child(particles)
 	e.set_meta("wake",particles)
+
+const PLUME_STEPS := [20,30,42]
+
+static func _wake_count(radius: float, quality: int) -> int:
+	return [56,104,168][quality] if radius>1. else [24,44,72][quality]
+
+static func engine_quality(engine_node: Node3D, quality: int) -> void:
+	if not engine_node.has_meta("wake"): return
+	var plume: ShaderMaterial = engine_node.get_meta("plume")
+	var wake: GPUParticles3D = engine_node.get_meta("wake")
+	plume.set_shader_parameter("steps", PLUME_STEPS[quality])
+	wake.amount = _wake_count(plume.get_shader_parameter("r0"),quality)
 
 static func engine(parent: Node, pos: Vector3, r: float, col: Color, length := 4.0, dir := Vector3.BACK, energy := 4.0, fx_only := false, quality := -1) -> Node3D:
 	var e := Node3D.new(); e.position = pos; parent.add_child(e)
@@ -190,7 +202,7 @@ static func engine(parent: Node, pos: Vector3, r: float, col: Color, length := 4
 	pm.set_shader_parameter("col_mid", col)
 	pm.set_shader_parameter("seed",phase)
 	pm.set_shader_parameter("eddies",_gas_noise())
-	pm.set_shader_parameter("steps",[20,30,42][quality] if quality>=0 else 22)
+	pm.set_shader_parameter("steps",PLUME_STEPS[quality] if quality>=0 else 22)
 	if quality>=0: _exhaust_particles(e,r,length,phase,quality)
 	pm.render_priority = 2
 	var ps := mi(e, box, pm, Vector3(0, 0, r * 0.08 + length * 0.5), Vector3.ZERO, Vector3.ONE, false)

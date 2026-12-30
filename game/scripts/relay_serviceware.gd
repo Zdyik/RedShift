@@ -177,11 +177,11 @@ func build(parent:Node3D,stock:Array):
 			loose.append([Cargo.TABLET,o+X*.71,.32])
 			parent._omni(room.position+o+Y*.62,Color("ffb66a"),.18,2.52).light_specular=0.
 			Task.mount(room,null,o+Vector3(-.414,2.306,-.13),o+Vector3(.1,0,.23),
-				Color("ffd39b"),2.45,4.25,37.,.098,Color("914521"),1.58)
+				Color("ffd39b"),2.25,4.25,37.,.125,Color("914521"),1.58)
 	finish.place(room,"Joinery",skin,94.,true)
 	contact.place(room,"BoothShadows",Mats.sm("relay_room_contact"),42.)
 	Cargo.display(room,loose)
-	f.place(room,"NightService",W.lit(tables),53.)
+	f.place(room,"NightService",W.lit(tables),53.,true)
 
 func _contact(f:F,p:Vector3,size:Vector2,soft:float,opacity:float,roundness:=.21):
 	f.paint(Color(0.,0.,0.,opacity),soft,roundness)

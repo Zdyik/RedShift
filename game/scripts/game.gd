@@ -12,6 +12,8 @@ var sens := 1.0
 var invert := false
 var volume := 0.8
 var fullscreen := false
+const Fleet = preload("res://scripts/ship_roster.gd")
+var ship_index := 0
 var test_mode := ""
 var targs := {}
 var mouse_delta := Vector2.ZERO
@@ -37,7 +39,7 @@ const StarChart = preload("res://scripts/star_chart.gd")
 var chart: StarChart
 var directory
 var chart_unlocked := false
-var chart_target := 0
+var chart_target := 3
 var chart_pin := -1
 
 func _ready() -> void:
@@ -49,6 +51,7 @@ func _ready() -> void:
 	_inputs()
 	sfx = Sfx.new()
 	_load_settings()
+	if test_mode != "": ship_index = clampi(int(targs.get("airframe",0)),0,Fleet.SHIPS.size()-1)
 	font = load("res://assets/fonts/ui.ttf")
 	font_b = load("res://assets/fonts/ui_bold.ttf")
 	font_logo = load("res://assets/fonts/Poppins-Light.ttf")
@@ -74,7 +77,7 @@ func _inputs() -> void:
 		"sprint": [KEY_SHIFT], "jump": [KEY_SPACE], "down": [KEY_CTRL], "interact": [KEY_F], "reload": [KEY_R],
 		"item1": [KEY_Q], "item2": [KEY_E], "item3": [KEY_C], "grenade": [KEY_G], "ab1": [KEY_1], "ab2": [KEY_2], "ab3": [KEY_3],
 		"cont": [KEY_B], "pause": [KEY_ESCAPE], "advance": [KEY_ENTER], "view": [KEY_V],
-		"fine_thrust": [KEY_Z],
+		"fine_thrust": [KEY_Z], "flight_profile": [KEY_T],
 	}
 	for a in keys:
 		if not InputMap.has_action(a): InputMap.add_action(a)
@@ -101,6 +104,7 @@ func _theme() -> void:
 func _load_settings() -> void:
 	var c := ConfigFile.new()
 	if c.load("user://settings.cfg") == OK:
+		ship_index = clampi(int(c.get_value("s","ship",0)),0,Fleet.SHIPS.size()-1)
 		for key in sfx.levels:
 			sfx.levels[key] = clampf(c.get_value("audio", key, sfx.levels[key]), 0., 1.)
 		sens = c.get_value("s", "sens", 1.0); invert = c.get_value("s", "invert", false)
@@ -111,11 +115,17 @@ func _save_settings() -> void:
 	for key in sfx.levels: c.set_value("audio", key, sfx.levels[key])
 	c.set_value("s", "lang", Loc.lang); c.set_value("s", "sens", sens); c.set_value("s", "invert", invert)
 	c.set_value("s", "quality", quality); c.set_value("s", "volume", volume); c.set_value("s", "full", fullscreen)
+	c.set_value("s","ship",ship_index)
 	c.save("user://settings.cfg")
 
 func _apply_master_volume() -> void:
 	AudioServer.set_bus_mute(0, volume <= 0.)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.001)))
+
+func _set_quality(value: int) -> void:
+	quality = clampi(value, 0, 2)
+	if test_mode == "": _save_settings()
+	_apply_settings()
 
 func _apply_settings() -> void:
 	_apply_master_volume()
@@ -132,6 +142,8 @@ func _apply_settings() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(8192 if quality >= 2 else (4096 if quality == 1 else 2048), true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	if not transitioning and chapter is FirstChapter:
+		chapter.apply_quality()
 
 # ------------------------------------------------------------------ input
 func _pack_open()->bool:
@@ -280,6 +292,8 @@ func start_chapter(i: int) -> void:
 	await chapter.setup()
 	if loading: await loading.step(0.95, "PREPARING FLIGHT" if loading.cache.shader_hit else "COMPILING SHADERS")
 	RenderFx.apply(chapter, chapter.render_opts())
+	if chapter is FirstChapter:
+		chapter.apply_quality()
 	if loading:
 		await loading.step(0.96)
 		await loading.reveal(chapter)
@@ -518,8 +532,17 @@ func _new_menu(kind: String, blur := false) -> UiMenu:
 
 func show_title() -> void:
 	_clear_menu()
-	if chapter: chapter.queue_free(); chapter = null
+	if chapter:
+		# Unpausing runs another frame before queue_free. Stop the outgoing
+		# chapter from writing cockpit prompts back into the cleared HUD.
+		chapter.process_mode = Node.PROCESS_MODE_DISABLED
+		chapter.queue_free()
+		chapter = null
+		cur_interact = null
+		hold_t = 0.0
 	hud.reset(); hud.mode = "menu"; hud.fade_target = 0.0
+	hud.card_t = -1.0
+	hud.flash = 0.0
 	get_tree().paused = false; paused = false
 	ui_mouse = true
 	if test_mode == "": Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -536,6 +559,7 @@ func show_title() -> void:
 		{"label": Loc.t("m_chapters"), "desc": "Replay any chapter of the vertical slice.", "cb": _chapter_menu},
 		{"label": "Star map", "desc": "Browse the High Council relay and three nearby worlds.  [M]", "cb": open_chart},
 		{"label": Loc.t("m_settings"), "desc": "Controls, graphics quality, audio and display.", "cb": func(): _settings_menu(show_title)},
+		{"label": "Fleet   /   "+Fleet.title(ship_index), "desc": "Choose your ship for Chapter 1.", "cb": _fleet_menu},
 		{"label": Loc.t("m_quit"), "desc": "Return to the desktop.", "cb": func(): get_tree().quit()},
 	])
 
@@ -568,7 +592,7 @@ func _settings_menu(back: Callable) -> void:
 		])
 	var graphics := func():
 		m.set_items([
-			{"label": Loc.t("s_quality"), "kind": "choice", "opts": [Loc.t("q_low"), Loc.t("q_med"), Loc.t("q_high")], "get": func(): return quality, "set": func(v): quality = v; _save_settings(); _apply_settings(), "desc": "High enables soft shadows, contact shadows, global illumination and temporal anti-aliasing. Medium halves shadow resolution. Low disables volumetrics and screen-space effects."},
+			{"label": Loc.t("s_quality"), "kind": "choice", "opts": [Loc.t("q_low"), Loc.t("q_med"), Loc.t("q_high")], "get": func(): return quality, "set": _set_quality, "desc": "High adds contact shadows, indirect lighting, bay reflections and TAA. Medium reduces shadow resolution. Low disables volume fog and screen-space effects."},
 			{"label": Loc.t("s_full"), "kind": "toggle", "get": func(): return fullscreen, "set": func(v): fullscreen = v; _save_settings(); _apply_settings(), "desc": "Exclusive fullscreen at the desktop resolution."},
 		])
 	var audio := func():
@@ -588,14 +612,34 @@ func _pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_pause_menu()
 
+func _can_change_ship() -> bool:
+	if not chapter: return title_scene != null
+	if chapter_idx != 0 or not ("dock_state" in chapter) or not paused: return false
+	if chapter.dock_state != "docked" or not chapter.on_foot or not chapter.pl: return false
+	if chapter.busy or hud.dialogue_active() or not chapter.pl.control: return false
+	var st: Station = chapter.station
+	if st.on_street or (st.service and st.service.flight_reserved): return false
+	var p := st.to_local(chapter.pl.global_position)
+	return absf(p.x) < Station.HALL_X and p.y < Station.HALL_Y0+30. and p.z > Station.HALL_Z0 and p.z < Station.HALL_Z1
+
+func _fleet_menu() -> void:
+	if not _can_change_ship(): return
+	_clear_menu()
+	var fleet := preload("res://scripts/fleet_menu.gd").new()
+	fleet.game = self
+	menu_root = fleet
+	menu_layer.add_child(fleet)
+
 func _pause_menu() -> void:
 	var m := _new_menu("pause", true)
-	m.set_items([
+	var choices := [
 		{"label": Loc.t("m_resume"), "cb": _resume},
 		{"label": Loc.t("m_settings"), "cb": func(): _settings_menu(_pause_menu)},
 		{"label": Loc.t("m_restart"), "cb": func(): _clear_menu(); paused = false; get_tree().paused = false; start_chapter(chapter_idx)},
 		{"label": Loc.t("m_title"), "cb": func(): paused = false; show_title()},
-	])
+	]
+	if _can_change_ship(): choices.insert(1,{"label":"Fleet   /   Bay 03","cb":_fleet_menu})
+	m.set_items(choices)
 	m.back_cb = _resume
 
 func _resume() -> void:

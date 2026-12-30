@@ -1,0 +1,338 @@
+{
+  "schema_version": 1,
+  "art_direction_brief": "README.md",
+  "created_at": "2026-12-28",
+  "atlas": {
+    "path": "game/assets/ui/visor.webp",
+    "dimensions": "3072x2048",
+    "channels": "RGBA",
+    "gpu_format": "BC7 plus mipmaps on Windows Forward+",
+    "filtering": "linear with mipmaps",
+    "anchor": "center",
+    "collision": "none",
+    "frames": 1,
+    "animation": "Layer transforms, registered UV patches and live inventory via game/scripts/visor_instruments.gd",
+    "packing": "art/visor/pack.gd"
+  },
+  "sources": {
+    "life": {
+      "kind": "generated",
+      "tool": "OpenAI ImageGen",
+      "license": "Subject to the applicable OpenAI terms for the project account. Generated for REDSHIFT. No third-party pack was used.",
+      "attribution": "Pre-generated artwork. The three original plates and prompts are in the separate art archive.",
+      "review": "Check the applicable store disclosure requirements before distribution.",
+      "plate": "source/life.png",
+      "generated_file": "exec-4b7c270b-bdbf-4a0b-a871-5550eeb2fc84.png",
+      "reference": null
+    },
+    "edge": {
+      "kind": "generated",
+      "tool": "OpenAI ImageGen",
+      "license": "Subject to the applicable OpenAI terms for the project account. Generated for REDSHIFT. No third-party pack was used.",
+      "attribution": "Pre-generated artwork. The three original plates and prompts are in the separate art archive.",
+      "review": "Check the applicable store disclosure requirements before distribution.",
+      "plate": "source/edge.png",
+      "generated_file": "exec-4453ba6b-db51-4782-b32b-8c9d597c3dea.png",
+      "reference": "life"
+    },
+    "mech": {
+      "kind": "generated",
+      "tool": "OpenAI ImageGen",
+      "license": "Subject to the applicable OpenAI terms for the project account. Generated for REDSHIFT. No third-party pack was used.",
+      "attribution": "Pre-generated artwork. The three original plates and prompts are in the separate art archive.",
+      "review": "Check the applicable store disclosure requirements before distribution.",
+      "plate": "source/mech.png",
+      "generated_file": "exec-02b2e33a-1f6e-476a-8136-eb2246198c4b.png",
+      "reference": "life"
+    },
+    "studio": {
+      "kind": "authored",
+      "tool": "Blender 5.2.2 Cycles",
+      "creator": "REDSHIFT project via Codex",
+      "record": "art/visor/studio.py",
+      "license": "Original project renders. No external textures, models or HDR environments."
+    }
+  },
+  "assets": [
+    {
+      "id": "heart",
+      "role": "Dual heartbeat and suit vitals",
+      "source": "life",
+      "layer": "layers/heart.png",
+      "slot": 0,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "armor",
+      "role": "Armor plate and shield hit response",
+      "source": "life",
+      "layer": "layers/armor.png",
+      "slot": 1,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "security",
+      "role": "Rotating alarm shutter",
+      "source": "life",
+      "layer": "layers/security.png",
+      "slot": 2,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "kestrel",
+      "role": "Attitude indicator reference ship",
+      "source": "life",
+      "layer": "layers/kestrel.png",
+      "slot": 3,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "kiri",
+      "role": "Kiri edge and spirit meter",
+      "source": "edge",
+      "layer": "layers/kiri.png",
+      "slot": 4,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "talon",
+      "role": "Talon dash and combo",
+      "source": "edge",
+      "layer": "layers/talon.png",
+      "slot": 5,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "eclipse",
+      "role": "Eclipse shield form",
+      "source": "edge",
+      "layer": "layers/eclipse.png",
+      "slot": 6,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "axe",
+      "role": "Eclipse axe form",
+      "source": "edge",
+      "layer": "layers/axe.png",
+      "slot": 7,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "anvil",
+      "role": "Anvil gravity charge",
+      "source": "edge",
+      "layer": "layers/anvil.png",
+      "slot": 8,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "wisp",
+      "role": "Wisp throw recovery",
+      "source": "edge",
+      "layer": "layers/wisp.png",
+      "slot": 9,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "kite",
+      "role": "Kite pulse cell",
+      "source": "mech",
+      "layer": "layers/kite.png",
+      "slot": 10,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "sable",
+      "role": "Sable objective lens",
+      "source": "mech",
+      "layer": "layers/sable.png",
+      "slot": 11,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "iris",
+      "role": "Iris burst prisms",
+      "source": "mech",
+      "layer": "layers/iris.png",
+      "slot": 12,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "tempest",
+      "role": "Tempest induction rotor",
+      "source": "mech",
+      "layer": "layers/tempest.png",
+      "slot": 13,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "perihelion",
+      "role": "Perihelion accelerator rails",
+      "source": "mech",
+      "layer": "layers/perihelion.png",
+      "slot": 14,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "helion",
+      "role": "Helion heat radiator",
+      "source": "mech",
+      "layer": "layers/helion.png",
+      "slot": 15,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "vesper",
+      "role": "Vesper cylinder",
+      "source": "studio",
+      "layer": "layers/vesper.png",
+      "slot": 16,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "gale",
+      "role": "Gale rotary barrels",
+      "source": "studio",
+      "layer": "layers/gale.png",
+      "slot": 17,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "stack",
+      "role": "VX-9 feed housing",
+      "source": "studio",
+      "layer": "layers/stack.png",
+      "slot": 18,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "rook",
+      "role": "Rook feed drum",
+      "source": "studio",
+      "layer": "layers/rook.png",
+      "slot": 19,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "tube",
+      "role": "Bore saddle",
+      "source": "studio",
+      "layer": "layers/tube.png",
+      "slot": 20,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "meteor",
+      "role": "Meteor launch cells",
+      "source": "studio",
+      "layer": "layers/meteor.png",
+      "slot": 21,
+      "dimensions": "512x512",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "cartridge",
+      "role": "Brass cylinder insert",
+      "source": "studio",
+      "layer": "layers/cartridge.png",
+      "slot": 22,
+      "dimensions": "256x256",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "plasma",
+      "role": "Meteor charge",
+      "source": "studio",
+      "layer": "layers/plasma.png",
+      "slot": 23,
+      "dimensions": "256x256",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "shell",
+      "role": "Bore shell",
+      "source": "studio",
+      "layer": "layers/shell.png",
+      "slot": 24,
+      "dimensions": "256x256",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "slug",
+      "role": "VX-9 round",
+      "source": "studio",
+      "layer": "layers/slug.png",
+      "slot": 25,
+      "dimensions": "256x256",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "link",
+      "role": "Rook feed link and ready lights",
+      "source": "studio",
+      "layer": "layers/link.png",
+      "slot": 26,
+      "dimensions": "256x256",
+      "alpha": true,
+      "technical_checks_passed": true
+    },
+    {
+      "id": "phial",
+      "role": "Eclipse phial",
+      "source": "studio",
+      "layer": "layers/phial.png",
+      "slot": 27,
+      "dimensions": "256x256",
+      "alpha": true,
+      "technical_checks_passed": true
+    }
+  ]
+}

@@ -43,6 +43,8 @@ const LEAF := [[-2.84, 2.84, -.001, .05, .10, 9.90]]                       # wha
 const TOE := [[-2.20, 2.20, .125, .17, -5.40, .20], [-2.46, 2.46, -.16, .16, .04, .36]]
 const LAMP_Z := [14.3, 11.7, 9.1, 6.5, 3.9, 1.3, -1.3, -3.9, -6.5, -9.1, -11.7, -14.7, -17.3, -19.9, -22.5]
 var rooms := {}
+var gallery := false
+var open_lockers := false
 
 ## The model without the pieces above.
 static func clear(mesh: Mesh, list := HOLES) -> ArrayMesh:
@@ -79,8 +81,25 @@ func build(ship: Node3D, loading = null) -> void:
 		if loading: await loading.step(0.88 + 0.045 * rooms.size() / ROOMS.size())
 		var room := Node3D.new(); room.name = String(id).to_pascal_case(); add_child(room)
 		rooms[id] = room
-		var k := Set.new(loading, "kestrel_" + id)
-		_lining(k, id)
+		var r: Array = ROOMS[id]
+		# The decorative lining can be exchanged without replacing the
+		# fittings, task lights, interactive props or collision bodies.
+		var lining := Set.new(loading, "kestrel_lining_v2_" + id)
+		_lining(lining, id)
+		if id == "mess": _standard_table(lining)
+		if id in ["mess","quarters"]:
+			lining.at = hall(r[1],1.55 if id == "mess" else -8.4,DECK + 1.18)
+			lining.add("towel_rail")
+		if loading: await lining.flush_parts(loading)
+		lining.place(room, "StandardTrim", BAY)
+		var k := Set.new(loading, "kestrel_furniture_" + id)
+		if id in ["mess","quarters"]:
+			var service := Set.new(loading, "kestrel_safety_" + id)
+			_safety(service, r)
+			if loading: await service.flush_parts(loading)
+			service.place(room, "Safety", BAY)
+		else:
+			_safety(k, r)
 		if loading: await loading.step()
 		call("_" + id, k, room)
 		if loading: await k.flush_parts(loading)
@@ -88,7 +107,6 @@ func build(ship: Node3D, loading = null) -> void:
 		k.place(room, "Fittings", BAY)
 		if loading: await loading.step()
 		_ceiling(ship, room, id)
-		var r: Array = ROOMS[id]
 		_probe(room, Vector3(r[1] * 3.3, DECK + 1.6, (r[2] + r[3]) * .5), Vector3(3.76, 3.2, r[3] - r[2]))
 		room.visible = false
 	var below := Node3D.new(); below.name = "LowerDeck"; add_child(below)
@@ -143,9 +161,13 @@ func view(eye: Vector3, doors: Array) -> void:
 	for id in ROOMS:
 		var r: Array = ROOMS[id]
 		var in_: bool = eye.y > 3.6 and eye.y < 8. and absf(eye.x) < HULL + .6 and eye.x * r[1] > 1.2 and eye.z > r[2] - .6 and eye.z < r[3] + .6
+		# The common room also contains the new through route. It remains
+		# visible through the fore and aft thresholds without a door trigger.
+		if gallery and (id == "mess" or (open_lockers and id == "quarters")):
+			in_ = above and eye.y < 8.5 and absf(eye.x)<8. and eye.z > -38. and eye.z < 24.
 		if not in_:
 			for d in doors:
-				if d.k > 0. and absf(d.at.z - r[0]) < .1 and d.at.x * r[1] > 0.: in_ = true
+				if d.k > 0. and absf(d.get("home",d.at).z - r[0]) < .1 and d.get("home",d.at).x * r[1] > 0.: in_ = true
 		rooms[id].visible = in_
 	rooms.below.visible = below
 
@@ -246,6 +268,9 @@ func _lining(k, id: String) -> void:
 		if z < z0 + 1.6 or z > z1 - 1.6 or j % 2: continue
 		k.box("white", Vector3(s * 2.0, DECK + 3.185, z + 1.3), Vector3(.46, .03, .46), Vector3.ZERO, .008)
 		for q in 6: k.box("graphite", Vector3(s * 2.0, DECK + 3.166, z + 1.3 - .16 + q * .064), Vector3(.38, .004, .040), Vector3(28, 0, 0), .001)
+
+func _safety(k, r: Array) -> void:
+	var s: float = r[1]
 	k.at = hall(s, r[0] + 1.30, DECK + 1.42); k.add("intercom")
 	k.paper("evac", Vector3(0, .42, 0), .235, Vector3.ZERO, true)
 	k.at = hall(s, r[0] - 1.42, DECK + .62); k.add("extinguisher"); k.paper("fire", Vector3(0, .76, 0), .085, Vector3.ZERO, true)
@@ -288,20 +313,7 @@ func _mess_locker(k, room: Node3D) -> void:
 	k.at = Transform3D.IDENTITY
 	_block(origin + Vector3(0, .58, .183), Vector3(2.12, 1.22, .36))
 
-func _mess(k, room: Node3D) -> void:
-	k.at = port(-.5)
-	k.add("galley"); k.add("overhead", Vector3(0, 1.80, 0))
-	k.add("coffee", Vector3(.16, .9475, .17))
-	k.add("pot", Vector3(.843, .955, .32), 24.)
-	for i in 5: k.add("jar", Vector3(1.60 + .088 * i, .9475, .12 + .008 * (i % 2)), i * 37.)
-	for i in 3: k.add_xf("mug", Transform3D(Basis(Vector3.BACK, PI * .5) * Basis(Vector3.UP, .12 * i - .1), Vector3(-1.93 + .27 * i, 1.500, .086)))
-	for i in 4: k.add("plate", Vector3(1.72, .9475 + .0085 * i, .47), i * 13.)
-	for i in 2: k.add("bowl", Vector3(2.00, .9475 + .028 * i, .44), i * 60.)
-	k.add("box", Vector3(-1.86, .9475, .28), 14.); k.add("box", Vector3(-1.90, 1.0675, .26), -7., Vector3.ZERO, .86)
-	k.paper("hot", Vector3(1.05, 1.14, .012), .062, Vector3.ZERO, true); k.paper("potable", Vector3(-.60, 1.36, .012), .058, Vector3.ZERO, true)
-	k.paper("waste", Vector3(1.78, .84, .760), .034, Vector3.ZERO, true); k.paper("galley", Vector3(-1.87, 2.50, .421), .040, Vector3.ZERO, true); k.paper("stowage", Vector3(1.87, 2.50, .421), .040, Vector3.ZERO, true)
-	k.at = port(-11.6); k.add("fridge"); k.paper("list", Vector3(.10, 1.36, .787), .17, Vector3(0, 0, -5))
-	k.at = port(-9.9, DECK + 1.02); k.add("herb_tray"); k.paper("compost", Vector3(0, .07, .351), .036, Vector3.ZERO, true)
+func _standard_table(k) -> void:
 	k.at = port(-4.10, DECK + 1.62); k.add("board")
 	k.paper("roster", Vector3(-.37, .02, .019), .46, Vector3(0, 0, 1.5)); k.paper("stow", Vector3(0, .04, .019), .40, Vector3(0, 0, -1)); k.paper("inspect", Vector3(.33, .15, .020), .22, Vector3(0, 0, 5))
 	k.at = Transform3D.IDENTITY
@@ -330,11 +342,26 @@ func _mess(k, room: Node3D) -> void:
 	k.add("books", Vector3(-.369, 0, .096))
 	k.add("flask", Vector3(.235, 0, .102), 55.)
 	k.add("mug", Vector3(.074, 0, .116), 12.)
-	_mess_locker(k, room)
-	k.at = hall(-1., 1.55, DECK + 1.18); k.add("towel_rail")
 	k.at = Transform3D.IDENTITY
 	k.box("dark", Vector3(-HULL + .025, DECK + 1.8, -7.), Vector3(.05, .9, 1.4))
 	k.box("screen3", Vector3(-HULL + .07, DECK + 1.8, -7.), Vector3(.045, 1.12, 2.24), Vector3.ZERO, 0.)
+
+func _mess(k, room: Node3D) -> void:
+	k.at = port(-.5)
+	k.add("galley"); k.add("overhead", Vector3(0, 1.80, 0))
+	k.add("coffee", Vector3(.16, .9475, .17))
+	k.add("pot", Vector3(.843, .955, .32), 24.)
+	for i in 5: k.add("jar", Vector3(1.60 + .088 * i, .9475, .12 + .008 * (i % 2)), i * 37.)
+	for i in 3: k.add_xf("mug", Transform3D(Basis(Vector3.BACK, PI * .5) * Basis(Vector3.UP, .12 * i - .1), Vector3(-1.93 + .27 * i, 1.500, .086)))
+	for i in 4: k.add("plate", Vector3(1.72, .9475 + .0085 * i, .47), i * 13.)
+	for i in 2: k.add("bowl", Vector3(2.00, .9475 + .028 * i, .44), i * 60.)
+	k.add("box", Vector3(-1.86, .9475, .28), 14.); k.add("box", Vector3(-1.90, 1.0675, .26), -7., Vector3.ZERO, .86)
+	k.paper("hot", Vector3(1.05, 1.14, .012), .062, Vector3.ZERO, true); k.paper("potable", Vector3(-.60, 1.36, .012), .058, Vector3.ZERO, true)
+	k.paper("waste", Vector3(1.78, .84, .760), .034, Vector3.ZERO, true); k.paper("galley", Vector3(-1.87, 2.50, .421), .040, Vector3.ZERO, true); k.paper("stowage", Vector3(1.87, 2.50, .421), .040, Vector3.ZERO, true)
+	k.at = port(-11.6); k.add("fridge"); k.paper("list", Vector3(.10, 1.36, .787), .17, Vector3(0, 0, -5))
+	k.at = port(-9.9, DECK + 1.02); k.add("herb_tray"); k.paper("compost", Vector3(0, .07, .351), .036, Vector3.ZERO, true)
+	_mess_locker(k, room)
+	k.at = Transform3D.IDENTITY
 	_light(room, Vector3(-4.72, DECK + 1.70, -.5), Color(1., .94, .86), .85, 2.3)
 	_light(room, Vector3(-4.98, DECK + 1.50, -9.9), Color(1., .80, .90), .45, 1.2)
 
@@ -374,7 +401,6 @@ func _quarters(k, room: Node3D) -> void:
 	k.at = Transform3D.IDENTITY
 	for c in [["case_long", 2.15, 0., 0.], ["case_long", 2.19, .335, 3.], ["case_square", 3.10, 0., -4.], ["case_small", 3.08, .475, 12.]]: k.add(c[0], Vector3(c[1], DECK + c[2], -12.58), c[3])
 	k.paper("stowage", Vector3(2.55, DECK + 1.5, -12.915), .075, Vector3.ZERO, true); _block(Vector3(2.55, DECK + .35, -12.6), Vector3(1.9, .7, .5))
-	k.at = hall(1., -8.4, DECK + 1.18); k.add("towel_rail")
 	k.at = Transform3D.IDENTITY
 	_light(room, Vector3(4.85, DECK + .86, -.70), Color(1., .78, .52), .50, 1.7)
 

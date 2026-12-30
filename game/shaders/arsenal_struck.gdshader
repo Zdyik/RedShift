@@ -12,8 +12,11 @@ void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz; VERTEX += NORMAL 
 void fragment() {
 	float rim = pow(1. - clamp(dot(NORMAL, VIEW), 0., 1.), 2.);
 	float d = distance(world, point);
-	float wave = exp(-pow((d - (1. - flash) * 1.5) * 5., 2.));
-	vec3 c = tint * (flash * (.38 + rim * 1.5) + wave * flash * 1.4);
+	// A thin front sweeps out from the actual wound. Keep the silhouette legible in bursts.
+	float front = (d - (1. - flash) * 1.55) * 11.;
+	float wave = exp(-front * front);
+	float contact = exp(-d * 4.) * flash;
+	vec3 c = tint * (flash * (.047 + rim * .54) + wave * flash * .81 + contact * 1.18);
 	vec2 h = world.xy * 13. + world.z * 13. * vec2(.7, .4);
 	vec2 q = vec2(h.x + h.y * .5774, h.y * 1.1547);
 	vec2 cell = fract(q) - .5;

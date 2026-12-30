@@ -1,4 +1,4 @@
-// Flat, hard-edged flashes in the manner of a hand-drawn effect sheet.
+// Impact marks, muzzle plumes and ground effects share a unit quad.
 // Instance: custom = birth, life, kind, seed. Colour alpha packs the deep colour as a hue. basis x and y give the half size.
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, skip_vertex_transform;
@@ -17,9 +17,15 @@ void vertex() {
 	vec2 size = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz));
 	if (age < 0. || age >= 1.) size = vec2(0.);
 	vec3 p;
-	if (info.y > 0.) {                         // faces the camera
+	if (info.z == 15.) {                       // Plume starts at the crown, along the actual bore.
+		vec3 bore = MODEL_MATRIX[0].xyz;
+		vec3 side = cross(bore, o - INV_VIEW_MATRIX[3].xyz);
+		side = length(side) > .00001 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
+		p = (VIEW_MATRIX * vec4(o + bore * UV.x * step(.0001, size.x) + side * VERTEX.y * size.y, 1.)).xyz;
+	} else if (info.y > 0.) {                         // faces the camera
 		float a = info.w * 6.2832;
-		if (info.z == 6. || info.z == 10. || info.z == 9.) a = info.z == 10. ? info.w : 0.;
+		if (info.z == 6. || info.z == 9. || info.z == 17.) a = 0.;
+		if (info.z == 10.) a = info.w;
 		vec2 q = VERTEX.xy * size;
 		q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
 		p = (VIEW_MATRIX * vec4(o, 1.)).xyz;
@@ -47,10 +53,19 @@ void fragment() {
 		float edge = mix(.16, len, pow(tri, 2.4 + t * 5.)) * (1. - t * t * .5);
 		k = clamp((edge - r) / edge * 1.35, 0., 1.);
 		k = max(k, spot(r, .30 * (1. - t)));
-	} else if (kind == 1) {                    // ring
-		float R = mix(.20, .97, ease_out(t)), w = .150 * pow(1. - t, 1.3) + .004;
-		float gap = vnoise2(vec2(th * 2.2 + s * 40., t * 3.)) ;
-		k = clamp(1. - abs(r - R) / w, 0., 1.) * step(t * 1.12 - .10, gap) * .8;
+	} else if (kind == 1) {                    // A thin, broken wave. All noise is continuous across the polar seam.
+		vec2 dir = p / max(r, .001);
+		float roll = vnoise2(dir * 4. + t * 1.8 + s * 52.);
+		float grain = vnoise2(dir * 19. + r * 5. + s * 13.);
+		float R = mix(.15, .88, ease_out(t)) + (roll - .5) * .09 + (grain - .5) * .034;
+		float gap = r - R;
+		float breakup = smoothstep(t * .64, .54 + t * .46, roll * .72 + grain * .28);
+		float line = cut(abs(gap), .022 * (1. - t) + .003) * .54;
+		float wisp = exp(-abs(gap + .049 + .14 * (1. - roll)) * 34.) * grain;
+		float strength = breakup * (line + wisp * .62 + exp(-abs(gap) * 19.) * .35) * (1. - t);
+		ALBEDO = tone * strength;
+		ALPHA = strength * .29;
+		k = -1.;
 	} else if (kind == 2) {                    // soft bloom
 		float g = exp(-r * r * 5.) * (1. - t) * (1. - t) * smoothstep(1., .75, r);
 		ALBEDO = soft(tone, 1.1) * g; ALPHA = 0.;
@@ -90,10 +105,14 @@ void fragment() {
 		float reach = (.42 + .58 * hz) * ease_out(min(1., t * 2.2 + .45));
 		float w = abs(fract(z0) - .5) * 6.2832 / m * r;
 		k = max(k, clamp(1. - w / max(.026 * (1. - r / reach) * (1. - t), .0005), 0., 1.) * step(r, reach) * step(.18, r) * step(.35, hz) * .8);
-	} else if (kind == 6) {                    // jets from both sides of a brake
-		float x = abs(p.x), L = ease_out(min(1., t * 3. + .4));
-		float half_ = (.055 + .16 * x * (1. - x)) * (1. - t);
-		k = clamp(1. - abs(p.y - x * x * .10) / half_, 0., 1.) * step(x, L) * (1. - x * .35) * 1.15;
+	} else if (kind == 6) {                    // Radial brake ports, cooler than the forward jet.
+		float x = abs(p.x);
+		float noise_ = vnoise2(vec2(x * 6. - t * 5., p.y * 3. + s * 13.));
+		float y = p.y - x * (.42 * noise_ - .13);
+		float gas = exp(-abs(y) * (6. + t * 8.)) * (1. - smoothstep(.21, .94, x));
+		ALBEDO = body * gas * (.35 + noise_) * (1. - t);
+		ALPHA = gas * .22;
+		k = -1.;
 	} else if (kind == 7) {                    // arcs crawling out of a point
 		float f = floor(t * 7.);
 		for (int i = 0; i < 5; i++) {
@@ -116,11 +135,17 @@ void fragment() {
 		float n = vnoise2(vec2(q.x * 4. + s * 30., q.y * 3.4 - t * 6.)) * .65 + vnoise2(vec2(q.x * 10. + s * 11., q.y * 8. - t * 11.)) * .35;
 		float shape = (1. - q.y) * (1. - abs(q.x) * (1.25 + q.y)) + n * .55 - .28 - t * 1.05;
 		k = clamp(shape * 2.6, 0., 1.);
-	} else if (kind == 10) {                   // a cut
-		float grow = ease_out(min(1., t * 4. + .30));
-		float x = p.x / grow;
-		float half_ = .085 * max(0., 1. - x * x) * (1. - abs(x) * .35) * (1. - t) * (1. - t);
-		k = clamp(1. - abs(p.y) / max(half_, .0004), 0., 1.) * step(abs(x), 1.) * 1.25;
+	} else if (kind == 10) {                   // The cut opens along the swing, splits and cools.
+		float u = p.x / (.40 + .60 * ease_out(min(1., t * 3.)));
+		float w = max(0., 1. - u * u) * (1. - t);
+		float y = p.y - .023 * u * u;
+		float cut_at = (.015 + .055 * t) * w;
+		float front = cut(abs(y), .024 * w) * w;
+		float echo = cut(abs(y + cut_at * 2.8), .007 * w) * w * smoothstep(-.2, .5, u + t);
+		float slit = exp(-abs(y - cut_at) * 37.) * w;
+		ALBEDO = body * (front * .5 + echo * .6 + slit * .22) + vec3(1.7 * front * (1. - t));
+		ALPHA = cut(abs(y + cut_at), cut_at) * w * .68;
+		k = -1.;
 	} else if (kind == 11) {                   // four thin points for a critical hit
 		float a = clamp(1. - abs(p.y) / (.050 * (1. - abs(p.x)) * (1. - t) + .001), 0., 1.) * step(abs(p.x), 1.);
 		float b = clamp(1. - abs(p.x) / (.050 * (1. - abs(p.y)) * (1. - t) + .001), 0., 1.) * step(abs(p.y), 1.);
@@ -140,10 +165,63 @@ void fragment() {
 		float arm = pow(abs(cos(q * 1.5)), 10.);
 		k = arm * step(.16, r) * step(r, ease_out(min(1., t * 2.4 + .25))) * (1. - t) * .75;
 		k = max(k, spot(r, .24 * (1. - t)));
-	} else {                                   // 14: gravity well, rings drawn to the middle
-		float R = fract(r * 2.6 + t * 2.2 + s);
-		k = clamp(1. - abs(R - .5) / .16, 0., 1.) * (1. - r) * (1. - t) * smoothstep(0., .2, r);
-		k = max(k, spot(r, .20 * (1. - t)));
+	} else if (kind == 15) {                   // Expanding gas, with hot filaments peeled off the sides.
+		float x = UV.x;
+		float shear = vnoise2(vec2(x * 5. - t * 5., p.y * 3. + s * 54.));
+		float eddy = vnoise2(vec2(x * 10. - t * 7., p.y * 9. + s * 13.));
+		float jet = min(1., .58 + t * 2.) * (1. - t * t * .74);
+		float h = x / jet;
+		float w = (.15 + (.56 + .25 * shear) * sin(3.14 * sqrt(min(1., h)))) * (1. - t * .55);
+		float dist = abs(p.y + (shear - .5) * .46 * x) / w;
+		float fuel = 1. - h - dist * .72 + (eddy - .5) * (.24 + h * .48);
+		float tongue = smoothstep(-.25, .64, fuel) * (1. - smoothstep(.72, 1., h));
+		float stream = exp(-abs(dist - .83) * 11.) * smoothstep(.33, .77, eddy) * (1. - x);
+		float life = (1. - t) * (1. - t);
+		ALBEDO = (mix(deep * .65, body, tongue) * (tongue + stream) + vec3(1.7) * smoothstep(.54, .93, fuel)) * life;
+		ALPHA = tongue * life * .38;
+		k = -1.;
+	} else if (kind == 16) {                   // A cold shear folds back on itself at contact.
+		float radius = .28 - .20 * smoothstep(.04, .34, t) + .60 * smoothstep(.34, 1., t);
+		float spin = th * 2. + r * 10. + t * 7.;
+		float w = .035 + .024 * cos(spin);
+		float edge = abs(radius + w * cos(spin) - r);
+		float curl = exp(-edge * 32.) * (.62 + .38 * sin(spin * 2.));
+		float needle = exp(-abs(p.y + p.x * .56) * 75.) * (1. - smoothstep(.1, .83, r));
+		float fade = 1. - smoothstep(.25, .95, t);
+		ALBEDO = (body * (curl + .6 * needle) + vec3(1.4 * needle)) * fade;
+		ALPHA = cut(r, radius) * fade * .87;
+		k = -1.;
+	} else if (kind == 14) {                   // Split pressure front and radial jets of ground debris.
+		float R = .06 + .83 * ease_out(t);
+		vec2 dir = p / max(r, .001);
+		float rough = vnoise2(dir * 9. + s * 19.) - .5;
+		float grit = vnoise2(dir * 19. + p * 7. - t * 5.);
+		float rock = vnoise2(p * 21. + s * 18.);
+		float gap = R * (1. + rough * .29 + grit * .06) - r + (rock - .5)*.065;
+		float breaker = exp(-abs(gap) * 58.) * (.22 + grit);
+		float wake = exp(-abs(gap - .09 - rough * .22) * 26.) * smoothstep(.4, .9, grit);
+		float jets = smoothstep(.54, .85, grit) * (1. - smoothstep(.0, .13, abs(gap - .11)));
+		float fade = (1. - t) * smoothstep(0., .16, r) * smoothstep(.22, .73, rock*.73 + grit*.27);
+		ALBEDO = body * (breaker * .62 + wake * .4 + jets * .26) * fade;
+		ALPHA = clamp((wake + breaker + jets) * fade, 0., .7);
+		k = -1.;
+	} else {                                   // A rising fireball cools from the outside in.
+		float extent = .31 + .60 * ease_out(min(1., 2.3 * t));
+		vec2 q = (p - vec2(.0, .20 * t)) / extent;
+		float lift = t * 2.65;
+		float billow = vnoise2(q * 2.6 + vec2(s * 36., -lift));
+		float fold = vnoise2(q * 5.9 - vec2(billow * 2.7, lift * 1.27));
+		float grain = vnoise2(q * 14. + vec2(s * 15., fold * 3.9 - lift));
+		float cloud = .52 * billow + .34 * fold + .14 * grain;
+		float depth = 1. - length(q) + (cloud - .6) * .85;
+		float alpha = smoothstep(.02, .26, depth) * (1. - smoothstep(.67, 1., t)) * (1. - smoothstep(.80, .998, r));
+		float heat = clamp(depth * .89 + (cloud - .4) * 1.8 + .36 - t * 1.95, 0., 1.);
+		vec3 coal = vec3(.027, .021, .018) * (1. + fold);
+		vec3 flame = mix(coal, vec3(.94, .095, .012), smoothstep(.06, .5, heat));
+		flame = mix(flame, body, smoothstep(.52, .84, heat));
+		ALBEDO = (flame + vec3(1.6, .95, .41) * smoothstep(.8, .99, heat)) * alpha;
+		ALPHA = alpha;
+		k = -1.;
 	}
 	if (k >= 0.) {
 		float on = smoothstep(.02, .10, k);

@@ -109,6 +109,15 @@ func face(deg: float) -> void:
 	_facing = _view_yaw
 	actor.rotation.y = _facing
 
+## A top-level camera does not inherit a spawn transform. Position its
+## collision-tested boom before the parent samples the first frame.
+func spawn_at(feet: Vector3, heading: float) -> void:
+	global_position = feet
+	face(heading)
+	_reset_after_warp()
+	var view := global_basis * Basis.from_euler(Vector3(_view_pitch, _view_yaw, 0.))
+	_place_camera(feet, view, 0.)
+
 ## A floating-origin shift moves the entire world together. Keep the camera,
 ## cached footholds and any jump or climb in the same reference frame.
 func shift_origin(delta: Vector3) -> void:

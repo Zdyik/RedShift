@@ -36,35 +36,36 @@ func build(city: RingCity, canyon: Node3D, spots: Dictionary, loading = null):
 	roof_map.fill(Color.BLACK)
 	_canopies()
 	if loading: await loading.step()
-	_furniture(spots)
+	_furniture(spots, city.lamps)
 	if loading: await loading.step()
 	_holograms()
 	_neon()
 	_strung()
 	if loading: await loading.step()
-	_market_lights()
+	_market_lights(city.lamps)
 	_catch_basin()
 	_vents()
 	_whale()
 	_rain(city)
-	if city.st.detail>.8:
-		_rain_air()
+	_rain_air()
+	_runoff()
 
 func _rain_air():
 	# Low spray over the two exposed tram approaches. Follow the ring so
 	# neither the shop interiors nor the camera inside the lift pick it up.
 	var spray:=FogMaterial.new()
-	spray.density=.0023
+	spray.density=.00231
 	spray.albedo=Color("82a7cf")
-	spray.emission=Color("31446a")
+	spray.emission=Color("0b1322")
 	spray.edge_fade=.49
 	spray.height_falloff=.016
 	for i in range(-3,4):
 		var column:=FogVolume.new()
 		column.name="StreetRainAir"
-		column.size=Vector3(92.,32.,56.)
-		column.transform=District.street(76.*i,409.,0.,13.)
+		column.size=Vector3(90.,23.,48.)
+		column.transform=District.street(76.*i,414.,0.,9.)
 		column.material=spray
+		column.add_to_group(&"relay_high_fog")
 		host.add_child(column)
 
 func _mi(mesh: Mesh, mat: Material, title: String, parent: Node3D = null) -> MeshInstance3D:
@@ -232,7 +233,7 @@ func _canopies():
 						var z:float = s*(58.+h*sin(.10))
 						var base := j*District.FACET+x
 						_shelter(base+path[n-1].x,base+path[n].x,z-half_width,z+half_width,h+.12)
-	_many(Exterior.blade(path,face,wide,thick,18),Mats.sm("relay_arc",{"scales":9.,"comets":1.,"speed":.25,"drive":.45}),leaves,"Canopies")
+	_many(Exterior.blade(path,face,wide,thick,18),Mats.sm("relay_arc",{"scales":9.,"comets":1.,"speed":.25,"drive":.45}),leaves,"Canopies").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var up := Exterior.curve([Vector3(0,-.05,0),Vector3(0,1.6,0),Vector3(0,4.2,0),Vector3(0,6.1,0)],16)
 	face.clear()
 	wide.clear()
@@ -334,7 +335,7 @@ static func _street_base(radius:float,y:float,display:bool)->Mesh:
 			f.ring(top-Vector3.UP*.055,Vector3.UP,r,.025,40,6)
 	return f.mesh()
 
-func _furniture(spots: Dictionary):
+func _furniture(spots: Dictionary, lamps):
 	var pearl := Mats.std(Color(.44,.49,.57),.3,.25)
 	pearl.clearcoat_enabled = true
 	pearl.clearcoat = .5
@@ -381,6 +382,8 @@ func _furniture(spots: Dictionary):
 	var wares:={Cargo.CITRUS:[],Cargo.BREW:[],Cargo.WATER:[]}
 	Forge.many(host,"StandHardware",_street_base(1.75,1.02,true),District.art_mat([[Vector3(0,2.71,0),4.1,Color("ffcca6"),1.32]]),spots.stands,[],82.,false,0.,190.)
 	for spot in spots.stands:
+		lamps.mount(2, spot, Vector3(.66, 2.96, -.82), Vector3(0, 1., .5),
+			Color("ffd194"), 3.22, 5.5, 53., .105)
 		Cargo.stand(host,spot,[[Cargo.CELL,Vector3(-.33,1.025,0.)],[Cargo.LENS,Vector3(.33,1.025,0.)],[Cargo.TONIC,Vector3(0.,1.025,.53)]],Vector3(0,1.42,0))
 		for k in 6:
 			var rot:=Basis(Vector3.UP,k*TAU/6.)
@@ -406,7 +409,8 @@ func _furniture(spots: Dictionary):
 		lamp.paint(Fittings.COPPER,.33,.62)
 		lamp.rod(b*Vector3(0,5.929,1.021),b*Vector3(0,5.909,1.021),.038,.03,8)
 	Forge.many(host,"LampSplices",lamp.mesh(),District.art_mat([]),spots.lamps,[],61.,false,0.,145.)
-	_many(halo(2.6),glow_mat(Color(1.,.78,.55),.16),lift.call(spots.lamps,.03),"LampPools")
+	for f in spots.lamps:
+		lamps.mount(2, f, Vector3.UP * 5.92, Vector3.ZERO, Color("ffe4c6"), 9.6, 12., 52., .19, .13)
 
 func _holograms():
 	# The world below, with the relay riding over it. Hung in the gap between the hover lanes.
@@ -419,7 +423,7 @@ func _holograms():
 	ball.height = 42.
 	ball.radial_segments = 64
 	ball.rings = 32
-	_mi(ball,Mats.sm("relay_globe",{"power":.85}),"World",globe)
+	_mi(ball,Mats.sm("relay_globe",{"power":.70}),"World",globe)
 	var pos := PackedVector3Array()
 	var nor := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -436,7 +440,7 @@ func _holograms():
 				nor.append(Vector3(cos(-a),0,sin(-a)))
 				uv.append(Vector2(i/32.,1.-j))
 				uv2.append(Vector2(1,j))
-		var band := _mi(Exterior._surface(pos,nor,uv,uv2,33,2),Mats.sm("relay_holo",{"art":load("res://assets/ui/signs/holo_band.png"),"energy":1.1,"depth":0.,"lines":26.,"flip_back":false}),"Band%d" % half,globe)
+		var band := _mi(Exterior._surface(pos,nor,uv,uv2,33,2),Mats.sm("relay_holo",{"art":load("res://assets/ui/signs/holo_band.png"),"energy":.84,"depth":0.,"lines":26.,"flip_back":false}),"Band%d" % half,globe)
 		band.rotation_degrees = Vector3(0,0,0)
 	var orbit := Node3D.new()
 	orbit.name = "Orbit"
@@ -454,7 +458,7 @@ func _holograms():
 	turn.tween_property(globe.get_node("Band0"),"rotation:y",-TAU,70.).from(0.)
 	turn.parallel().tween_property(globe.get_node("Band1"),"rotation:y",-TAU,70.).from(0.)
 	# Projector: a cone of light up from the tram rail.
-	var cone := _mi(cone_mesh(1.2,15.,64.),Mats.sm("relay_beam",{"form":6,"tint":Color(.18,.6,1.),"power":.5}),"Projector",globe)
+	var cone := _mi(cone_mesh(1.2,15.,64.),Mats.sm("relay_beam",{"form":6,"tint":Color(.18,.6,1.),"power":.37}),"Projector",globe)
 	cone.position = Vector3(0,-87,0)
 
 func _quads(list: Array, cells: Vector2, flip: bool) -> ArrayMesh:
@@ -518,12 +522,12 @@ func _neon():
 					var w := rng.randf_range(16.,27.)
 					if not (li==1 and (absf(x)<26. if side<0. else x>-200. and x<30.)): longs.append([x*per,h0-3.1,face+side*(li-1)*9.-side*5.4,Vector2(w,w*.25),0. if side<0. else PI,rng.randi()%8])
 					x += rng.randf_range(48.,150.)
-	for sheet in [["neon_blades",Vector2(6,2),blades,2.7],["neon_wide",Vector2(2,4),longs,2.1]]:
+	for sheet in [["neon_blades",Vector2(6,2),blades,1.95],["neon_wide",Vector2(2,4),longs,1.69]]:
 		var art := load("res://assets/ui/signs/%s.png" % sheet[0])
 		var tubes := Mats.sm("relay_neon",{"art":art,"cells":sheet[1],"energy":sheet[3]})
 		tubes.render_priority = -4         # one mesh for the whole street, so it cannot be sorted sign by sign
 		_mi(_quads(sheet[2],sheet[1],false),tubes,sheet[0].to_pascal_case())
-		_mi(_quads(sheet[2],sheet[1],true),Mats.sm("relay_mirror",{"art":art,"cells":sheet[1],"energy":3.4}),sheet[0].to_pascal_case()+"Mirror")
+		_mi(_quads(sheet[2],sheet[1],true),Mats.sm("relay_mirror",{"art":art,"cells":sheet[1],"energy":2.26}),sheet[0].to_pascal_case()+"Mirror")
 
 func _strung():
 	# Cables cross the street under the first bridges and carry small lamps, the way any market does it.
@@ -559,9 +563,9 @@ func _strung():
 	ball.rings = 4
 	for i in 3:
 		var tint: Color = [Color(1.,.16,.50),Color(.12,.74,1.),Color(1.,.62,.16)][i]
-		_many(ball,Mats.sm("relay_brew",{"tint":tint,"power":1.5}),lamps[i],"StreetLamps%d" % i)
+		_many(ball,Mats.sm("relay_brew",{"tint":tint,"power":1.18}),lamps[i],"StreetLamps%d" % i)
 
-func _market_lights():
+func _market_lights(lamps):
 	# The only anchors are the weather drum and the vending bank. Nothing
 	# stands on the walk to the tram. Lamps and their images share centres.
 	var f := Forge.new()
@@ -588,14 +592,13 @@ func _market_lights():
 		var radius := .258 if warm else .332
 		var centre := p-Vector3.UP*(.5+radius*1.2)
 		f.rod(centre+Vector3.UP*radius,p,.015,.015,6,false)
-		# A translucent shade is brightest around the filament. Bake the
-		# falloff into its folded paper so it needs no per-lantern light.
+		# The paper diffuses the filament. Only the amber lamps light the road.
 		var paper := Color(1.,.72,.38) if warm else Color(1.,.34,.105)
 		for j in 12:
 			var a := (j-6.)*.196
 			var b := a+.196
 			var hot := pow(cos(a+.098),3.)
-			f.paint(paper.lerp(Color(.72,.16,.053),.47*(1.-hot)),.68,0.,.63+1.7*hot)
+			f.paint(paper.lerp(Color(.72,.16,.053),.47*(1.-hot)),.68,0.,.37+1.25*hot)
 			f.turned(centre,[Vector2(cos(a),sin(a)*1.15)*radius,Vector2(cos(a+.098)*1.02,sin(a+.098)*1.15)*radius,Vector2(cos(b),sin(b)*1.15)*radius],16)
 		f.paint(Color(.34,.12,.055),.46,.35)
 		for s in [-1.,1.]:
@@ -606,9 +609,12 @@ func _market_lights():
 		f.rod(tail,tail-Vector3.UP*.16,.014,.014,6)
 		f.paint(Color(.72,.175,.085),.67)
 		f.rod(tail-Vector3.UP*.14,tail-Vector3.UP*.34,.026,.052,8)
+		if warm:
+			lamps.mount(2, f.at, centre - Vector3.UP * .32, centre * Vector3(1., 0., 1.),
+				Color("ff9c55"), 4.7, 8.6, 56., .16 if i in [12, 28] else 0., .17)
 		images.append([rad_to_deg(centre.x/TF),centre.y,centre.z,Vector2(radius*4.6,4.65),.08,1 if warm else 0])
-	f.place(host,"MarketLights",District.art_mat([]),85.)
-	var mat := Mats.sm("relay_mirror",{"bulb":true,"energy":3.9})
+	f.place(host,"MarketLights",District.art_mat([]),85.).layers |= RingCity.StreetLights.MIRROR
+	var mat := Mats.sm("relay_mirror",{"bulb":true,"energy":2.48})
 	_mi(_quads(images,Vector2(2,1),true),mat,"MarketReflections").visibility_range_end = 85.
 	# The brightest boxes make a short broken reflection, aligned to the
 	# real face of each bay. Reuse the two-colour lantern shader and atlas.
@@ -839,6 +845,47 @@ func _curved_roof(x:float,z:float,r:Vector2,exponent:float,h:float,rise:float):
 		var u:=absf((i+.5)/TEXELS-x)/r.x
 		var k:=pow(maxf(0.,1.-pow(u,exponent)),1./exponent)
 		_shelter(float(i)/TEXELS,float(i+1)/TEXELS,z-k*r.y,z+k*r.y,h+rise*k)
+
+# Local GPU particles at the low edge of each canopy. Standing rain is
+# already masked by its roof map. Drips leave the gutter just outside it.
+func _runoff():
+	var motion:=ParticleProcessMaterial.new()
+	motion.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	motion.emission_box_extents=Vector3(.31,.016,.044)
+	motion.direction=Vector3.DOWN
+	motion.spread=9.
+	motion.initial_velocity_min=.09
+	motion.initial_velocity_max=.38
+	motion.gravity=Vector3(.22,-9.8,.14)
+	var quad:=QuadMesh.new()
+	quad.size=Vector2(.011,.047)
+	var skin:=StandardMaterial3D.new()
+	skin.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	skin.albedo_color=Color(.67,.83,1.,.47)
+	skin.metallic=.27
+	skin.roughness=.15
+	skin.emission_enabled=true
+	skin.emission=Color(.25,.39,.54)
+	skin.billboard_mode=BaseMaterial3D.BILLBOARD_FIXED_Y
+	quad.material=skin
+	for kind in ["noodle","wash","parts","seeds","clinic","arcade","velvet"]:
+		var site:Array=District.PLAN[kind][0]
+		for side in [-1.,1.]:
+			var p:=GPUParticles3D.new()
+			p.name="EaveDrips"
+			p.local_coords=true
+			p.amount=17
+			p.lifetime=.79
+			p.randomness=.46
+			p.visibility_aabb=AABB(Vector3(-.7,-3.29,-.4),Vector3(1.4,3.4,.8))
+			p.visibility_range_end=24.
+			p.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			p.draw_pass_1=quad
+			p.process_material=motion
+			p.transform=District.street(site[0],site[1],site[2]).translated_local(
+				Vector3(side*(District.SIZE[kind].x*.5-.81),3.21,District.awning_depth(kind)+.16))
+			host.add_child(p)
+			p.add_to_group(&"relay_runoff")
 
 func _rain(city:RingCity):
 	_curved_roof(District.TEA_SITE.x,District.TEA_SITE.z-430.25,District.TEA_EAVE,2.9,4.02,.44)

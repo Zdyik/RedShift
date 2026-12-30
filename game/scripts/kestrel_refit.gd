@@ -2,7 +2,6 @@ extends RefCounted
 ## Hardware at the authored pivots of vessel.glb. Port and starboard share the
 ## same mesh buffers. The Blender scene keeps starboard parts in assembly pose.
 const Arc = preload("res://scripts/kestrel_arc.gd")
-const ROOT := Arc.ROOT
 const GEAR_PARTS := {"SPIKE_":"Bogie", "FOOT_":"Heel", "LEG_F":"Fork", "LEGLO_F":"Shoe"}
 const EXT_MASK := 0xFFFFF & ~4
 const BASE_X := 19.0
@@ -39,25 +38,45 @@ static func _hardware(piece: MeshInstance3D) -> void:
 				"rough": roughness, "wear": .25, "dust": .18})
 		piece.set_surface_override_material(i, _hardware_materials[key])
 
-static func parts() -> Dictionary:
-	var scene: PackedScene = load("res://assets/models/kestrel_refit.glb")
-	var kit := scene.instantiate()
+static func parts(with_frame := true) -> Dictionary:
 	var meshes := {}
-	for n: MeshInstance3D in kit.find_children("*","MeshInstance3D",true,false):
-		meshes[String(n.name)] = n.mesh
-	kit.free()
+	var paths := ["res://assets/models/kestrel_refit.glb"]
+	if with_frame: paths.append("res://assets/models/kestrel_frame.glb")
+	for path: String in paths:
+		var scene: PackedScene = load(path)
+		var kit := scene.instantiate()
+		for n: MeshInstance3D in kit.find_children("*","MeshInstance3D",true,false):
+			meshes[String(n.name)] = n.mesh
+		kit.free()
 	return meshes
 
 static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") -> void:
-	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo","R7_Graphite"]
+	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo","R7_Graphite",
+		"R7_Accommodation","R7_Strike","R7_AmberStrip","R7_Flux","R7_Livery",
+		"R7_Ceramic","R7_Mark","R7_Pulse"]
 	for i in piece.mesh.get_surface_count():
 		var original := piece.mesh.surface_get_material(i)
-		if not original or not KEYS.has(original.resource_name): continue
+		if not original: continue
+		if original.resource_name.begins_with("R7_Port"):
+			# Retain the authored colour, metallic and roughness of regional
+			# finishes while using the shared plate textures and bay response.
+			var code: String = original.resource_name
+			if not coatings.has(code):
+				var style := 1. if "Light" in code else (2. if "Paper" in code else (3. if "Shell" in code else (4. if "Wood" in code else 0.)))
+				coatings[code] = Mats.sm("kestrel_finish",{"finish":3,"custom_paint":true,
+					"paint_color":Color(code.right(6)), "port_finish":Vector3(original.metallic,original.roughness,style)})
+			piece.set_surface_override_material(i,coatings[code])
+			continue
+		if not KEYS.has(original.resource_name): continue
 		var key := original.resource_name + kind
 		if not coatings.has(key):
 			var mat := Mats.sm("kestrel_finish")
-			mat.set_shader_parameter("finish",KEYS.find(original.resource_name))
+			var badge := original.resource_name == "R7_Livery"
+			var slot := KEYS.find(original.resource_name)
+			if slot >= 8: slot = 7 if slot == 11 else 0
+			mat.set_shader_parameter("finish",slot)
 			mat.set_shader_parameter("insignia",preload("res://assets/models/kestrel_insignia.svg"))
+			mat.set_shader_parameter("livery",badge)
 			mat.set_shader_parameter("hull",kind == "body")
 			mat.set_shader_parameter("foil",kind == "wing")
 			coatings[key] = mat
@@ -76,73 +95,94 @@ static func bridge(model: Node3D, mesh: Mesh) -> void:
 		wash.light_volumetric_fog_energy = 0.0
 		var plate := Kit.label(aft, "K E S T R E L   /   0 7" if s>0 else "0 1   /   F L I G H T   D E C K",
 			Vector3(3.21*s,5.67,-25.291),84,Color(0.64,0.85,0.95),1.0,Vector3(0,180,0),Ui.head)
+		if s>0: plate.name = "FleetPlate"
 		plate.layers = 4
 		plate.pixel_size = 0.0023
 		plate.double_sided = false
 
-class Wing:
-	var side: float
-	var rotor: Node3D
-	var wash: SpotLight3D
-	var arcs: Array[Arc] = []
-	var nav: Node3D
+# The refit GLB also contains the obsolete fixed nozzle bank. Keep its
+# pressure liner (including the ramp cutout) and discard those two surfaces
+# before dressing it, so no dormant hot parts are left behind the new tail.
+static var liner: ArrayMesh
+static func pressure_liner(keel: Mesh) -> ArrayMesh:
+	if liner: return liner
+	liner = ArrayMesh.new()
+	for i in keel.get_surface_count():
+		var mat := keel.surface_get_material(i)
+		if mat.resource_name in ["EMIT_ENGINE","METAL_NOZZLE"]: continue
+		liner.add_surface_from_arrays(keel.surface_get_primitive_type(i),keel.surface_get_arrays(i))
+		liner.surface_set_material(liner.get_surface_count()-1,mat)
+	return liner
 
-	func pose(sweep: float) -> void:
-		for arc in arcs: arc.pose(sweep)
-		nav.position = arcs[0].frames[Arc.N].origin
-		nav.visible = sweep < .93
-		wash.visible = sweep > 0.01
-		wash.light_energy = lerpf(1.5, 4.5, sweep)
-		wash.transform = wash.transform.looking_at(Vector3(side*13,6,15))
+const CENTRE_EXIT := Vector3(Arc.SPACING,6.66,50.45)
+const THROAT := 1.66
+# Keep the imported six-leaf iris per engine. Rebase the parent once at
+# the old exhaust datum, leaving the individual petal animation tracks intact.
+static func propulsion(model: Node3D, wings: Array[Arc], kit: Dictionary,
+		coatings: Dictionary, quality: int) -> Array[Node3D]:
+	var drives: Array[Node3D] = []
+	for i in 6:
+		var bell: MeshInstance3D
+		var lateral := i >= 2
+		if lateral:
+			bell = wings[(i-2)>>1].bells[i%2]
+		else:
+			var end := CENTRE_EXIT*Vector3(-1 if i==0 else 1,1,1)
+			bell = Kit.mi(model,kit.Bell,null,end-Vector3.BACK*Arc.EXIT)
+			finish(bell,coatings)
+		bell.name = "Nozzle%d" % i
+		var marker := model.find_child("ENGINE_%d" % i,true,false) as Node3D
+		var iris := Node3D.new()
+		iris.name = "Iris"
+		iris.scale = Vector3.ONE*(THROAT/float(marker.get_meta("extras").r))
+		iris.position = Vector3.BACK*(Arc.EXIT-.12)-marker.position*iris.scale
+		bell.add_child(iris)
+		var mechanism := model.find_children("IRIS_%d_*" % i,"Node3D",true,false)
 
-	# Torque about local +Z needs an upward force on the +X blade.
-	func fire(accel: float) -> void:
-		for arc in arcs:
-			var jet := arc.jet
-			var thrust := -arc.sign_y * side * accel
-			jet.visible = thrust > 0.055
-			if jet.visible:
-				for key in ["plume","core"]:
-					(jet.get_meta(key) as ShaderMaterial).set_shader_parameter("throttle",clampf(thrust,0.1,1.0))
+		for part in mechanism:
+			part.owner = null
+			part.reparent(iris,false)
+		# The original gear rotates about a local centre 25 cm inside the
+		# old throat. Its new annulus has one bore size across all six drives.
+		var ring := model.find_child("G_NOZ_%d" % i,true,false) as MeshInstance3D
+		var sync := Node3D.new()
+		sync.name = "SyncRing"
+		sync.position = Vector3.BACK*Arc.EXIT-marker.position
+		bell.add_child(sync)
+		ring.owner = null
+		ring.reparent(sync,false)
+		ring.mesh = kit.IrisRace
+		finish(ring,coatings)
+		marker.owner = null
+		marker.reparent(bell,false)
+		marker.position = Vector3.BACK*Arc.EXIT
+		var drive := Kit.engine(bell,marker.position,THROAT,Color(.37,.7,1.),
+				25. if lateral else 32.,Vector3.BACK,2.52,true,quality)
+		(drive.get_meta("light") as OmniLight3D).light_cull_mask = EXT_MASK
+		drive.set_meta("race",ring)
+		(drive.get_meta("wake") as GPUParticles3D).amount_ratio = .46
+		drives.append(drive)
+	return drives
 
-static func fit(model: Node3D, kit: Dictionary, coatings: Dictionary) -> Array[Wing]:
+static func fit(model: Node3D, kit: Dictionary, coatings: Dictionary) -> Array[Arc]:
 	bridge(model,kit.Bulkhead)
 	# Keep the pressure liner, original controls and actuators inside the new skin.
 	(model.find_child("Hull_FWD",true,false) as MeshInstance3D).visible = false
 	for sail: MeshInstance3D in model.find_children("SAIL_*","MeshInstance3D",true,false):
 		sail.mesh = null
-	for piece: String in ["Monocoque","Halo","Radome"]:
+	for piece: String in ["Citadel","Backbone"]:
 		var trim := Kit.mi(model, kit[piece], null)
-		trim.name = piece
-		finish(trim,coatings,"body" if piece == "Monocoque" else "trim")
-		if piece != "Halo": trim.layers = 2
-	for nozzle: Node3D in model.find_children("ENGINE_*","Node3D",true,false):
-		var size := float(nozzle.get_meta("extras").r) / 0.845
-		var sleeve := Kit.mi(model,kit.Nacelle,null,Vector3(nozzle.position.x,nozzle.position.y,0),Vector3.ZERO,Vector3(size,size,1))
-		finish(sleeve,coatings)
-	var wings: Array[Wing] = []
-	var arc_mesh := Arc.surface()
-	var arc_mat := ShaderMaterial.new()
-	arc_mat.shader = preload("res://shaders/kestrel_arc.gdshader")
+		trim.name = "Monocoque" if piece == "Citadel" else piece
+		finish(trim,coatings,"body")
+		# Only the front shell straddles the cockpit's one-way canopy.
+		if piece == "Citadel": trim.layers = 2
+	var wings: Array[Arc] = []
+	var coat := finish.bind(coatings,"wing")
 	for side in [-1.0, 1.0]:
 		var suffix := "L" if side < 0 else "R"
 		var mirror := Vector3(side,1,1)
-		var wing := Wing.new()
-		wing.side = side
-		wing.rotor = Node3D.new()
-		wing.rotor.name = "Collar_" + suffix
-		wing.rotor.position = ROOT * mirror
-		wing.rotor.scale = mirror
-		model.add_child(wing.rotor)
-		var nav := model.find_child("NAVW_" + suffix,true,false) as Node3D
-		nav.owner = null
-		nav.reparent(wing.rotor,false)
-		wing.nav = nav
 		model.find_child("WING_IN_" + suffix,true,false).visible = false
-		var shoulder := Kit.mi(model,kit.Inboard,null,Vector3(9,6,9)*mirror,Vector3.ZERO,mirror)
-		finish(shoulder,coatings,"wing")
-		for direction in [1.0,-1.0]:
-			wing.arcs.append(Arc.new(wing.rotor,direction,arc_mesh,arc_mat))
+		wings.append(Arc.new(model,side,kit,coat))
 		for key: String in GEAR_PARTS:
 			var joint := model.find_child(key + suffix, true, false) as Node3D
 			var detail := Kit.mi(joint, kit[GEAR_PARTS[key]], null, Vector3.ZERO, Vector3.ZERO, mirror)
@@ -168,18 +208,6 @@ static func fit(model: Node3D, kit: Dictionary, coatings: Dictionary) -> Array[W
 				fill.light_volumetric_fog_energy = 0.0
 				fill.light_specular = 0.7
 				lamp.set_meta("strut_fill",fill)
-		var wash := SpotLight3D.new()
-		wash.name = "WingWash" + suffix
-		wash.position = Vector3(side * 29.0, 14.5, 3.5)
-		wash.light_color = Color(0.69, 0.83, 1.0)
-		wash.spot_angle = 32.0
-		wash.spot_range = 34.0
-		wash.light_specular = 0.5
-		wash.light_volumetric_fog_energy = 0.0
-		wash.light_cull_mask = EXT_MASK
-		model.add_child(wash)
-		wing.wash = wash
-		wings.append(wing)
 	return wings
 
 class Clamp:
@@ -197,7 +225,7 @@ class Clamp:
 			rail.scale.x = -0.95 - end
 
 static func clamps(pad: Node3D) -> Array[Clamp]:
-	var kit := parts()
+	var kit := parts(false)
 	var group: Array[Clamp] = []
 	var steel := Mats.solid(Color(0.48,0.54,0.61), 0.3, 0.7)
 	var rail_mesh := Geo.cyl(0.124, 1.0, 12)
@@ -215,9 +243,10 @@ static func clamps(pad: Node3D) -> Array[Clamp]:
 				rail.position = Vector3(0,0.335,z)
 				Kit.mi(rail,rail_mesh,steel,Vector3.ZERO,Vector3(0,0,90))
 				c.rails.append(rail)
-			var glow := Kit.omni(c.head, Vector3(0.55,0.95,-0.4), Color(1.0,0.61,0.31), 2.35, 6.2)
+			var glow := Kit.omni(c.head, Vector3(0.55,0.95,-0.4), Color(1.0,0.66,0.37), 1.48, 5.1)
 			glow.light_volumetric_fog_energy = 0.0
-			glow.light_specular = 0.45
+			glow.light_specular = .16
+			glow.light_indirect_energy = 0.
 			c.set_stroke(0.0)
 			group.append(c)
 	return group

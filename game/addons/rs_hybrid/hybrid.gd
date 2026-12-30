@@ -42,7 +42,7 @@ vec3 fallback(vec3 p,vec3 ray,float rough){
 // Painted plate, not a pond: every tilt of the surface moves the picture and its roughness draws it out downwards.
 vec4 mirrorAt(vec2 uv,vec2 tilt,float rough,float distanceToEye,float jitter){
 	vec2 p=vec2(uv.x,1.-uv.y)+tilt;
-	vec2 radius=vec2(.42,1.)*(1.4+rough*rough*min(190.,distanceToEye*10.))/vec2(textureSize(environmentMap,0));
+	vec2 radius=vec2(.42,1.)*(1.4+rough*rough*min(105.,distanceToEye*7.5))/vec2(textureSize(environmentMap,0));
 	vec4 sum=textureLod(environmentMap,p,0.)*2.;
 	for(int i=0;i<10;i++){
 		float a=float(i)*2.39996+jitter;
@@ -63,8 +63,31 @@ void main(){
 	vec3 viewDir=normalize(v), ray=reflect(viewDir,n);
 	vec3 base=v+n*max(.025,-v.z*.0015);
 	vec3 local=(world*vec4(v,1.)).xyz;
-	bool deck=abs(local.y+204.9)<.155 && (mat3(world)*n).y>.88;
-	vec3 radiance=fallback(local,ray,rough);
+	// A street has its own tangent plane on every 1.5 degree facet.
+	// The camera only mirrors its current facet. Beyond the joint the
+	// screen trace and the district's material capture remain continuous.
+	bool street=flags.w>1.5;
+	bool rain=street && flags.w<2.5;
+	vec3 up=vec3(0.,1.,0.);
+	float above=local.y+204.9;
+	float facet=1.;
+	if(street){
+		vec2 axis=vec2(0.,3760.+max(0.,flags.w-3.)*230.);
+		vec2 eye=world[3].xy-axis;
+		float pitch=radians(1.5);
+		float a=round(atan(eye.x,-eye.y)/pitch)*pitch;
+		up.xy=vec2(-sin(a),cos(a));
+		vec2 radial=local.xy-axis;
+		float radius=rain?3809.8:(flags.w>3.5?3569.96:3570.);
+		above=dot(radial,up.xy)+radius;
+		float limit=radius*tan(pitch*.5);
+		float along=abs(dot(radial,vec2(up.y,-up.x)));
+		facet=1.-smoothstep(limit-5.,limit,along);
+		float observer=abs(dot(eye,up.xy)+radius);
+		facet*=1.-smoothstep(7.,14.,observer);
+	}
+	bool deck=abs(above)<(street?.112:.155) && dot(mat3(world)*n,up)>.88;
+	vec3 radiance=street?vec3(0.):fallback(local,ray,rough);
 	if(rough>.7 || (!deck && rough>.53)){
 		savePixel(id,vec3(0.),0.,vec2(0),vec2(0));return;
 	}
@@ -108,15 +131,24 @@ void main(){
 		}
 		last=t;
 	}
-	// The mirror camera sees only ship and clamps, so it can supply occluded
-	// hull geometry while screen rays keep nearby light strips and props.
+	// Only selected geometry enters the planar pass. Defer to the
+	// screen ray at grazing normals and outside the supporting slab.
 	if(deck && flags.y>.5){
-		vec3 bent=n-transpose(mat3(world))*vec3(0.,1.,0.);
-		vec4 ship=mirrorAt(uv,vec2(bent.x,bent.y)*.55,rough,-v.z,jitter);
-		radiance=mix(radiance,ship.rgb,clamp(ship.a,0.,1.));
+		vec3 bent=n-transpose(mat3(world))*up;
+		vec4 image=mirrorAt(uv,vec2(bent.x,bent.y)*(street?.24:.34),rough,-v.z,jitter);
+		// The isolated viewport is premultiplied. Blurring its alpha and
+		// multiplying by it again would erase thin struts and railings.
+		float film=street?facet*(1.-smoothstep(.34,.63,rough)):1.;
+		radiance=radiance*(1.-clamp(image.a,0.,1.)*film)+image.rgb*film*(street?1.48:2.35);
 	}
 	float fresnel=.15+.85*pow(1.-clamp(dot(-viewDir,n),0.,1.),5.);
 	float gain=deck ? (.16+.84*fresnel)*.62 : fresnel*.68;
+	if(street){
+		// Water is a thin dielectric coat. Matt roads and painted
+		// crossings receive only the broader, low contrast component.
+		float water=rain?1.-smoothstep(.21,.44,rough):0.;
+		gain=deck?mix(.63*fresnel,.27+1.06*fresnel,water):.75*fresnel;
+	}
 	vec3 curr=cfg.x*gain*(1.-smoothstep(.1,deck?.74:.53,rough))*min(radiance,vec3(4.));
 	vec2 h=uv+mv;
 	float w=cfg.w*validHistory(h,mv,v,on)*exp(-4.*length(mv));

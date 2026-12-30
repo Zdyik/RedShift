@@ -39,6 +39,7 @@ func run():
 		await snap("journal")
 		await key(KEY_ESCAPE)
 		await key(KEY_ESCAPE)
+		if bag.menu: await create_timer(.34).timeout
 		check(bag.menu==null and not paused,"Restore play")
 		await create_timer(.4).timeout
 	await exercise()
@@ -145,7 +146,10 @@ func exercise():
 	await create_timer(.35).timeout
 	var before:int=bag.weight()
 	await key(KEY_I)
+	await key(KEY_2)
+	check(bag.menu.selected==C.SCAN,"Choose scanner from gear for placement")
 	await key(KEY_G)
+	if bag.menu: await create_timer(.34).timeout
 	await create_timer(.38).timeout
 	check(bag.weight()==before-C.weight(C.SCAN) and bag.groups.has("drop/1"),"Place held inventory outside "+bag.banner)
 	print("DROP ",bag.nearby.size()," at ",here())
@@ -177,6 +181,7 @@ func exercise():
 	await key(KEY_F)
 	check(bag.boost>0.,"Consume ration")
 	await key(KEY_ESCAPE)
+	if bag.menu: await create_timer(.34).timeout
 	await create_timer(.35).timeout
 	check(p.cargo_pace>1.07,"Sprint boost")
 	bag.stock[C.COIL]=2
@@ -192,6 +197,7 @@ func exercise():
 	await key(KEY_RIGHT)
 	await key(KEY_F)
 	await key(KEY_ESCAPE)
+	if bag.menu: await create_timer(.34).timeout
 	await create_timer(.33).timeout
 	check(bag.lamp.visible and p.cargo_pace>1.19,"Enable lamp and drive")
 	var count:=0
@@ -224,7 +230,7 @@ func exercise():
 		await key(KEY_1)
 		await snap("collected")
 		var e:=InputEventMouseButton.new()
-		e.position=bag.menu._offset()+Vector2(300,355)*bag.menu._scale()
+		e.position=bag.menu._offset()+Vector2(981,733)*bag.menu._scale()
 		e.button_index=MOUSE_BUTTON_LEFT
 		e.pressed=true
 		root.push_input(e,true)
@@ -245,10 +251,10 @@ func exercise():
 	await key(KEY_I)
 	if bag.menu:
 		await key(KEY_PAGEDOWN)
-		check(bag.menu.selected==12,"Second page")
+		check(bag.menu.cursor==12 and bag.menu.selected==bag.menu.items[12],"Second page")
 		await snap("components")
 		await key(KEY_PAGEDOWN)
-		check(bag.menu.selected==24,"Third page")
+		check(bag.menu.cursor==24 and bag.menu.selected==bag.menu.items[24],"Third page")
 		await key(KEY_6)
 		await key(KEY_F)
 		await create_timer(.49).timeout

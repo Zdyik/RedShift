@@ -94,6 +94,9 @@ var script_:=[]         # moves queued by a technique
 var next_wave:=0.
 var two:=1.
 var wheel:=0.
+var stroke:=0
+var sample_origin:=Vector3.ZERO
+var sampled:=0.
 
 func reset():
 	name_=""
@@ -132,6 +135,8 @@ func draw_weapon():
 
 # ------------------------------------------------------------------ choosing a move
 func begin(id:String):
+	stroke+=1
+	sampled=0.
 	name_=id
 	move=MOVES[id]
 	t=0.
@@ -354,7 +359,7 @@ func _scrape():
 		var g:=_floor(1.35)
 		if g:
 			c.fx.slice(c.weapon,g.position,g.normal,fwd,c.surface_of(g),1.3)
-			c.fx.slam(c.weapon,g.position,g.normal,1.0,1,c.surface_of(g))
+			if c.weapon!=C.GLAIVE:c.fx.slam(c.weapon,g.position,g.normal,1.0,1,c.surface_of(g))
 			c.voice.at_any("slam",1,g.position,-8.,1.3)
 			c.shake(.35)
 	if h and c.who(h)==null:
@@ -378,7 +383,8 @@ func _land(radius:float,lv:int):
 	var g:=_floor(1.55)
 	var at:Vector3=g.get("position",p.global_position-p.actor.global_basis.z*1.4)
 	var n:Vector3=g.get("normal",p.up_direction)
-	c.fx.slam(c.weapon,at,n,radius,lv,c.surface_of(g))
+	if g:
+		c.fx.slam(c.weapon,at,n,radius,lv,c.surface_of(g))
 	c.voice.say("slam_%d"%mini(2,lv-1),-1.)
 	c.shake(move.shake)
 	freeze=move.stop*.5
@@ -515,13 +521,20 @@ func _rest_arm(k:float)->Transform3D:
 ## Work out this frame's pose and give the ribbon its samples.
 func show(dt:float,guard:bool):
 	var view=c.visuals.body
+	var pivot:=p.actor.body.global_position
+	var step:=Vector3.ZERO
+	if c.weapon==C.GLAIVE and pivot.distance_squared_to(sample_origin)<1.:
+		# Distribute the lunge over the same subframes as the pole's rotation.
+		step=p.actor.body.global_basis.inverse()*(pivot-sample_origin)
+	sample_origin=pivot
 	var s:Rig.State=c.state
 	var set_:Dictionary=STAND[key()]
 	var goal_two:=float(set_.two)
 	var run:=clampf((p.velocity.slide(p.up_direction).length()-p.jog*.8)/2.,0.,1.)
 	if busy():
 		var span:float=move.t
-		var before:=t-(dt/span if freeze<=0. else 0.)
+		var before:=sampled
+		sampled=t
 		var q:=_swing(t)
 		var w:=Rig.ease_(t*span/.10)
 		pose=from.interpolate_with(q[0],w)
@@ -535,9 +548,13 @@ func show(dt:float,guard:bool):
 			var m:Array=move.morph
 			var u:=clampf((t-m[0])/(m[1]-m[0]),0.,1.)
 			morph=u if m[2]>.5 else 1.-u
-		if t>move.hit[0]-.10 and t<move.hit[1]+.10 and freeze<=0.:
+		# Sample the elapsed animation interval, including the tick that enters
+		# hit stop. Holding a charge or a freeze must not emit another arc.
+		var lo:float=move.hit[0]-.10
+		var hi:float=move.hit[1]+.10
+		if t>before and t>lo and before<hi:
 			var r=view.rig
-			var a:Vector3=r.mark("base").lerp(r.mark("tip"),.25)
+			var a:Vector3=r.mark("base").lerp(r.mark("tip"),.16)
 			var b:Vector3=r.mark("tip")
 			if c.weapon==C.HAMMER:
 				a=Vector3(.62,.10,0.)
@@ -546,14 +563,25 @@ func show(dt:float,guard:bool):
 				a=Vector3(.58,.02,0.)
 				b=r.mark("axe_tip")
 			elif c.weapon==C.GLAIVE:a=Vector3(.62,.113,0.)
-			var n:=8
-			for i in n:
-				var k:=float(i+1)/n
-				var at:=lerpf(before,t,k)
-				var pw:=smoothstep(move.hit[0]-.10,move.hit[0]+.02,at)*(1.-smoothstep(move.hit[1],move.hit[1]+.10,at))
-				var f:=from.interpolate_with(_swing(at)[0],Rig.ease_(at*span/.10))
-				if move.has("spin"):f=Transform3D(Basis(Y,float(_swing(at)[1].spin)-p.actor.body.rotation.y),Vector3.ZERO)*f
-				view.sweep(f,a,b,view.clock+dt*k,pw*(1.35 if move.get("spirit",false) else 1.))
+			var thrust:bool=move.get("thrust",false)
+			var strong:bool=move.get("spirit",false) or move.stop>=.095 or axe
+			var start:=maxf(lo,before)
+			var end:=minf(t,hi)
+			var sweep_steps:=78. if move.has("spin") else 50.
+			if c.weapon==C.GLAIVE:sweep_steps*=1.32
+			var n:=maxi(1,ceili(sweep_steps*(end-start)/(hi-lo)))
+			for i in range(0 if before<=lo else 1,n+1):
+				var u:=lerpf(start,end,float(i)/n)
+				var phase:=(u-lo)/(hi-lo)
+				var weight:=smoothstep(.0,.28,phase)*(1.-smoothstep(.68,1.,phase))
+				var step_pose:=_swing(u)
+				var f:=from.interpolate_with(step_pose[0],Rig.ease_(u*span/.10))
+				var spin:=float(step_pose[1].get("spin",0.))-p.actor.body.rotation.y
+				f=Transform3D(Basis(Y,spin),Vector3.ZERO)*f
+				var subframe:=clampf((u-before)/(t-before),0.,1.)
+				f.origin-=step*(1.-subframe)
+				var time:float=view.clock+dt*subframe
+				view.sweep(f,a,b,time,weight*(1.42 if strong else 1.),stroke,phase,thrust)
 	else:
 		var goal:=frame_of(set_.idle).interpolate_with(frame_of(set_.run),run)
 		var breath:=sin(view.clock*1.9)*.008

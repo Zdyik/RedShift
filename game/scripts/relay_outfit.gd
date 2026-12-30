@@ -300,7 +300,7 @@ func _scanners(parent):
 		_sign(n,"0%d   /   CLEARANCE"%(i+1),Vector3(x,4.62,1.15),.318,GREEN)
 		_sign(n,"BAY  03",Vector3(x,4.62,-1.15),.36,GOLD,115.,Vector3(0,180,0))
 		for s in [-1.,1.]: Kit.col_box(n,Vector3(.79,3.7,2.17),Vector3(x+s*2.4,1.85,.05))
-	F.many(n,"BioScanners",f.mesh(),W.lit([[Vector3(0,3.,3.2),6.,BLUE,1.5]]),spots,[],130.)
+	F.many(n,"BioScanners",f.mesh(),W.lit([[Vector3(0,3.,3.2),6.,BLUE,1.5]]),spots,[],130.,true)
 	f=F.new()
 	f.paint(GRAY,.37,.58)
 	f.truss(Vector3(-22,7.,0),Vector3(22,7.,0),.81,.96,.089,27)
@@ -366,7 +366,7 @@ func _atrium(parent):
 		f.paint(GOLD,.3,.18,1.24)
 		for s in [-1.,1.]: f.box(Vector3(0,.21,s*.523),Vector3(3.62,.037,.018))
 	f.at=Transform3D.IDENTITY
-	f.place(n,"Projector",W.lit([[UP*4.,10.,BLUE,2.6]]),130.)
+	f.place(n,"Projector",W.lit([[UP*4.,10.,BLUE,2.6]]),130.,true)
 	var lens:=Kit.collision_body(n)
 	Kit.box_part(lens,UP*.57,Vector3(8.14,1.14,8.14))
 	Kit.box_part(lens,UP*1.12,Vector3(8.21,.14,8.21))

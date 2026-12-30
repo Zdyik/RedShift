@@ -14,7 +14,7 @@ if not exist "%GODOT%" (
 )
 if not exist "%~dp0game\.godot\global_script_class_cache.cfg" goto import
 rem Both sets of art must be imported after switching from either older checkout.
-for %%A in (campaign.png street_goods.png prop_print.png town_signs.webp) do if not exist "%~dp0game\.godot\imported\%%A-*.ctex" goto import
+for %%A in (campaign.png street_goods.png prop_print.png town_signs.webp redshift.svg visor.webp) do if not exist "%~dp0game\.godot\imported\%%A-*.ctex" goto import
 if not exist "%~dp0game\.godot\imported\hold_kit.glb-*.scn" goto import
 if not exist "%~dp0game\.godot\imported\relief_normal.webp-*.ctexarray" goto import
 goto play

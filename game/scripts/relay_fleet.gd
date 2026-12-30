@@ -262,6 +262,12 @@ func _fleet(title: String, mesh: Mesh, how: Dictionary, count: int, seed: int) -
 		# Nothing keeps station within 350 m of Bay 3's door.
 		if how.lane==3 and absf(wrapf(place,-.5,.5))<.014: place = .014+.006*rng.randf() if i%2 else -.014-.006*rng.randf()
 		custom.append(Color(place,rng.randf(),rng.randf(),rng.randf()))
+	# Spread every prefix around the whole lane, including the low tier.
+	for i in range(n-1,0,-1):
+		var j:=rng.randi_range(0,i)
+		var tmp:Color=custom[i]
+		custom[i]=custom[j]
+		custom[j]=tmp
 	return _launch(title,mesh,how,spots,custom)
 
 func _locks(title: String, mesh: Mesh, locks: Array, how: Dictionary, seed: int, count: int):
@@ -276,6 +282,7 @@ func _locks(title: String, mesh: Mesh, locks: Array, how: Dictionary, seed: int,
 
 func _launch(title: String, mesh: Mesh, how: Dictionary, spots: Array, custom: Array) -> MultiMeshInstance3D:
 	var mi := Forge.many(root,title,mesh,Mats.sm("relay_fleet",how),spots,custom)
+	mi.add_to_group(&"relay_density")
 	# The instances all sit at the origin; the shader sends them out, so the box has to be given.
 	if WAKES.has(title):
 		# tint, strength, length, width, where it starts
@@ -283,6 +290,7 @@ func _launch(title: String, mesh: Mesh, how: Dictionary, spots: Array, custom: A
 		var big: float = how.get("size",1.)
 		var quad := QuadMesh.new()
 		var streak := Forge.many(root,title+"Wake",quad,Mats.sm("relay_wake",how.merged({"tint":w[0],"power":w[1],"tail":w[2]*big,"wide":w[3]*big,"nose":w[4]*big})),spots,custom)
+		streak.add_to_group(&"relay_density")
 		streak.custom_aabb = _reach(how)
 	mi.custom_aabb = _reach(how)
 	return mi

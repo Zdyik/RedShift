@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode blend_mix, cull_disabled, depth_draw_never, shadows_disabled, specular_disabled, diffuse_lambert_wrap, skip_vertex_transform, vertex_lighting;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 varying flat vec4 info;
 varying flat vec4 tint;
 varying flat float dense;
@@ -26,10 +27,19 @@ void vertex() {
 	NORMAL = normalize(vec3(at.x * .5, at.y * .5 + .4, .75));
 }
 void fragment() {
+	// Dissolve billboards into the floor and nearby cover at intersections.
+	float z = texture(scene_depth, SCREEN_UV).r;
+	vec4 wall = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2. - 1., z, 1.);
+	float separation = VERTEX.z - wall.z / max(wall.w, .00001);
+	float contact = smoothstep(.002, .24, separation);
 	float r = length(at);
-	float n = vnoise2(at * 1.9 + info.w * 37. + vec2(0., t)) * .6 + vnoise2(at * 4.7 + info.w * 11. - vec2(t * 1.5, 0.)) * .4;
-	float body = smoothstep(.0, .55, (1. - r) * 1.15 + (n - .5) * .95 - t * .55);
-	ALBEDO = tint.rgb;
+	vec2 domain = at * 2.15 + info.w * 31.;
+	float curl = vnoise2(domain - vec2(.35, 1.62)*t);
+	float cloud = vnoise2(domain * 2.33 + vec2(curl * 2., -t - curl));
+	float grit = vnoise2(domain * 5.1 + cloud * 2.5 - vec2(t * 1.5, 0.));
+	float n = curl*.47 + cloud*.34 + grit*.19;
+	float body = smoothstep(.0, .51, (1. - r) + (n - .53) * 1.64 - t * .42);
+	ALBEDO = tint.rgb * (.46 + .79*n);
 	EMISSION = tint.rgb * tint.a * (1. - t) * (1. - t) * 3.;
-	ALPHA = clamp(body * dense * (1. - t) * smoothstep(1., .82, r) * smoothstep(.05, .5, -VERTEX.z), 0., 1.);
+	ALPHA = clamp(body * dense * contact * (1. - t) * (1. - smoothstep(.78, 1., r)) * smoothstep(.05, .5, -VERTEX.z), 0., 1.);
 }

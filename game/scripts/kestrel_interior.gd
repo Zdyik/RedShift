@@ -71,8 +71,52 @@ func _avionics(f,base:Transform3D,variant:int):
 	f.paint(ALLOY,.39,.46)
 	for j in 10: f.box(Vector3(-.476+.079*j,-.264,.061),Vector3(.058,.038,.024))
 
+# The inner frame follows the pressure glass, not the wider exterior brow.
+# The 8.3 m central pane stays clear of the seated sightline.
+func _canopy(f:F) -> void:
+	f.at=Transform3D.IDENTITY
+	for side:float in [-1.,1.]:
+		var foot := [Vector3(side*4.12,4.59,-40.13),Vector3(side*5.37,4.61,-36.95),
+			Vector3(side*6.79,4.62,-32.08),Vector3(side*7.49,4.63,-28.18)]
+		var head := [Vector3(side*3.76,7.85,-39.48),Vector3(side*4.86,8.27,-36.52),
+			Vector3(side*5.95,8.53,-31.85),Vector3(side*6.06,8.56,-28.18)]
+		for i in foot.size():
+			var lower:Vector3=foot[i]
+			var upper:Vector3=head[i]
+			var upright:=upper-lower
+			var turn:=Basis(Quaternion(UP,upright.normalized()))
+			f.paint(INK,.34,.55)
+			f.bevel((lower+upper)*.5,Vector3(.164,upright.length()+.15,.24),turn,.035)
+			f.paint(ALLOY,.29,.74)
+			f.bevel((lower+upper)*.5-X*side*.088,Vector3(.031,upright.length()-.19,.094),turn,.009)
+			f.paint(CARBON,.39,.39)
+			f.bevel(lower,Vector3(.294,.32,.45),turn,.057)
+			f.bevel(upper,Vector3(.329,.52,.49),turn,.056)
+			if i==0:continue
+			for span:Array in [foot,head]:
+				var a:Vector3=span[i-1]
+				var b:Vector3=span[i]
+				var delta:=b-a
+				var axis:=Basis(Quaternion(Z,delta.normalized()))
+				f.paint(CARBON,.39,.5)
+				f.bevel((a+b)*.5,Vector3(.22,.19,delta.length()+.08),axis,.031)
+				f.paint(ALLOY,.28,.7)
+				f.rod(a-X*.109*side,b-X*.109*side,.022)
+		f.paint(CARBON,.34,.48)
+		f.bevel(Vector3(side*2.11,4.28,-40.18),Vector3(4.23,.46,.26))
+		f.paint(INK,.32,.45)
+		f.bevel(Vector3(side*2.11,4.52,-40.12),Vector3(4.23,.128,.39))
+		f.paint(ALLOY,.36,.51)
+		for j in 3:
+			f.bevel(Vector3(side*(1.5+.86*j),4.41,-40.01),Vector3(.69,.082,.083))
+	f.paint(INK,.42,.34)
+	f.bevel(Vector3(0,7.96,-39.47),Vector3(7.72,.46,.47),Basis.IDENTITY,.076)
+	f.paint(CARBON,.41,.31)
+	f.bevel(Vector3(0,8.53,-35.46),Vector3(8.22,.21,8.21),Basis(X,-.123),.049)
+
 func _bridge(root):
 	var f:=F.new()
+	_canopy(f)
 	# Instrument wells follow the curved pressure shell and leave the centre sightline clear.
 	for s in [-1.,1.]:
 		for i in 3:

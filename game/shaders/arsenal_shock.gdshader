@@ -10,12 +10,13 @@ varying vec3 pos;
 void vertex() { pos = VERTEX; }
 void fragment() {
 	float f = clamp(abs(dot(NORMAL, VIEW)), 0., 1.);
-	float rim = flat_ > .5 ? smoothstep(.62, .92, length(pos.xz)) * smoothstep(1., .94, length(pos.xz)) : pow(1. - f, 2.6);
-	float n = vnoise3(pos * 5. + t * 3.);
-	float band = smoothstep(.15, .85, rim + (n - .5) * .5);
+	float n = vnoise3(pos * 8. + t * 3.);
+	float r = length(pos.xz) + (n - .5) * .095;
+	float rim = flat_ > .5 ? smoothstep(.73, .95, r) * (1. - smoothstep(.95, 1.03, r)) : pow(1. - f, 2.6);
+	float band = smoothstep(.32, .96, rim + (n - .5) * .64);
 	float life = (1. - t) * (1. - t);
-	vec2 push = (flat_ > .5 ? normalize(pos.xz + .0001) : NORMAL.xy) * rim * life * .055;
+	vec2 push = (flat_ > .5 ? normalize(NORMAL.xy + vec2(.0001)) : NORMAL.xy) * rim * life * .023;
 	vec3 seen = texture(behind, SCREEN_UV - push * vec2(1., -1.)).rgb;
-	ALBEDO = seen + tint * band * life * 1.7;
-	ALPHA = clamp(rim * 1.6, 0., 1.) * smoothstep(1., .85, t);
+	ALBEDO = seen + tint * band * life * (flat_ > .5 ? .40 : .86);
+	ALPHA = rim * .78 * (1. - smoothstep(.58, 1., t));
 }

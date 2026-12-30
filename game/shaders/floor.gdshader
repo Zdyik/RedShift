@@ -1,6 +1,7 @@
 // Floors: polished stone plaza tiles, metal deck grating, wooden boards. World-space.
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
+#define KESTREL_PASSAGE
 #include "res://shaders/kestrel_cabin.gdshaderinc"
 
 #include "res://shaders/surface_response.gdshaderinc"
@@ -31,11 +32,14 @@ void vertex() {
 }
 
 void fragment() {
+	bool aisle_deck = passage_light.w>.5 && abs(vessel_position.x)<1.29 &&
+		abs(vessel_position.y-4.)<.045 && vessel_position.z> -24.70 && vessel_position.z<15.86;
+	bool deck_finish = ship_deck || aisle_deck;
 	// Ship-local mapping must remain fixed to the vessel when indirect light
 	// is off. Vertical risers use their own chart, not a collapsed XZ projection.
-	vec2 p = ship_deck ? local_chart(vessel_position,vessel_normal) : WP.xz;
-	float n1 = fbm2(p * 0.15, ship_deck ? 3 : 5);
-	float n2 = fbm2(p * 2.5, ship_deck ? 3 : 4);
+	vec2 p = deck_finish ? local_chart(vessel_position,vessel_normal) : WP.xz;
+	float n1 = fbm2(p * 0.15, deck_finish ? 3 : 5);
+	float n2 = fbm2(p * 2.5, deck_finish ? 3 : 4);
 	float contact = 0.;
 	float tooth = 1.;
 	vec3 col; float rgh; float H = 0.0; float mtl = 0.0; vec3 em = vec3(0.0);
@@ -55,10 +59,10 @@ void fragment() {
 			float ring = smoothstep(0.06, 0.03, abs(length(p) - 14.0));
 			em = inlay_col * max(ring, 0.0) * inlay * 2.0;
 		}
-	} else if (kind == 1 && ship_deck) {
+	} else if (kind == 1 && deck_finish) {
 		float px=max(.0005,length(fwidth(p)));
 		float resolved=1.-smoothstep(.011,.056,px);
-		vec2 pitch=vec2(1.24,1./tile);
+		vec2 pitch=aisle_deck ? vec2(1.68,1.68) : vec2(1.24,1./tile);
 		vec2 cell=p/pitch+vec2(.5,0.);
 		vec2 from_edge=(.5-abs(fract(cell)-.5))*pitch;
 		float e=min(from_edge.x,from_edge.y);
@@ -71,7 +75,7 @@ void fragment() {
 		// Recessed lifting keys on the removable deck sections. Keep the
 		// connecting stripe, seat rails and heads of the screws clear.
 		vec2 at=(fract(cell)-.5)*pitch;
-		vec2 key=abs(at-vec2(.377,.689))-vec2(.099,.033);
+		vec2 key=abs(at-vec2(aisle_deck ? .606 : .377,.689))-vec2(.099,.033);
 		float outline=length(max(key,vec2(0.)))+min(max(key.x,key.y),0.)-.012;
 		float service=step(.47,tone)*resolved*smoothstep(.62,.93,vessel_normal.y);
 		float keywell=(1.-smoothstep(-.004,.006+px,outline))*service;
@@ -160,7 +164,30 @@ void fragment() {
 				em+=vec3(.008,.106,.183)*exp(-sill*3.68);
 				if(p.y< -36.) em+=vec3(.011,.082,.141)*exp(-abs(p.y+40.06)*1.7);
 			}
-			if(p.y> -25. && p.y<16. && vessel_position.y>3.94){
+			if(aisle_deck){
+				// Shallow channel cut in the floor for the two gratings. The
+				// plates run under each pressure frame and up to the coaming.
+				vec2 bay = passage_bay(p.y);
+				float jamb = abs(door-.763);
+				float rib = abs(abs(bay.x)-bay.y);
+				float brace = 1.-smoothstep(.066,.192+px,rib);
+				float wall = smoothstep(.68,1.185,pos.x);
+				float opening = 1.-smoothstep(.62,.738,door);
+				float gasket = 1.-smoothstep(.0,.083+px,abs(pos.x-.846));
+				float outer = 1.-smoothstep(.012,.174+px,abs(pos.x-1.164));
+				float occ = (.42*wall+.50*outer+.38*wall*brace)*(1.-.89*opening);
+				occ += .29*gasket+.37*wall*(1.-smoothstep(.01,.175,jamb));
+				contact = 1.-(1.-contact)*(1.-clamp(occ,0.,.92));
+				float sheen = wear*(1.-join)*(1.-rim);
+				rgh = mix(rgh,.367,.48*sheen);
+				mtl = mix(mtl,.62,.42*sheen);
+				// White low-level lights sit 65 mm off the deck. Bring their
+				// soft horizontal pool across the drain, not through a door.
+				float dz = max(0.,abs(bay.x)-.1425);
+				vec2 d = vec2((1.166-pos.x)*3.67,dz*4.6);
+				float pool = exp(-dot(d,d));
+				em += vec3(.067,.057,.043)*pool;
+			} else if(p.y> -25. && p.y<16. && vessel_position.y>3.94){
 				float skirting=smoothstep(.67,1.11,pos.x)*(1.-smoothstep(1.23,1.46,pos.x));
 				contact+=.77*skirting*(1.-.78*crossing);
 				float spill=exp(-abs(pos.x-1.015)*9.71);
@@ -217,16 +244,17 @@ void fragment() {
 	AO_LIGHT_AFFECT=.48;
 	EMISSION = em*(1.-contact);
 	if (cabin_gain > 0.) EMISSION += cabin_bounce(vessel_position,vessel_normal,col)*(1.-contact);
+	if (aisle_deck) EMISSION *= passage_light.rgb;
 	NORMAL = bump_dd(VERTEX, NORMAL, H * 0.003, 1.0);
 
-	vec2 scan_uv=ship_deck ? p*.834 : vessel_position.xz*.68;
+	vec2 scan_uv=deck_finish ? p*.834 : vessel_position.xz*.68;
 	float response=(kind==1 ? .85 : 0.)*tooth*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	float variation=texture(metal_plate_d,scan_uv).g-0.03;
-	ALBEDO*=1.+response*clamp(variation*(ship_deck ? 11.4 : 6.2),-.57,.56);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_n,scan_uv).rg,response*(ship_deck ? .73 : .45));
+	ALBEDO*=1.+response*clamp(variation*(deck_finish ? 11.4 : 6.2),-.57,.56);
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(metal_plate_n,scan_uv).rg,response*(deck_finish ? .73 : .45));
 	float micro_r=texture(metal_plate_r,scan_uv).r-0.589;
 	ROUGHNESS=filtered_roughness(ROUGHNESS+response*.69*micro_r,NORMAL);
-	if(ship_deck){
+	if(deck_finish){
 		// Tread crests lose paint while the valleys retain it. Let their
 		// measured roughness break up spill from the strip lights too.
 		float high=response*smoothstep(.053,.25,-micro_r);

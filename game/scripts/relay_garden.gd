@@ -66,6 +66,7 @@ func build(architecture, terrace: Node3D, detail_ := 1., lawn: ShaderMaterial = 
 			v.size=Vector3(106.,24.,72.)
 			v.transform=spot(i*81.,stream_z(i*81.)-7.,0.,5.)
 			v.material=mist
+			v.add_to_group(&"relay_high_fog")
 			root.add_child(v)
 
 static func art_mat(lamps: Array, more := {}) -> ShaderMaterial:
@@ -636,7 +637,7 @@ func _flowering_banks():
 	var plants:=Mats.sm("relay_prop",{"grime":.024,"wear":0.})
 	for k in 2:
 		if not clusters[k].is_empty():
-			Forge.many(root,"Pickerel%d"%k,_spire(k),plants,clusters[k],[],77.,false,.18,56.)
+			Forge.many(root,"Pickerel%d"%k,_spire(k),plants,clusters[k],[],77.,false,.18,56.,&"relay_density")
 
 static func _crossing(x:float,margin:float)->bool:
 	for bx in BRIDGES:
@@ -679,7 +680,7 @@ func _understory(sorts:Array):
 			patches[kind if j%3==0 else 0].append(tr.scaled_local(Vector3(s,s*rng.randf_range(.73,1.16),s)))
 	var green:=Mats.sm("relay_prop",{"grime":.025,"wear":0.})
 	for variety in 4:
-		Forge.many(root,"CreekBorder%d"%variety,_herb(variety),green,patches[variety],[],67.,true,.08,27.)
+		Forge.many(root,"CreekBorder%d"%variety,_herb(variety),green,patches[variety],[],67.,true,.08,27.,&"relay_density")
 	_waterlilies(green,rng)
 
 func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
@@ -711,7 +712,7 @@ func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
 		if kind:
 			flower(g,center+Vector3.UP*.018,.11,Color("ffe8ea"),0.)
 			flower(g,center+Vector3.UP*.042,.069,Color("fffbdb"),.78)
-		Forge.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.)
+		Forge.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.,&"relay_density")
 
 static func tuft(blades: int, high: float, spread: float, hue: float, seed: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
@@ -785,7 +786,7 @@ func _grass(lawn:ShaderMaterial):
 				var turf:=spot(x,z,PI*.5*(sod.randi()%4),.044).scaled_local(Vector3(1.,h,1.))
 				if absf(x-CAFE_X)<12.1 and absf(z-378.2)<11.1:continue
 				blades.append(turf)
-		Forge.many(root,"Sward",mat,leaf,blades,_turf_coords(blades),14.,false,.12,6.)
+		Forge.many(root,"Sward",mat,leaf,blades,_turf_coords(blades),14.,false,.12,6.,&"relay_turf")
 	for b in range(-9,10):
 		var lo := []
 		var hi := []
@@ -806,9 +807,9 @@ func _grass(lawn:ShaderMaterial):
 			var s := 1. if rng.randf()<.5 else -1.
 			if _crossing(x,2.1):continue
 			wet.append(spot(x,stream_z(x)+s*(stream_half(x)+rng.randf_range(-.4,.8)),rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.55,1.2)),Vector3(0,.05,0)))
-		Forge.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.)
-		if not hi.is_empty(): Forge.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.)
-		Forge.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),130.)
+		Forge.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.,&"relay_density")
+		if not hi.is_empty(): Forge.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.,&"relay_density")
+		Forge.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),130.,false,0.,0.,&"relay_density")
 
 static func vnoise(x: float, y: float) -> float:
 	var h := func(a: float, b: float) -> float: return fposmod(sin(a*127.1+b*311.7)*43758.5453,1.)
@@ -876,7 +877,7 @@ func _seats():
 		Kit.box_part(shelter,Vector3(0,.03,0),Vector3(10.4,.1,5.4))
 		Kit.box_part(shelter,Vector3(0,3.1,0),Vector3(10.2,.18,4.89))
 		for s in [-1.,1.]:
-			for x in [-4.4,0.,4.4]:Kit.box_part(shelter,Vector3(x,1.45,s*1.9),Vector3(.18,2.9,.18))
+			for x in [-4.4,0.,4.4]:Kit.box_part(shelter,Vector3(x,1.45,s*1.9),Vector3(.18,2.9,.18)).set_meta(&"impact_surface","metal")
 			for x in [-2.2,2.2]:
 				Kit.box_part(shelter,Vector3(x,.46,s*1.35),Vector3(3.6,.08,.5))
 				Kit.box_part(shelter,Vector3(x,.85,s*1.59),Vector3(3.6,.46,.06))
@@ -949,7 +950,7 @@ func _cafe():
 	var furniture:=Kit.collision_body(root,at.origin,at.basis)
 	Kit.box_part(furniture,Vector3(0,.05,3.),Vector3(22.,.12,20.))
 	for x in [-6.4,-2.2,2.2,6.4]:
-		for z in [-5.4,-.4]:Kit.box_part(furniture,Vector3(x,1.7,z),Vector3(.24,3.4,.24))
+		for z in [-5.4,-.4]:Kit.box_part(furniture,Vector3(x,1.7,z),Vector3(.24,3.4,.24)).set_meta(&"impact_surface","metal")
 	Kit.box_part(furniture,Vector3(0,3.67,-2.7),Vector3(15.4,.18,8.),Basis(Vector3.RIGHT,-.10))
 	f.paint(Color(.46,.44,.39),.85)
 	f.pivot=Vector2(999,990)

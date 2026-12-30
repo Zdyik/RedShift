@@ -162,16 +162,26 @@ static func fill(parent: Node3D, title: String, people: Array, how: Dictionary, 
 	var root := Node3D.new()
 	root.name = title
 	parent.add_child(root)
-	var sorts := [[],[],[],[]]
-	var dry := []
-	for i in people.size():
-		var w: Array = people[i]
-		var c := Color(w[0],w[1],w[2],w[3])
-		var look := 3 if i%11==5 else [0,1,2,0,2,1,0][i%7] as int
-		sorts[look].append(c)
-		if fposmod(i*.618,1.)<umbrellas: dry.append(c)
-	for look in 4: place(root,"Walkers%d" % look,walker(look),sorts[look],how,shadows)
-	if not dry.is_empty(): place(root,"Umbrellas",umbrella(),dry,how)
+	# All tiers use the same generated people. Partition before splitting by
+	# mesh so a walker and their umbrella share exactly the same cutoff.
+	var lists := [[],[],[],[],[]]
+	var cutoffs: Array[Vector2i] = []
+	cutoffs.resize(lists.size())
+	for tier in 3:
+		for i in people.size():
+			var sample:=fposmod(i*.41421356,1.)
+			if (0 if sample<.45 else 1 if sample<.75 else 2)!=tier: continue
+			var w: Array = people[i]
+			var c := Color(w[0],w[1],w[2],w[3])
+			var look := 3 if i%11==5 else [0,1,2,0,2,1,0][i%7] as int
+			lists[look].append(c)
+			if fposmod(i*.618,1.)<umbrellas: lists[4].append(c)
+		if tier<2:
+			for j in lists.size(): cutoffs[j][tier]=lists[j].size()
+	for j in lists.size():
+		if lists[j].is_empty():continue
+		var mi:=place(root,"Umbrellas" if j==4 else "Walkers%d"%j,umbrella() if j==4 else walker(j),lists[j],how,j!=4 and shadows)
+		mi.set_meta(&"relay_cutoffs",cutoffs[j])
 	return root
 
 static func place(root: Node3D, title: String, mesh: Mesh, list: Array, how: Dictionary, shadows := false) -> MultiMeshInstance3D:
@@ -182,5 +192,6 @@ static func place(root: Node3D, title: String, mesh: Mesh, list: Array, how: Dic
 		spots.append(Transform3D.IDENTITY)
 		custom.append(c if c is Color else Color(c[0],c[1],c[2],c[3]))
 	var mi := Forge.many(root,title,mesh,_mat(how),spots,custom,0.,shadows)
+	mi.add_to_group(&"relay_density")
 	mi.custom_aabb = AABB(Vector3(-1400,-260,250),Vector3(2800,800,360))
 	return mi

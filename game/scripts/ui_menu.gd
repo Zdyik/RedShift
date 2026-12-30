@@ -16,6 +16,10 @@ var thumbs := {}
 var blur: ColorRect
 var drag := -1
 var K := 1.0
+var wordmark: TextureRect
+var title_label: FontVariation
+var title_focus: FontVariation
+const SIGNAL := Color("ff654a")
 const SYN := [
 	"Bring a classified courier to the High Council relay in orbit, and dock at Bay 3.",
 	]
@@ -26,6 +30,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
+	if screen == "title":
+		_setup_title()
 
 func with_blur(dim := 0.55) -> void:
 	blur = ColorRect.new(); blur.set_anchors_preset(Control.PRESET_FULL_RECT); blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -43,7 +49,11 @@ func set_items(list: Array, keep_sel := false) -> void:
 # ---------------------------------------------------------------- layout
 func _item_rect(i: int) -> Rect2:
 	match screen:
-		"title", "pause": return Rect2(Vector2(108, 520 + i * 62) * K, Vector2(560, 54) * K)
+		"title":
+			var width := _title_width()
+			var row := width * 0.0402
+			return Rect2(size.x * 0.0825, size.y * 0.46 + i * row, width * 0.32, row)
+		"pause": return Rect2(Vector2(108, 520 + i * 62) * K, Vector2(560, 54) * K)
 		"chapters": return Rect2(Vector2(108, 262 + i * 58) * K, Vector2(520, 50) * K)
 		"settings": return Rect2(Vector2(108, 324 + i * 70) * K, Vector2(900, 60) * K)
 	return Rect2()
@@ -136,6 +146,8 @@ func _process(delta: float) -> void:
 	t += delta
 	for i in hl.size():
 		hl[i] = move_toward(hl[i], 1.0 if i == sel else 0.0, delta * 7.0)
+	if wordmark:
+		_update_title()
 	if blur: (blur.material as ShaderMaterial).set_shader_parameter("amount", Ui.ease_out(t * 3.0))
 	queue_redraw()
 
@@ -144,7 +156,9 @@ func _draw() -> void:
 	var s := get_viewport_rect().size
 	K = s.y / 1080.0
 	match screen:
-		"title": _draw_title(s)
+		"title":
+			_draw_title(s)
+			return
 		"chapters": _draw_chapters(s)
 		"settings": _draw_settings(s)
 		"pause": _draw_pause(s)
@@ -206,19 +220,66 @@ func _draw_footer(s: Vector2) -> void:
 	_T(Vector2(108.0, s.y / K - 50.0) * K, "REDSHIFT  ·  VERTICAL SLICE  ·  BUILD 0.9.%d" % 412, 12, Ui.TXT3, Ui.mono, HORIZONTAL_ALIGNMENT_LEFT, -1, 0.0)
 
 # ---------------------------------------------------------------- title
+func _title_width() -> float:
+	return minf(size.x, size.y * 16.0 / 9.0)
+
+func _setup_title() -> void:
+	title_label = FontVariation.new()
+	title_label.base_font = Ui.body_m
+	title_focus = FontVariation.new()
+	title_focus.base_font = Ui.body_m
+	title_focus.variation_embolden = 0.45
+	wordmark = TextureRect.new()
+	wordmark.name = "Redshift"
+	wordmark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wordmark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wordmark.texture = preload("res://assets/ui/title/redshift.svg")
+	wordmark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var metal := ShaderMaterial.new()
+	metal.shader = preload("res://assets/ui/title/wordmark.gdshader")
+	wordmark.material = metal
+	add_child(wordmark)
+	resized.connect(_layout_title)
+	_layout_title()
+
+func _layout_title() -> void:
+	var width := _title_width()
+	var spacing := roundi(width * 0.0026)
+	title_label.spacing_glyph = spacing
+	title_focus.spacing_glyph = spacing
+	# 582 units of lettering plus space for the bevel and antialiasing.
+	wordmark.size = Vector2(592, 72) * (width * 0.42 / 582.0)
+
+func _update_title() -> void:
+	var eye: Vector2 = game.title_scene.parallax if game.title_scene else Vector2.ZERO
+	var metal := wordmark.material as ShaderMaterial
+	metal.set_shader_parameter("elapsed", t)
+	metal.set_shader_parameter("light_offset", eye.x)
+	var origin := size * Vector2(0.081, 0.264) - Vector2.ONE * wordmark.size.x * 4.0 / 592.0
+	wordmark.position = origin + (eye * Vector2(0.0048, 0.0034) + Vector2.DOWN * (1.0 - Ui.ease_out(t * 1.65)) * 0.008) * _title_width()
+
 func _draw_title(s: Vector2) -> void:
-	Ui.soft(self, Rect2(0, 0, 1150.0 * K, s.y), Color(0.0, 0.01, 0.02, 0.78), 0.0, 700.0 * K, 0.0, 0.0)
-	var rv := Ui.ease_out(t * 1.4)
-	var lx := 102.0
-	_T(Vector2(lx, 360) * K + Vector2(0, (1.0 - rv) * 20.0 * K), "REDSHIFT", 128, Color(Ui.TXT, rv), Ui.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 0.3)
-	var lw := Ui.tw("REDSHIFT", 128.0 * K, Ui.title)
-	# signature: a red-to-orange line that "shifts" right
-	var ly := 392.0 * K
-	draw_line(Vector2(lx * K + 4.0 * K, ly), Vector2(lx * K + 4.0 * K + lw * 0.28 * rv, ly), Color(1.0, 0.24, 0.16, rv), 3.0 * K)
-	draw_line(Vector2(lx * K + 4.0 * K + lw * 0.28 * rv + 6.0 * K, ly), Vector2(lx * K + 4.0 * K + lw * 0.46 * rv, ly), Color(Ui.ACC, rv * 0.8), 3.0 * K)
-	_T(Vector2(lx + 4, 436) * K, Loc.t("title_sub"), 22, Color(Ui.TXT2, rv), Ui.body)
-	_list(34.0)
-	if not items.is_empty(): _desc_line(s, items[sel].get("desc", ""), 920.0)
+	Ui.hgrad(self, Rect2(0, 0, s.x * 0.59, s.y), Color("02040acc"), Color("05091200"))
+	Ui.vgrad(self, Rect2(0, 0, s.x, s.y * 0.14), Color("03050c51"), Color("03050c00"))
+	Ui.vgrad(self, Rect2(0, s.y * 0.72, s.x, s.y * 0.28), Color("02081600"), Color("02081669"))
+	var width := _title_width()
+	var font_size := roundi(width * 0.015)
+	for i in items.size():
+		var row := _item_rect(i)
+		var focus: float = smoothstep(0.0, 1.0, hl[i])
+		var appear := Ui.ease_out((t - 0.09 - i * 0.045) * 2.5)
+		var pos := Vector2(row.position.x, row.get_center().y + (1.0 - appear) * 0.008 * width)
+		if focus > 0.0:
+			var length := focus * width * 0.029
+			var weight := width * 0.00195
+			var ink := Color(SIGNAL, focus * appear)
+			Ui.soft(self, Rect2(pos - Vector2(0.076, 0.029) * width, Vector2(0.34, 0.058) * width), Color(0.48, 0.63, 0.86, 0.10 * ink.a), 0.10 * width, 0.23 * width, 0.029 * width, 0.029 * width)
+			draw_line(pos, pos + Vector2.RIGHT * length * 0.81, ink, weight, true)
+			draw_line(pos + Vector2.RIGHT * length * 0.9, pos + Vector2.RIGHT * length, ink, weight, true)
+		var font := title_focus if i == sel else title_label
+		var col := Color("a6b1c1").lerp(Color.WHITE, focus)
+		pos += Vector2(0.041 * width * focus, font_size * 0.35)
+		draw_string(font, pos.round(), String(items[i].label).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(col, appear))
 
 # ---------------------------------------------------------------- chapters
 func _thumb(i: int) -> Texture2D:

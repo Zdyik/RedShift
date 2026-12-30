@@ -6,6 +6,7 @@ const F=preload("res://scripts/relay_forge.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Bay=preload("res://scripts/bay_dressing.gd")
 const Atlas=preload("res://scripts/atlas_space.gd")
+const Optics=preload("res://scripts/relay_lighting.gd")
 const Detail=preload("res://scripts/annex_fittings.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
@@ -86,7 +87,8 @@ func _light(n:Node3D,at:Vector3,col:Color,amount:float,r:float) -> OmniLight3D:
 	var l:=Kit.omni(n,at,col,amount,r)
 	l.light_cull_mask=0xfffff & ~4
 	l.light_volumetric_fog_energy=.09
-	l.light_specular=.35
+	l.light_indirect_energy=0.
+	l.light_specular=.16
 	return l
 
 func _node(n:Node3D,t:String,at:=Vector3.ZERO)->Node3D:
@@ -217,12 +219,14 @@ func _shell(n:Node3D,i:int):
 		for k in 5:
 			f.paint(c,.25,.12,1.34)
 			f.box(Vector3(s*2.36,.021,-1.68-k*2.88),Vector3(.037,.026,1.27))
-	f.place(n,"Liner",W.lit([[Vector3(0,6.,-9.),16.,c,1.94]]))
+	f.place(n,"Liner",W.lit([[Vector3(0,6.,-9.),16.,c,1.06]]))
 	var goods:int=[Cargo.SEED,Cargo.TOOL,Cargo.REEF,Cargo.GEL,Cargo.CELL,Cargo.TAPE][i]
 	Cargo.display(n,[[goods,Vector3(3.86,.01,-1.05)],[Cargo.BOX,Vector3(4.53,.01,-1.08),.26]])
 	var dim:=i==2 or i==5
-	_light(n,Vector3(0,5.97,-4.51),c.lerp(BONE,.41),1.76 if dim else 3.35,13.)
-	_light(n,Vector3(0,6.1,-12.),c,1.91 if dim else 3.26,13.)
+	# A low broad return keeps the threshold legible. The fittings
+	# inside each room provide the dominant direction and colour.
+	_light(n,Vector3(0,5.97,-4.51),c.lerp(BONE,.54),1.21 if dim else 2.21,12.5)
+	_light(n,Vector3(0,6.1,-12.),c,1.24 if dim else 1.87,11.8).light_specular=.056
 
 func _pad(n:Node3D,at:Vector3,title:String,col:Color,action:Callable,custom:=Callable()):
 	var f:=F.new()
@@ -324,8 +328,16 @@ func _garden(n:Node3D):
 	spray=rain.place(n,"Irrigation",W.lit([]))
 	spray.position=o
 	spray.visible=false
-	f.place(n,"Orchard",W.lit([[o+Y*5.97,8.,GOLD,3.5],[o+Z*4.+Y*2.,11.,MINT,2.5]]))
-	_light(n,o+Y*5.83,GOLD,3.78,9.)
+	f.place(n,"Orchard",W.lit([[o+Y*5.97,8.,GOLD,3.5],[o+Z*4.+Y*2.,11.,MINT,2.5]]),0.,true)
+	# The canopy catches the suspended ring. The two growing beds
+	# receive their own continuous light from the existing trays.
+	Optics.beam(n,o+Vector3(2.4,7.04,2.52),o+Vector3(-.92,2.61,-.82),
+			Color("ffe1a5"),4.95,11.,45.,.64,15.)
+	for side: float in [-1.,1.]:
+		for z: float in [-4.15,-8.4,-12.65]:
+			var grow:=Vector3(side*7.38,5.06,z)
+			Optics.strip(n,grow,grow-Y*3.4,Vector2(1.78,3.02),Color("fff1bf"),1.82,6.)
+
 	_pad(n,-Z*5.7,"SEED BANK",MINT,_water,func():return "Harvest a sample" if planted and not sample else "Irrigate the seed bank")
 
 func _sprout(f,base:Vector3,h:float,kind:int):
@@ -391,8 +403,12 @@ func _workshop(n:Node3D):
 	gantry.ring(Vector3.ZERO,Y,3.99,.034,42,6,-1.77,1.77)
 	press=gantry.place(n,"SprayRail",W.lit([]))
 	press.position=o+Y*1.11
-	_light(n,o+Vector3(-2.9,4.68,3.37),Color("fff1dc"),3.08,9.).light_specular=.09
-	_light(n,o+Vector3(3.18,2.72,-1.41),ICE,2.67,8.).light_specular=.09
+	# Opposing throws from the trusses keep the white fairing separate
+	# from the dark paint and give the hovering skiff a shadow on its pad.
+	Optics.beam(n,Vector3(-4.,6.8,-5.62),o+Y*1.4,Color("ffe2b9"),6.55,13.6,38.,.84,15.)
+	Optics.beam(n,Vector3(4.,6.8,-13.42),o+Y*1.67,ICE,5.4,12.7,36.).light_specular=.36
+	# The paint bay's cold inspection arc picks up the tool drawers.
+	_light(n,o+Vector3(2.25,2.61,.26),Color("89ccf8"),1.36,8.52).light_specular=.053
 	model=Equipment.skiff(n,true)
 	finishes[0]=model.get_node("DuctedLift").mesh
 	model.position=o+Y*1.47
@@ -466,7 +482,7 @@ func _reef(n:Node3D):
 			f.rod(a-X*s*.97+Y*4.52,a-X*s*.97+Y*5.29,.78,.12,28)
 			f.paint(GOLD,.33,.14,2.21)
 			f.ball(a-X*s*.97+Y*4.57,Vector3(.51,.29,.51))
-			_light(n,a-X*s*.97+Y*4.07,GOLD,1.94,5.79)
+			Optics.beam(n,a-X*s*.97+Y*4.17,table+X*s*.48,Color("ffc887"),3.34,5.97,41.)
 			var booth:=Kit.collision_body(n,a)
 			Kit.box_part(booth,Y*.39,Vector3(3.78,.78,3.63))
 			Kit.box_part(booth,Vector3(.69*s,.816,0),Vector3(1.389,.26,3.49))
@@ -478,6 +494,7 @@ func _reef(n:Node3D):
 	glass.metallic=.04
 	glass.metallic_specular=.07
 	Kit.solid(n,Vector3(19.91,8.,.059),glass,o+Y*4.,Vector3.ZERO,0.)
+	Optics.strip(n,o+Y*4.12+Z*.55,o+Y*.86+Z*5.6,Vector2(13.2,4.),Color("69dbff"),3.43,10.)
 	f.place(n,"Seabed",W.lit([[o+Y*6.,10.,ICE,3.67]]))
 	var shoal:=[]
 	for k in 3:
@@ -554,7 +571,11 @@ func _clinic(n:Node3D):
 			preload("res://scripts/prop_print.gd").display(f,[12,3,10][row],Vector3(s*4.36,3.88+(row-1)*1.46,-15.5),3.45,1.376)
 	f.paint(RED,.34,.2,1.46)
 	for size_ in [Vector3(.57,2.05,.19),Vector3(2.05,.57,.19)]:f.box(Vector3(0,5.83,-15.71),size_)
-	f.place(n,"Isolation",W.lit([[o+Y*5.,10.,BONE,2.5]]))
+	# Light the patient from the port ceiling rail and carry a narrow
+	# teal return along the instrument bed.
+	Optics.beam(n,Vector3(-7.17,7.69,-7.7),o+Y*1.42,Color("e8faff"),7.16,15.,35.,.86,15.)
+	Optics.strip(n,o+Vector3(1.61,1.12,0.),o+Vector3(2.47,.04,0.),Vector2(5.9,.071),ICE,.65,2.9)
+	f.place(n,"Isolation",W.lit([[o+Y*5.,10.,BONE,2.5]]),0.,true)
 	var g:=F.new()
 	g.paint(BONE,.3,.15)
 	g.ring(Vector3.ZERO,Z,1.89,.39,52,10)
@@ -603,7 +624,9 @@ func _plant(n:Node3D):
 		f.rod(Vector3(-9.71,h,-10.25),Vector3(9.71,h,-10.25),.063)
 	Kit.col_box(n,Vector3(19.91,1.33,.16),Vector3(0,.66,-10.25))
 	Kit.col_box(n,Vector3(19.91,8.,3.83),Vector3(0,4.,-13.94))
-	f.place(n,"PowerBus",W.lit([[o+Z*3.,12.,RED,3.6]]))
+	Optics.beam(n,Vector3(7.16,7.68,-7.7),o+Z*1.2,Color("ffc699"),7.15,15.6,34.,.61,15.)
+	Optics.beam(n,Vector3(-7.16,7.68,-7.7),Vector3(-3.4,1.,-7.),Color("bddfff"),3.55,11.27,41.)
+	f.place(n,"PowerBus",W.lit([[o+Z*3.,12.,RED,3.6]]),0.,true)
 	var g:=F.new()
 	for j in 24:
 		var turn:=Basis(Z,j*TAU/24.)
@@ -649,6 +672,11 @@ func _sky(n:Node3D):
 		var spindle:=Kit.col_cylinder(n,.09,7.42,p+Y*3.71)
 		Kit.tapered_part(spindle,-Y*3.71,.79,.46,.52)
 	Detail.projector(f,o)
+	# The planet is self-lit. Let the projection spill onto the brass
+	# base without putting a second highlight across the globe.
+	Optics.strip(n,o+Y*1.51,o,Vector2(3.6,3.6),Color("96bdff"),1.37,5.2)
+	for s: float in [-1.,1.]:
+		Optics.beam(n,Vector3(7.16*s,7.69,-7.7),o+X*s*6.65+Y*1.31,Color("d4bcff"),2.94,10.,31.)
 	f.place(n,"Orrery",W.lit([[o+Y*2.,8.,ICE,1.51]]))
 	Kit.tapered_part(Kit.collision_body(n,o),Vector3.ZERO,4.18,3.67,.61)
 	for j in [1,2,3]:
@@ -736,25 +764,37 @@ func _gallery_details():
 				var dist:=absf(x)-13.+k*1.81
 				if dist<5. or dist>62.:continue
 				f.box(Vector3(s*dist,.004,10.8),Vector3(1.7,.006,.061))
-			_light(n,Vector3(x,6.37,6.19),c.lerp(BONE,.45),2.96,12.4)
+			_light(n,Vector3(x,6.37,4.72),c.lerp(BONE,.59),1.88,10.8).light_specular=.076
+		# Dock, flight, access and cargo displays on the control desks.
+		var faces := [[10,13,15],[4,6,9],[15,13,7],[10,6,4]]
 		for i in 4:
 			var x:float=s*(i+1)*16.
 			f.paint(INK,.38,.58)
-			f.box(Vector3(x,1.41,12.44),Vector3(5.87,.971,.291),Basis(X,-.33))
+			var centre:=Vector3(x,1.41,12.44)
+			var pitch:=Basis(X,-.33)
+			f.box(centre,Vector3(5.87,.971,.291),pitch)
 			Kit.col_box(n,Vector3(5.87,.971,.291),Vector3(x,1.41,12.44),Vector3(-18.91,0,0))
-			for k in 3:preload("res://scripts/prop_print.gd").display(f,(13+k+i)%16,Vector3(x+(k-1)*1.86,1.48,12.27),1.75,.72,Basis(Y,PI)*Basis(X,.33))
+			# Offset the face in the housing's local frame. The old
+			# world-space offset buried the prints in the tilted bezel.
+			for k in 3:
+				var face:=centre+pitch*Vector3((k-1)*1.86,.025,-.151)
+				preload("res://scripts/prop_print.gd").display(f,faces[i][k],face,1.75,.72,pitch*Basis(Y,PI))
 		f.place(n,"ControlRack",W.lit([[Vector3(s*16.,5.36,7.),23.,ICE,2.],[Vector3(s*48.,5.36,7.),23.,ICE,2.]]),116.)
 	var chart:=F.new()
 	for j in 2:
 		var z:float=j*.93-.41
-		chart.paint(ICE,.28,.13,.72)
+		chart.paint(ICE,.28,.13,.51)
 		chart.box(Vector3(0,.054,z),Vector3(3.68,.045,.042))
 		for k in range(j*2,2+j*4):
 			var x:float=AT[k].x*.029
-			chart.paint(ACC[k],.27,.08,1.44)
+			chart.paint(ACC[k],.36,.08,.54)
 			chart.ring(Vector3(x,.087,z),Y,.155,.016,24)
 			chart.rod(Vector3(x,.059,z),Vector3(x,.52,z),.018,.018,6)
-			chart.box(Vector3(x,.566,z),Vector3(.27,.192,.277))
+			chart.paint(NAVY,.35,.5)
+			chart.bevel(Vector3(x,.566,z),Vector3(.27,.192,.277),Basis.IDENTITY,.023)
+			chart.paint(ACC[k],.36,.08,.69)
+			chart.box(Vector3(x,.666,z),Vector3(.234,.022,.242))
+			chart.box(Vector3(x,.575,z+.14),Vector3(.174,.022,.009))
 		_label(n,"D"+str(j),Vector3(-32.13,1.62,5.+z),.219,ICE)
 	chart.place(n,"Map",W.lit([])).position=Vector3(-30,1.11,5.)
 	_label(n,"DECK CHART",Vector3(-30,2.42,5.),.31,ICE)

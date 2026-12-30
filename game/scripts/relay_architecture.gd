@@ -51,13 +51,14 @@ func post(pos: Vector3, size: Vector3):
 	box("alloy",pos,size)
 	block(pos,size)
 
-func block(pos: Vector3, size: Vector3):
+func block(pos: Vector3, size: Vector3, surface := ""):
 	# Collision alone, for props built from several parts.
 	var shape := CollisionShape3D.new()
 	var block := BoxShape3D.new()
 	block.size = size
 	shape.shape = block
 	shape.transform = frame * Transform3D(Basis.IDENTITY,pos)
+	if not surface.is_empty(): shape.set_meta(&"impact_surface", surface)
 	supports.add_child(shape)
 
 func flush(parent: Node3D, district: String) -> Node3D:
@@ -203,14 +204,15 @@ func _concourse(st: Station):
 		box("alloy",Vector3(s*28,10.1,2),Vector3(4,.9,80))
 		box("warm",Vector3(s*26,9.6,2),Vector3(.16,.12,75))
 		for x in [15.,22.,29.,36.,43.,50.,57.]:
-			box("rib",Vector3(x*s,12,-39.45),Vector3(1.35,23.6,.8))
+			# The bulletin board occupies the lower part of this bay.
+			var bottom := 6.35 if x == 29. and s > 0. else .2
+			box("rib",Vector3(x*s,(23.8+bottom)*.5,-39.45),Vector3(1.35,23.8-bottom,.8))
 			box("warm",Vector3(x*s,14,-39),Vector3(.13,14,.15))
 		box("windows",Vector3(s*14,15,-39.4),Vector3(26,6,1))
 		for x in [6.35,11.65]:
 			box("bronze",Vector3(x*s,3.25,-39.2),Vector3(.42,6.5,.6))
-		pool(inside,frame*Vector3(s*9.5,6,-35),Color(.52,.78,1),4.,16.)
-		pool(inside,frame*Vector3(s*19,9,7),Color(1,.72,.48),1.94,24.)
-	pool(inside,frame*Vector3(0,6,1),Color(.26,.72,1),3.82,16.)
+		pool(inside,frame*Vector3(s*9.5,6,-35),Color(.61,.82,1),3.12,15.2).light_specular=.12
+		pool(inside,frame*Vector3(s*19,8.14,7),Color("ffd9ae"),1.53,21.).light_specular=.12
 	# The Last Light. Slatted timber, low pendants and a curved ceiling cove.
 	frame.origin = Vector3(-56,-205,162)
 	preload("res://scripts/relay_last_light.gd").new().build(inside,frame)
@@ -235,9 +237,9 @@ func _concourse(st: Station):
 		box("bronze",Vector3(.12,5.3,z),Vector3(.042,3.4,.042))
 		Kit.cyl(inside,.25,.43,finishes.bronze,frame*Vector3(.12,3.65,z),Vector3.ZERO,16)
 		Kit.cyl(inside,.225,.28,finishes.warm_tube,frame*Vector3(.12,3.36,z),Vector3.ZERO,16)
-	for x in [0.,9.,17.]:
-		for z in [-10.,0.,10.]:
-			pool(inside,frame*Vector3(x,4.3,z),Color(1,.51,.24) if x<15 else Color(.7,.36,.54),1.52,13,.8)
+	# Keep a very short wash under the row of suspended shades.
+	for z: float in [-11.2,-5.6,0.,5.6,11.2]:
+		pool(inside,frame*Vector3(.12,3.13,z),Color("ffca91"),1.62,7.1,.83).light_specular=.028
 	for x in [10.,19.]:
 		for z in [-16.,10.]:
 			box("bronze",Vector3(x,4.95,z),Vector3(.064,3.2,.064))
@@ -273,11 +275,11 @@ func _city(st: Station, loading = null):
 	for j in range(-10,11):
 		frame = RingCity.Tf(j*1.5,RingCity.TF,430)
 		for s in [-1.,1.]:
-			for k in 5: block(Vector3(-39.9+k*19.95-9.2,3.42,s*60.3),Vector3(.36,6.84,.36))
+			for k in 5: block(Vector3(-39.9+k*19.95-9.2,3.42,s*60.3),Vector3(.36,6.84,.36),"metal")
 	frame = Transform3D.IDENTITY
 	var market := Market.new()
 	if loading: await loading.step(0.60)
-	market.build(self,city.canyon)
+	market.build(self,city.canyon,loading)
 	if loading: await loading.step(0.61)
 	await District.new().build(self,city.canyon,st.detail,loading)
 	if loading: await loading.step(0.62)

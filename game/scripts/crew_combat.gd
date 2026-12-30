@@ -424,10 +424,21 @@ func who(hit:Dictionary)->Actor:
 func surface_of(hit:Dictionary)->String:
 	if not hit:return "stone"
 	if who(hit)!=null:return "body"
-	var under:=p.surface if p.surface in ["metal","stone","green","sand","snow"] else "metal"
-	if hit.collider is Node and hit.collider.is_in_group("city_vehicle"):return "metal"
-	if Vector3(hit.normal).dot(p.up_direction)>.7:return under
-	return "metal" if under=="metal" else "stone"
+	# A single curved deck has one physics body and many different materials.
+	# Resolve the owner of the struck shape before its prop or deck default.
+	var target := hit.get("collider") as Node
+	if target is CollisionObject3D and hit.get("shape",-1) >= 0:
+		var owner_id:int = target.shape_find_owner(hit.shape)
+		var part:Object = target.shape_owner_get_owner(owner_id)
+		if part and part.has_meta(&"impact_surface"):
+			return part.get_meta(&"impact_surface")
+	while target:
+		if target.has_meta(&"impact_surface"):return target.get_meta(&"impact_surface")
+		if target.is_in_group("city_vehicle") or target is Vessel:return "metal"
+		if target is RingCity:return "stone"
+		if target is Station:return "metal"
+		target = target.get_parent()
+	return "stone"
 
 func _center(distance:float)->Dictionary:
 	var eye:=p.cam.global_position

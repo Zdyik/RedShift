@@ -9,22 +9,33 @@ const KEYS := ["glow_intensity","glow_hdr_threshold","adjustment_saturation",
 # transfer passages, hold highlights in the ship and the glazed garden.
 const LOOK := {
 	"cabin":[.132,2.15,.939,1.055,.48,2.62,.49,.866],
-	"hall":[.161,2.02,.926,1.061,1.16,2.57,.42,.972],
+	"hall":[.149,2.24,.911,1.054,1.16,2.57,.42,.972],
 	"lounge":[.137,2.22,.936,1.068,.69,2.63,.43,.82],
 	"transfer":[.124,2.39,.905,1.061,.73,2.63,.46,.864],
-	"airlock":[.235,1.65,.956,1.088,1.18,2.44,.34,1.015],
-	"canyon":[.166,2.14,.916,1.074,.72,2.61,.46,.947],
-	"terrace":[.152,2.24,.923,1.064,.61,2.69,.51,.957]}
+	"airlock":[.182,2.05,.931,1.062,1.18,2.44,.34,.981],
+	"canyon":[.122,2.52,.914,1.047,.865,2.78,.53,.916],
+	"terrace":[.133,2.37,.936,1.058,.78,2.76,.55,.957]}
 var env: Environment
+var planet: DirectionalLight3D
+var orbit_energy: float
+var sky_energy: float
 var base := []
 var now := []
 var settled := ""
 
-func _init(environment: Environment):
+func _init(environment: Environment, planetshine: DirectionalLight3D):
 	env = environment
+	planet = planetshine
+	orbit_energy = planet.light_energy
+	sky_energy = env.ambient_light_energy
 	env.fog_enabled = false
 	for k in KEYS: base.append(env.get(k))
 	now = base.duplicate()
+
+func set_space_occlusion(high: bool):
+	# A preset change must not overwrite the current district's look.
+	base[KEYS.find("ssao_light_affect")] = .15 if high else .28
+	if settled == "space": settled = ""
 
 static func district(st: Station, eye: Vector3) -> String:
 	var zone: String = (st.city as RingCity).zone
@@ -40,10 +51,19 @@ static func district(st: Station, eye: Vector3) -> String:
 
 func tick(st: Station, camera: Camera3D, delta: float, aboard := false):
 	if not camera: return
-	var id := district(st,st.to_local(camera.global_position)) if st.visible else "space"
+	var eye := st.to_local(camera.global_position)
+	var id := district(st,eye) if st.visible else "space"
 	# Preserve the long view from the pilot's chair during approach.
 	if aboard and id in ["hall","space"]: id = "cabin"
 	if camera.cull_mask==Lift.INSIDE: id="transfer"
+	# The mouth closes over the last span of the airlock. Keep updating
+	# during the crossing even when the colour grade has already settled.
+	var aperture := 1. if id == "space" else 0.
+	if id == "airlock":
+		aperture = smoothstep(Station.PORTAL_Z - 56., Station.PORTAL_Z, eye.z)
+	if planet.light_energy != orbit_energy * aperture:
+		RingCity.fade_source(planet, orbit_energy * aperture, delta)
+		env.ambient_light_energy = sky_energy * (planet.light_energy / orbit_energy)
 	if settled==id: return
 	var want: Array = LOOK.get(id,base)
 	var pull := 1.-exp(-delta*3.9)

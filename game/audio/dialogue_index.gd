@@ -6,6 +6,7 @@ const LINES := {
 		"Autopilot has control. Joining the Bay 3 approach corridor.": 1,
 		"Approach rings acquired. Riding the beam in. Hands off the stick.": 2,
 		"Switching to landing configuration. Wings folding, gear down.": 3,
+		"Switching to landing configuration.": 32,
 		"Clamps engaged. The ramp is down, Captain. Commander Hale is waiting on the deck.": 4,
 		"Clear of the relay. All systems nominal. Hold [Space] to engage auto-cruise.": 5,
 		"Ramp sealed. Lifting off.": 6,

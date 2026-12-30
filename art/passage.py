@@ -5,34 +5,20 @@
 In the ship's frame. The wall behind stands at x = 1.22 and the deck at y = 4; nothing comes further in than what
 was there before, so people and doors clear it as they always did.
 """
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hold import *
+from passage_fittings import fit_bank
 Y, X = 4., 1.215
 SPANS = ((-24.68, -19.98), (-17.86, -6.06), (-3.94, 8.44), (10.56, 15.75)); DOORS = (-18.92, -5., 9.5)
-RIBS = (15.93, -24.39, -21.93, -16.1, -12.23, -8.29, -2.21, 1.63, 5.62, 11.78, 15.65)
+# The pressure frames separate whole modules, not individual doors.
+RIBS = tuple(a+(b-a)*j/n for a,b in SPANS for n in [round((b-a)/2.32)] for j in range(1,n)) + (-24.68,15.75)
 def face(z, q): return put(q * X, Y, z, 0, -90 * q)                 # a panel's own frame: x along the wall, y up, +z into the corridor
-def bay(p, z, w, q, n):
+def bay(p, z, w, q, n, number):
     """One bay, w metres long: lockers above, a rub strip and a rail, return-air grille or hatch below."""
-    keep = p.at; p.at = face(z, q); h = w / 2; r = random.Random(int(z * 100) + q)
+    keep = p.at; p.at = face(z, q); h = w / 2
     p.box('graphite', (0, 1.36, .008), (w - .01, 2.70, .016), 0)
-    screen = n % 3 == 1; split = 2
-    for k in range(split):
-        x = -h + w * (k + .5) / split; ww = w / split - .012; p.box('white', (x, 1.985, .034), (ww, 1.16, .036), .012, 4)
-        if not (screen and k == 0): p.box('graphite', (x + (.5 - k) * 2 * (ww / 2 - .07), 1.93, .0525), (.050, .150, .008), .010, 3); p.box('steel', (x + (.5 - k) * 2 * (ww / 2 - .07), 1.95, .0585), (.026, .075, .010), .004, 3); p.box('paper_w', (x - (.5 - k) * 2 * (ww / 2 - .16), 2.42, .0525), (.16, .055, .002), 0)
-        [p.lathe('steel', [(.0105, 0), (.0100, .0022), (.0040, .0026), (.0036, .0012), (0, .0012)], 12, put(x + e * (ww / 2 - .035), y, .052, 90)) for e in (-1, 1) for y in (1.46, 2.51)]
-    if screen:
-        x = -h + w * .25; p.box('graphite', (x, 1.90, .072), (.86, .60, .050), .014, 4); p.lens('screen%d' % ((n // 3 + (q > 0) * 2) % 8 if (n // 3) % 8 != 5 else 3), (x, 1.915, .0975), .78, .47); [p.lathe('dark', [(.008, 0), (.007, .004), (0, .005)], 10, put(x - .30 + k * .05, 1.632, .097, 90)) for k in range(5)]; p.lens('lamp_mint', (x + .36, 1.632, .0975), .010, .010)
-    p.run('orange', [(-.055, 0), (.055, 0), (.055, .020), (.035, .030), (-.035, .030), (-.055, .020)], (-h + .006, 1.325, .016), (h - .006, 1.325, .016), (0, 0, 1)); p.run('alu', [(-.012, 0), (.012, 0), (.012, .012), (-.012, .012)], (-h, 1.245, .016), (h, 1.245, .016), (0, 0, 1))
-    # hand rail on cast brackets
-    p.cyl('orange', (-h, 1.02, .108), (h, 1.02, .108), .0165, n=14, edge=0, caps=False)
-    for x in (-h + .30, h - .30): p.pipe('graphite', [(x, .955, .020), (x, .955, .078), (x, 1.002, .108)], .0085, 8, .02, 3); p.lathe('graphite', [(.026, 0), (.026, .008), (.012, .012)], 14, put(x, .955, .016, 90)); p.lathe('graphite', [(.0168, -.018), (.0195, -.016), (.0195, .016), (.0168, .018)], 14, put(x, 1.02, .108, 0, 0, 90))
-    if n % 2 == 0:                                                  # grille: a frame, nine real slats, the duct dark behind
-        p.box('dark', (0, .56, .018), (w - .20, .66, .004), 0); [p.box('white', c, s, .006, 2) for c, s in (((0, .905, .030), (w - .012, .060, .034)), ((0, .215, .030), (w - .012, .060, .034)), ((-h + .055, .56, .030), (.10, .64, .034)), ((h - .055, .56, .030), (.10, .64, .034)), ((0, .56, .030), (.045, .64, .034)))]
-        for k in range(12): p.box('white', (0, .275 + k * .052, .030), (w - .20, .0055, .042), .001, 1, None) if 0 else p.run('white', flat(.040, .004), (-h + .10, .270 + k * .052, .032), (h - .10, .270 + k * .052, .032), (0, .72, -.70))
-    else:                                                           # hatches with flush latches, one with its label, a socket
-        for k in range(2):
-            x = -h + w * (k + .5) / 2; p.box('white', (x, .56, .032), (w / 2 - .012, .75, .034), .010, 3); [p.lathe('steel', [(.0135, 0), (.0125, .003), (.005, .0035), (.0045, .0015), (0, .0015)], 12, put(x + e * (w / 4 - .05), y, .049, 90)) for e in (-1, 1) for y in (.24, .88)]
-        p.box('graphite', (-h + w * .25, .70, .052), (.24, .14, .010), .008, 3); [p.lathe(c, [(.026, 0), (.029, .004), (.029, .018), (.021, .023), (0, .023)], 16, put(-h + w * .25 + e * .055, .70, .056, 90)) for e, c in ((-1, 'blue'), (1, 'orange'))]
-    p.box('rubber', (0, .095, .024), (w, .15, .030), .008, 2)
+    fit_bank(p,w,number,q,n)
     # above the lockers: a sloping cove with a perforated face, and the tray and pipes the panels hide
     a, b = Vector((0, 2.575, .020)), Vector((0, 3.045, .455)); d = (b - a).normalized(); nrm = Vector((0, -d.z, d.y)) if 0 else Vector((0, -(b.z - a.z), (b.y - a.y))).normalized(); m = Matrix.Translation((a + b) / 2) @ Matrix(((1, 0, 0), (0, d.y, nrm.y), (0, d.z, nrm.z))).to_4x4()
     p.box('white', (0, 0, 0), (w - .012, (b - a).length, .020), .006, 2, m); quads(p, 'dark', [(m @ Vector((-h + .16 + i * .055, -.18 + j * .055, .0104)), m.to_3x3() @ Vector((.0075, 0, 0)), m.to_3x3() @ Vector((0, .0075, 0))) for i in range(int((w - .30) / .055)) for j in range(7) if abs(-.18 + j * .055) > .03 or True])
@@ -76,7 +62,7 @@ def section(name, z0, z1):
         c = round((b - a) / 2.32); w = (b - a) / c
         for j in range(c):
             z = a + (j + .5) * w; n += 1
-            if z0 <= z < z1: [bay(p, z, w - .004, q, j + (1 if q > 0 else 0)) for q in (-1, 1)]
+            if z0 <= z < z1: [bay(p, z, w - .004, q, j + (1 if q > 0 else 0),n) for q in (-1, 1)]
     [rib(p, z) for z in RIBS if z0 <= z < z1]; [coaming(p, z, q) for z in DOORS for q in (-1, 1) if z0 <= z < z1]
     a, b = max(z0, -24.70), min(z1, 15.86); c, l = (a + b) / 2, b - a
     # overhead: planks either side of the light, pipes and a tray on hangers between plank and cove
@@ -92,4 +78,4 @@ def section(name, z0, z1):
     return p
 if __name__ == '__main__':
     section('passage_fore', -25., -12.5); section('passage_mid', -12.5, 2.2); section('passage_aft', 2.2, 16.)
-    ship(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game', 'assets', 'aboard', 'passage_kit.glb'))
+    ship(os.environ.get('PASSAGE_OUTPUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game', 'assets', 'aboard', 'passage_kit.glb'))

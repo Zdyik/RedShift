@@ -165,11 +165,26 @@ func routes():
 			var tiles=m.get_shader_parameter(key)
 			if listed.has(key) and (not tiles is TextureLayered or tiles.get_layers()!=20):unbound.append(shader+" "+key)
 	check(unbound.is_empty(),"Relief tiles "+str(unbound))
-	for target in ["relay_prop","relay_joinery"]:
+	for target in ["relay_prop","relay_joinery","relay_concourse"]:
 		var material:=Mats.sm(target)
 		for channel in (["wood_table_001_d","wool_boucle_d"] if target=="relay_joinery" else ["wood_table_001_d"]):
 			var diffuse=material.get_shader_parameter(channel)
 			check(diffuse is Texture2D and diffuse.get_width()==1024 and (DisplayServer.get_name()=="headless" or diffuse.get_image().has_mipmaps()),target+" "+channel)
+	# The bar uses the existing furniture maps. Verify the trim variants
+	# didn't overwrite the master paints shared by other switches.
+	var paints:Dictionary=ch.pit.M
+	var deck_ao = ch.station.landing_plate.get_shader_parameter("berth_ao")
+	var panel_ao = paints.DialPlate.get_shader_parameter("fitting_ao")
+	for texture in [deck_ao,panel_ao]:
+		check(texture is Texture2D and texture.get_size()==Vector2(1024,2048) and (DisplayServer.get_name()=="headless" or texture.get_image().has_mipmaps()),"Mipmapped contact atlas")
+	for slot in Cockpit.CONTACT_TILES:
+		var uv = paints[slot].get_shader_parameter("fitting_uv")
+		check(uv is Vector4 and uv.z>0. and uv.w>0. and paints[slot].get_shader_parameter("fitting_ao")==panel_ao,"Occlusion on "+slot)
+	check(paints.key.get_shader_parameter("keycap")==true and paints.dark.get_shader_parameter("keycap")!=true,"Distinct key top")
+	check(paints.recess.get_shader_parameter("milled")==true and paints.panel.get_shader_parameter("milled")!=true,"Milled insert and enamel")
+	for fastener in [["screw",.0045],["bezel_screw",.007],["selector",.012]]:
+		var radius=paints[fastener[0]].get_shader_parameter("turned_radius")
+		check(radius is float and is_equal_approx(radius,fastener[1]),"Turned hardware "+fastener[0])
 	var atlas:=preload("res://assets/ui/signs/campaign.png")
 	check(atlas.get_size()==Vector2(1536,1024) and (DisplayServer.get_name()=="headless" or atlas.get_image().has_mipmaps()),"Campaign atlas 3 x 4 with mipmaps")
 	var textile:=preload("res://assets/ui/signs/festival.png")
@@ -198,4 +213,3 @@ func routes():
 		var slab:Transform3D=plot.mm.get_instance_transform(plot.offset)
 		print("PROXY ",deck," ",slab.basis.x.length()," ",plot.mm.get_instance_transform(plot.offset+plot.n-1).basis.x.length())
 		check(slab.basis.x.length()<.01 and plot.mm.get_instance_transform(plot.offset+plot.n-1).basis.x.length()>1.,"Live storey stays open "+str(deck))
-

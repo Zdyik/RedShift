@@ -218,7 +218,27 @@ static func kiosk(parent:Node3D,pos:Vector3,yaw:float,title:String,caption:Strin
 	f.box(Vector3(0,3.178,0),Vector3(3.92,.037,.18))
 	f.paint(TRIM,.36,.49)
 	for j in 8: f.box(Vector3(0,.242+j*.08,.253),Vector3(.859,.043,.053))
-	f.place(n,"ServicePanel",W.lit([[Vector3(0,2.,2.),4.,ICE,1.2]]),125.)
+	# The back faces arriving pilots on the long berth. Keep the service
+	# cover and heat sink inside the existing base collider.
+	f.paint(STEEL,.43,.58)
+	f.bevel(Vector3(0,.56,-.245),Vector3(1.036,.915,.052))
+	f.paint(DARK,.53,.4)
+	f.box(Vector3(0,1.54,-.221),Vector3(1.28,.72,.047))
+	for s in [-1.,1.]:
+		f.paint(TRIM,.34,.62)
+		f.box(Vector3(s*.466,.586,-.28),Vector3(.035,.751,.032))
+		for j in 7:
+			f.box(Vector3(s*.315,1.314+.071*j,-.258),Vector3(.539,.022,.052),Basis(X,-.35))
+		f.paint(DARK,.55,.23)
+		for y in [.185,.943]:
+			f.rod(Vector3(.36*s,y,-.269),Vector3(.36*s,y,-.288),.027,-1.,6)
+	f.paint(DARK,.55,.28)
+	f.bevel(Vector3(0,.634,-.271),Vector3(.619,.196,.042))
+	f.paint(AMBER,.4,.08,1.42)
+	f.box(Vector3(0,.634,-.294),Vector3(.468,.033,.018))
+	f.paint(ICE,.35,.08,1.7)
+	f.box(Vector3(0,1.923,-.222),Vector3(1.09,.041,.039))
+	f.place(n,"ServicePanel",W.lit([[Vector3(0,2.,2.),4.,ICE,1.2],[Vector3(0,1.86,-1.),2.75,ICE,1.25]]),125.)
 	for a in [0.,180.]:
 		sign_at(n,title,Vector3(0,2.877,.105 if a==0. else -.105),.316,ICE,a,121.)
 		sign_at(n,caption,Vector3(0,2.568,.105 if a==0. else -.105),.155,WHITE,a,84.)

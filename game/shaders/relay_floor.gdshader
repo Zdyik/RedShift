@@ -83,6 +83,11 @@ void fragment(){
 	float damp=max(wet.x,max(.91*bevel,.76*fines)*(1.-plaza));
 	float tideline=4.*water*(1.-water)*detail;
 	c*=1.-tideline*(.12+.22*porous);
+	// Deposits settle where the film recedes. Break up the drying front
+	// with the same pore map used by the mineral normal and roughness.
+	float salts=tideline*smoothstep(.09,.69,porous-.32*aggregate+.28*grit)*close;
+	float scrub=clamp(.5+.46*aggregate+.47*grit,0.,1.);
+	c=mix(c,c*vec3(1.24,1.13,1.02)+vec3(.012,.008,.004),salts*.63);
 	float rings=0.;
 	if(close*water>0.){
 		vec2 diagonal=vec2(.8*s-.6*z,.6*s+.8*z);
@@ -181,7 +186,7 @@ void fragment(){
 	float relief=grit*.0017-grout*.0064-bevel*.0054+paint*.0014;
 	relief+=.0009*aggregate*close-.004*chip-.0016*fines-.0021*silt;
 	// The worn field is smoother than the chipped ceramic at its edges.
-	float dry_rough=.472+.198*porous+.044*grit-.086*tracks;
+	float dry_rough=.502+.206*porous+.055*grit-.105*tracks;
 	// Only the outer plaza needs the multi-octave quartz shader. Leave
 	// derivative room before the blend starts at 87 m.
 	if(az>86.){
@@ -197,7 +202,7 @@ void fragment(){
 	float grate=max(max(slot,lipd),conduit);
 	recess=max(recess,conduit-slats);
 	float warp=vnoise2(deck*vec2(2.4,3.7)+vec2(TIME*.15,-TIME*.18))-.5;
-	relief=mix(relief,warp*.0027,water)+rings*.0011;
+	relief=mix(relief,warp*.0021,water)+rings*.0017-.00074*salts;
 	NORMAL=bump_dd(VERTEX,NORMAL,relief*detail+.0018*lipd-.006*recess+.004*studs,top);
 	// Mineral paving is dielectric. Only the exposed steel, including
 	// polished lips around the drains, should carry a metallic response.
@@ -211,13 +216,18 @@ void fragment(){
 	rough=mix(rough,.373+.144*porous-.145*lipd+.12*recess,grate)+.14*crust;
 	SPECULAR=mix(.40,.328,water);
 	AO=clamp(1.-(.47*grout+.25*fines)*(1.-plaza)-.54*recess-.42*silt-.2*crust,.18,1.);
-	AO_LIGHT_AFFECT=.26;
 
 	// Preserve the aggregate under shallow water but flatten its normals.
-	float response=(1.-plaza)*(1.-grate)*detail*top;
+	// Keep scanned finish on the side streets as well. A matte joint,
+	// burnished centre and tracked grit read separately at walking height.
+	float response=(1.-.43*plaza)*(1.-grate)*detail*top;
+	float grout_wear=(1.-water)*response*(.12*grout+.092*salts+.09*(scrub-.5));
+	rough+=grout_wear;
+	AO=clamp(AO-.21*fines*(1.-water)-.11*salts,.18,1.);
+	AO_LIGHT_AFFECT=.43;
 	ALBEDO=c*(1.+response*(1.-.45*water)*clamp(variation*3.45,-.36,.38));
 	response*=(1.-water)*(1.-.33*paint);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(concrete_floor_n,uv,dx,dy).rg,response*(.87-.42*damp));
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(concrete_floor_n,uv,dx,dy).rg,response*(1.14-.49*damp));
 	// Centre the scan on its measured mean and limit the microfacet spread.
 	ROUGHNESS=filtered_roughness(clamp(rough+response*clamp(2.87*micro_r,-.077,.091),.134,.94),NORMAL);
 
@@ -229,7 +239,7 @@ void fragment(){
 	float gloss=max(plaza*.43,.057*damp+.943*water)*(1.-.56*grout*(1.-water));
 	gloss*=1.-.41*tideline*porous;
 	float blur=clamp(1.12+4.5*ROUGHNESS+1.25*(1.-detail),1.8,4.7);
-	glow+=skylight(reflected,blur)*(.041+.485*fres)*gloss*(1.-.83*grate);
+	glow+=skylight(reflected,blur)*(.029+.39*fres)*gloss*(1.-.83*grate)*AO;
 	float thick=air_thick(length(VERTEX))*.8;
 	EMISSION=mix(glow*top,air_tint(length(VERTEX)*.075,s),thick);
 	ALBEDO*=1.-thick;

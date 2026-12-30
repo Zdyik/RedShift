@@ -8,12 +8,13 @@ const SHADERS := [
 	"ch01_orbit", "planet_atmo", "ship", "hull", "glass_oneway", "kestrel_finish",
 	"relay_shell", "relay_port", "relay_arc", "relay_radiator", "relay_windows",
 	"relay_fleet", "relay_prop", "relay_deck", "relay_glazing", "relay_matte",
-	"solid", "interior", "lamp", "display", "lcd", "screen", "canopy_glass", "plume"
+	"solid", "interior", "lamp", "display", "lcd", "screen", "canopy_glass", "plume", "flight_projection"
 ]
 const MODELS := [
 	"res://assets/models/station_ring.glb",
 	"res://assets/models/vessel.glb",
 	"res://assets/models/kestrel_refit.glb",
+	"res://assets/models/kestrel_frame.glb",
 	"res://assets/models/vessel_masks.png",
 	"res://assets/models/vessel_int_masks.png",
 ]
