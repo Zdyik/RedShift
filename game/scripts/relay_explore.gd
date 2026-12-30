@@ -24,6 +24,7 @@ var last_lap:=0
 var growth:=0.
 var items:={}
 var speed:={}
+var boarding_point := {}
 var places:=[[],[],[],[],[],[],[]]
 var target:Dictionary={}
 var pin={}
@@ -168,7 +169,8 @@ func _catalogue():
 	var d:Dictionary=shore.ri.pt
 	var city:Dictionary=shore.cy.pt
 	for i in Lift.IDS.size():_place(i,"Ring Express",shore.lift.stops[i]+Vector3.BACK*2.4,"All seven decks")
-	_place(0,"Kestrel",to_local(shore.vessel.to_global(shore.vessel.spawn_ramp)),"Board at the ramp")
+	_place(0,shore.vessel.spec.name,to_local(shore.vessel.to_global(shore.vessel.spawn_ramp)),"Board at the ramp")
+	boarding_point = places[0].back()
 	_place(0,"Customs",d.door_conc,"Access to Dock 3")
 	_place(0,"Last Light",d.cantina,"Meet the locals")
 	_place(0,"Market Row",d.stall_front_0,"Merchants and parts")

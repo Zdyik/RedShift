@@ -8,6 +8,7 @@ const VERSION := "chapter1-v1"
 const BUILDERS := [
 	"crew_kit", "kestrel_living", "kestrel_hold", "geo", "bay_dressing",
 	"station", "ring_city", "kit", "mats", "boarding_details", "cargo_list",
+	"kessari_pavilion", "market_fittings", "berth_works",
 	"exchange_stalls", "prop_print", "task_lighting", "traffic_hull", "service_hardware"
 ]
 static var warmed := {}

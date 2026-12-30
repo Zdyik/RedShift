@@ -251,7 +251,8 @@ func _refresh_plate() -> void:
 		_compass_heading = heading
 		_compass.queue_redraw()
 	var key := [cv.size, Loc.lang, obj_title, active, _obj_text(active) if active >= 0 else "",
-		planned_port, obj_flash, fly.get("departing", false), fly.get("view_allowed", true)]
+		planned_port, obj_flash, fly.get("departing", false), fly.get("view_allowed", true),
+		fly.get("profile_allowed",false), fly.get("combat",false), fly.get("profile_motion",false)]
 	if key == _plate_key: return
 	_plate_key = key
 	_flight_plate.show()
@@ -625,7 +626,7 @@ func _flight_sight(s: Vector2) -> void:
 		var dir := 1. if i==0 else -1.
 		var x:=anchor.x+dir*124.*K
 		var y:=anchor.y-(176. if fly.get("focus",0)==i+1 else 145.)*K
-		var text: String="1   RELAY" if i==0 else "2   KESTREL 07"
+		var text: String="1   RELAY" if i==0 else "2   " + fly.get("ship_name","KESTREL 07")
 		var ink:=Color("ffcd8c") if fly.get("focus",0)==i+1 else col
 		var wide:=_txt_w(text,18,Ui.head_wide)+20.*K
 		Ui.band(cv,Rect2(x-wide,y-24.*K,2.*wide,40.*K),Color("040b16b0"),.25)
@@ -662,7 +663,7 @@ func _flight_command(s: Vector2, key: String, command: String, progress := -1.) 
 func _chase_readouts(center: Vector2) -> void:
 	for port in [true,false]:
 		var accent := FLY_INK if port else Color("ffc59c")
-		var amount: float = clampf(fly.speed/650., 0., 1.) if port else fly.throttle
+		var amount: float = clampf(fly.speed/fly.get("max_speed",650.), 0., 1.) if port else fly.throttle
 		var number := str(roundi(fly.speed if port else fly.throttle*100.))
 		var at := center + Vector2(-320. if port else 220., 0.)*K
 		Ui.soft(cv, Rect2(at-Vector2(42,54)*K, Vector2(205,108)*K), Color("020b18cd"), 39.*K, 55.*K, 22.*K, 24.*K)
@@ -678,6 +679,10 @@ func _draw_flight_keys(s: Vector2) -> void:
 	# input legend, top right
 	var hints := [["Esc", Loc.t("p_menu")]]
 	if fly.get("view_allowed", true): hints.push_front(["P", "Flight plan"])
+	if fly.get("profile_allowed",false):
+		var target := "Cruise" if fly.combat else "Combat"
+		if fly.profile_motion: target = "Deploying" if fly.combat else "Retracting"
+		hints.push_front(["T",target])
 	if fly.get("view_allowed", true): hints.push_front(["V", Loc.t("p_view")])
 	for i in hints.size():
 		var y := (58.0 + i * 38.0) * K
@@ -721,7 +726,7 @@ func _draw_fly(s: Vector2) -> void:
 	var p := Vector2(56.0, s.y / K - 186.0) * K
 	var pr := Rect2(p, Vector2(380, 130) * K)
 	Ui.panel(cv, pr, K, 0.55, 12.0)
-	_txt(p + Vector2(18, 26) * K, "COURIER  ·  KESTREL-7", 14, Ui.TXT2, Ui.head_wide)
+	_txt(p + Vector2(18, 26) * K, fly.get("ship_role","COURIER") + "  ·  " + fly.get("ship_name","KESTREL 07"), 14, Ui.TXT2, Ui.head_wide)
 	Ui.diamond(cv, p + Vector2(pr.size.x / K - 22, 21) * K, 4.0 * K, Ui.OK, true)
 	var hull: float = fly.get("hull", 1.0)
 	_vital(p + Vector2(18, 62) * K, "HULL", hull, Ui.TXT, 344.0 * K)

@@ -21,6 +21,16 @@ uniform float wear = 0.4;
 uniform float dust = 0.3;
 uniform float scale = 1.0;
 uniform float alloy = 0.;
+uniform bool flight_trim = false;
+uniform bool milled = false;
+uniform bool keycap = false;
+uniform vec4 fitting_uv = vec4(0.);
+uniform sampler2D fitting_ao : hint_default_black, repeat_disable, filter_linear_mipmap;
+uniform float turned_radius = 0.;
+// Optional half dimensions of a pattern-cut pad in metres. The XZ
+// chart is used for the pan and XY for a back, headrest or wrist pad.
+uniform vec2 pad = vec2(0.);
+uniform bool pan = false;
 varying vec3 P; varying vec3 local_n;
 varying flat vec3 stock;
 void vertex() {
@@ -52,11 +62,14 @@ void fragment() {
 		// Chips concentrate on chamfers where a tool can reach bare metal.
 		vec3 a = abs(normalize(local_n));
 		float edge_wear = 1.-smoothstep(.78,.998,max(a.x,max(a.y,a.z)));
+		// A full sloping instrument panel is also off-axis. Only pick
+		// out its bevel where the surface normal actually changes.
+		if (flight_trim) edge_wear *= smoothstep(.028,.35,length(fwidth(local_n)));
 		float chip = near_*wear*smoothstep(.54,.81,n2)*edge_wear;
 		c=mix(c,vec3(.36,.355,.33),chip); m=.91*chip; r=mix(r,.32,chip);
 		H=-chip*.34+n2*.13;
 	} else if (kind == 2) {   // brushed metal
-		float br = mix(.5,vnoise2(uv*vec2(5.,460.)),1.-smoothstep(.0008,.004,px));
+		float br = flight_trim ? .5 : mix(.5,vnoise2(uv*vec2(5.,460.)),1.-smoothstep(.0008,.004,px));
 		c = col2 * (.87+.26*br); m=.94; r=rough+.21*(br-.5)+.058*smudge; H=br*.16;
 	} else if (kind == 3) {   // woven cabin upholstery
 		r=max(.69,rough)+.09*(n1-.5); spec=.24;
@@ -76,6 +89,35 @@ void fragment() {
 		H=puff*3.72-seam*1.4+.49*thread;
 		occlusion=1.-.51*seam;
 		spec=.36;
+	} else if (kind == 9) {   // stitched flight cushions
+		vec2 p = pan ? P.xz : P.xy;
+		float front = pan ? abs(local_n.y) : abs(local_n.z);
+		float face = smoothstep(.52,.95,front);
+		float skin = min(.036,.33*pad.x);
+		vec2 q = abs(p)-pad+skin;
+		float edge = skin-length(max(q,vec2(0.)))-min(max(q.x,q.y),0.);
+		float welt = min(.042,pad.x*.41);
+		float border = edge-welt;
+		float seam = press(border,.00195,px);
+		float line = press(abs(border)-.0043,.00066,px);
+		vec2 run = abs(p)-pad;
+		float stitch = fract((run.x>run.y ? p.y : p.x)*137.);
+		float thread = line*(1.-smoothstep(.22,.42,abs(stitch-.5)))*face;
+		float insert = smoothstep(-.004,.006,border)*face;
+		// Roll the foam under the cover, then compress the sewn joints.
+		float channel = abs(fract((p.y+.018)/.084)-.5)*.084;
+		float rib = insert*(1.-smoothstep(.003,.025,channel))*step(.19,pad.x);
+		float cord = press(channel,.0018,px)*insert;
+		float crown = smoothstep(.0,.014,abs(border));
+		float punch = length(fract(p*vec2(184.,166.))-.5);
+		float vent = (1.-smoothstep(.065,.185,punch))*(1.-smoothstep(.0008,.0032,px))*insert;
+		c *= mix(vec3(.32,.42,.49),vec3(1.13,1.14,1.14),insert);
+		c *= 1.+.14*(n2-.5)-.19*rib-.44*cord-.48*vent;
+		c = mix(c,vec3(.54,.306,.117),thread*.84);
+		r = rough+.07*insert-.06*crown+.105*rib-.045*smudge;
+		H = (crown*2.12-seam*1.44-3.5*rib-.85*cord+.61*thread-.55*vent)*face*near_;
+		occlusion = 1.-.56*face*seam-.20*rib;
+		spec = .35;
 	} else if (kind == 6) {   // hand-polished wrap on the throttle and stick
 		r=rough-.128*smudge+.095*(n1-.5);
 		spec=.39;
@@ -229,13 +271,92 @@ void fragment() {
 		H+=.23*mill_finish(rolled,response,c,r);
 	}
 	float up = smoothstep(0.4, 0.9, local_n.y);
+	// The finish follows the part through instancing, including the rotary
+	// cap. Tool marks disappear when the pixel covers their full pitch.
+	if (flight_trim) {
+		float resolve=1.-smoothstep(.0018,.006,px);
+		float fine=1.-smoothstep(.00065,.0021,px);
+		float brush=(vnoise2(uv*vec2(24.,1380.))-.5)*fine;
+		brush*=1.-smoothstep(.00053,.00102,fwidth(uv.y));
+		float pass_line=(vnoise2(uv*vec2(5.,169.)+8.3)-.5)*resolve;
+		float bead=kind==2 || milled ? 0. : (vnoise2(uv*735.)-.5)*fine;
+		if(kind==2) {
+			// Drawn titanium and steel, satin across the grain.
+			float lay=brush+.32*pass_line;
+			m=.89;
+			c=col2*(.84+.41*lay+.08*(n1-.5));
+			r=rough+.052+.29*lay+.049*smudge;
+			H=.176*lay;
+			if(turned_radius>0.){
+				// Screws and the switch boss are turned around local Y.
+				vec2 face_uv=P.xz/turned_radius;
+				float rad=length(face_uv);
+				float aa=px/turned_radius;
+				float cap=smoothstep(.80,.95,abs(local_n.y));
+				float dial=step(.01,turned_radius);
+				float chamfer=smoothstep(.77-aa*.4,.994+aa*.4,rad)*cap;
+				float groove=press(rad-mix(.728,.784,dial),.044,aa)*cap;
+				vec2 u=abs(face_uv);
+				float hex=max(u.y,dot(u,vec2(.866025,.5)));
+				float socket=(1.-smoothstep(.348-aa*.47,.40+aa*.47,hex))*(1.-dial)*cap;
+				float tool=sin(rad*124.)*(1.-smoothstep(.013,.049,aa))*cap;
+				float ring=press(rad-.524,.021,aa)*dial*cap;
+				float groove_mask=max(groove,ring);
+				float edge=1.-smoothstep(.22,.90,aa);
+				float score=edge*(groove_mask*.75+socket);
+				// The oxidised driver recess must stay dark in direct light.
+				c=col2*mix(.36,.72,dial)*(1.+.12*tool-.91*score+.25*chamfer);
+				m=mix(.86,.11,socket);
+				spec=.31-.26*socket;
+				r=mix(.49,.358,dial)+.069*tool+.24*score-.076*chamfer;
+				H=(.021*tool-.54*groove_mask-1.68*socket-.56*chamfer)*edge;
+				occlusion=1.-.76*socket-.12*groove_mask;
+			}
+		} else if(kind==1) {
+			// Dark insert is milled aluminium. The surround is powder
+			// coated, with only the crest of the bevel polished by use.
+			float bevel=1.-smoothstep(.72,.994,max(max(abs(local_n.x),abs(local_n.y)),abs(local_n.z)));
+			float bright=bevel*near_*smoothstep(.27,.74,n2);
+			float lay=.74*brush+.19*pass_line;
+			float base=milled ? .324 : .07;
+			c*=milled ? vec3(.79,.87,.94)*(1.+.39*lay) : (1.+.145*bead+.074*pass_line)*vec3(.81,.866,.902);
+			c=mix(c,vec3(.156,.156,.146),bright*wear*.85);
+			m=mix(base,.82,max(bright*.52,m));
+			r=rough+(milled ? .175*lay+.003 : .083*bead+.023)-.035*smudge-.067*bright;
+			H+=milled ? .074*lay : .067*bead;
+			spec=milled ? .458 : .356;
+		} else {
+			// Finger-polish stays on the raised face of the moulded key.
+			float face=keycap ? smoothstep(.74,.97,local_n.z) : 0.;
+			float thumb=(1.-smoothstep(.004,.016,length(P.xy)))*face;
+			float edge=keycap ? 1.-smoothstep(.49,.98,abs(local_n.z)) : 0.;
+			c*=1.+.29*bead+.085*(n2-.5)+.25*edge;
+			r=rough+.145*bead+.084-.132*thumb;
+			H=.153*bead+.044*n2;
+			spec=keycap ? .32 : .202;
+		}
+	}
+	// The plate samples its surrounding static hardware in its own plane.
+	// The dial's stationary bed faces up in cylinder space, the other
+	// panels face forward. Never attenuate the separate emissive meshes.
+	float fitting=0.;
+	if(fitting_uv.z>0.){
+		vec2 plane=kind==2 ? P.xz : P.xy;
+		float front=kind==2 ? local_n.y : local_n.z;
+		vec2 st=plane*fitting_uv.zw+fitting_uv.xy;
+		fitting=texture(fitting_ao,st).r*smoothstep(.28,.82,front);
+		fitting*=1.-smoothstep(.0028,.009,px);
+		occlusion*=1.-.9*fitting;
+		c*=1.-.55*fitting;
+	}
 	float deposit=up*dust*smoothstep(.4,.74,n1);
 	c=mix(c,vec3(.105,.093,.081),.086*deposit);
 	ALBEDO=c; ROUGHNESS=clamp(r+.076*deposit,.04,1.); METALLIC=m; SPECULAR=spec;
-	AO=occlusion; AO_LIGHT_AFFECT=.52;
+	AO=occlusion; AO_LIGHT_AFFECT=.52+.46*fitting;
 	NORMAL = bump_dd(VERTEX, NORMAL, H * 0.0006, 1.0);
 
-	if(!diagram && (kind==1 || kind==2 || kind==7 || kind==8)){
+	// Turned caps already have a lathe profile, skip the plate texture.
+	if(!diagram && turned_radius==0. && (kind==1 || kind==2 || kind==7 || kind==8)){
 		// Map only the grain in the centre of a plate. The original scan's
 		// welded seams would be out of scale on a small instrument bezel.
 		vec2 chart=uv*(kind==2 ? vec2(.095,.68) : vec2(.174,.205))+vec2(.62,.299);
@@ -247,6 +368,7 @@ void fragment() {
 		}
 		if(kind==8) chart=uv*vec2(.091,.124)+vec2(.316,.561);
 		float response=kind==8 ? 1.-smoothstep(.19,.79,px) : 1.-smoothstep(.011,.07,px);
+		if(flight_trim) response*=kind==2 ? .19 : .076;
 		float surface=texture(metal_plate_02_d,chart).g-.067;
 		float scatter=texture(metal_plate_02_r,chart).r-.659;
 		float grain=clamp(surface*(kind==8 ? 6.4 : 4.87),-.251,.25);
@@ -258,11 +380,12 @@ void fragment() {
 		float response=.84*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 		NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(wool_boucle_n,scan_uv).rg,response*.84);
 		ROUGHNESS+=response*.5*(texture(wool_boucle_r,scan_uv).r-.656);
-	}else if(kind==5 || kind==6 || kind==0){
+	}else if(kind==5 || kind==6 || kind==0 || kind==9){
 		// Centre the pattern between the scan's seams. Its neutral XY
 		// channels measure 113/255, so remove their tilt before scaling.
 		vec2 chart=uv*(kind==0 ? 2.16 : 1.29)+vec2(.722,.49);
 		float response=(kind==0 ? .42 : 1.)*(1.-smoothstep(.012,.061,px));
+		if(flight_trim) response *= .27;
 		vec2 xy=texture(fabric_leather_01_n,chart).rg+vec2(.058);
 		float grain=texture(fabric_leather_01_d,chart).g-.091;
 		ALBEDO*=1.+response*clamp(grain*6.1,-.37,.41);

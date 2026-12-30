@@ -171,7 +171,9 @@ func _draw() -> void:
 	var c:=Vector2(115,68)
 	draw_arc(c,18,.41,5.85,52,AMBER,1.6,true)
 	draw_colored_polygon(PackedVector2Array([c+Vector2(15,-16),c+Vector2(-1,9),c+Vector2(-2,1),c+Vector2(-11,0)]),TYPE)
-	Ui.text(self,Vector2(161,76),"KESTREL",23,TYPE,Ui.head_wide)
+	var ship_id: int = director.ship_index if "ship_index" in director else 0
+	var nameplate := String(preload("res://scripts/ship_roster.gd").SHIPS[ship_id].name).to_upper()
+	Ui.text(self,Vector2(161,76),nameplate,23,TYPE,Ui.head_wide)
 	Ui.text(self,Vector2(302,75),"/",21,LINE,Ui.mono)
 	Ui.text(self,Vector2(344,75),"BOARDING   /   "+PORTS[current].to_upper() if boarding else "FLIGHT PLAN",20,DIM,Ui.head_wide)
 	Ui.text(self,Vector2(1380,74),"ESC",17,AMBER,Ui.mono)

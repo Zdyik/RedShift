@@ -299,6 +299,7 @@ func build_ship_doors() -> void:
 	for r in rooms:
 		_ship_door_x(float(r[0]), float(r[1]), DOORM, str(r[3]))
 	_ship_door_bridge(DOORM)
+	if vessel.cabin: vessel.cabin.attach_doors(ship_doors)
 
 func _ship_interactables() -> void:
 	var lk = null
@@ -402,13 +403,7 @@ func _cycle_lights() -> void:
 	light_mode = (light_mode + 1) % 3
 	if lighting_key:lighting_key.position.y=.0255-light_mode*.075
 	game.sfx.play("select", -6.0, 0.9 + light_mode * 0.1)
-	for l in vessel.interior_lights:
-		var o := l as Light3D
-		if not o.has_meta("e0"): o.set_meta("e0", o.light_energy); o.set_meta("c0", o.light_color)
-		match light_mode:
-			0: o.light_energy = float(o.get_meta("e0")); o.light_color = o.get_meta("c0")
-			1: o.light_energy = float(o.get_meta("e0")) * 0.32; o.light_color = Color(1.0, 0.72, 0.48)
-			2: o.light_energy = float(o.get_meta("e0")) * 0.8; o.light_color = Color(1.0, 0.16, 0.1)
+	vessel.cabin.set_lighting(light_mode)
 	if light_mode == 2: _bark("orin", "Red alert? Is there something you're not telling me, Captain?")
 
 # ================================================================== the relay: people
@@ -1047,6 +1042,7 @@ func tick(delta: float) -> void:
 func _ship_doors(delta: float, p: Node3D) -> void:
 	var pl_local := vessel.model.to_local(p.global_position) if p else Vector3(0, -999, 0)
 	for d in ship_doors:
+		if d.get("through",false): continue
 		# Allow a sprinting capsule time to clear the moving leaf. Keep the
 		# sensor on this deck and leave a dead band for threshold turns.
 		var offset: Vector3 = pl_local - d.at

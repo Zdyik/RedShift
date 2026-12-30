@@ -9,13 +9,14 @@ extends Node3D
 ## ramp 0 = shut .. 1 = down and extended. Hydraulic rams (PA_n / PB_n) are rebuilt every frame from their
 ## end points as telescopic stages; gears turn with their channel.
 ## Godot axes: -Z forward, +Y up. The model origin is the lower-deck floor at mid-ship.
-## Lift and sweep have independent travel. The blades remain parked through touchdown.
+## Drive travel is independent of the landing gear. The elbows compensate during touchdown.
 const SWEEP_TIME := 2.04
 const VT_REST := 0.45
 ## light cull mask for every light outside the hull: skips render layer 3 (the ship interior)
 const OUTSIDE_MASK := 0xFFFFF & ~4
 const MODES := {
 	"flight": {"shell": 0.0, "legs": 0.0, "ramp": 0.0, "vtol": 0.0},
+	"combat": {"shell": 0.0, "legs": 0.0, "ramp": 0.0, "vtol": 0.0},
 	"stowed": {"shell": 1.0, "legs": 0.0, "ramp": 0.0, "vtol": 0.0},
 	"hover": {"shell": 0.0, "legs": 0.0, "ramp": 0.0, "vtol": 1.0},
 	"landing": {"shell": 0.0, "legs": 1.0, "ramp": 0.0, "vtol": 1.0},
@@ -47,18 +48,42 @@ var rams: Array = []                # [{a, b, segs: Array[MeshInstance3D], ls, r
 var interior_lights: Array = []
 var landing_lamps: Array = []
 const Refit = preload("res://scripts/kestrel_refit.gd")
+const Fleet = preload("res://scripts/ship_roster.gd")
+var ship_index := -1
+var spec: Dictionary = Fleet.SHIPS[0]
+var outer_parts: Array[MeshInstance3D] = []
+const ForwardRig = preload("res://scripts/fleet_bow.gd")
+var bow: ForwardRig
+const Axles = preload("res://scripts/planet_rig.gd")
+var running_gear: Axles
+var fixed_hull: bool:
+	get: return spec.has("kit")
+var stock_skin: Array[Node3D] = []
+var struts: Array[Node3D] = []
+var aperture: MeshInstance3D
+var yoke: MeshInstance3D
+var array_fold := 0.
+var array_spin := 0.
+var port_clearance := false
+const Cabin = preload("res://scripts/planet_cabin.gd")
+var cabin: Cabin
+var deck_collision: CollisionShape3D
 const Living = preload("res://scripts/kestrel_living.gd")
 var living: Living                  # the furnished rooms, drawn only when their doors are open
-var wings: Array[Refit.Wing] = []
+var wings: Array[Refit.Arc] = []
+## -1 combat, 0 cruise, +1 vertical. Only one branch can be active.
 var sweep_travel := 0.0
 var sweep_goal := 0.0
+var agility: float:
+	get: return smoothstep(.35,1.,-sweep_travel)
 const Coupling = preload("res://scripts/kestrel_coupling.gd")
 var coupling: Coupling
 var stabilization := 0.0
+var lift_trim := 0.0
 var sweep: float:
 	get: return smoothstep(0.0, 1.0, sweep_travel)
 var coatings := {}
-var engine_nodes: Array = []
+var engine_nodes: Array[Node3D] = []
 var engine_mat: StandardMaterial3D
 var engines_wanted := true
 var base_throttle := 0.6
@@ -97,7 +122,8 @@ const INNER := "res://assets/models/vessel_int_masks.png"
 static func flight_assets() -> Array[String]:
 	var assets: Array[String] = [OUTER,INNER]
 	if not _hull_scene: assets.append(MODEL)
-	if Refit._meshes.is_empty(): assets.append(Refit.MODEL)
+	if not Refit._meshes.has(Refit.MODEL): assets.append(Refit.MODEL)
+	if not Refit._meshes.has(Refit.FRAME): assets.append(Refit.FRAME)
 	return assets
 
 func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
@@ -108,7 +134,7 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 	add_child(model)
 	var kit := Refit.parts()
 	if loading: await loading.step()
-	(model.find_child("Hull", true, false) as MeshInstance3D).mesh = kit.Keel
+	(model.find_child("Hull", true, false) as MeshInstance3D).mesh = Refit.pressure_liner(kit.Keel)
 	var ext_m: Texture2D = load(OUTER)
 	var int_m: Texture2D = load(INNER)
 	# one-way canopy: reflective tinted glass from outside, nearly clear from inside
@@ -125,12 +151,12 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 		"EMIT_CYAN": cyan_mat,
 	}
 	# Interior fixtures must not share the exterior strobes or their animation.
-	var cabin := overrides.duplicate()
-	cabin["EMIT_WHITE"] = Mats.lamp(Color(0.92, 0.96, 1.0), 1.7, {"case_col": Color(.62, .62, .60)})
-	cabin["EMIT_CYAN"] = Mats.std(Color(0.05, 0.2, 0.25), 0.5, 0.0, Color(0.23, 0.72, 1.0), 0.85)
-	cabin["EMIT_GREEN"] = Mats.std(Color(0.30, 0.46, 0.34), 0.6, 0.0, Color(0.30, 0.95, 0.55), 0.16)     # photoluminescent tape
-	cabin["FLOOR"] = Mats.sm("floor", {"kind": 1, "col_a": Color(0.25, 0.255, 0.26), "col_b": Color(0.21, 0.215, 0.22), "tile": 0.9, "grime": 0.35, "wet": 0.0, "line_col": Color(0.06, 0.06, 0.06)})
-	cabin["EMIT_AMBER"] = Mats.lamp(Color(1.0, 0.54, 0.19), 1.3)
+	var inner_coats := overrides.duplicate()
+	inner_coats["EMIT_WHITE"] = Mats.lamp(Color(0.92, 0.96, 1.0), 1.7, {"case_col": Color(.62, .62, .60)})
+	inner_coats["EMIT_CYAN"] = Mats.std(Color(0.05, 0.2, 0.25), 0.5, 0.0, Color(0.23, 0.72, 1.0), 0.85)
+	inner_coats["EMIT_GREEN"] = Mats.std(Color(0.30, 0.46, 0.34), 0.6, 0.0, Color(0.30, 0.95, 0.55), 0.16)     # photoluminescent tape
+	inner_coats["FLOOR"] = Mats.sm("floor", {"kind": 1, "col_a": Color(0.25, 0.255, 0.26), "col_b": Color(0.21, 0.215, 0.22), "tile": 0.9, "grime": 0.35, "wet": 0.0, "line_col": Color(0.06, 0.06, 0.06)})
+	inner_coats["EMIT_AMBER"] = Mats.lamp(Color(1.0, 0.54, 0.19), 1.3)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		if loading: await loading.step()
 		var nm: String = mi.name
@@ -144,7 +170,7 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 			continue
 		if nm.begins_with("Interior"):
 			if with_pit: mi.mesh = Living.clear(mi.mesh)          # furnished below
-			ShipModel.dress(mi, int_m, cabin)
+			ShipModel.dress(mi, int_m, inner_coats)
 			# interior on render layer 3: outside lights (station, engines, their bounces) skip it, so
 			# nothing leaks in through the hull
 			mi.layers = 4
@@ -191,17 +217,14 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 		var nm: String = n.name
 		var par: Node3D = n.get_parent()
 		var ex: Dictionary = n.get_meta("extras", {})
-		if nm.begins_with("ENGINE_"):
-			var r: float = float(ex.get("r", 1.3)); var l: float = float(ex.get("len", 24.0))
-			engine_nodes.append(Kit.engine(par, n.position, r, blue, l*1.58, Vector3.BACK, 5.0, true, quality))
-		elif nm.begins_with("LIFTJET_"):
+		if nm.begins_with("LIFTJET_"):
 			var lj := Kit.engine(par, n.position, float(ex.get("r", 0.6)), Color(0.55, 0.8, 1.0), float(ex.get("len", 11.0)), Vector3.DOWN, 2.5, true, quality)
 			lift_nodes.append(lj)
 		elif nm.begins_with("NAVW_"):
 			var port := nm.ends_with("_L")
 			navs.append(Kit.beacon(n, Vector3.ZERO, Color(1,0.2,0.15) if port else Color(0.2,1,0.4), 0.095, 4.0))
-		elif nm == "NAV_top": navs.append(Kit.beacon(par, Vector3(0,11.57,10.5), Color(1,0.3,0.2), 0.073, 4.0))
-		elif nm == "NAV_white": navs.append(Kit.beacon(par, Vector3(0,2.76,-57.83), Color(0.65,0.85,1), 0.073, 3.0))
+		elif nm == "NAV_top": navs.append(Kit.beacon(par, Vector3(0,12.96,10.5), Color(1,0.3,0.2), 0.073, 4.0))
+		elif nm == "NAV_white": navs.append(Kit.beacon(par, Vector3(0,2.76,-58.05), Color(0.65,0.85,1), 0.073, 3.0))
 		elif nm.begins_with("LAMP_"):
 			# landing lamp on its own marker (it moves with the leg it sits on)
 			var sp := SpotLight3D.new()
@@ -249,8 +272,18 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 		pit.build(Ui.body if Ui.ready else load("res://assets/fonts/ui.ttf"))
 	if loading: await loading.step()
 	wings = Refit.fit(model, kit, coatings)
+	engine_nodes = Refit.propulsion(model,wings,kit,coatings,quality)
+	# Fixed city craft have complete shells. Keep the common collision liner,
+	# cabin, landing shoes and functional ramp in place when changing ships.
+	for node in model.get_children():
+		if not node is Node3D: continue
+		if node.name in [&"Hull",&"HULL",&"Glass",&"Backbone",&"Monocoque",&"Nozzle0",&"Nozzle1",&"G_WR_L",&"G_WR_R"] or node.name.begins_with("JETDOOR_"):
+			stock_skin.append(node)
+		if node.name in [&"LEG_FL",&"LEG_FR",&"SPIKE_L",&"SPIKE_R"]: struts.append(node)
+	for wing in wings: stock_skin.append(wing.rotor)
+	for jet in lift_nodes: stock_skin.append(jet)
+	fit_ship(game.ship_index if game and "ship_index" in game else 0)
 	coupling = Coupling.new()
-	model.add_child(coupling)
 	if with_pit:
 		if loading: await loading.step()
 		await preload("res://scripts/kestrel_interior.gd").new().fit(model, loading)
@@ -258,12 +291,99 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 			if loading: await loading.step(0.88)
 			living = Living.new()
 			await living.build(self, loading)
+			cabin = Cabin.new(self)
+			cabin.fit(spec)
 		if loading: await loading.step(0.93)
 	_apply()
 
+func _outer(parent: Node3D, mesh: Mesh, label: String, kind: String) -> MeshInstance3D:
+	var panel := Kit.mi(parent,mesh,null)
+	panel.name = label
+	Refit.finish(panel,coatings,kind)
+	outer_parts.append(panel)
+	return panel
+
+# Keep the pressure shell, crew, cargo, doors and suspension in place while
+# exchanging the exterior and interior trim around the player.
+func fit_ship(index: int) -> void:
+	if index == ship_index: return
+	ship_index = index
+	spec = Fleet.SHIPS[index]
+	running_gear = null
+	if fixed_hull:
+		# A fleet preview may be interrupted midway through a combat transition.
+		sweep_goal = maxf(sweep_goal,0.)
+		sweep_travel = maxf(sweep_travel,0.)
+		for jet in engine_nodes+lift_nodes: _jet_power(jet,0.)
+		for light in navs: light.hide()
+		for pair in strobes:
+			pair[0].hide()
+			pair[1].light_energy = 0.
+	for p in stock_skin: p.visible = not fixed_hull
+	for p in struts: p.visible = not fixed_hull or ch.legs>0.
+	bow = null
+	aperture = null
+	yoke = null
+	for panel in outer_parts: panel.free()
+	outer_parts.clear()
+	var meshes := Fleet.meshes(index) if index else {}
+	var base: ShaderMaterial = coatings["R7_Pearlbody"]
+	if index:
+		_outer(model,meshes[spec.name+"Shell"],spec.name,"body").layers = 2
+		if spec.has("axles"):
+			running_gear=Axles.new()
+			running_gear.install(self,meshes)
+		if index in [2,3]:
+			bow = ForwardRig.new()
+			bow.install(self,meshes)
+			bow.apply(bow.from_travel(sweep_travel,port_clearance))
+		if meshes.has(spec.name+"Array"):
+			aperture = _outer(model,meshes[spec.name+"Array"],"SensorArray","body")
+			yoke = _outer(model,meshes[spec.name+"Yoke"],"ArrayYoke","body")
+			_fold_array(0.,true)
+	for wing in wings:
+		if fixed_hull: continue
+		if index: _outer(wing.pod,meshes[spec.name+"Pod"],"Casing","wing")
+		wing.cruise_pivot = spec.pivot
+		wing.cruise_pitch = spec.pitch
+		wing.last_travel = INF
+		wing.pose(sweep_travel,ch.legs)
+	for key: String in coatings:
+		var paint: ShaderMaterial = coatings[key]
+		if paint != base:
+			for prop in ["relay","world_to_bay","bay_coat"]:
+				paint.set_shader_parameter(prop,base.get_shader_parameter(prop))
+		if key.begins_with("R7_Pearl") or key.begins_with("R7_Livery"):
+			paint.set_shader_parameter("custom_paint",index!=0)
+			paint.set_shader_parameter("paint_color",Color(spec.skin))
+		if key.begins_with("R7_Livery"):
+			var id := "res://assets/fleet/"+String(spec.name).to_lower()+".svg"
+			paint.set_shader_parameter("insignia",load(id) if index else preload("res://assets/models/kestrel_insignia.svg"))
+			paint.set_shader_parameter("light_ink",index in [1,3,4,5])
+		if key.begins_with("R7_Mark") or key.begins_with("R7_Pulse"):
+			paint.set_shader_parameter("custom_paint",true)
+			paint.set_shader_parameter("paint_color",Color(spec.mark))
+			paint.set_shader_parameter("lens_color",Color(spec.rim))
+	if pit:
+		var badge := " ".join(String(spec.name).to_upper().split(""))+"   /   "+" ".join(String(spec.number).split(""))
+		for plate: Label3D in find_children("FleetPlate","Label3D",true,false):
+			plate.text = badge
+		pit.data.ship_index = index
+		pit.data.ship_name = Fleet.title(index)
+		pit.data.max_speed = spec.speed.x
+		pit.projections.fit_ship(index)
+		if running_gear: pit.projections.read_gear(running_gear.transforms)
+		if bow: pit.projections.read_bow(bow.pose)
+		if aperture: pit.projections.read_array(aperture.transform)
+		pit.projections.last_travel = INF
+		if not fixed_hull: pit.projections.read_arms(wings,sweep_travel,ch.legs)
+	if cabin: cabin.fit(spec)
+
 func _make_strobes() -> void:
 	# amber warning strobes on the hull, live while the ship reconfigures
-	for p in [Vector3(0, 11.3, -14.0), Vector3(0, 11.0, 16.0), Vector3(0, -1.4, -4.0), Vector3(0, -1.2, 18.0), Vector3(9.9, 6.7, 1.0), Vector3(-9.9, 6.7, 1.0)]:
+	for p in [Vector3(0, 12.84, -14.0), Vector3(0, 13.23, 34.0),
+			Vector3(0, -1.4, -4.0), Vector3(0, -1.42, 18.0),
+			Vector3(18.85, 7.13, 2.81), Vector3(-18.85, 7.13, 2.81)]:
 		var b := Kit.beacon(model, p, Color(1.0, 0.55, 0.12), 0.16, 9.0)
 		var o := OmniLight3D.new(); o.position = p; o.light_color = Color(1.0, 0.55, 0.15); o.omni_range = 14.0
 		o.light_energy = 0.0; o.shadow_enabled = false; model.add_child(o)
@@ -414,6 +534,7 @@ func _screen_mat() -> Material:
 func _make_static(mi: MeshInstance3D) -> void:
 	var sb := StaticBody3D.new()
 	var cs := CollisionShape3D.new(); cs.shape = mi.mesh.create_trimesh_shape()
+	if mi.name == &"COLLIDER": deck_collision = cs
 	sb.add_child(cs); sb.transform = mi.transform
 	mi.get_parent().add_child(sb)
 
@@ -446,7 +567,8 @@ func _sign(par: Node3D, p: Vector3, ex: Dictionary, id := "") -> void:
 	for s in [-1., 1.]:
 		if id == "SIGN_9": box.box("steel", Vector3(s * wide * .36, -tall * .5 - .012, -.044), Vector3(.030, .10, .010))
 		elif absf(l.position.x) < 1.: box.box("steel", Vector3(s * wide * .36, tall * .5 + .10, -.034), Vector3(.016, .22, .016))
-	box.place(par, "SignBox", 4, 40., false)
+	var frame := box.place(par, "SignBox", 4, 40., false)
+	if id in ["SIGN_1","SIGN_4"]: l.set_meta("sign_box",frame)
 
 func _make_rams(pa: Dictionary, pb: Dictionary) -> void:
 	var dark := Mats.get_m("black_metal"); var chrome := Mats.get_m("pipe_steel")
@@ -484,14 +606,16 @@ func _update_rams() -> void:
 
 func roll_jets(accel: float) -> void:
 	for wing in wings:
-		wing.fire(accel if engines_wanted and sweep_goal == 0.0 and sweep_travel == 0.0 else 0.0)
+		wing.fire(accel if not fixed_hull and engines_wanted and sweep_goal <= 0.0 and sweep_travel <= 0.0 else 0.0)
 
 func set_mode(m: String, instant := false) -> void:
+	if fixed_hull and m=="combat": return
 	var t: Dictionary = MODES[m]
 	for key in t: target[key] = t[key]
-	sweep_goal = 0.0 if m == "flight" else 1.0
+	sweep_goal = -1.0 if m == "combat" else (0.0 if m == "flight" else 1.0)
 	roll_jets(0.0)
 	if instant:
+		lift_trim = 0.
 		sweep_travel = sweep_goal
 		for key in t: ch[key] = t[key]
 		vt_v = 0.0
@@ -499,6 +623,8 @@ func set_mode(m: String, instant := false) -> void:
 		engine_k = 1. if engines_wanted and ch["shell"]<.22 else 0.
 		ign = 0.
 		grounded = m == "landed" or m == "docked"
+		_update_bow(0.,true)
+		_fold_array(0.,true)
 		_apply()
 	elif game and game.sfx: game.sfx.play("lock", -10.0, 0.7)
 
@@ -528,31 +654,71 @@ func _jet_power(e:Node3D,power:float) -> void:
 	var wake := e.get_meta("wake") as GPUParticles3D
 	(wake.process_material as ShaderMaterial).set_shader_parameter("throttle",power)
 
+# The port ribs leave only 30 m above the lane. Rotate the capture shoes
+# and the rotor as one assembly. Spin down before folding the aperture aft.
+func _fold_array(delta: float, instant := false) -> void:
+	if not aperture: return
+	var goal := 1. if port_clearance or sweep_goal > 0. else 0.
+	if not instant and goal == 1. and array_fold == goal: return
+	array_fold = goal if instant else move_toward(array_fold,goal,delta / 2.8)
+	if engines_wanted:
+		array_spin += delta*(.085+.16*drive_power+.13*agility)*engine_k*(1.-smoothstep(0.,.2,array_fold))
+	var tilt := Basis(Vector3.RIGHT,smoothstep(.16,1.,array_fold)*PI*.5)
+	var pin := Fleet.ARRAY_HINGE
+	yoke.transform = Transform3D(tilt,pin-tilt*pin)
+	aperture.transform = Transform3D(tilt*Basis(Vector3.BACK,array_spin),yoke.transform*Fleet.ARRAY_PIVOT)
+	if pit: pit.projections.read_array(aperture.transform)
+
+func _update_bow(delta: float, instant := false) -> void:
+	if running_gear:
+		running_gear.step(engine_k*drive_power,delta)
+		if pit: pit.projections.read_gear(running_gear.transforms)
+	if not bow: return
+	var goal := bow.from_travel(sweep_travel,port_clearance)
+	if goal==bow.stroke: return
+	var last := bow.stroke
+	bow.apply(goal if instant else move_toward(last,goal,.62*delta))
+	if pit: pit.projections.read_bow(bow.pose)
+	if not instant and game and game.sfx and (last<.43)!=(bow.stroke<.43):
+		game.sfx.play("clunk",-12.,.64 if bow.grapple else 1.17)
+
 func _process(delta: float) -> void:
 	tt += delta
+	if fixed_hull and cabin: cabin.tick(delta)
+	_fold_array(delta)
 	var changed := false
 	if sweep_travel != sweep_goal:
-		sweep_travel = move_toward(sweep_travel,sweep_goal,delta / SWEEP_TIME)
+		var previous := sweep_travel
+		var combat := previous < 0. or (previous == 0. and sweep_goal < 0.)
+		var detent := 0. if previous*sweep_goal < 0. else sweep_goal
+		sweep_travel = move_toward(previous,detent,delta / (float(spec.change) if combat else SWEEP_TIME))
 		changed = true
-		if sweep_travel == sweep_goal and game and game.sfx:
-			game.sfx.play("clunk", -12.0, 0.84)
+		if not fixed_hull and game and game.sfx:
+			if absf(previous) < Refit.Arc.SEATED and absf(sweep_travel) >= Refit.Arc.SEATED:
+				game.sfx.play("clunk", -13.0, .72)
+			if absf(previous) >= Refit.Arc.CATCH and absf(sweep_travel) < Refit.Arc.CATCH:
+				game.sfx.play("clunk", -14.0, 1.14)
+			if sweep_travel == sweep_goal:
+				if sweep_goal != 0.0: game.sfx.play("clamp_lock", -11.0, .87)
+				else: game.sfx.play("clunk", -12.0, .84)
+	_update_bow(delta)
 	for key in ch:
 		if key == "vtol" or ch[key] == target[key]: continue
 		var opening: bool = target[key] < ch[key]
 		# interlocks: ramp only with the gear down; gear up only once the ramp is shut;
-		# the shell unfolds only after the gear is up, the gear drops once the wings are in
+		# the shell unfolds only after the gear is up, gear extension waits for lift
 		if key == "ramp" and target["ramp"] > ch["ramp"] and ch["legs"] < 0.95: continue
 		if key == "legs" and opening and ch["ramp"] > 0.02: continue
 		if key == "shell" and opening and ch["legs"] > 0.15: continue
 		if key == "shell" and not opening and ch["vtol"] > 0.03: continue
-		if key == "legs" and not opening and ch["shell"] < 0.6 and ch["vtol"] < 0.6: continue
+		if key == "legs" and not opening and ch["shell"] < 0.6 and (sweep_travel < 1. or ch["vtol"] < 0.6): continue
 		dirs[key] = 1.0 if target[key] > ch[key] else -1.0
 		ch[key] = move_toward(ch[key], target[key], RATES[key] * delta)
 		changed = true
 	# nozzle irises: shut while the drive is cold on an open shell, open before it lights
 	target["iris"] = 1.0 if (not engines_wanted and ch["shell"] < 0.05) else 0.0
 	# vtol: spring toward its target (held at 0 while the shell is folded)
-	var vt_goal: float = target["vtol"] if ch["shell"] < 0.03 else 0.0
+	var vt_goal: float = target["vtol"] if ch["shell"] < 0.03 and sweep_travel >= 0. else 0.0
 	if absf(ch["vtol"] - vt_goal) > 0.0004 or absf(vt_v) > 0.0004:
 		var nsub := int(ceil(delta / 0.008)); var hs := delta / float(nsub)
 		for _i in nsub:
@@ -575,14 +741,14 @@ func _process(delta: float) -> void:
 	if fx_busy > 0. or _last_flare != 0.:
 		_last_flare = fx_busy
 		for i in strobes.size():
-			var on := fx_busy > 0.05 and fmod(tt * 1.4 + i * 0.37, 1.0) < 0.16
+			var on := not fixed_hull and fx_busy > 0.05 and fmod(tt * 1.4 + i * 0.37, 1.0) < 0.16
 			(strobes[i][0] as Node3D).visible = on
 			(strobes[i][1] as OmniLight3D).light_energy = 3.0 * fx_busy if on else 0.0
 		cyan_mat.emission_energy_multiplier = 3.0 * (1.0 + fx_busy * 1.4 * pow(0.5 + 0.5 * sin(tt * 7.0), 6.0))
 	if changed:
 		_apply()
 		_sfx_t -= delta
-		if _sfx_t <= 0.0 and game and game.sfx:
+		if _sfx_t <= 0.0 and game and game.sfx and not fixed_hull:
 			game.sfx.play("servo", -15.0, randf_range(0.85, 1.1)); _sfx_t = 1.1
 	# drive state: only with the irises open
 	var want := 1.0 if (engines_wanted and ch["shell"] < 0.22 and ch["iris"] < 0.08) else 0.0
@@ -598,32 +764,43 @@ func _process(delta: float) -> void:
 	# shader parameters only when the GPU's float values change.
 	var levels := Vector2(brightness, exhaust)
 	if levels.x != _last_drive.x:engine_mat.emission_energy_multiplier = brightness
-	if levels.y != _last_drive.y:
-		for e in engine_nodes: _jet_power(e,exhaust)
 	_last_drive = levels
 	# ventral lift jets: lit with the drive during vertical flight
 	var lw := 1.0 if (engines_wanted and ch["vtol"] > 0.35 and ch["shell"] < 0.05) else 0.0
 	if absf(lift_k - lw) > 0.001 or (lift_k > 0.0 and ign > 0.0):
 		lift_k = move_toward(maxf(0.,lift_k), lw, delta * (2.5 if lw > lift_k else 1.2))
 		for e in lift_nodes:
+			if fixed_hull: continue
 			_jet_power(e,lift_k*(.84+ign*.34))
 			var ll: OmniLight3D = (e as Node).get_meta("light", null)
 			if ll:
 				if not ll.has_meta("e0"): ll.set_meta("e0", ll.light_energy)
 				ll.light_energy = float(ll.get_meta("e0")) * lift_k * (0.9 + 0.1 * sin(tt * 37.0))
-	var power := coupling.tick(delta,sweep_travel == 1.0,lift_k)
+	# Fixed ships use the same landing sequence but have no vector pods to lock.
+	if fixed_hull:
+		stabilization = coupling.tick(delta,sweep_travel>=1.,lift_k)
+		_update_rams()
+		return
+	var power := coupling.tick(delta,wings[0].latched and wings[1].latched,lift_k)
 	if stabilization != power:
 		stabilization = power
 		for wing in wings:
-			for arc in wing.arcs:
-				arc.skin.set_instance_shader_parameter("drive",stabilization)
+			wing.energize(stabilization)
 	for i in navs.size(): navs[i].visible = fmod(tt * 0.9 + i * 0.27, 1.0) < 0.5
-	# engine light flicker (the plume shader flickers on the same beat)
+	# The centre pair brakes to idle. The outboard bells only take the
+	# lift load once both yokes are locked. Trim jets cover the transition.
+	var cruise := 1.-smoothstep(.02,.24,sweep_travel)
+	var vertical := stabilization*engine_k*lerpf(.45,.278,ch.legs)
 	for i in engine_nodes.size():
-		var lt: OmniLight3D = (engine_nodes[i] as Node).get_meta("light", null)
-		if lt:
-			if not lt.has_meta("e0"): lt.set_meta("e0", lt.light_energy)
-			lt.light_energy = float(lt.get_meta("e0")) * engine_k * (.46 + .78*exhaust + ign*1.4) * (.94 + .06*sin(tt*26.+i)*sin(tt*9.5+i))
+		var thrust := exhaust*cruise
+		if i >= 2:
+			# Hold total lift constant while shifting thrust across the beam.
+			thrust += vertical*(1.+.25*lift_trim*wings[(i-2)>>1].side)
+		var e := engine_nodes[i]
+		_jet_power(e,thrust)
+		(e.get_meta("race") as MeshInstance3D).set_instance_shader_parameter("drive",minf(1.,thrust*2.))
+		var lt := e.get_meta("light") as OmniLight3D
+		lt.light_energy = 2.2*thrust*(1.24 + ign*.51)*(.94 + .06*sin(tt*26.+i)*sin(tt*9.5+i))
 	_update_rams()
 
 func _physics_process(delta: float) -> void:
@@ -647,7 +824,11 @@ func _e(x: float) -> float:
 	return x * x * (3.0 - 2.0 * x)
 
 func _apply() -> void:
-	for wing in wings: wing.pose(sweep)
+	if fixed_hull:
+		for p in struts: p.visible = ch.legs>0.
+	else:
+		for wing in wings: wing.pose(sweep_travel,ch.legs)
+		if pit: pit.projections.read_arms(wings,sweep_travel,ch.legs)
 	for m in movers:
 		var key: String = m["ch"]
 		var p: float = ch[key]

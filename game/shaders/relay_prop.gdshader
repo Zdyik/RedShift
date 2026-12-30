@@ -324,9 +324,11 @@ void fragment(){
 	// handle the key, leaving just a subdued broad fill from the old lamps.
 	EMISSION=f.glow/(1.+.056*f.glow)+indirect.rgb
 		+(f.albedo*(1.-f.metal*.74)*lit*.69*(1.-.87*indirect.a)+gloss*(1.-.79*indirect.a))*f.ao;
-	// The canyon's own glow, off the cliffs and the wet deck. Keeps the backs of buildings from going to black.
-	if(air>0.) EMISSION+=(f.albedo+.012)*mix(vec3(.30,.13,.30),vec3(.13,.20,.38),clamp(n.y*.5+.5+local.y*.012,0.,1.))*.62*f.ao*air;
 	if(air>0.){
+		// Weak diffuse return from nearby shop lights. Keep the air tint
+		// independent of this term so black trim and metal retain contrast.
+		vec3 canyon=mix(vec3(.30,.13,.30),vec3(.13,.20,.38),clamp(n.y*.5+.5+local.y*.012,0.,1.));
+		EMISSION+=ALBEDO*canyon*.36*f.ao*air*(1.-METALLIC);
 		vec3 w=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
 		float thick=air_thick(length(VERTEX))*air;
 		EMISSION=mix(EMISSION,air_tint(8.,w.x),thick);

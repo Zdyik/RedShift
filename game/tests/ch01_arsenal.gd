@@ -195,8 +195,10 @@ func routes():
 	Input.action_press("fire")
 	await settle(.3)
 	var early:float=c.stats[1]*(1.+1.5*c.ramp)
+	var beam_slot:int=c.fx.beam_line
 	var trace_at:int=c.fx.streaks.at
 	await settle(1.2)
+	check(beam_slot>=0 and c.fx.beam_line==beam_slot,"Sustained beam reuses one ribbon")
 	check(c.stats[1]*(1.+1.5*c.ramp)>early*1.4,"The beam bites harder while it holds")
 	check(c.fx.streaks.held==2 and c.fx.streaks.at==trace_at,"One beam and filament reuse their slots without displacing tracers")
 	check(c.fx.struck.has(dummy) and c.fx.struck[dummy].shield>0. and c.fx.struck[dummy].flash==0.,"Shield absorbs the beam without a health flash")
@@ -235,7 +237,10 @@ func routes():
 	check(p.first_person<.02,"Blades use the shoulder view")
 	c.blade.gauge=0.
 	await fire(.4)
+	var shoulder=c.visuals.body
+	check(shoulder.samples.size()>1 and shoulder.ribbon.mesh!=null,"A cut leaves an arc through impact")
 	await settle(.5)
+	check(shoulder.samples.is_empty() and shoulder.ribbon.mesh==null,"The arc fades after recovery")
 	check(c.blade.gauge>0.,"Cuts fill the spirit gauge")
 	c.blade.gauge=1.
 	await fresh()
@@ -270,15 +275,30 @@ func routes():
 	Input.action_press("fire")
 	await settle(2.3)
 	check(c.blade.level==3 and line.slice(0,3).all(func(a):return not hurt(a)),"Three charge rings")
+	var landing:int=c.fx.decals.at
 	check(c.fx.sprites.held==3,"Three physical coils follow the charged hammer")
 	check(p.actor.J.an_l.global_basis.is_conformal() and p.actor.J.an_r.global_basis.is_conformal(),"Hammer stance keeps both ankle frames orthogonal")
 	Input.action_release("fire")
 	await settle(1.1)
 	check(line.slice(0,3).all(hurt),"The slam reaches everyone near it")
+	check(c.fx.decals.at==(landing+1)%c.fx.decals.mm.instance_count,"One ground mark per charged slam")
+	# The headless dummy renderer returns identity transforms and empty data.
+	if RenderingServer.get_rendering_device()!=null:
+		var imprint:Color=c.fx.decals.mm.get_instance_custom_data(landing)
+		var footprint:Transform3D=c.fx.decals.mm.get_instance_transform(landing)
+		check(roundi(imprint.b)==c.fx.SPALL,"Paving chips under the hammer even on the park deck")
+		check(footprint.basis.x.length()<1. and footprint.basis.z.dot(p.up_direction)>.95,"A charged slam leaves a local mark aligned with the floor")
 	check(c.fx.sprites.held==0,"Maul coils and jets clear after the slam")
 
 	await put([Vector3(0,0,-9.)])
 	await take(C.GLAIVE)
+	await fire(.24)
+	var pace:=0.
+	for sample in shoulder.samples:
+		pace=maxf(pace,sample.release.length())
+	check(pace>1. and pace<=5.11 and shoulder.ribbon.mesh!=null,"Glaive carries bounded tip momentum")
+	await settle(.54)
+	check(shoulder.samples.is_empty() and shoulder.ribbon.mesh==null and not hurt(dummy),"A sweep clears without launching a projectile")
 	await aim_height(1.22)
 	await key(KEY_R)
 	await settle(1.2)

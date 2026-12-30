@@ -20,7 +20,7 @@ var _pages := {}
 var _last_eye := Vector3.INF
 
 static func many(parent: Node3D, title: String, mesh: Mesh, material: Material, spots: Array,
-		custom: Array, distance: float, shadows := false, margin := 0., cell := 0.) -> void:
+		custom: Array, distance: float, shadows := false, margin := 0., cell := 0., group: StringName = &"") -> void:
 	if spots.is_empty(): return
 	assert(distance > 0.)
 	var grid := parent.get_node_or_null("StreetDetailGrid")
@@ -31,7 +31,7 @@ static func many(parent: Node3D, title: String, mesh: Mesh, material: Material, 
 		grid.process_priority = 100
 		parent.add_child(grid)
 	var blocks := Forge.partition(spots, distance, cell)
-	var build := Forge.batch.bind(title, mesh, material, spots, custom, distance, shadows, margin, blocks.size()==1)
+	var build := Forge.batch.bind(title, mesh, material, spots, custom, distance, shadows, margin, blocks.size()==1,group)
 	var box := mesh.get_aabb()
 	for key in blocks:
 		var indices: Array = blocks[key]

@@ -100,7 +100,7 @@ func _draw() -> void:
 		"graph": _graph()
 
 func _status() -> void:
-	_frame("SHIP STATUS  ·  KESTREL-7")
+	_frame("SHIP STATUS  ·  " + data.get("ship_name","KESTREL 07"))
 	var c := Vector2(size.x * 0.36, size.y * 0.55)
 	# top-down ship silhouette with shield arcs
 	var pts := [Vector2(0, -80), Vector2(12, -40), Vector2(16, 10), Vector2(54, 30), Vector2(58, 60), Vector2(18, 58), Vector2(12, 74), Vector2(-12, 74), Vector2(-18, 58), Vector2(-58, 60), Vector2(-54, 30), Vector2(-16, 10), Vector2(-12, -40)]
@@ -283,7 +283,7 @@ func _main() -> void:
 	# The topmost strip sits behind the illuminated lip from the pilot seat.
 	# Keep destination and clearance in separate bays below it.
 	draw_polyline(PackedVector2Array([Vector2(16, 62), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 62), Vector2(W * 0.7, 62), Vector2(W * 0.68, 67), Vector2(W * 0.32, 67), Vector2(W * 0.3, 62), Vector2(16, 62)]), Color(C, 0.55), 1.5, true)
-	_t(Vector2(30, 50), "KESTREL-7  //  FLIGHT", 24, Color(C, 0.9))
+	_t(Vector2(30, 50), data.get("ship_name","KESTREL 07") + "  //  FLIGHT", 24, Color(C, 0.9))
 	_t(Vector2(W * .32, 50), data.get("nav_target", "NAV"), 23, Color(C, .93), HORIZONTAL_ALIGNMENT_CENTER, W * .36)
 	_t(Vector2(W - 30, 50), data.get("dock_msg", ""), 23, Color(C, .95), HORIZONTAL_ALIGNMENT_RIGHT)
 	# left: ship schematic + system bars

@@ -130,7 +130,8 @@ func _tour() -> bool:
 	await process_frame
 	if not _check_here(paused and game.menu_root.screen=="pause","pause menu"): return false
 	for i in 30: await process_frame
-	_click(game.menu_root._item_rect(1).get_center())
+	var route_row := 2 if game._can_change_ship() else 1
+	_click(game.menu_root._item_rect(route_row).get_center())
 	await process_frame
 	if not _check_here(is_instance_valid(game.planet_panel),"pause travel"): return false
 	_key(KEY_3)
@@ -181,9 +182,11 @@ func _tour() -> bool:
 	if not _check_here(not game.paused and ch.leg.target==2,"cancel retarget at helm"):return false
 	if not await _fly(ch.leg):return false
 	if not await _landed(2):return false
+	if not _check_here(current_scene.get_node("SurfacePort").ship_index == game.ship_index, "first landing keeps selected ship"):return false
 	var clock:float=ch.t
 	if not _check_here(not game.is_inside_tree() and not paused and ch.step==step,"chapter suspended"):return false
 	if not await _transfer(2,1):return false
+	if not _check_here(current_scene.get_node("SurfacePort").ship_index == game.ship_index, "second landing keeps selected ship"):return false
 	_key(KEY_P)
 	await process_frame
 	var panel=current_scene.overlay.get_node_or_null("PlanetRoutes")
@@ -219,7 +222,7 @@ func _tour() -> bool:
 		if current_scene==game and ch.on_foot:break
 	if not _check_here(current_scene==game and ch.on_foot and not paused,"relay landing"):return false
 	for i in 48:await physics_frame
-	_check_here(game.chapter==ch and ch.pl==pl and ch.step==step,"same player and objective")
+	_check_here(game.chapter==ch and ch.pl==pl and ch.step==step and ch.vessel.ship_index==game.ship_index,"same player, ship and objective")
 	_check_here(root.get_camera_3d()==old_camera,"walk camera retained")
 	_check_here([root.use_taa,root.msaa_3d,root.screen_space_aa,root.mesh_lod_threshold]==old_aa,"native screen settings restored")
 	if not _check_here(is_instance_valid(rig) and rig==combat.visuals.view and rig.get_parent()==pl.cam,"weapon rig retained"):return false

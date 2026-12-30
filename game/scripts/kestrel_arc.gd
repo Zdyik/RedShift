@@ -1,110 +1,155 @@
 extends RefCounted
-## A flexible spar carries articulated nacre scales. The same lengths form
-## one quarter of the canted induction collar or one half of a flight foil.
-const N := 40
-const JET := 30
-const ROOT := Vector3(16.45,5.45,13.5)
-const RISE := 10.35
-const CANT := 6.5
-const SECTION := 24
-var skeleton: Skeleton3D
-var skin: MeshInstance3D
-var sign_y: float
-var frames: Array[Transform3D] = []
-var lengths := PackedFloat32Array()
-var last_fold := -1.0
-var jet: Node3D
-var socket: Node3D
+## One side of the vector drive. The nacelle and the two exhaust elbows have
+## independent transverse axles. All distances are local to the starboard
+## assembly in art/kestrel_frame.py. The port parent mirrors the entire rig.
+const SEATED := .81
+const CATCH := .956
+const EXIT := 5.8
+const SPACING := 3.03
+const ELBOW := Vector3(1.55,-1.65,19.8)
+const ROOT := Vector3(16.8,6.55,11.)
+const CRUISE := Vector3(23.32,5.04,29.1)
+const HOVER := Vector3(22.,8.25,21.25)
+const COMBAT := Vector3(21.55,10.85,22.65)
+const COMBAT_PITCH := -21.
+const RACK_BASE := Vector3(.71,5.35,1.37)
+const RACK_RISE := 4.29
+const ROD_END := Vector3(-5.2,0.,-3.39)
+const ROD_OFFSET := 1.37
+const YOKE_START := Vector3(10.15,7.35,12.6)
+const YOKE_END := Vector3(-7.18,0.,0.)
+const MAX_PITCH := 39.
+const TAXI_PITCH := 11.
+const MASK := 0xFFFFF & ~4
 
-static func point(i: int) -> Vector3:
-	var theta := PI * .5 * i / N
-	return Vector3((ROOT.x-.045)*(cos(theta)-1), RISE*sin(theta), CANT*sin(theta))
+var side: float
+var rotor: Node3D
+var cradle: MeshInstance3D
+var pod: MeshInstance3D
+var elevator: MeshInstance3D
+var hardpoint: MeshInstance3D
+var elbow: Node3D
+var yoke: MeshInstance3D
+var tongue: MeshInstance3D
+var bells: Array[MeshInstance3D] = []
+var rods: Array[MeshInstance3D] = []
+var barrels: Array[MeshInstance3D] = []
+var dogs: Array[MeshInstance3D] = []
+var jets: Array[Node3D] = []
+var wash: SpotLight3D
+var last_travel := INF
+var last_legs := -1.
+var cruise_pivot := CRUISE
+var cruise_pitch := 7.
+var latched := false
 
-static func thickness(t: float) -> float:
-	return .238 - .079*t
+func _init(parent: Node3D, handedness: float, kit: Dictionary, coat: Callable):
+	side = handedness
+	var suffix := "L" if side < 0. else "R"
+	rotor = Node3D.new()
+	rotor.name = "VectorDrive_" + suffix
+	rotor.scale = Vector3(side,1,1)
+	parent.add_child(rotor)
+	cradle = Kit.mi(rotor,kit.Cradle,null)
+	cradle.name = "Trunnion"
+	pod = Kit.mi(cradle,kit.Pod,null)
+	pod.name = "Nacelle"
+	elevator = Kit.mi(pod,kit.Elevator,null)
+	elevator.name = "RackLift"
+	hardpoint = Kit.mi(elevator,kit.Hardpoint,null)
+	hardpoint.name = "EquipmentRail"
+	coat.call(elevator)
+	coat.call(hardpoint)
+	yoke = Kit.mi(rotor,kit.Yoke,null)
+	tongue = Kit.mi(rotor,kit.Tongue,null)
+	coat.call(yoke)
+	coat.call(tongue)
+	coat.call(cradle)
+	coat.call(pod)
+	elbow = Node3D.new()
+	elbow.name = "Elbow"
+	elbow.position = ELBOW
+	pod.add_child(elbow)
+	var nav := parent.find_child("NAVW_" + suffix,true,false) as Node3D
+	nav.owner = null
+	nav.reparent(pod,false)
+	nav.position = Vector3(7.38,-.31,13.91)
+	for d: float in [-1.,1.]:
+		# The FX volume and iris need a right-handed frame on both sides.
+		bells.append(Kit.mi(elbow,kit.Bell,null,Vector3(d*SPACING,0,0),
+				Vector3.ZERO,Vector3(side,1.,1.)))
+		barrels.append(Kit.mi(rotor,kit.Barrel,null))
+		rods.append(Kit.mi(rotor,kit.Piston,null))
+		dogs.append(Kit.mi(cradle,kit.Dog,null))
+		var jet := Kit.engine(rotor,Vector3(15.,-.67 if d < 0. else 12.84,6.),
+				.39,Color(.55,.83,1.),4.2,Vector3.UP*d,2.,true)
+		jet.scale.x = side
+		jet.add_to_group("roll_jet")
+		(jet.get_meta("light") as OmniLight3D).light_cull_mask = MASK
+		jet.visible = false
+		jets.append(jet)
+	for pair in [bells,barrels,rods,dogs]:
+		for part in pair: coat.call(part)
+	wash = SpotLight3D.new()
+	wash.name = "JointLight"
+	wash.position = Vector3(31.,15.,14.)
+	wash.light_color = Color(.82,.88,1.)
+	wash.spot_angle = 30.
+	wash.spot_range = 26.
+	wash.light_specular = .56
+	wash.light_volumetric_fog_energy = 0.
+	wash.light_cull_mask = MASK
+	rotor.add_child(wash)
+	wash.transform = wash.transform.looking_at(Vector3(17.,6.,17.))
+	pose(0.)
 
-static func surface() -> ArrayMesh:
-	var positions := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var uv := PackedVector2Array()
-	var bones := PackedInt32Array()
-	var weights := PackedFloat32Array()
-	var indices := PackedInt32Array()
-	for i in N+1:
-		var t := float(i)/N
-		var width := 2.48*pow(1.0-t,1.45)+.84
-		var h := thickness(t)
-		for j in SECTION+1:
-			var a := TAU*j/SECTION
-			positions.append(Vector3(0,h*sin(a),-width*cos(a)))
-			normals.append(Vector3(0,sin(a)/h,-cos(a)/width).normalized())
-			uv.append(Vector2(t,float(j)/SECTION))
-			bones.append_array(PackedInt32Array([i,0,0,0]))
-			weights.append_array(PackedFloat32Array([1,0,0,0]))
-			if i < N and j < SECTION:
-				var k := i*(SECTION+1)+j
-				var n := k + SECTION + 1
-				indices.append_array(PackedInt32Array([k,n,k+1,n,n+1,k+1]))
-	for j in range(1,SECTION-1):
-		var e := N*(SECTION+1)
-		indices.append_array(PackedInt32Array([0,j,j+1,e,e+j+1,e+j]))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = positions
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = uv
-	arrays[Mesh.ARRAY_BONES] = bones
-	arrays[Mesh.ARRAY_WEIGHTS] = weights
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	return mesh
+# The centre detent is cruise. Negative travel is combat, positive is lift.
+# Passing through neutral stows the rails before the nozzles turn toward the bay.
+func pose(travel: float, legs := 0.) -> void:
+	if travel == last_travel and legs == last_legs: return
+	last_travel = travel
+	last_legs = legs
+	var progress := absf(travel)
+	var stroke := smoothstep(.065,.66,progress)
+	var tilt := smoothstep(.184,SEATED,progress)
+	var release := smoothstep(.0,.116,progress) - smoothstep(SEATED,CATCH,progress)
+	var terminal := COMBAT_PITCH if travel < 0. else lerpf(MAX_PITCH,TAXI_PITCH,smoothstep(.0,.78,legs))
+	var pitch := deg_to_rad(lerpf(cruise_pitch,terminal,tilt))
+	cradle.position = cruise_pivot.lerp(COMBAT if travel < 0. else HOVER,stroke)
+	var end := cradle.position+YOKE_END
+	var spine := Basis.looking_at(YOKE_START-end,Vector3.UP)
+	yoke.transform = Transform3D(spine,YOKE_START)
+	tongue.transform = Transform3D(spine,end)
+	pod.rotation.x = pitch
+	# Raise the cooling grill clear of the armour before levelling the sockets.
+	var raised := smoothstep(.39,.86,-travel)
+	elevator.position = RACK_BASE + Vector3.UP*(RACK_RISE*raised)
+	hardpoint.rotation.x = lerpf(.06,-pitch,smoothstep(.612,.94,-travel))
+	# Lift the nacelle off the floor on final approach. The pitch lost to
+	# the gear interlock goes straight to the nozzle so thrust stays vertical.
+	elbow.rotation.x = PI*.5*smoothstep(.24,SEATED,travel) - pitch
+	latched = travel >= 1.
+	wash.visible = progress > .001
+	wash.light_energy = 1.9*progress+1.3*release
+	for i in 2:
+		var d := float(i*2-1)
+		var a := ROOT + Vector3.UP*d*ROD_OFFSET
+		var b := cradle.position + ROD_END + Vector3.UP*d*ROD_OFFSET
+		var axis := Basis.looking_at(a-b,Vector3.UP)
+		barrels[i].transform = Transform3D(axis,a)
+		rods[i].transform = Transform3D(axis,b)
+		dogs[i].position = Vector3(7.68,d*(4.12+release*.87),-.4)
+		dogs[i].rotation.x = -d*release*.31
 
-func _init(parent: Node3D, upper: float, mesh: Mesh, material: ShaderMaterial):
-	sign_y = upper
-	skeleton = Skeleton3D.new()
-	skeleton.name = "Dorsal" if upper > 0 else "Ventral"
-	parent.add_child(skeleton)
-	var bind := Skin.new()
-	for i in N+1:
-		skeleton.add_bone("Arc%d" % i)
-		bind.add_bind(i,Transform3D.IDENTITY)
-		frames.append(Transform3D.IDENTITY)
-		if i < N: lengths.append(point(i).distance_to(point(i+1)))
-	skin = Kit.mi(skeleton,mesh,material)
-	skin.skin = bind
-	skin.skeleton = NodePath("..")
-	skin.custom_aabb = AABB(Vector3(-19,-26,-12),Vector3(44,52,39))
-	socket = Node3D.new()
-	skeleton.add_child(socket)
-	var d := Vector3.UP * upper
-	Kit.mi(socket,Geo.cyl(.387,.19,32),Mats.get_m("gunmetal"),d*.145)
-	Kit.mi(socket,Geo.cyl(.31,.08,32),Mats.get_m("black_metal"),d*.206)
-	jet = Kit.engine(socket,d*.26,.215,Color(.55,.83,1.0),4.2,d,2.0,true)
-	jet.add_to_group("roll_jet")
-	(jet.get_meta("light") as OmniLight3D).light_cull_mask = 0xFFFFF & ~4
-	jet.visible = false
+func energize(power: float) -> void:
+	pod.set_instance_shader_parameter("drive",power)
+	for dog in dogs: dog.set_instance_shader_parameter("drive",power)
 
-func pose(fold: float):
-	if last_fold == fold: return
-	last_fold = fold
-	var p := Vector3.ZERO
-	for i in N+1:
-		var t := float(i)/N
-		var delta := point(mini(N,i+1)) - point(mini(N-1,i))
-		delta.y *= sign_y
-		delta.z *= sign_y
-		# Leading joints lift first. Integrate the tangent, never lerp the
-		# vertices through the hull or shorten a spar to hit the end stop.
-		var travel := lerpf(fold, smoothstep(.06*t, .93+.07*t, fold), .34)
-		var pitch := lerpf(0.0, atan2(delta.y,delta.x),travel)
-		var yaw := lerpf(deg_to_rad(14.0 + 54.0*pow(t,1.42)),asin(delta.normalized().z),travel)
-		var tangent := Vector3(cos(pitch)*cos(yaw),sin(pitch)*cos(yaw),sin(yaw))
-		var normal := Vector3(-sin(pitch),cos(pitch),0)
-		var frame := Basis(tangent,normal,tangent.cross(normal))
-		var pos := p + Vector3.UP * sign_y * (.254-.043*t) * (1.0-fold)
-		frames[i] = Transform3D(frame,pos)
-		skeleton.set_bone_pose(i,frames[i])
-		if i < N: p += tangent * lengths[i]
-	socket.transform = frames[JET]
-	skin.set_instance_shader_parameter("fold",fold)
+func fire(accel: float) -> void:
+	for i in 2:
+		var jet := jets[i]
+		var thrust := (1. if i==0 else -1.) * side * accel
+		jet.visible = thrust > .055
+		if jet.visible:
+			for key in ["plume","core"]:
+				(jet.get_meta(key) as ShaderMaterial).set_shader_parameter("throttle",clampf(thrust,.1,1.))

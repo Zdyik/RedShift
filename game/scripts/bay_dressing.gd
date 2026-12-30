@@ -97,35 +97,47 @@ static func _put(dk: Node3D, one: MeshInstance3D, xf: Transform3D) -> void:
 
 ## The Kestrel's stand. Loads wait beside the ramp, power and tools are on the side away from the walk to the
 ## concourse, and the way out in front of the ramp stays clear.
-static func berth(dk: Node3D, pad: Vector3, floor_y: float) -> void:
-	var o := Vector3(pad.x, 0, pad.z)
-	var root := Node3D.new(); root.name = "Berth3"; root.position = Vector3(pad.x, floor_y, pad.z); dk.add_child(root)
+static func berth(dk: Node3D, pad: Vector3) -> void:
+	# The extended plate now carries the entire service area, including
+	# the cargo grid, wheels, loose cable, paperwork and collision shapes.
+	var root := Node3D.new(); root.name = "Berth3"; root.position = pad; dk.add_child(root)
 	var solid := Kit.collision_body(root)
-	var up := Vector3.UP * (pad.y - floor_y)                      # the pad stands a step above the hall floor
 	var put := func(name: String, p: Vector3, yaw: float, paint := {}, box := Vector3.ZERO, mid := Vector3.ZERO):
 		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), p)
 		stand(root, name, xf, paint, 120.)
 		if box != Vector3.ZERO: Kit.box_part(solid, xf * (Vector3(0, box.y * .5, 0) + mid), box, xf.basis)
+		return xf
 	# consignment for the hold: two rows on the mark, one still to be checked off
 	var load_ := [[Vector3(11.2, 0, 42.6), 1.5, "freight_sand"], [Vector3(12.62, 0, 42.64), -1., "freight_sand"], [Vector3(11.25, 0, 44.6), .5, "olive"], [Vector3(11.94, 1.26, 43.5), 91.5, "freight_rust"], [Vector3(14.5, 0, 45.2), 24., "freight_blue"]]
 	for c in load_: put.call("freight_crate", c[0], c[1], {"paint": c[2]}, Vector3(1.2, 1.25, 1.6))
-	put.call("ground_power", Vector3(10.4, 0, 35.2), 168., {}, Vector3(1.3, 1.3, 2.2))
-	put.call("steps", up + Vector3(13.4, 0, 17.4), 196., {}, Vector3(1.1, 2.0, 1.35))
-	put.call("tool_cabinet", up + Vector3(11.3, 0, 20.4), 62., {}, Vector3(.95, 1., .5))
-	put.call("trestle", up + Vector3(9.6, 0, 18.4), 20.)
-	put.call("drip_tray", up + Vector3(8.2, 0, 15.6), 8.)
+	var power: Transform3D = put.call("ground_power", Vector3(10.4, 0, 35.2), 168., {}, Vector3(1.3, 1.3, 2.2))
+	preload("res://scripts/berth_works.gd").power_cart(root, power)
+	var steps: Transform3D = put.call("steps", Vector3(13.4, 0, 17.4), 196., {}, Vector3(1.1, 2.0, 1.35))
+	preload("res://scripts/berth_works.gd").inspection_light(root, steps)
+	put.call("tool_cabinet", Vector3(11.3, 0, 20.4), 62., {}, Vector3(.95, 1., .5))
+	put.call("trestle", Vector3(9.6, 0, 18.4), 20.)
+	put.call("drip_tray", Vector3(8.2, 0, 15.6), 8.)
 	put.call("fire_cart", Vector3(7.4, 0, 38.4), -160., {}, Vector3(.5, 1.3, .5))
 	put.call("cone", Vector3(9.3, 0, 40.9), 0.); put.call("cone", Vector3(16.2, 0, 41.2), 30.); put.call("cone", Vector3(16.4, 0, 47.1), 12.); put.call("cone", Vector3(9.4, 0, 46.9), 50.)
 	for g in [Vector3(-4., 0, 11.8), Vector3(4., 0, 11.8)]:
-		for s in [-1., 1.]: put.call("chock", up + g + Vector3(.1 * s, 0, 1.45 * s), 90. + s * 90.)
-	# What the lit deck throws back up under the hull: broad, weak and without a highlight.
-	for z in [-22., 2., 27.]:
-		var fill := Kit.omni(root, Vector3(0, 1.6, z), Color(.96, .97, 1.), .55, 17., false)
-		fill.light_specular = 0.; fill.omni_attenuation = .7; fill.light_volumetric_fog_energy = 0.; fill.light_indirect_energy = 0.; fill.light_cull_mask = 0xFFFFF & ~4
+		for s in [-1., 1.]: put.call("chock", g + Vector3(.1 * s, 0, 1.45 * s), 90. + s * 90.)
+	# Approximate bounce from the illuminated deck rings. Broad panels
+	# face up so only the underside receives a soft, grazing reflection.
+	_return_light(root, "Fore", Vector3(-2.85,.12,-15.75), Color("afcfee"))
+	_return_light(root, "Mid", Vector3(3.2,.12,7.33), Color("ffc896"))
+	_return_light(root, "Aft", Vector3(-2.7,.12,23.84), Color("b4d7ec"))
 	var kit := CrewKit.new()
 	kit.paper("freight", Vector3(11.2, .66, 43.4175), .16, Vector3.ZERO, true)
 	kit.at = Transform3D(Basis(Vector3.UP, deg_to_rad(24.)), Vector3(14.5, 0, 45.2)); kit.paper("inspect", Vector3(-.36, .70, .8165), .15, Vector3.ZERO, true); kit.paper("list", Vector3(.12, 1.2035, .1), .30, Vector3(-90, 0, 12), false, .02)
-	kit.at = Transform3D(Basis(Vector3.UP, deg_to_rad(168.)), Vector3(10.4, 0, 35.2)); kit.paper("gpu 3", Vector3(-.627, 1.08, -.1), .16, Vector3(0, -90, 0), true); kit.paper("48 v", Vector3(.627, 1.08, -.1), .14, Vector3(0, 90, 0), true)
+	kit.at = power
+	kit.paper("gpu 3", Vector3(-.635, .953, -.461), .16, Vector3(0, -90, 0), true)
+	kit.paper("48 v", Vector3(.635, .953, -.461), .14, Vector3(0, 90, 0), true)
+	for i in [2,3,4]:
+		var c: Array = load_[i]
+		kit.at = Transform3D(Basis(Vector3.UP,deg_to_rad(c[1])),c[0])
+		for s: float in [-1.,1.]:
+			kit.paper("tare", Vector3(s*.603,.376,.148), .062, Vector3(0,90*s,0), true)
+			kit.paper("freight", Vector3(.134,.339,s*.804), .219, Vector3(0,0 if s>0 else 180,0), true)
 	kit.at = Transform3D.IDENTITY
 	kit.place(root, "Labels", 1, 40., false)
 	# the marked rectangle the load stands in
@@ -133,3 +145,19 @@ static func berth(dk: Node3D, pad: Vector3, floor_y: float) -> void:
 	for l in [[Vector3(12.8, .006, 40.8), Vector3(7.0, .004, .10)], [Vector3(12.8, .006, 47.2), Vector3(7.0, .004, .10)], [Vector3(9.3, .006, 44.), Vector3(.10, .004, 6.5)], [Vector3(16.3, .006, 44.), Vector3(.10, .004, 6.5)]]:
 		lines.append(Transform3D(Basis().scaled(l[1]), l[0]))
 	Kit.multi(root, Kit.unit_box(), Mats.sm("floor_paint", {"colour": Color(.80, .78, .72), "worn": .3}), lines, false)
+
+static func _return_light(parent: Node3D, section: String, pos: Vector3, tint: Color) -> void:
+	var lamp := AreaLight3D.new()
+	lamp.name = "PlateReturn" + section
+	lamp.transform = Transform3D(Basis(Vector3.RIGHT, PI * .5), pos)
+	lamp.area_size = Vector2(8.6, 3.5)
+	lamp.area_normalize_energy = true
+	lamp.area_range = 15.
+	lamp.area_attenuation = .74
+	lamp.light_color = tint
+	lamp.light_energy = 5.
+	lamp.light_specular = .18
+	lamp.light_indirect_energy = 0.
+	lamp.light_volumetric_fog_energy = 0.
+	lamp.light_cull_mask = Vessel.OUTSIDE_MASK
+	parent.add_child(lamp)

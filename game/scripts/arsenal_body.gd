@@ -18,8 +18,22 @@ var alert:=0.
 var raised:=0.
 var ribbon:=MeshInstance3D.new()
 var paint:=ShaderMaterial.new()
-var samples:=[]
-var stroke:=""
+class Edge:
+	var root:Vector3
+	var point:Vector3
+	var normal:Vector3
+	var release:=Vector3.ZERO
+	var birth:float
+	var weight:float
+	var stroke:int
+	var phase:float
+	var distance:float
+
+var samples:Array[Edge]=[]
+var strip:=ArrayMesh.new()
+var shed_at:=0.
+var lift:=.28
+var extension:=1.
 var clock:=0.
 var life:=.20
 var planted:=0.
@@ -57,7 +71,17 @@ func wield(id:int):
 	paint.set_shader_parameter("energy",D.hue(id))
 	paint.set_shader_parameter("core",D.hue(id,"core"))
 	paint.set_shader_parameter("deep",D.hue(id,"deep"))
-	paint.set_shader_parameter("grain",rig.mark("tip").x)
+	if C.melee(id):
+		var fx:int=D.SPEC[id].fx
+		# Persistence, roll out of the swing plane, length of the wake.
+		var profile:Vector3={
+			D.CRIMSON:Vector3(.236,.43,1.17), D.FROST:Vector3(.146,.19,1.48),
+			D.DUSK:Vector3(.213,.32,1.13), D.GRAVITY:Vector3(.205,.286,1.16),
+			D.WISP:Vector3(.246,.136,1.075)}[fx]
+		life=profile.x
+		lift=profile.y
+		extension=profile.z
+		paint.set_shader_parameter("family",fx-D.CRIMSON)
 
 ## Bend one arm so that the wrist lands on a frame whose +X runs along the fingers and +Y out of the back of the hand.
 static func reach(a:Actor,n:String,wrist:Transform3D,pole:Vector3):
@@ -252,41 +276,104 @@ func relax():
 		p.actor.J.hips.position.x=0.
 		p.actor.J.hips.position.z=0.
 
-## Add the edge of the blade to the ribbon. Several poses a frame keep a fast arc round.
-func sweep(pose:Transform3D,from:Vector3,to:Vector3,when:float,power:=1.):
-	if c.blade.charge>0.:return
+# Store distance at birth. Retiring an old point must not slide the texture
+# along the surviving arc. Different cuts can overlap but never share a face.
+func sweep(pose:Transform3D,from:Vector3,to:Vector3,when:float,power:float,stroke:int,phase:float,thrust:bool):
 	var f:=p.actor.body.global_transform*pose
-	var tip:=f*to
-	# Store arc length at emission so the texture stays put as the tail expires.
-	# A new move starts a separate strip, even if the old one is still visible.
-	var run:=0.
-	if samples and stroke==c.blade.name_:
-		run=samples[-1][4]+tip.distance_to(samples[-1][1])
-	stroke=c.blade.name_
-	samples.append([f*from,tip,when,power,run])
+	var last:Edge=samples.back() if not samples.is_empty() else null
+	if last and last.stroke==stroke and phase-last.phase<.006 and phase<1.:return
+	var q:=Edge.new()
+	q.root=f*from
+	q.point=f*to
+	if thrust:
+		# A thrust would sweep out an edge-on line. Spread a pair of
+		# shoulders perpendicular to the point as it pierces the air.
+		q.root=q.point-f.basis.y*.185-f.basis.x*.112
+		q.point+=f.basis.y*.074
+	q.stroke=stroke
+	q.birth=when
+	q.phase=phase
+	q.weight=power
+	q.normal=f.basis.z
+	if last and last.stroke==stroke:
+		var travel:=q.point-last.point
+		q.distance=last.distance+travel.length()
+		var axis:=(q.point-q.root).cross(travel)
+		if axis.length_squared()>.0000001:
+			axis=axis.normalized()
+			if axis.dot(last.normal)<0.:axis=-axis
+			q.normal=last.normal.lerp(axis,.41).normalized()
+		else:q.normal=last.normal
+		if c.weapon==C.GLAIVE:
+			# Keep a little of the tip's speed in world space, independent of
+			# later turns. Limit the carry even across a hitch or hit stop.
+			var dt:=maxf(.00015,when-last.birth)
+			var tangent:=travel*(5.1/(travel.length()+dt*32.))
+			q.release=last.release.lerp(tangent,1.-exp(-dt*325.))
+		if q.distance>=shed_at and power>.36:
+			if c.weapon==C.GLAIVE:
+				shed_at=q.distance+.14
+				c.fx.wisp_trace(q.root,q.point,q.release,q.normal,power)
+			else:
+				shed_at=q.distance+(.048 if c.weapon==C.KNIFE else .083)
+				c.fx.edge_spray(c.weapon,q.root,q.point,travel.normalized(),q.normal,power)
+	else:
+		shed_at=.09
+	samples.append(q)
 
+# A bowed wake diverges from the blade only after it has passed. The lip rolls
+# back over the main current so slashes keep their silhouette even edge-on.
+const ROWS:=[0.,.28,.56,.77,.9,1.,1.095,1.21]
 func draw_ribbon():
-	while samples and clock-samples[0][2]>life:samples.pop_front()
-	if samples.size()<3:
+	while not samples.is_empty() and clock-samples[0].birth>life:samples.pop_front()
+	if samples.size()<2:
 		ribbon.mesh=null
 		return
-	var n:=samples.size()
 	var pos:=PackedVector3Array()
 	var uv:=PackedVector2Array()
 	var tint:=PackedColorArray()
 	var idx:=PackedInt32Array()
+	var width:=ROWS.size()
+	var n:=samples.size()
+	pos.resize(n*width)
+	uv.resize(n*width)
+	tint.resize(n*width)
+	idx.resize((n-1)*(width-1)*6)
+	var count:=0
 	for i in n:
-		var q:Array=samples[i]
-		var age:=clampf((clock-q[2])/life,0.,1.)
-		for j in 5:
-			pos.append(q[0].lerp(q[1],j*.25))
-			uv.append(Vector2(q[4],j*.25))
-			tint.append(Color(age,q[3],0.,1.))
-		if i>0 and q[4]>0. and (q[3]>0. or samples[i-1][3]>0.):
-			for j in 4:
-				var o:=i*5+j
-				idx.append_array(PackedInt32Array([o-5,o,o-4,o-4,o,o+1]))
-	if idx.is_empty():
+		var q:=samples[i]
+		var age:=clampf((clock-q.birth)/life,0.,1.)
+		var swell:=smoothstep(0.,.36,age)
+		var force:=minf(q.weight,1.2)
+		var bow:=lift*swell*(1.-age*.38)*force
+		var radius:=q.point-q.root
+		var drift:=radius*(extension-1.)*swell*force
+		# The outer filament clears the edge first. Its travel is bounded even at low frame rates.
+		var pace:=1.
+		var carry:=Vector3.ZERO
+		if c.weapon==C.GLAIVE:
+			pace=clampf(q.release.length()*.28,0.,1.)
+			carry=q.release*((1.-exp(-8.*age*life))*.125*force)
+		var ink:=Color(age,q.weight*.5,q.phase,pace)
+		for j in width:
+			var h:float=ROWS[j]
+			var o:=i*width+j
+			var curl:=sin(h*2.92-.94+age*1.37)+.28*sin(q.distance*1.75+age*5.)
+			pos[o]=q.root+radius*h+drift*h+q.normal*bow*curl+carry*(h*h)
+			uv[o]=Vector2(q.distance,h)
+			tint[o]=ink
+		if i==0 or q.stroke!=samples[i-1].stroke:continue
+		for j in width-1:
+			var o:=i*width+j
+			idx[count]=o-width
+			idx[count+1]=o
+			idx[count+2]=o-width+1
+			idx[count+3]=o-width+1
+			idx[count+4]=o
+			idx[count+5]=o+1
+			count+=6
+	idx.resize(count)
+	if count==0:
 		ribbon.mesh=null
 		return
 	var arr:=[]
@@ -295,6 +382,6 @@ func draw_ribbon():
 	arr[Mesh.ARRAY_TEX_UV]=uv
 	arr[Mesh.ARRAY_COLOR]=tint
 	arr[Mesh.ARRAY_INDEX]=idx
-	var m:=ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
-	ribbon.mesh=m
+	strip.clear_surfaces()
+	strip.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	ribbon.mesh=strip

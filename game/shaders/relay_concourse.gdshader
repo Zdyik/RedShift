@@ -10,6 +10,10 @@ shader_type spatial;
 uniform sampler2D concrete_floor_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D concrete_floor_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D concrete_floor_r : repeat_enable, filter_linear_mipmap;
+// The bar shares the furniture's walnut scan, at board scale.
+uniform sampler2D wood_table_001_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D wood_table_001_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D wood_table_001_r : repeat_enable, filter_linear_mipmap;
 uniform sampler2D resilient_floor : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform bool upper=false;
 varying vec3 local;
@@ -32,7 +36,9 @@ void fragment(){
 	float scuff=vnoise2(p*vec2(4.,32.));
 	vec3 stone=upper?vec3(.031,.037,.046):vec3(.067,.073,.085);
 	vec3 c=stone*(.71+.23*seed+.21*patches+.17*fine);
-	Mineral slab=stone_face(p,unit,c*1.33,.52);
+	// Cut different faces from the same layer of blue-grey quartzite.
+	c*=mix(vec3(.83,.92,1.02),vec3(1.06,1.017,.975),seed);
+	Mineral slab=stone_face(p,unit,c*1.18,.975);
 	c=slab.base;
 	float h=slab.relief;
 	float r=slab.polish+.068*near_*(scuff-.5);
@@ -45,6 +51,18 @@ void fragment(){
 	float brass=0.;
 	float ink=0.;
 	float marker=0.;
+	float occlusion=0.;
+	float timber=0.;
+	float pile=0.;
+	vec2 wood_uv=p.yx/vec2(.728,-2.93);
+	vec2 wood_dx=dFdx(wood_uv), wood_dy=dFdy(wood_uv);
+	vec2 veneer=vec2(.5);
+	float bevel=1.-smoothstep(.002,.018+px,min(lip.x,lip.y));
+	float shoulder=stripe(min(lip.x,lip.y)-.026,.008,px)*near_;
+	// Narrow polished arris between a honed slab and the recessed grout.
+	h-=(.0014*bevel+.00076*seam)*near_;
+	c*=1.-.23*bevel*near_+.076*shoulder;
+	r+=.123*bevel*near_-.115*shoulder;
 	if(upper){
 		float d=abs(p.y-201.65);
 		ink=stripe(d-2.56,.275,step_.y);
@@ -61,13 +79,28 @@ void fragment(){
 		float footfall=max(route,flow*smoothstep(165.,176.,p.y));
 		vec2 under=abs(t)-vec2(5.656854);
 		vec2 seat=abs(vec2(under.x-under.y,under.x+under.y)*.707107);
-		float plinth=length(max(abs(t)-4.,vec2(0.)));
-		float contact=min(plinth,length(max(seat-vec2(2.,.5),vec2(0.))));
+		// RelayOrrery and its four diagonal benches, in slab metres.
+		float plinth=length(max(abs(t)-4.03,vec2(0.)));
+		float contact=min(plinth,length(max(seat-vec2(2.04,.52),vec2(0.))));
+		occlusion=.52*(1.-smoothstep(.0,.14+px,contact))+.34*(1.-smoothstep(.0,.86,contact));
+		// Ground the raised bronze inlays. Fold the 72 graduations onto
+		// one local axis, retaining the longer mark at each hour.
+		if(radius<10.65 && near_>0.){
+			float band=min(abs(radius-10.45)-.04,min(abs(radius-4.8),abs(abs(radius-5.19)-.04))-.033);
+			if(radius>9.5){
+				float graduation=round(a*11.459156);
+				float angle=a-graduation*.08726646;
+				vec2 tick=vec2(radius*cos(angle)-10.02,radius*sin(angle));
+				vec2 half_size=vec2(mod(graduation,6.)<.5?.345:.125,.0325);
+				band=min(band,length(max(abs(tick)-half_size,vec2(0.))));
+			}
+			occlusion=max(occlusion,.63*near_*(1.-smoothstep(.0,.051+px,band)));
+		}
 		float dark=.45+.36*smoothstep(.0,.36,contact)+.19*smoothstep(.01,1.41,contact);
 		float rim=1.-smoothstep(.002,.039+px,min(lip.x,lip.y));
 		float dirt=rim*near_*(.12+.3*patches)*(1.-footfall*.61);
 		c*=dark*(1.-dirt)*mix(vec3(.89,.92,.963),vec3(1.035,.992,.942),seed);
-		r=clamp(r+.076+.155*dirt-.163*footfall,.316,.83);
+		r=clamp(r+.025+.192*dirt-.209*footfall,.247,.84);
 		polish*=.54+.46*footfall;
 		float orbit=radius-11.7;
 		ink=stripe(orbit,.55,px)+stripe(orbit-1.1,.085,px);
@@ -82,21 +115,36 @@ void fragment(){
 		marker+=stripe(lane,.046,step_.x)*link*stripe(fract(p.y*.54)-.5,.36,step_.y*.54);
 		if(p.x< -28. && abs(p.y-162.)<25.8){
 			// Quarter-sawn boards, dark inlaid runner and brass end grain.
+			timber=1.;
 			float row=floor(p.y/.328);
 			vec2 plank=vec2(p.x/2.93+hash11(row),p.y/.328);
 			float cut=hash12(floor(plank));
 			float band=abs(p.y-162.);
-			// Take a different cut at the actual staggered ends. The finish
-			// follows long grain, with no repeated sine bands across boards.
-			vec3 wood=mill_cut(p/vec2(2.51,1.04),hash22(floor(plank)));
+			// Quarter-sawn wood changes at the staggered ends, with a
+			// broad crown following the grain and a separate fine fibre.
+			float pitch=step_.y+.017*step_.x;
+			float depth=(fract(plank.y)-.5)*.328;
+			float run=fract(plank.x)*2.93;
+			float cut_y=depth+cut*.97+.009*sin(run*2.+cut*13.);
+			float wood=vnoise2(vec2(run*1.19,cut_y*19.));
+			float cut_grain=sin(cut_y*125.+3.2*wood);
+			float fibre=sin(cut_y*374.+7.*wood+2.*patches)*(1.-smoothstep(.002,.009,pitch));
+			float growth=.061*cut_grain*(1.-smoothstep(.005,.023,pitch))+.047*fibre;
 			vec2 joint=(.5-abs(fract(plank)-.5))*vec2(2.93,.328);
 			seam=max(stripe(joint.x,.004,step_.x),stripe(joint.y,.004,step_.y));
 			float roll=1.-smoothstep(.003,.014+px,min(joint.x,joint.y));
-			c=mix(vec3(.047,.022,.012),vec3(.103,.049,.028),.16+.68*cut);
-			c*=1.-.13*roll+.12*(patches-.5);
-			float wood_r=.47+.076*(cut-.5);
-			float fibre=mill_finish(wood,.84*near_,c,wood_r);
+			c=mix(vec3(.033,.014,.009),vec3(.118,.058,.036),.58*cut+.42*mix(.46,wood,near_));
+			c*=1.+growth-.13*roll+.12*(patches-.5);
+			// Independent cut per plank with continuous gradients, so the
+			// timber stays crisp across the staggered end joints.
+			vec2 sample_at=wood_uv+hash22(floor(plank)+.47);
+			veneer=textureGrad(wood_table_001_n,sample_at,wood_dx,wood_dy).rg;
+			vec3 fibre_color=textureGrad(wood_table_001_d,sample_at,wood_dx,wood_dy).rgb;
+			float pores=textureGrad(wood_table_001_r,sample_at,wood_dx,wood_dy).r-.234;
+			float wood_grain=clamp(dot(fibre_color,vec3(12.,31.,15.)),.285,1.945);
+			c*=vec3(.91,.795,.679)*(.47+.53*wood_grain);
 			float carpet=1.-smoothstep(3.61,3.66,band);
+			pile=carpet;
 			float bar_edge=1.-smoothstep(.214,.232,abs(band-3.18));
 			float braid=abs(abs(fract(p.x*2.51)-.5)*.31-abs(band-3.18));
 			float tuft=sin(p.y*141.+p.x*24.)*(1.-smoothstep(.003,.022,px));
@@ -109,12 +157,14 @@ void fragment(){
 			ink=stripe(band-3.9,.19,step_.y);
 			brass=stripe(abs(band-3.9)-.125,.014,step_.y);
 			marker=0.;
-			h=mix(.00037*fibre-.003*roll,.00047*felt,carpet)-.003*seam;
-			polish=0.;
-			r=mix(wood_r,.86,carpet);
+			h=mix(.00063*wood+.000099*fibre-.003*roll,.00047*felt,carpet)-.003*seam;
+			polish=.49*(1.-carpet);
+			r=mix(.297+.068*wood+.091*(cut-.5)+.56*pores+.162*roll,.86,carpet);
 			// The seven bolted bar stools and the kick rail are permanent.
 			float foot=length(vec2(p.x+54.3,p.y-151.-3.4*clamp(round((p.y-151.)/3.4),0.,6.)));
 			float bar=length(max(abs(p-vec2(-56.,162.))-vec2(.7,15.),vec2(0.)));
+			float edge=min(foot-.309,bar);
+			occlusion=.56*(1.-smoothstep(.0,.09+px,edge))+.3*(1.-smoothstep(.0,.49,edge));
 			c*=.25+.46*smoothstep(.28,.41,foot)+.29*smoothstep(.31,.79,foot);
 			c*=.36+.64*smoothstep(.0,.53,bar);
 		}
@@ -130,20 +180,20 @@ void fragment(){
 	r=mix(r,.665-.104*speck,grip);
 	h+=grip*speck*.00031;
 	c*=1.-.41*seam;
-	AO=1.-.57*seam*(1.-clamp(brass,0.,1.));
-	AO_LIGHT_AFFECT=.56;
-	c=mix(c,vec3(.54,.321,.123),clamp(brass,0.,1.));
-	ALBEDO=c;
-	ROUGHNESS=mix(r,.285,clamp(brass,0.,1.));
-	METALLIC=mix(m,.81,clamp(brass,0.,1.));
+	AO=(1.-.57*seam*(1.-clamp(brass,0.,1.)))*(1.-.94*occlusion);
+	AO_LIGHT_AFFECT=.56+.38*occlusion;
+	float trim=clamp(brass,0.,1.);
+	float hairline=(vnoise2(p*vec2(92.,3.))-.5)*near_;
+	c=mix(c,vec3(.53,.297,.103)*(1.+.26*hairline),trim);
+	ALBEDO=c*(1.-.14*occlusion);
+	ROUGHNESS=mix(r,.264+.14*hairline,trim);
+	METALLIC=mix(m,.876,trim);
 	EMISSION=marker*(upper?vec3(.2,.53,.69):vec3(.93,.58,.25))*.87;
-	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
-	float fres=arch_fresnel(dot(NORMAL,VIEW));
-	EMISSION+=polish*skylight(reflected,2.8+r*2.5)*(.021+.102*fres)*(1.-.71*seam);
-	NORMAL=bump_dd(VERTEX,NORMAL,h+.0013*brass,1.);
+	vec3 flat_n=NORMAL;
+	NORMAL=bump_dd(VERTEX,NORMAL,h+.0013*trim,1.);
 
 	vec2 scan_uv=p*.245;
-	float response=clamp((1.-brass)*polish,0.,1.)*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
+	float response=(1.-timber)*(1.-trim)*polish*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 	response*=1.-grip;
 	vec2 dx=dFdx(scan_uv),dy=dFdy(scan_uv);
 	vec2 sheet=scan_uv+paving_cut;
@@ -151,5 +201,19 @@ void fragment(){
 	ALBEDO*=1.+response*clamp(variation*3.4,-.57,.56);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(concrete_floor_n,sheet,dx,dy).rg,response*.31);
 	float micro_r=textureGrad(concrete_floor_r,sheet,dx,dy).r-0.834;
-	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.51*micro_r,NORMAL);
+	if (timber>.5) {
+		NORMAL=relief_normal(VERTEX,NORMAL,wood_uv,veneer,(1.-pile)*near_*(1.-trim)*.59);
+	}
+	ROUGHNESS=filtered_roughness(ROUGHNESS+response*1.05*micro_r,NORMAL);
+	// The local environment capture follows the slab's finished normal.
+	// Open grain and grout scatter the reflected skylights more than the
+	// traffic-polished lane or a flush brass insert.
+	vec3 surface_n=normalize(mix(flat_n,NORMAL,.54));
+	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,surface_n));
+	float fres=arch_fresnel(dot(surface_n,VIEW));
+	float lobe=clamp((.67-ROUGHNESS)*2.31,0.,1.);
+	// The captured ceiling is added separately from the lit material.
+	float strength=mix(polish,1.,trim)*(.68+.66*lobe)*(1.-.83*seam)*(1.-.95*occlusion);
+	vec3 tint=mix(vec3(1.),vec3(1.,.724,.36),trim);
+	EMISSION+=tint*strength*skylight(reflected,.69+ROUGHNESS*6.4)*(.029+.172*fres);
 }

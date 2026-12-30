@@ -9,13 +9,18 @@ extends Node3D
 const Architecture = preload("res://scripts/relay_architecture.gd")
 const Exterior = preload("res://scripts/relay_exterior.gd")
 const Works = preload("res://scripts/relay_works.gd")
+const Berth = preload("res://scripts/berth_works.gd")
+const Refit = preload("res://scripts/kestrel_refit.gd")
 const Fleet = preload("res://scripts/relay_fleet.gd")
 const Service = preload("res://scripts/relay_service.gd")
 const Dressing = preload("res://scripts/bay_dressing.gd")
 const Structure = preload("res://scripts/bay_structure.gd")
 const TugForge = preload("res://scripts/relay_forge.gd")
 var service: Service
-var detail := 1.0                          # how crowded the lanes, streets and decks are; set from the quality preset
+# Build the full deterministic instance buffers once. Changing a preset
+# only changes draw counts, without touching physics or streaming state.
+var detail := 1.0
+var _turf_meshes := {}
 var ring: Node3D
 var hangar: Node3D
 var couriers := {}
@@ -23,12 +28,14 @@ var tugs: Array[Node3D] = []
 var tug_mesh: ArrayMesh
 var tug_paint: ShaderMaterial
 var landing_plate: ShaderMaterial
+const CLEAR_BERTH := Vector3(0,9,0)
+var berth_pose := CLEAR_BERTH
 var beacon_shell: ArrayMesh
 var beacon_lens: CylinderMesh
 var beacon_paint: ShaderMaterial
 var clamps: Array = []
 var clamp_stroke := 0.0
-var bay_lights: Array = []
+var bay_lights: Array[SpotLight3D] = []
 var guide: Array[StandardMaterial3D] = []
 var guiding := false
 var inbound_z := 0.0
@@ -59,6 +66,7 @@ var pad := Vector3(88.0, -204.8, 410.0)           # pad 3 in the hangar hall
 var pad_mats: Array = []
 var deck_materials: Array[ShaderMaterial] = []
 var pad_light: OmniLight3D
+var service_key: SpotLight3D
 var pad_number: Label3D
 var pad_state := "idle"
 var pad_t := 0.0
@@ -74,6 +82,58 @@ const CH_STEP := 64.0
 const CH_Z0 := 262.0         # first gate (nearest the bay)
 var corr_entry := Vector3(18.0, -140.0, 1700.0)  # start of the inbound approach lane
 var lanes: Array = []        # moving traffic: [node, axis_origin, length, speed, phase]
+
+func apply_detail_batch(mi: MultiMeshInstance3D) -> void:
+	var q := 2 if detail > .9 else (1 if detail > .5 else 0)
+	var batch := mi.multimesh
+	if mi.is_in_group(&"relay_density"):
+		var count := -1
+		if q < 2:
+			if mi.has_meta(&"relay_cutoffs"):
+				count = mi.get_meta(&"relay_cutoffs")[q]
+			else:
+				count = roundi(batch.instance_count * detail)
+		batch.visible_instance_count = count
+	elif mi.is_in_group(&"relay_turf"):
+		mi.visible = q > 0
+		if q == 0: return
+		if mi.name.begins_with("LawnTips"):
+			mi.visible = q == 2
+			return
+		if not _turf_meshes.has(2): _turf_meshes[2] = batch.mesh
+		if not _turf_meshes.has(q):
+			_turf_meshes[q] = preload("res://scripts/relay_garden.gd").tuft(716,.103,1.,.277,445)
+		if batch.mesh != _turf_meshes[q]: batch.mesh = _turf_meshes[q]
+
+func apply_quality(q: int) -> void:
+	detail = [0.45, 0.75, 1.0][q]
+	city.terrace_sun.shadow_enabled = q >= 1
+	city.canyon_fill.shadow_enabled = q == 2
+	service_key.shadow_enabled = q == 2
+	# Broad emitter shadows need the high preset's filter budget.
+	for lamp in bay_lights:
+		lamp.light_size = (5.4 if lamp.name == &"ForeFlood" else 3.25) if q == 2 else 0.
+		lamp.shadow_blur = 1.12 if q == 2 else 1.4
+	for lamp: Light3D in get_tree().get_nodes_in_group(&"berth_task_light"):
+		if is_ancestor_of(lamp):
+			lamp.shadow_enabled = q == 2
+	for group in [&"relay_density", &"relay_turf"]:
+		for mi: MultiMeshInstance3D in get_tree().get_nodes_in_group(group):
+			if is_ancestor_of(mi): apply_detail_batch(mi)
+	for v: FogVolume in get_tree().get_nodes_in_group(&"relay_medium_fog"):
+		if is_ancestor_of(v): v.visible = q >= 1
+	for drops: GPUParticles3D in get_tree().get_nodes_in_group(&"relay_runoff"):
+		if is_ancestor_of(drops):
+			drops.emitting = q == 2
+			drops.visible = q == 2
+	for v: FogVolume in get_tree().get_nodes_in_group(&"relay_high_fog"):
+		if is_ancestor_of(v): v.visible = q == 2
+	for lamp: SpotLight3D in get_tree().get_nodes_in_group(preload("res://scripts/relay_lighting.gd").GROUP):
+		if is_ancestor_of(lamp): lamp.shadow_enabled = q == 2
+	for lamp: SpotLight3D in get_tree().get_nodes_in_group(&"relay_suite_light"):
+		if not is_ancestor_of(lamp): continue
+		lamp.visible = q >= 1
+		lamp.shadow_enabled = q == 2
 
 func build(loading = null) -> void:
 	if loading: await loading.step(0.13, "ASSEMBLING DOCKING BAY")
@@ -102,12 +162,12 @@ func build(loading = null) -> void:
 	if loading: await loading.step(0.72)
 	exterior.append(Fleet.new().build(self, detail))
 	if loading: await loading.step(0.75)
-	for l in find_children("*", "Light3D", true, false):
+	for l: Light3D in find_children("*", "Light3D", true, false):
 		# These lamps already have a local reflector. A second bounce
 		# from the extension can put a very bright point inside a cup.
 		if l.is_in_group(&"task_light"):continue
-		if (l as Light3D).shadow_enabled or l is SpotLight3D: l.add_to_group("gi_source")
-		(l as Light3D).light_cull_mask = 0xFFFFF & ~4          # never into the ship interior (layer 3)
+		if l.light_indirect_energy > 0. and (l.shadow_enabled or l is SpotLight3D): l.add_to_group("gi_source")
+		l.light_cull_mask = Vessel.OUTSIDE_MASK
 	_dressing(H, D, LIT, rng)
 	if loading: await loading.step(0.78)
 	await _weld(hangar, guide_floor, 90.0, loading)
@@ -409,6 +469,25 @@ func _emblem(n: Node3D, s: float, mat: Material) -> void:
 ## Pad state: "idle" green, "approach" amber chase pulsing inward, "landed" steady gold, "launch" white flare fading.
 func set_pad(state: String) -> void:
 	pad_state = state; pad_t = 0.0
+	if landing_plate:
+		landing_plate.set_shader_parameter("approach_time", -1.)
+		_set_berth_pose(Vector3.ZERO if state in ["landed","launch"] else CLEAR_BERTH)
+
+# Vessel position is measured at the cargo deck. The suspension moves the
+# model relative to this datum and keeps the bottom of each foot planted.
+func track_berth(centre: Vector3) -> void:
+	var offset := to_local(centre) - pad - Vector3.UP * Vessel.GEAR_HEIGHT
+	if offset.y >= CLEAR_BERTH.y:
+		_set_berth_pose(CLEAR_BERTH)
+	elif offset.y <= .001:
+		_set_berth_pose(Vector3.ZERO)
+	else:
+		_set_berth_pose(offset)
+
+func _set_berth_pose(value: Vector3) -> void:
+	if value == berth_pose: return
+	berth_pose = value
+	if landing_plate: landing_plate.set_shader_parameter("berth_pose",value)
 
 func _pad_tick(delta: float) -> void:
 	var prev:=pad_t
@@ -417,12 +496,8 @@ func _pad_tick(delta: float) -> void:
 	# runs continuously; the other states have a finite settling envelope.
 	if (pad_state=="idle" and prev>0.) or (pad_state=="landed" and prev>=5.5) or (pad_state=="launch" and prev>=4.):
 		return
-	# Fade the short-range foot occlusion in on contact and out with liftoff.
-	if landing_plate:
-		if pad_state == "landed" and pad_t - delta < .18:
-			landing_plate.set_shader_parameter("landed", smoothstep(0., .18, pad_t))
-		elif pad_state == "launch" and pad_t >= 2. and pad_t - delta < 2.68:
-			landing_plate.set_shader_parameter("landed", 1. - smoothstep(2., 2.68, pad_t))
+	if landing_plate and pad_state == "approach":
+		landing_plate.set_shader_parameter("approach_time", pad_t)
 	var col := Color(1.0, 0.8, 0.5); var k := 1.0
 	match pad_state:
 		"approach":
@@ -450,8 +525,15 @@ func _pad_tick(delta: float) -> void:
 
 func set_clamps(t: float) -> void:
 	clamp_stroke = clampf(t, 0.0, 1.0)
+	var u := smoothstep(0.0, 1.0, clamp_stroke)
 	for c in clamps:
-		c.set_stroke(smoothstep(0.0, 1.0, clamp_stroke))
+		c.set_stroke(u)
+	# Both sides share the same stroke. Take the actual lead positions
+	# in CONTACTS order, including the initial extension inside the base.
+	if landing_plate and clamps.size() >= 2:
+		landing_plate.set_shader_parameter("jaw_state", Vector3(
+			Refit.BASE_X + clamps[0].head.position.x,
+			Refit.BASE_X + clamps[1].head.position.x, clamp_stroke))
 
 func _physics_process(delta:float) -> void:
 	if service:service.move_carts(delta)
@@ -665,7 +747,6 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	FLOOR.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(FLOOR)
 	var LINER := Mats.sm("hull", {"base_col": Color(0.3, 0.31, 0.33), "alt_col": Color(0.28, 0.29, 0.31), "scale": 0.1, "grime": 0.35, "wear": 0.3, "metal": 0.6, "rough": 0.44, "macro_var": 0.10, "lights": 0.006, "light_col": Color(0.7, 0.85, 1.0), "emit_e": 5.0, "world_space": true, "groove": 1.8})
-	var PANEL := Mats.std(Color(0.8, 0.84, 0.9), 0.4, 0.0, Color(0.86, 0.93, 1.0), 3.4)
 	var CYAN := Mats.std(Color(0.1, 0.3, 0.4), 0.3, 0.0, Color(0.35, 0.85, 1.0), 3.2)
 	var AMB := Mats.std(Color(0.4, 0.25, 0.08), 0.3, 0.0, Color(1.0, 0.62, 0.22), 2.8)
 	var WARM := Mats.std(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.4)
@@ -716,46 +797,49 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	if loading: await loading.step(0.155)
 	Structure.new().build(dk, HALL_X, HALL_Y0, HALL_Y1, HALL_Z0, HALL_Z1, nb)
 	if loading: await loading.step(0.16)
-	var panels: Array = []
-	for i in nb:
-		var zc := HALL_Z0 + (i + 0.5) * L / nb
-		for x in [-105.0, -35.0, 35.0, 105.0]:
-			# three battens to a bay, in a dark coffer: a ceiling of fittings, not a glowing slab
-			for k in 3: panels.append(Transform3D(Basis().scaled(Vector3(46.0, 0.5, 1.5)), Vector3(x, HALL_Y1 - 1.6, zc + (k - 1) * 7.0)))
-	Kit.multi(dk, Kit.unit_box(), PANEL, panels, false)
+	Berth.overhead(dk, HALL_Y1, HALL_Y0, col_x)
+	Berth.inlet(dk, HALL_Z1, HALL_Y0)
 	for s in [-1.0, 1.0]:
 		for yb in [HALL_Y0 + 10.0, HALL_Y0 + 46.0, HALL_Y0 + 92.0]:
 			Dressing.fittings(dk, Vector3(s * (HALL_X - 1.16), yb, HALL_Z0 + 4.0), Vector3(s * (HALL_X - 1.16), yb, HALL_Z1 - 4.0), Vector3(0.26, 0.20, 2.4), 2.6, TUBE if yb > HALL_Y0 + 20 else SODIUM)
 	_pressure_bays(dk)
 	preload("res://scripts/relay_dockworks.gd").new().build(dk)
-	# Stagger the existing ceiling keys over the service runs. Preserve the
-	# full shadow budget for the landing spots and the lift.
-	for i in 4:
-		for x in [-75.0, 0.0, 75.0]:
-			var key:bool=(i%2==0)==(x==0.)
-			var tint:=Color(.72,.855,1.) if key else Color(.99,.859,.68)
-			var o := Kit.omni(dk, Vector3(x, HALL_Y1 - 24.0, HALL_Z0 + 55.0 + i * 110.0),tint,1.84 if key else .83,164.,false)
-			o.light_specular = 0.26; o.omni_attenuation = 0.24
-			o.light_volumetric_fog_energy = 0.25
-			if i==2 and x>0.:
-				# Bias the existing key towards the cool battens over the
-				# service road, leaving the opposite side for the amber rim.
-				o.position=Vector3(35.,HALL_Y1-24.,475.)
-				o.light_color=Color(.57,.799,1.)
-				o.light_energy=4.16
-				o.omni_range=143.
-				o.light_volumetric_fog_energy=.095
+	_light_aisles(dk, col_x)
 	for i in 5:
 		for s in [-1.0, 1.0]:
+			if i == 2 and s > 0.:
+				# Replace the wall wash facing the cargo lane with a focused
+				# throw from the pier. Reuse the aisle's one shadow slot.
+				_light_freight(dk, col_x[6])
+				# Retain a short diffuse wash on the hose reels and shutters.
+				var wall := Kit.omni(dk, Vector3(139., HALL_Y0+9.,435.), Color("ffc990"), 1.35, 24., false)
+				wall.light_specular = .09
+				wall.omni_attenuation = .51
+				wall.light_indirect_energy = 0.
+				wall.light_volumetric_fog_energy = 0.
+				continue
 			var o2 := Kit.omni(dk, Vector3(s * (HALL_X - 19.0), HALL_Y0 + 12.0, HALL_Z0 + 60.0 + i * 80.0), Color(1.0,.681,.379),2.86,63.,false)
 			o2.light_specular = .32; o2.omni_attenuation = .45
 
-	# Raking light from the portal and two low amber work lamps beside the pad.
+	# Raking light from the portal.
 	_bay_fill(dk, Vector3(12, -125, 640), Color(0.43, 0.77, 1), 5.4, 123.0)
 	_bay_fill(dk, Vector3(-39, -134, 724), Color(0.51, 0.82, 1), 3.2, 94.0)
-	for side in [-1.0, 1.0]:
-		var pos := PAD3 + Vector3(29 * side, 0.25, 4.5 * side)
-		_bay_fill(dk, pos, Color(1, 0.59, 0.29), 3.6, 38.0)
+	# The two opposing inset beacons graze the lower chines. Keep the
+	# specular lobe off the surface immediately around each lens.
+	for side: float in [-1., 1.]:
+		var rim := SpotLight3D.new()
+		var pos := PAD3 + Vector3(29. * side, .22, 0.)
+		rim.transform = Transform3D(Basis.looking_at(Vector3(-side, .35, -.19*side)), pos)
+		rim.light_color = Color("ffb679") if side > 0. else Color("a3d5ff")
+		rim.spot_range = 35.
+		rim.spot_angle = 48.
+		rim.spot_angle_attenuation = .84
+		rim.spot_attenuation = .41
+		rim.light_energy = 2.72
+		rim.light_specular = .18
+		rim.light_indirect_energy = 0.
+		rim.light_volumetric_fog_energy = 0.
+		dk.add_child(rim)
 	# ---- back wall: control gallery windows, concourse door, signage
 	for k in 21:
 		Kit.box(dk, Vector3(1.0, GAL_WIN.y + 1.0, 0.8), D, Vector3(-GAL_WIN.x + k * GAL_WIN.x / 10.0, GAL_Y + GAL_WIN.y * 0.5, HALL_Z0 + 0.4), Vector3.ZERO, 0.05)
@@ -812,13 +896,22 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 		Kit.engines_off(cs)
 		couriers[pi+1]=cs
 	for k in 6:
-		_tug(dk, Vector3(rng.randf_range(-120.0, 120.0), HALL_Y0, rng.randf_range(250.0, 620.0)), rng.randf_range(0.0, 360.0))
+		var parking := Vector3(rng.randf_range(-120.0, 120.0), HALL_Y0, rng.randf_range(250.0, 620.0))
+		for pd in pad_list:
+			var c: Vector3 = pd[0]
+			var d := Vector2(parking.x - c.x, parking.z - c.z).abs()
+			var on_plate := d.x <= LONG_BERTH.x*.5 and d.y <= LONG_BERTH.z*.5 if pd[1] == "3" else d.length() <= 30.
+			if on_plate:
+				parking.y = c.y
+				break
+		_tug(dk, parking, rng.randf_range(0.0, 360.0))
 	# These fixed tractors have movable lights, but their wheel contacts are static.
 	var footprints := PackedVector4Array()
 	for tug in tugs:
 		footprints.append(Vector4(tug.position.x,tug.position.z,tug.basis.x.x,tug.basis.x.z))
 	for mat in deck_materials:
 		mat.set_shader_parameter("tractors",footprints)
+		mat.set_shader_parameter("berth_ao",preload("res://assets/models/berth_ao.res"))
 	# Paired stacks stand on the deck, away from the service stairs,
 	# freight shuttle track, bowser crews and structural ribs.
 	var freight:=[[],[]]
@@ -844,7 +937,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for variant in 2:
 		TugForge.many(dk,"FreightCases%d"%variant,_freight_case(variant),crate_paint,freight[variant],[],560.,true,0.,136.)
 	if loading: await loading.step()
-	Dressing.berth(dk, PAD3, HALL_Y0)
+	Dressing.berth(dk, PAD3)
 	if loading: await loading.step(0.17)
 	# Keep the sightline from the gallery to pad 3 clear. Haze builds at the tunnel mouth.
 	var fv := FogVolume.new(); fv.size = Vector3(W, Hh, L); fv.position = Vector3(0, hy, hz)
@@ -1027,6 +1120,81 @@ func _pressure_bays(dk:Node3D):
 			f.box(Vector3(s*x,-146.92,225.507),Vector3(.352,28.4,.347))
 	f.place(dk,"GalleryPressureBelt",Works.lit([[Vector3(-46.,-118.,230.),62.,cool,1.78],[Vector3(46.,-118.,230.),62.,cool,1.78]],{"lamp_soft":.002}),610.)
 
+# The ceiling is 130 m up. Limit each pool by its cone, leaving the six
+# pad floods in charge of the ships. All poses use the station's frame.
+func _light_aisles(parent: Node3D, ribs: Array) -> void:
+	for side: float in [-1., 1.]:
+		for i in [1, 4, 6, 9]:
+			var z: float = (ribs[i] + ribs[i + 1]) * .5
+			var mount := Vector3(35. * side, HALL_Y1 - 3.6, z)
+			var aim := Vector3(41. * side, HALL_Y0, z)
+			var lamp := SpotLight3D.new()
+			lamp.transform = Transform3D(Basis.looking_at(aim - mount), mount)
+			lamp.light_color = Color(.61, .81, 1.) if i in [1, 6] else Color(.84, .91, 1.)
+			lamp.light_energy = 4.85
+			lamp.spot_range = 181.
+			lamp.spot_angle = 36.
+			lamp.spot_angle_attenuation = .79
+			lamp.spot_attenuation = .28
+			lamp.light_specular = .31
+			lamp.light_volumetric_fog_energy = .12
+			lamp.light_indirect_energy = 0.
+			parent.add_child(lamp)
+		# Soft return from the outer wells dies above the parked ships.
+		for i in [3, 7]:
+			var z: float = (ribs[i] + ribs[i + 1]) * .5
+			var wash := Kit.omni(parent, Vector3(105. * side, HALL_Y1 - 9., z), Color(.68, .81, 1.), 1.3, 63.)
+			wash.omni_attenuation = .49
+			wash.light_specular = .12
+			wash.light_volumetric_fog_energy = 0.
+			wash.light_indirect_energy = 0.
+	# Pool the recessed lights along the pedestrian line (relay_deck).
+	# Aim across the near shoulder of the berth, below the engine pods.
+	for z: float in [381., 417., 459.]:
+		var spill := SpotLight3D.new()
+		var source := Vector3(53. + 1.557, HALL_Y0 + .42, z)
+		spill.transform = Transform3D(Basis.looking_at(Vector3(14., 6., -6.)), source)
+		spill.light_color = Color(.56, .805, 1.)
+		spill.light_energy = 1.26
+		spill.spot_range = 27.
+		spill.spot_attenuation = .64
+		spill.spot_angle = 56.
+		spill.spot_angle_attenuation = .75
+		spill.light_specular = .14
+		spill.light_volumetric_fog_energy = 0.
+		spill.light_indirect_energy = 0.
+		parent.add_child(spill)
+
+# The cross-light sits just ahead of the inspection strip on the pier
+# (Berth._pier). Keep it shallow so uneven stacks break up the floor return.
+func _light_freight(parent: Node3D, pier_z: float):
+	var pos := Vector3(143.96,HALL_Y0+9.13,pier_z)
+	var target := PAD3 + Vector3(11.,1.25,39.)
+	var lamp := SpotLight3D.new()
+	lamp.name = "CargoCross"
+	lamp.transform = Transform3D(Basis.looking_at(target-pos),pos)
+	lamp.spot_range = 67.
+	lamp.spot_angle = 26.
+	lamp.spot_attenuation = .41
+	lamp.spot_angle_attenuation = .78
+	lamp.light_color = Color("ffc594")
+	lamp.light_energy = 7.15
+	lamp.light_size = 2.24
+	lamp.light_specular = .097
+	lamp.light_volumetric_fog_energy = .043
+	lamp.light_indirect_energy = 0.
+	lamp.shadow_caster_mask = Vessel.OUTSIDE_MASK
+	lamp.shadow_bias = .033
+	lamp.shadow_normal_bias = .84
+	lamp.shadow_blur = 1.46
+	lamp.shadow_opacity = .87
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_shadow = 74.
+	lamp.distance_fade_begin = 142.
+	lamp.distance_fade_length = 29.
+	service_key = lamp
+	parent.add_child(lamp)
+
 func _bay_fill(parent: Node3D, pos: Vector3, colour: Color, energy: float, radius: float) -> void:
 	var light := Kit.omni(parent, pos, colour, energy, radius, false)
 	light.omni_attenuation = 0.46
@@ -1058,14 +1226,51 @@ func _seat_courier(craft:Node3D, deck_y:float, keel:ConvexPolygonShape3D):
 		keel.margin=.01
 	Kit.add_shape(Kit.collision_body(craft),keel,Vector3.ZERO)
 
+# The pads are 120 m apart. Leave a service break between bays while
+# extending the level landing surface past both ends of the 113 m courier.
+const LONG_BERTH := Vector3(63.6, .2, 119.2)
+
+func _berth_edges(p: Node3D, frame: Material) -> void:
+	var grooves := []
+	var strips := []
+	var paint := []
+	for side: float in [-1., 1.]:
+		for along: bool in [true,false]:
+			var normal := Vector3.RIGHT if along else Vector3.BACK
+			var tangent := Vector3.BACK if along else Vector3.RIGHT
+			var end := LONG_BERTH.dot(tangent)*.5-.61
+			var border := normal * side * (LONG_BERTH.dot(normal)*.5-.61)
+			var footing := Basis().scaled(tangent*end*2.+normal*.63+Vector3.UP*.064)
+			grooves.append(Transform3D(footing,border))
+			var count := 28 if along else 15
+			var step := end*2./count
+			for j in count:
+				var center := border + tangent * ((float(j)+.5)*step-end)
+				var length := step - (.16 if j in [0,count-1] else 1.36)
+				var slot := Basis().scaled(tangent*length+normal*.174+Vector3.UP*.036)
+				strips.append(Transform3D(slot,center + Vector3.UP*.049))
+				if along and j%2 == 0:
+					paint.append(Transform3D(Basis().scaled(Vector3(.82,.012,.23)),
+						center - normal*side*.93 + Vector3.UP*.01))
+	Kit.multi(p,Kit.unit_box(),frame,grooves,false)
+	Kit.multi(p,Kit.unit_box(),Mats.sm("floor_paint",{"colour":Color(.93,.81,.55)}),paint,false)
+	var lamps := Mats.std(Color(.31,.2,.07),.31,.04,Color(1.,.67,.26),3.4)
+	# Append after the four chase rings and all twenty beacon phases.
+	pad_mats.append([lamps,3.4])
+	Kit.multi(p,Kit.unit_box(),lamps,strips,false)
+
 func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng: RandomNumberGenerator) -> void:
 	var p := Node3D.new(); p.position = c; dk.add_child(p)
 	var plate := Mats.sm("relay_deck", {"origin": c + Vector3(0, -0.1, 0), "pad": 1.0, "rough": 0.40, "grime": 0.5, "groove": 2.0})
 	plate.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(plate)
-	Kit.cyl(p, 30.0, 0.2, plate, Vector3(0, -0.1, 0), Vector3.ZERO, 64)
-	var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); var sh := CylinderShape3D.new(); sh.radius = 30.0; sh.height = 0.2
-	cs.shape = sh; sb.add_child(cs); sb.position = Vector3(0, -0.1, 0); p.add_child(sb)
+	var centre := Vector3(0,-.1,0)
+	if ours:
+		Kit.box(p,LONG_BERTH,plate,centre,Vector3.ZERO,.06)
+		Kit.col_box(p,LONG_BERTH,centre)
+	else:
+		Kit.cyl(p,30.,.2,plate,centre,Vector3.ZERO,64)
+		Kit.col_cylinder(p,30.,.2,centre)
 	# The lamp channels are let into the plate: a steel frame and a strip of light, no wider than they need to be
 	# to be read from the tunnel mouth.
 	var frame := Mats.solid(Color(0.30, 0.31, 0.32), 0.42, 0.75)
@@ -1105,8 +1310,10 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 	Kit.multi(p,beacon_shell,beacon_paint,bezels,false)
 	if not ours:Kit.multi(p,beacon_lens,Mats.std(Color(.3,.3,.3),.3,0.,Color(1.,.8,.5),4.),lenses,false)
 	# number painted on the plate, and a hologram of it floating high above
-	var num := Kit.label(p, label, Vector3(0, 0.05, 0), 2600, Color(0.95, 0.8, 0.3), 0.0, Vector3(-90, 0, 0))
-	num.modulate.a = 0.7
+	# The long plate carries four worn shoulder stencils clear of the jets.
+	if not ours:
+		var num := Kit.label(p, label, Vector3(0, 0.05, 0), 2600, Color(0.95, 0.8, 0.3), 0.0, Vector3(-90, 0, 0))
+		num.modulate.a = 0.7
 	var hl := Kit.label(p, label, Vector3(0, 42, 0), 3390, Color(0.4, 0.84, 1.0) if not ours else Color(1.0, 0.72, 0.3), 1.15,Vector3.ZERO,null,"marker")
 	if ours: pad_number = hl
 	hl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; hl.outline_size = 0; hl.no_depth_test = false
@@ -1128,14 +1335,42 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 		sp.shadow_enabled = ours
 		sp.shadow_caster_mask = Vessel.OUTSIDE_MASK
 		if ours:
-			sp.light_size = 1.8
-			sp.shadow_bias = 0.035
-			sp.light_color = Color(1.0, 0.78, 0.55) if s > 0 else Color(0.63, 0.82, 1.0)
-			sp.light_energy = 15.0 if s > 0 else 8.0
+			# Two different ceiling wells, with the neutral key towards the
+			# nose and a narrower tungsten beam across the aft machinery.
+			var fore: bool = s < 0.
+			sp.name = "ForeFlood" if fore else "AftFlood"
+			mount = Vector3(35. if fore else 123., HALL_Y1-4., 355. if fore else 475.) - c
+			var target := Vector3(-5.,5.,-16.) if fore else Vector3(5.,5.,14.)
+			sp.transform = Transform3D(Basis.looking_at(target-mount),mount)
+			sp.spot_angle = 21. if fore else 19.
+			sp.spot_angle_attenuation = 1.03
+			sp.light_color = Color("c4deff") if fore else Color("ffcb96")
+			sp.light_energy = 13.0 if fore else 10.4
+			sp.light_specular = .37 if fore else .29
+			sp.shadow_bias = .024
+			sp.shadow_normal_bias = .69
+			bay_lights.append(sp)
+			# Limit suspended dust to the lit air under each truss. Stop
+			# above the hull so the cabin and the painted deck stay clear.
+			var cone := FogVolume.new()
+			var dust := FogMaterial.new()
+			dust.density = .00215
+			dust.albedo = Color(.79,.85,.94)
+			dust.edge_fade = .72
+			cone.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
+			cone.size = Vector3(46.,46.,94.)
+			cone.transform = sp.transform.translated_local(Vector3(0.,0.,-55.))
+			cone.material = dust
+			cone.add_to_group(&"relay_high_fog")
+			p.add_child(cone)
+			sp.light_volumetric_fog_energy = .42
 		p.add_child(sp)
 	if ours:
 		landing_plate = plate
-		clamps = preload("res://scripts/kestrel_refit.gd").clamps(p)
+		plate.set_shader_parameter("long_berth", true)
+		_berth_edges(p,frame)
+		Berth.arrestors(p)
+		clamps = Refit.clamps(p)
 		pad_light = OmniLight3D.new(); pad_light.position = Vector3(0, 2.0, 0); pad_light.omni_range = 34.0; pad_light.light_energy = 0.6
 		pad_light.light_color = Color(1.0, 0.8, 0.5); pad_light.shadow_enabled = false; pad_light.light_specular = 0.1
 		p.add_child(pad_light)
@@ -1193,6 +1428,7 @@ func _portal(dk: Node3D, H: Material, D: Material, AMB: Material) -> void:
 	# containment field across the opening
 	field_mat = ShaderMaterial.new(); field_mat.shader = load("res://shaders/forcefield.gdshader")
 	field_mat.set_shader_parameter("half_size", Vector2(TUN_HX, TUN_HY))
+	field_mat.set_shader_parameter("crossing_fade_m", 92.)
 	var qm := QuadMesh.new(); qm.size = Vector2(TUN_HX * 2, TUN_HY * 2)
 	field = Kit.mi(dk, qm, field_mat, Vector3(0, TUN_CY, PORTAL_Z - 2.0), Vector3.ZERO, Vector3.ONE, false)
 	var fl := Kit.omni(dk, Vector3(0, TUN_CY, PORTAL_Z - 6.0), Color(0.4, 0.7, 1.0), 2.0, 60.0, false)
@@ -1241,5 +1477,5 @@ func _find_suns() -> void:
 	for l in scope.find_children("*", "DirectionalLight3D", true, false):
 		if (l as Node).is_queued_for_deletion(): continue
 		if is_ancestor_of(l): continue          # the city's own area lights are not suns
-		if not (l as DirectionalLight3D).shadow_enabled: continue   # fills (planetshine) stay on
+		if not (l as DirectionalLight3D).shadow_enabled: continue   # Relay mood controls planetshine at the portal.
 		sun_lights.append(l); sun_e.append((l as DirectionalLight3D).light_energy)

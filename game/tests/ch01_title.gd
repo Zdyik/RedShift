@@ -48,7 +48,7 @@ func _run() -> void:
 	var home := game.menu_root as UiMenu
 	var orbit: Node3D = game.title_scene
 	var loader: Control = game.loading
-	if not home or home.screen != "title" or home.items.size() != 6 or not loader:
+	if not home or home.screen != "title" or home.items.size() != 7 or not loader:
 		return _fail("missing title actions or preloader")
 	if not orbit or not orbit.cam.current or not home.wordmark.texture:
 		return _fail("missing orbit or wordmark")
@@ -111,6 +111,40 @@ func _run() -> void:
 	if game.planet_panel or not home.is_visible_in_tree() or paused: return _fail("flight plan return")
 	if game.loading != loader or game.title_scene != orbit or not orbit.cam.current:
 		return _fail("navigation replaced the preloader or orbit")
+	var original: int = game.ship_index
+	await _point(home._item_rect(5).get_center(),true)
+	if game.menu_root.screen != "fleet": return _fail("fleet entry")
+	var menu = game.menu_root
+	for i in [1,2,3,4,5,6,0]:
+		await _key(KEY_1+i)
+		if orbit.ship.ship_index != i or game.ship_index != original: return _fail("fleet preview")
+		if game.targs.has("fleet_preview"):
+			await create_timer(.65).timeout
+			await RenderingServer.frame_post_draw
+			if root.get_texture().get_image().save_jpg(game.targs.fleet_preview+str(i)+".jpg",.96) != OK:
+				return _fail("fleet capture")
+	await _key(KEY_2)
+	await _key(KEY_T)
+	if orbit.ship.sweep_goal != -1.: return _fail("combat preview")
+	for index in [4,5,6]:
+		await _key(KEY_1+index)
+		await _key(KEY_T)
+		if not orbit.ship.fixed_hull or orbit.ship.sweep_goal!=0. or orbit.ship.sweep_travel!=0.: return _fail("fixed ship preview")
+		if menu._hover(menu._action(menu.PREVIEW).get_center())!=-1: return _fail("stale preview control")
+	await _key(KEY_ESCAPE)
+	if game.menu_root.screen != "title" or not orbit.cam.current or orbit.ship.ship_index != original or orbit.ship.sweep_goal != 0.:
+		return _fail("cancel preview")
+	await _point(game.menu_root._item_rect(5).get_center(),true)
+	menu = game.menu_root
+	await _point(menu._tab(5.).get_center(),true)
+	await _point(menu._action(menu.ASSIGN).get_center(),true)
+	if game.ship_index != 5 or not orbit.cam.current or orbit.ship.ship_index != 5: return _fail("assign ship")
+	await _point(game.menu_root._item_rect(5).get_center(),true)
+	await _key(KEY_1+original)
+	await _key(KEY_ENTER)
+	home = game.menu_root
+	if game.ship_index != original or home.screen != "title" or game.loading != loader: return _fail("restore ship")
+	print("Fleet: seven previews, keyboard, mouse, cancel and assignment passed")
 	if game.targs.has("flight_return"):
 		var first_id := orbit.get_instance_id()
 		await _point(home._item_rect(0).get_center(), true)

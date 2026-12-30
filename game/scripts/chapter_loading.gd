@@ -15,6 +15,7 @@ const RESOURCES := [
 	"res://assets/models/station_ring.glb",
 	"res://assets/models/vessel.glb",
 	"res://assets/models/kestrel_refit.glb",
+	"res://assets/models/kestrel_frame.glb",
 	"res://assets/models/vessel_masks.png",
 	"res://assets/models/vessel_int_masks.png",
 ]

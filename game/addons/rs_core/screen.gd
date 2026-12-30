@@ -12,6 +12,8 @@ var _internal := Vector2i.ZERO
 var _phase := 0
 # Optional rigid reference frame, fixed before the compositor is activated.
 var reference := Transform3D.IDENTITY
+# Optional discriminator for kernels that share their history across locations.
+var context_id := 0
 var _prev := Transform3D.IDENTITY
 var _last_frame := -1
 var _source := RID()
@@ -135,7 +137,7 @@ func _render_callback(mode: int, data: RenderData) -> void:
 		GPU.sample_at(9, sky if sky.is_valid() else color, _fixed[1])
 	]
 	var p := _parameters()
-	var push := PackedFloat32Array([p.x, p.y, p.z, p.w, float(not cut), float(sky.is_valid()), frame % 64, 0])
+	var push := PackedFloat32Array([p.x, p.y, p.z, p.w, float(not cut), float(sky.is_valid()), frame % 64, float(context_id)])
 	if not GPU.launch(_rd, _resolve, u, Vector3i(ceili(dst.x / 8.0), ceili(dst.y / 8.0), 1), push):
 		return
 	var output: Array[RDUniform] = [GPU.image(0, color), GPU.sample_at(1, _images[_phase], _fixed[1])]

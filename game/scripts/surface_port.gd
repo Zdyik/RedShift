@@ -16,6 +16,8 @@ var anchor := Vector3.ZERO
 var walker: PlayerTP
 var overlay:=Control.new()
 var sfx: Sfx
+const Fleet = preload("res://scripts/ship_roster.gd")
+var ship_index := 0
 var quality := 2
 var handoff := false
 var arriving := false
@@ -53,6 +55,9 @@ func _ready() -> void:
 	arriving=root.get_meta("planet_entry",-1)==source
 	if arriving:
 		root.remove_meta("planet_entry")
+		if root.has_meta(&"relay_ship"):
+			ship_index = root.get_meta(&"relay_ship")
+			root.remove_meta(&"relay_ship")
 		handoff=true
 		# The approach card is opaque. Do not repeatedly render half-built
 		# terrain or stall the text meshes on a GPU readback of that scene.
@@ -434,7 +439,7 @@ func _draw() -> void:
 			overlay.draw_polyline(PackedVector2Array([q+dir.orthogonal()*6.,q+dir*13.,q-dir.orthogonal()*6.]),color,weight,true)
 		else:overlay.draw_arc(tip,7.,0.,TAU,5,color,weight,true)
 	var measure:="%.1f km"%(dist*.001) if dist>=1000. else "%d m"%ceili(dist)
-	var label:="Kestrel   "+measure
+	var label:=String(Fleet.SHIPS[ship_index].name)+"   "+measure
 	if source==1:label="云舟驿   "+measure.replace("km","公里").replace(" m"," 米")
 	elif source==0:label=label.to_upper()
 	var pos:=tip-Vector2(0,42 if edge else 29)
@@ -444,7 +449,8 @@ func _draw() -> void:
 func _instruction() -> String:
 	if _can_board():
 		if local_action:return "靠近驿灯" if source==1 else "Move closer to the stop"
-		return ["F   BOARD KESTREL","F   登上红隼号","F   Board Kestrel"][source]
+		var craft_name := String(Fleet.SHIPS[ship_index].name)
+		return ["F   BOARD "+craft_name.to_upper(),"F   登上"+("红隼号" if ship_index==0 else craft_name),"F   Board "+craft_name][source]
 	if source==0:return "B   RETURN TO STREET" if world.hud.aerial else "EXIT TO STREET"
 	if world.free_pointer:return "点击继续" if source==1 else "Click to resume"
 	if world.overhead:return "G   返回地面" if source==1 else "G   Return to street"

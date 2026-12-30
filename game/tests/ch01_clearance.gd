@@ -4,6 +4,22 @@ const Garden=preload("res://scripts/relay_garden.gd")
 var views:=0
 
 func fixtures():
+	# Service equipment and its solids share the raised deck datum.
+	var stand: Node3D = st.hangar.get_node("Berth3")
+	check(stand.position.is_equal_approx(Station.PAD3), "stand level with long berth")
+	check(is_equal_approx(ops.PADS[0].y, Station.PAD3.y), "Pipit home pad level")
+	check(is_equal_approx(ops.PADS[1].y, Station.HALL_Y0), "customs pad stays on hall floor")
+	for item in [[10.4,35.2,1.3], [7.4,38.4,1.3], [14.5,45.2,1.25], [-3.,42.65,2.]]:
+		var top := Station.PAD3 + Vector3(item[0],item[2],item[1])
+		expect(st,top-Vector3.UP*.09,true,"berth equipment top")
+		expect(st,top+Vector3.UP*.09,false,"air above berth equipment")
+	for tug in st.tugs:
+		var point: Vector3 = tug.position
+		var ray := PhysicsRayQueryParameters3D.create(st.to_global(point+Vector3(.7,.27,0)),st.to_global(point+Vector3(.7,-.24,0)))
+		var hit := space.intersect_ray(ray)
+		check(not hit.is_empty() and absf(st.to_local(hit.position).y-point.y)<.012, "tug wheels rest on deck")
+	for z in [41.,44.,47.,51.,54.]:
+		expect(st,Station.PAD3+Vector3(0,.31,z),false,"walk off the ramp")
 	var ramp:Node3D=ch.vessel.find_child("RAMP",true,false)
 	expect(ramp,Vector3(2.81,.62,.62),false,"open passage from the starboard stair")
 	expect(ramp,Vector3(-2.81,.62,.62),true,"port guard reaches the sill")

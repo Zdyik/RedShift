@@ -168,6 +168,7 @@ func _trains(loading = null):
 		for c in 4:
 			var mi := MeshInstance3D.new()
 			mi.name = "Train%dCar%d" % [ti,c]
+			mi.layers |= RingCity.StreetLights.MIRROR
 			var lead:=1 if c==0 else (-1 if c==3 else 0)
 			mi.mesh = meshes[lead]
 			mi.lod_bias=.62
@@ -399,43 +400,35 @@ func _stations(loading = null):
 			at[0 if s>0. else 1].append(f)
 			_solid(f)
 			_board(f,i,1 if s>0. else -1)
-			for x in [-22.,22.]: _lamp(f*Vector3(x,DECK+3.6,-1.4),Color(1.,.88,.70),13.)
-			_lamp(f*Vector3(0,7.6,-3.),Color(.62,.84,1.),17.)
+			var fixtures = root.get_parent().get_parent().lamps
+			# The rim and the underside serve separate levels.
+			for x in [-30.,-18.,-6.,6.,18.,30.]:
+				fixtures.mount(2, f, Vector3(x,DECK+4.62,-1.64), Vector3(x+.89,DECK,-2.71),
+					Color("ffdfbc"), 7.44, 8.3, 55., .127, .065)
+			for rib: int in [2, 6, 10, 14]:
+				var x := -HALF+3.+rib*(HALF*2.-6.)/16.
+				fixtures.mount(2, f, Vector3(x,DECK-1.01,-3.79),Vector3(x+1.8,.1,-6.6),
+					Color("ffca91"), 20.2, 20., 51., .254, .163)
 	for s in 2:
 		if loading: await loading.step()
 		var platform := _half([District.SIDE_A,District.SIDE_B][s],loading)
-		Forge.many(root,["PlatformsA","PlatformsB"][s],platform,District.art_mat(lamps,{"lamp_soft":.03,"wear":.25,"train_lot":100.+s}),at[s],[],900.)
-
-func _lamp(at: Vector3, tint: Color, reach: float):
-	var l := OmniLight3D.new()
-	l.position = at
-	l.light_color = tint
-	l.light_energy = 1.8
-	l.light_volumetric_fog_energy = .15
-	l.omni_range = reach
-	l.omni_attenuation = 1.1
-	l.light_specular = .10
-	l.light_cull_mask = RingCity.MASK
-	l.distance_fade_enabled = true
-	l.distance_fade_begin = 70.
-	l.distance_fade_length = 25.
-	root.add_child(l)
+		Forge.many(root,["PlatformsA","PlatformsB"][s],platform,District.art_mat(lamps,{"lamp_soft":.03,"wear":.25,"train_lot":100.+s}),at[s],[],900.,true,0.,93.,&"street_reflector")
 
 func _solid(f: Transform3D):
 	arch.frame = f
-	arch.block(Vector3(0,DECK-.5,-2.2),Vector3(HALF*2.,1.,4.4))
-	arch.block(Vector3(HALF*.045,DECK+1.2,-4.3),Vector3(HALF*2.-3.6,2.4,.2))
-	arch.block(Vector3(HALF+.1,DECK+1.2,-2.2),Vector3(.3,2.4,4.4))
-	arch.block(Vector3(0,DECK+1.2,.35),Vector3(HALF*2.,2.6,.3))        # nobody walks off the edge
-	for i in 5: arch.block(Vector3(-HALF+3.+i*(HALF*2.-6.)/4.,3.5,-3.7),Vector3(.7,7.,.7))
-	arch.block(Vector3(HALF+1.6,2.5,-2.2),Vector3(2.4,5.,2.4))
+	arch.block(Vector3(0,DECK-.5,-2.2),Vector3(HALF*2.,1.,4.4),"metal")
+	arch.block(Vector3(HALF*.045,DECK+1.2,-4.3),Vector3(HALF*2.-3.6,2.4,.2),"metal")
+	arch.block(Vector3(HALF+.1,DECK+1.2,-2.2),Vector3(.3,2.4,4.4),"metal")
+	arch.block(Vector3(0,DECK+1.2,.35),Vector3(HALF*2.,2.6,.3),"metal")        # nobody walks off the edge
+	for i in 5: arch.block(Vector3(-HALF+3.+i*(HALF*2.-6.)/4.,3.5,-3.7),Vector3(.7,7.,.7),"metal")
+	arch.block(Vector3(HALF+1.6,2.5,-2.2),Vector3(2.4,5.,2.4),"metal")
 	var run := 22.
 	var turn := Basis(Vector3(0,0,1),atan2(DECK,run))
 	var keep: Transform3D = arch.frame
 	var long := Vector2(run,DECK).length()
 	arch.frame = keep*Transform3D(turn,Vector3(-HALF-run*.5,DECK*.5,-2.75))
-	arch.block(Vector3(0,-.25,0),Vector3(long+.4,.5,3.))
-	for s in [-1.6,1.6]: arch.block(Vector3(0,.6,s),Vector3(long,1.3,.12))
+	arch.block(Vector3(0,-.25,0),Vector3(long+.4,.5,3.),"metal")
+	for s in [-1.6,1.6]: arch.block(Vector3(0,.6,s),Vector3(long,1.3,.12),"metal")
 	arch.frame = Transform3D.IDENTITY
 
 func _board(f: Transform3D, stop: int, way: int):

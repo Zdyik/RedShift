@@ -4,7 +4,7 @@ extends Node3D
 ## and controls are linked. The captain stays by the console.
 const Equipment=preload("res://scripts/bay_equipment.gd")
 const Instruments=preload("res://scripts/bay_instruments.gd")
-const PADS:=[Vector3(71,-205,462),Vector3(23,-205,249),Vector3(-32,-205,297),
+const PADS:=[Station.PAD3+Vector3(-17,0,52),Vector3(23,-205,249),Vector3(-32,-205,297),
 	Vector3(-32,-205,410),Vector3(-32,-205,530),Vector3(76,-205,563)]
 const NAMES:=["KESTREL","CUSTOMS","PAD 05","PAD 02","PAD 01","FREIGHT"]
 const CHECKS:=[Vector3(13,-147,420),Vector3(-24,-131,337),Vector3(24,-143,497)]
@@ -100,7 +100,7 @@ func build(s):
 		calls.append(button)
 	# Each parked ship has its own local link. A common console is opposite
 	# the main ramp so pilots need not walk the full length of the hall.
-	_console(0,Vector3(85.,-205.,452.65),PI)
+	_console(0,Station.PAD3+Vector3(-3.,0.,42.65),PI)
 	for id in st.couriers:
 		var craft:Node3D=st.couriers[id]
 		# Leave the tea crate hand-off on the south side of pad 01 unobstructed.

@@ -1,6 +1,6 @@
 extends Node3D
 ## Chapter one lends us its live ship, station, collision solver and cameras.
-## A flight from a port uses the same Kestrel in a smaller orbital scene.
+## A flight from a port uses the selected ship in a smaller orbital scene.
 const Plan = preload("res://scripts/planet_routes.gd")
 const Loader = preload("res://scripts/destination_load.gd")
 const Visit = preload("res://scripts/surface_visit.gd")
@@ -15,6 +15,7 @@ enum Phase { CLEARANCE, BURN, APPROACH, DESCENT, TRANSFER }
 var ch
 var source := 3
 var target := 0
+var ship_index := 0
 var quality := 2
 var sfx: Sfx
 var ship: Node3D
@@ -66,6 +67,7 @@ var holding_point := Vector3.ZERO
 # ship even if the player closes the window in the middle of a launch.
 func prepare_orbit(staging = null) -> void:
 	if staging:
+		ship_index=staging.ship_index
 		var settings := ConfigFile.new()
 		if settings.load("user://settings.cfg")==OK:
 			quality=clampi(settings.get_value("s","quality",2),0,2)
@@ -276,7 +278,7 @@ func _fly(dt:float, motion:Vector2) -> void:
 		ch.hull.tick(dt)
 		ch.hull.repair(dt,_pressed(KEY_R) and throttle<.05)
 		thrust=ch.hull.thrust()
-	var desired:=-ship.global_basis.z*throttle*650.*thrust
+	var desired:=-ship.global_basis.z*throttle*float(vessel.spec.speed.x)*thrust
 	momentum=momentum.lerp(desired,1.-exp(-dt*(1.88 if lever<0. else 1.21)))
 	_advance(dt)
 
@@ -303,10 +305,10 @@ func _guide(dt:float) -> void:
 	# Reserve braking distance for the speed we still carry after breakout.
 	# Close the final stretch at approach speed, then settle at the hold.
 	var limit:=sqrt(145.*145.+2.*134.*maxf(0.,distance-RANGE-50.))
-	var demand:=minf(540.,minf(limit,to_hold.length()*.83))
+	var demand:=minf(minf(540.,vessel.spec.speed.x),minf(limit,to_hold.length()*.83))
 	var desired:=to_hold.normalized()*demand
 	momentum=momentum.move_toward(desired,dt*185.)
-	throttle=lerpf(throttle,demand/650.,1.-exp(-dt*4.))
+	throttle=lerpf(throttle,demand/float(vessel.spec.speed.x),1.-exp(-dt*4.))
 	stick=stick.move_toward(Vector2.ZERO,4.*dt)
 	bank=move_toward(bank,0.,3.*dt)
 	var nose:=-ship.global_basis.z.normalized()
@@ -460,6 +462,7 @@ func _land() -> void:
 	if target==3 and saved:
 		saved.resume_chapter()
 		return
+	tree.root.set_meta(&"relay_ship",vessel.ship_index)
 	if target==3:tree.root.set_meta("relay_arrival",true)
 	else:tree.root.set_meta("planet_entry",target)
 	if ch:
@@ -540,7 +543,7 @@ func tick(dt:float, motion:Vector2) -> void:
 	if ch and phase==Phase.CLEARANCE:
 		var rel:=ship.to_local(ch.relay_pos)
 		dd.blips3d.append([Vector3(rel.x,rel.y,-rel.z)/8000.,Ui.DATA,"RELAY"])
-	dd.wing_fold=vessel.sweep
+	dd.wing_fold=0. if vessel.fixed_hull else vessel.sweep_travel
 	vessel.pit.tick(dt,stick*30.,bank*30.,throttle)
 	vessel.pit.projections.update_display(dd,clock,dt,cam.current and phase in [Phase.CLEARANCE,Phase.APPROACH])
 	guidance.queue_redraw()

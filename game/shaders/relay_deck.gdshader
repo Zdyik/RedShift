@@ -12,8 +12,7 @@ uniform vec3 origin = vec3(0.);          // where this plate's middle is, statio
 uniform float rough = .42;
 uniform float grime = .55;
 uniform float groove = 1.6;
-uniform float pad = 0.;                  // 1 on the round landing plates
-uniform float landed = 0.;               // suspension settling on pad 3
+uniform float pad = 0.;                  // 1 on the landing plates
 uniform vec4 tractors[6];                // fixed centres and local X axes
 varying vec3 q;
 varying vec3 incident;
@@ -72,6 +71,7 @@ float path_distance(vec2 p, vec2 a, vec2 b){
 	float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);
 	return length(p-a-d*t);
 }
+#include "res://shaders/relay_berth.gdshaderinc"
 void fragment(){
 	vec2 p=q.xz;
 	float px=max(length(fwidth(p)),.001);
@@ -85,6 +85,11 @@ void fragment(){
 	float edge=min(e.x,e.y);
 	float seam=(1.-smoothstep(.012,.012+px,edge))*min(1.,.024/px+.10);
 	float tone=hash12(id);
+	// The rolled stock has a long grain. Stagger the passes per plate.
+	// Project at a constant scale, fading cross-grain before it aliases.
+	float roll=(vnoise2(p*vec2(28.,.89)+tone*17.)-.5)*(1.-smoothstep(.008,.052,px));
+	float tooth=(vnoise2(p*vec2(88.,9.)+tone*36.)-.5)*(1.-smoothstep(.003,.019,px));
+	float mill=roll+.56*tooth;
 	// Each plate has a feathered weld shoulder and a short line of
 	// anchor dogs along the two long edges. The cover strip is narrower
 	// than the pedestrian lane and sits below the safety paint.
@@ -124,7 +129,9 @@ void fragment(){
 		float off=dot(w,vec2(-d.y,d.x))-(hash12(ci+9.)-.5)*.5+.05*sin(along*5.);
 		cut+=(1.-smoothstep(.0,.006/s+px/s,abs(off)))*(1.-smoothstep(.2,.46,abs(along)))*step(.35,hash12(ci+17.))*min(1.,.012/px+.1);
 	}
-	cut*=near;
+	// A scoring tool cuts a fine line with broken edges, never a uniform
+	// white streak through an entire sheet.
+	cut*=near*(.26+.71*smoothstep(.36,.74,vnoise2(p*5.16)));
 	// Rubber. Straight runs up the vehicle lanes, and arcs where tugs swing round the pads.
 	float rub=0.;
 	float gap=.35+.65*vnoise2(vec2(p.x*1.7,p.y*.09));
@@ -148,7 +155,11 @@ void fragment(){
 	float tyres=abs(slip-1.25);
 	float bend=smoothstep(44.,53.,approach.x)*(1.-smoothstep(65.,74.,approach.x));
 	float wake=(1.-smoothstep(.105,.32+px,tyres))*bend;
-	rub=max(rub,wake*(.21+.47*gap+.26*fine));
+	float tread_gap=cover(abs(tyres-.072),.016,px);
+	float travel=dot(approach-vec2(44.,59.),vec2(.732,-.681));
+	float blocks=cover(mod(travel+.45*tyres,.198)-.099,.019,px);
+	float pickup=(1.-.57*tread_gap-.36*blocks)*(.25+.46*gap+.35*fine);
+	rub=max(rub,wake*pickup);
 	if(radius>30. && radius<39.){
 		float w=34.6+1.6*sin(angle*2.+bay_id*2.1)+.8*sin(angle*5.+bay_id);
 		float on=smoothstep(.35,.7,vnoise2(vec2(angle*1.9+bay_id*7.,1.3)));
@@ -176,7 +187,12 @@ void fragment(){
 	vec2 dc=floor(p/.9);
 	vec2 dw=fract(p/.9)-.5-(hash22(dc)-.5)*.6;
 	float drip=(1.-smoothstep(.03+.09*hash12(dc+2.),.05+.09*hash12(dc+2.)+px,length(dw)*.9))*step(.80-.25*under,hash12(dc+31.))*mid*(.35+.65*max(under,1.-smoothstep(1.,4.,lanes)));
-	oil=clamp(max(oil,drip),0.,1.);
+	// Grease collects along the low edge of the weld. Break the large
+	// isotropic patches into capillary edges and islands of dry steel.
+	float fluid=blot+.076*(fine-.68)+.044*mill+.076*oxidised;
+	float wet=smoothstep(.567-.115*under,.652-.115*under,fluid);
+	float sheen=mix(wet,oil, .28)*(.19+.81*under);
+	oil=clamp(max(sheen,drip),0.,1.);
 	// Paint. Hatching round each pad, a white edge to the vehicle lanes, and the walk to the concourse.
 	float worn=smoothstep(.22,.62,fbm2(p*.9+11.,2)+.25*(1.-rub));
 	float chip=mix(1.,smoothstep(.30,.42,vnoise2(p*7.3)),near*.7);
@@ -222,9 +238,10 @@ void fragment(){
 	c=mix(c,vec3(.016),rub*.72);
 	r=mix(r,.748,rub*.86);
 	m*=1.-.97*rub;
-	c=mix(c,c*.30+vec3(.004,.003,.002),oil);
-	r=mix(r,.157+.078*blot,oil*.92);
-	m=mix(m,.036,oil);
+	// A thin transparent film retains some of the substrate contrast.
+	c=mix(c,c*vec3(.387,.371,.336)+vec3(.003,.003,.002),oil);
+	r=mix(r,.165+.047*blot,oil*.91);
+	m=mix(m,.116,oil);
 	c=mix(c,vec3(.20,.205,.21),ring*.65);
 	c*=1.-hole*.86;
 	c=mix(c,vec3(.098,.113,.126),socket_key*.92);
@@ -237,24 +254,19 @@ void fragment(){
 	float slots=cover(strip,.415,px)*cover(mod(p.y,.24)-.12,.064,px)*near;
 	float lip=cover(strip-.5,.038,px)*mid;
 	float track=cover(radius-29.84,.155,px)+cover(radius-27.5,.59,px);
-	float clamps=0.;
+	float landed=1.-smoothstep(0.,1.8,berth_pose.y);
 	float shade=0.;
 	float running_lights=0.;
 	if(pad>.5){
 		// Mounting groove behind the actual lamp rings and four fixed clamp bases.
 		track+=cover(radius-24.,.24,px)+cover(radius-16.,.24,px)+cover(radius-8.,.24,px);
-		if(abs(origin.x-88.)<.1 && abs(origin.z-410.)<.1){
-			float z=min(abs(offset.y-12.),abs(offset.y+20.));
-			vec2 base=vec2(abs(abs(offset.x)-19.),z);
-			clamps=1.-smoothstep(0.,.86,length(max(base-vec2(1.46,1.26),vec2(0.))));
-			float x=offset.y<0. ? 2.6 : 4.6;
-			float foot=length(max(vec2(abs(abs(offset.x)-x),z)-vec2(.65,.76),vec2(0.)));
-			float belly=1.-smoothstep(2.,14.,length(offset*vec2(1.,.27)));
-			shade=landed*(.35*belly+.57*(1.-smoothstep(0.,.65,foot)));
+		if(long_berth){
+			float ship=ship_shadow(offset,px);
+			float rig=rig_shadow(offset,px);
+			shade=ship+rig*(1.-ship);
 		}
 	}
-	// The chassis occludes a wide patch of skylight. Tyres make much tighter
-	// contact lobes, so the ground still reads correctly from a low camera.
+	// Wheel, tow bar and undercarriage visibility in each tractor's frame.
 	for(int i=0;i<6;i++){
 		vec2 d=p-tractors[i].xy;
 		if(dot(d,d)<225.){
@@ -273,21 +285,52 @@ void fragment(){
 			// work lights are a separate spot and still belong to BayOps.
 			vec2 light_distance=vec2((local.x-.854)*1.28,chassis.y+2.592);
 			running_lights+=exp(-dot(light_distance,light_distance)*.98);
-			float body=length(max(local-vec2(.75,1.52),vec2(0.)));
-			float tyre=length((local-vec2(1.25,1.3))*vec2(1.,.76));
-			shade=max(shade,.73*(1.-smoothstep(.0,1.14,body))+.58*(1.-smoothstep(.175,.52,tyre)));
+			float tug=footprint(chassis/8.+.5,vec2(512.,1792.),vec2(512.,256.),clamp(log2(px*36.),0.,3.));
+			shade=max(shade,1.22*tug);
 		}
 	}
+	vec3 berth_light=vec3(0.);
+	if(long_berth){
+		berth_finish(offset,px,near,mid,worn*chip,fine,c,r,m,painted,track,slots,lip,berth_light);
+		lip=min(lip,1.);
+		slots=min(slots,1.);
+	}
 	track=clamp(track,0.,1.)*mid;
-	shade=clamp(max(shade,.68*clamps),0.,.9);
+	shade=clamp(shade,0.,.97);
 	c=mix(c,vec3(.039,.051,.067),max(drain,track)*.81);
 	c=mix(c,vec3(.27,.245,.187),lip*.9);
 	c*=1.-slots*.88;
 	r=mix(r,.46,max(drain,track)*.66);
 	r=mix(r,.72,slots);
+	// Scuffed collars and dark sealant below the dressed plate edge.
+	// Keep these below the applied inks and the grilles.
+	float exposed=(1.-painted)*(1.-rub)*(1.-oil)*(1.-max(drain,track))*near;
+	float seat=cover(socket_r-.161,.023,px)*exposed;
+	float land=cover(socket_r-.132,.006,px)*exposed;
+	float polish=clamp((.24+.59*buff+.32*pad+.22*roll)*(1.-oxidised),0.,1.)*exposed;
+	float margin=(1.-smoothstep(.056,.111+px,edge))*exposed;
+	float tool=cover(edge-.064,.007,px)*exposed;
+	float reveal=cover(edge-.102,.009,px)*exposed;
+	float cut_edge=clamp(land+.91*tool+.37*shoulder*exposed,0.,1.);
+	c*=1.-.52*seat-.295*margin-.55*reveal;
+	c*=mix(vec3(1.),mix(vec3(.79,.844,.884),vec3(1.11,1.04,.956),tone),exposed);
+	c*=1.+.182*mill*exposed;
+	c=mix(c,vec3(.25,.254,.243),cut_edge);
+	r+=exposed*(.118*mill+.058*(tone-.5))+.125*(seat+reveal)-.088*polish;
+	r=mix(r,.267+.049*mill,cut_edge);
+	m=mix(m,.904,cut_edge);
+	// Cast non-slip strips flank the pedestrian line. Rounded ribs catch
+	// the strip lights, while plain worn steel is visible in the middle.
+	float runner=cover(lane-1.25,.162,px)*(1.-pad)*near*(1.-edge_mark);
+	float rib=cover(mod(p.y+.113*p.x,.111)-.0555,.024,px)*runner;
+	c=mix(c,vec3(.021,.026,.031)*(.81+.43*fine),runner*.87);
+	c+=vec3(.064,.066,.067)*rib;
+	m=mix(m,.064,runner);
+	r=mix(r,.668-.126*rib,runner);
 	c*=1.-shade*.62;
 	c=mix(c,vec3(.64,.319,.056),edge_mark*chip*(1.-shade));
-	r+=.17*shade;
+	// A shadow blocks light but does not turn the coated steel matte.
+	r+=mix(.17,.028,pad*landed)*shade;
 	// Abraded titanium plates. The rubber tyre deposits, paint and oil
 	// remain over the brushed grain, preserving the landing signals.
 	vec3 rolled=mill_cut(p.yx*vec2(.219,.55),hash22(id+38.4));
@@ -298,10 +341,11 @@ void fragment(){
 	ROUGHNESS=clamp(r+dirt*.12,.08,.95);
 	SPECULAR=.5;
 	AO=clamp(1.-.5*seam-.6*hole-.6*slots-.88*shade,.045,1.);
-	AO_LIGHT_AFFECT=.3+.47*shade;
+	AO_LIGHT_AFFECT=.37+.54*shade;
 	float h=-seam*1.2*groove*.6-hole*2.+ring*.8+socket_key*.86-clamp(cut,0.,1.)*.25;
 	h+=.19*shoulder-.16*bevel-.25*dog-.43*pin+.13*weld;
 	h+=lip*.84-slots*.66-.45*track;
+	h+=.13*tool-.177*reveal+.18*land-.20*seat+.058*mill*exposed+.24*rib-.15*runner;
 	NORMAL=bump_dd(VERTEX,NORMAL,h*near+.018*grain_height,.012);
 
 	// Random plate offsets must not enlarge the mip footprint at seams.
@@ -310,10 +354,10 @@ void fragment(){
 	vec2 dx=dFdx(chart),dy=dFdy(chart);
 	float response=(1.-.81*oil)*(1.-.66*rub)*(1.-.59*painted)*(1.-smoothstep(.026,.16,length(fwidth(chart))));
 	float variation=textureGrad(metal_plate_02_d,scan_uv,dx,dy).g-.067;
-	ALBEDO*=1.+response*clamp(variation*4.7,-.32,.36);
-	NORMAL=relief_normal(VERTEX,NORMAL,chart,textureGrad(metal_plate_02_n,scan_uv,dx,dy).rg,response*.67);
+	ALBEDO*=1.+response*clamp(variation*5.8,-.38,.39);
+	NORMAL=relief_normal(VERTEX,NORMAL,chart,textureGrad(metal_plate_02_n,scan_uv,dx,dy).rg,response*(.49-.17*polish));
 	float micro_r=textureGrad(metal_plate_02_r,scan_uv,dx,dy).r-.659;
-	ROUGHNESS=filtered_roughness(max(mix(.219,.138,oil),ROUGHNESS+response*.55*micro_r),NORMAL);
+	ROUGHNESS=filtered_roughness(max(mix(.215,.144,oil),ROUGHNESS+response*.62*micro_r),NORMAL);
 	if(q.y>-205.08){
 		vec3 ray=normalize(incident)*vec3(1.,-1.,1.);
 		// Small variations in the brushed topcoat split up long streaks.
@@ -322,11 +366,7 @@ void fragment(){
 		float visibility=(1.-.86*shade)*(1.-.72*seam)*(1.-.73*rub)*(1.-.59*slots);
 		vec3 lamps=hall_return(p,ray,ROUGHNESS);
 		float flight=1.-smoothstep(.19,.72,ROUGHNESS);
-		EMISSION=lamps*(.153+.345*flight)*fresnel*visibility*(1.-.45*pad)*(1.-.63*painted);
-		// Broad blue return from the gallery and skylight after the lamp
-		// reflections have blurred together on the rougher floor plates.
-		float open_sky=1.-smoothstep(86.,147.,abs(p.x));
-		EMISSION+=ALBEDO*vec3(.049,.088,.141)*open_sky*visibility*(1.-.64*pad);
+		EMISSION=lamps*(.153+.345*flight)*fresnel*visibility*(1.-(.45+.19*landed)*pad)*(1.-.63*painted);
 		EMISSION+=vec3(.072,.051,.027)*running_lights*visibility;
 		// The inset white reflectors repeat on a six-metre cadence. They
 		// remain legible at eye height without a separate pass or decal.
@@ -338,6 +378,11 @@ void fragment(){
 		if(pad>.5){
 			float gap_ring=min(abs(radius-27.5),abs(radius-8.*clamp(round(radius/8.),1.,3.)));
 			EMISSION+=vec3(.148,.069,.016)*exp(-gap_ring*1.8)*visibility;
+			if(long_berth){
+				EMISSION+=berth_light;
+				vec2 edge=abs(offset)-vec2(31.19,58.99);
+				EMISSION+=vec3(.31,.118,.026)*exp(-abs(max(edge.x,edge.y))*2.6)*visibility;
+			}
 		}
 	}
 }

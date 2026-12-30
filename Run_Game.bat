@@ -18,6 +18,7 @@ if errorlevel 1 goto import
 if not exist "%~dp0game\.godot\imported\orbit.ogg-*.oggvorbisstr" goto import
 for %%A in (campaign.png street_goods.png prop_print.png town_signs.webp visor.webp kestrel_scan.png redshift.svg cinder.png nereid.png sky.png sun.png vesper.png) do if not exist "%~dp0game\.godot\imported\%%A-*.ctex" goto import
 for %%A in (bay hold crew hall passage engine control) do if not exist "%~dp0game\.godot\imported\%%A_kit.glb-*.scn" goto import
+for %%A in (kestrel_frame fleet_hulls nightbell nacre zhaoshui nightbell_cabin nacre_cabin zhaoshui_cabin) do if not exist "%~dp0game\.godot\imported\%%A.glb-*.scn" goto import
 if not exist "%~dp0game\.godot\imported\relief_normal.webp-*.ctexarray" goto import
 goto play
 :import

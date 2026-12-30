@@ -33,12 +33,12 @@ func _process(delta: float) -> void:
 		var bank: float = data.get("bank", 0.)
 		var pitch: float = data.get("pitch", 0.)
 		var reset: bool = _last_readout.is_empty() or size != _last_readout[0]
-		var velocity_changed: bool = reset or speed != _last_readout[1]
+		var velocity_changed: bool = reset or speed != _last_readout[1] or data.get("max_speed",650.) != _last_readout[5]
 		var thrust_changed: bool = reset or thrust != _last_readout[2]
 		var tilt_changed: bool = reset or bank != _last_readout[3] or pitch != _last_readout[4]
 		if not (velocity_changed or thrust_changed or tilt_changed or travel != _presented_travel): return
 		if velocity_changed or thrust_changed:
-			optics.set_shader_parameter("load_level", Vector2(clampf(speed/650.,0.,1.),thrust))
+			optics.set_shader_parameter("load_level", Vector2(clampf(speed/data.get("max_speed",650.),0.,1.),thrust))
 			if velocity_changed: _speed_tape.queue_redraw()
 			if thrust_changed: _thrust_tape.queue_redraw()
 			if reset or roundi(speed) != roundi(_last_readout[1]) or roundi(thrust*100.) != roundi(_last_readout[2]*100.):
@@ -46,12 +46,17 @@ func _process(delta: float) -> void:
 		if reset: _glass_lines.queue_redraw()
 		if tilt_changed: queue_redraw()
 		if velocity_changed or thrust_changed or tilt_changed:
-			_last_readout = [size, speed, thrust, bank, pitch]
+			_last_readout = [size, speed, thrust, bank, pitch, data.get("max_speed",650.)]
 		_presented_travel = travel
 		optics.set_shader_parameter("travel", travel)
 		panel.render_target_update_mode = SubViewport.UPDATE_ONCE
 		return
 	elif kind == "graph":
+		var index: int = data.get("ship_index",0)
+		if index != displayed_ship:
+			displayed_ship = index
+			optics.set_shader_parameter("plates",load(preload("res://scripts/ship_roster.gd").scan_path(index)))
+			_last_readout.clear()
 		var health: float = data.get("hull",1.)
 		var service: float = data.get("repair",0.)
 		var sweep: float = data.get("wing_fold",0.)
@@ -93,6 +98,7 @@ const SKY := Color("78e3ff")
 const PEACH := Color("ffb47c")
 const DIRECTOR := Vector2(800., 233.)
 const PITCH_STEP := 12.0 # pixels per degree
+var displayed_ship := 0
 var optics: ShaderMaterial
 var travel := Vector2.ZERO
 var _presented_travel := Vector2.ZERO

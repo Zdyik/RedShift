@@ -70,6 +70,7 @@ func build(architecture, terrace: Node3D, detail_ := 1., lawn: ShaderMaterial = 
 			v.size=Vector3(106.,24.,72.)
 			v.transform=spot(i*81.,stream_z(i*81.)-7.,0.,5.)
 			v.material=mist
+			v.add_to_group(&"relay_high_fog")
 			root.add_child(v)
 
 static func art_mat(lamps: Array, more := {}) -> ShaderMaterial:
@@ -707,7 +708,7 @@ func _flowering_banks():
 	var plants:=_spray_material()
 	for k in 2:
 		if not clusters[k].is_empty():
-			DetailGrid.many(root,"Pickerel%d"%k,_spray(k),plants,clusters[k],[],62.,true,.18,23.)
+			DetailGrid.many(root,"Pickerel%d"%k,_spray(k),plants,clusters[k],[],62.,true,.18,23.,&"relay_density")
 
 static func _crossing(x:float,margin:float)->bool:
 	for bx in BRIDGES:
@@ -784,9 +785,9 @@ func _understory(sorts:Array):
 			patches[kind if j%3==0 else 0].append(tr.scaled_local(Vector3(s,s*rng.randf_range(.73,1.16),s)))
 	var green:=Mats.sm("relay_prop",{"grime":.025,"wear":0.})
 	var herbs:=Mats.sm("relay_waterplants",{"sprays":preload("res://assets/botanical/verge.png")})
-	DetailGrid.many(root,"CreekFerns",_spray(2),_spray_material(),patches[0],[],55.,true,.09,19.)
+	DetailGrid.many(root,"CreekFerns",_spray(2),_spray_material(),patches[0],[],55.,true,.09,19.,&"relay_density")
 	for variety in range(1,4):
-		DetailGrid.many(root,"CreekBorder%d"%variety,_spray(variety-1,true),herbs,patches[variety],[],67.,true,.08,27.)
+		DetailGrid.many(root,"CreekBorder%d"%variety,_spray(variety-1,true),herbs,patches[variety],[],67.,true,.08,27.,&"relay_density")
 	_waterlilies(green,rng)
 
 func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
@@ -818,7 +819,7 @@ func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
 		if kind:
 			flower(g,center+Vector3.UP*.018,.11,Color("ffe8ea"),0.)
 			flower(g,center+Vector3.UP*.042,.069,Color("fffbdb"),.78)
-		DetailGrid.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.)
+		DetailGrid.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.,&"relay_density")
 
 static func tuft(blades: int, high: float, spread: float, hue: float, seed: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
@@ -928,11 +929,11 @@ func _grass(lawn:ShaderMaterial,loading = null):
 				blades.append(turf)
 		var coords:=_turf_coords(blades)
 		if loading: await loading.step()
-		DetailGrid.many(root,"Sward",mat,leaf,blades,coords,14.,false,.12,6.)
+		DetailGrid.many(root,"Sward",mat,leaf,blades,coords,14.,false,.12,6.,&"relay_turf")
 		if detail>.8 and lawn:
 			var tips:=Mats.sm("relay_waterplants",{"sprays":preload("res://assets/botanical/verge.png"),
 				"turf":true,"roots":lawn.get_shader_parameter("root_map")})
-			DetailGrid.many(root,"LawnTips",_thatch(),tips,blades,coords,9.,false,.13,6.)
+			DetailGrid.many(root,"LawnTips",_thatch(),tips,blades,coords,9.,false,.13,6.,&"relay_turf")
 	for b in range(-9,10):
 		if loading: await loading.step()
 		var lo := []
@@ -954,16 +955,16 @@ func _grass(lawn:ShaderMaterial,loading = null):
 			var s := 1. if rng.randf()<.5 else -1.
 			if _crossing(x,2.1):continue
 			wet.append(spot(x,stream_z(x)+s*(stream_half(x)+rng.randf_range(-.4,.8)),rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.55,1.2)),Vector3(0,.05,0)))
-		DetailGrid.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.)
+		DetailGrid.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.,&"relay_density")
 		if not hi.is_empty():
-			DetailGrid.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.)
+			DetailGrid.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.,&"relay_density")
 			if detail>.5:
 				for i in range(0,hi.size(),3):
 					var p:Vector3=hi[i].origin
 					if vnoise(p.x*.18,p.z*.18)>.57:seed_heads.append(hi[i])
-		DetailGrid.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),96.,false,.12,36.)
+		DetailGrid.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),96.,false,.12,36.,&"relay_density")
 	if not seed_heads.is_empty():
-		DetailGrid.many(root,"WildOats",_spray(3),spray,seed_heads,[],34.,false,.13,18.)
+		DetailGrid.many(root,"WildOats",_spray(3),spray,seed_heads,[],34.,false,.13,18.,&"relay_density")
 
 static func vnoise(x: float, y: float) -> float:
 	var h := func(a: float, b: float) -> float: return fposmod(sin(a*127.1+b*311.7)*43758.5453,1.)
@@ -1031,7 +1032,7 @@ func _seats():
 		Kit.box_part(shelter,Vector3(0,.03,0),Vector3(10.4,.1,5.4))
 		Kit.box_part(shelter,Vector3(0,3.1,0),Vector3(10.2,.18,4.89))
 		for s in [-1.,1.]:
-			for x in [-4.4,0.,4.4]:Kit.box_part(shelter,Vector3(x,1.45,s*1.9),Vector3(.18,2.9,.18))
+			for x in [-4.4,0.,4.4]:Kit.box_part(shelter,Vector3(x,1.45,s*1.9),Vector3(.18,2.9,.18)).set_meta(&"impact_surface","metal")
 			for x in [-2.2,2.2]:
 				Kit.box_part(shelter,Vector3(x,.46,s*1.35),Vector3(3.6,.08,.5))
 				Kit.box_part(shelter,Vector3(x,.85,s*1.59),Vector3(3.6,.46,.06))
@@ -1104,7 +1105,7 @@ func _cafe():
 	var furniture:=Kit.collision_body(root,at.origin,at.basis)
 	Kit.box_part(furniture,Vector3(0,.05,3.),Vector3(22.,.12,20.))
 	for x in [-6.4,-2.2,2.2,6.4]:
-		for z in [-5.4,-.4]:Kit.box_part(furniture,Vector3(x,1.7,z),Vector3(.24,3.4,.24))
+		for z in [-5.4,-.4]:Kit.box_part(furniture,Vector3(x,1.7,z),Vector3(.24,3.4,.24)).set_meta(&"impact_surface","metal")
 	Kit.box_part(furniture,Vector3(0,3.67,-2.7),Vector3(15.4,.18,8.),Basis(Vector3.RIGHT,-.10))
 	f.paint(Color(.46,.44,.39),.85)
 	f.pivot=Vector2(999,990)

@@ -47,9 +47,30 @@ func orbit(u: float) -> void:
 	_track("orbit", eye, aim, lerpf(53, 46, u), 40000, 0.0)
 
 func flyby(u: float) -> void:
-	# Pass outboard of the collar before approaching the forward glazing.
+	# Pass outboard of the shoulder before approaching the forward glazing.
 	var eye := Vector3(34, 18, -4).lerp(Vector3(13, 11.5, -50), u)
 	var aim := Vector3(0, 5, -23).lerp(Vector3(0, 5.8, -35), u)
+	# Follow each silhouette. The cargo racks and the raised survey rotor
+	# occupy the original courier's camera track.
+	match ship.ship_index:
+		1:
+			eye = Vector3(46,23,4).lerp(Vector3(12,11,-62),u)
+			aim = Vector3(14,7,-13).lerp(Vector3(0,5,-39),u)
+		2:
+			eye = Vector3(59,27,3).lerp(Vector3(26,17,-82),u)
+			aim = Vector3(19,6,-17).lerp(Vector3(2,5,-39),u)
+		3:
+			eye = Vector3(54,38,-19).lerp(Vector3(19,14,-67),u)
+			aim = Vector3(0,25,-6).lerp(Vector3(0,6,-34),u)
+		4:
+			eye = Vector3(-53,30,8).lerp(Vector3(-17,21,-75),u)
+			aim = Vector3(-6,16,-11).lerp(Vector3(0,11,-45),u)
+		5:
+			eye = Vector3(51,15,-10).lerp(Vector3(9,19,-79),u)
+			aim = Vector3(13,7,-20).lerp(Vector3(0,14,-48),u)
+		6:
+			eye = Vector3(41,39,18).lerp(Vector3(23,24,-71),u)
+			aim = Vector3(0,19,5).lerp(Vector3(3,9,-36),u)
 	_track("flyby", eye, aim, lerpf(48, 40, u), 18, .014)
 
 func rings(u: float) -> void:
@@ -62,16 +83,32 @@ func reveal(u: float) -> void:
 	_frame("reveal", port.to_global(eye), ship.to_global(Vector3(0, 5, -5)), port.global_basis.y, lerpf(29, 37, u), 53, 0.021)
 
 func wing(side: float, u: float) -> void:
-	# Inbound the nose leads into both arcs. Outbound the engine cluster frames the release.
+	if ship.fixed_hull:
+		# Street-level details of the gallery, driving wheels and observatory.
+		var point: Vector3 = [Vector3(8,15,-14),Vector3(14,6,-22),Vector3(15,16,1)][ship.ship_index-4]
+		var look := Vector3(point.x*side,point.y,point.z+19.*u)
+		var offset := Vector3(side*48.,7.,-35.+25.*u)
+		if ship.ship_index==6: offset.y+=21.
+		_track("wing",look+offset,look,39.,15.,.011)
+		return
+	# Hold the whole moving drive in view through the translation and pitch.
 	if side < 0:
-		var eye := Vector3(-35, 13, -42).lerp(Vector3(-21, 7, -34), u)
-		# Give the two tips room at maximum vertical travel, then push in
-		# on the locks as the ring closes and the blue coupling engages.
-		eye.z -= 17.0 * sin(PI * smoothstep(.0, .94, u))
-		var aim := Vector3(-19, 5.5, 16).lerp(Vector3(-6, 5.5, 16), smoothstep(.12, .92, u))
-		_track("wing", eye, aim, lerpf(47, 44, u), 29.0, .022)
+		var eye := Vector3(-86,18,-36).lerp(Vector3(-78,11,-18),u)
+		_track("wing",eye,Vector3(-13,4,14),lerpf(38.,36.,u),38.,.015)
 	else:
-		_track("wing", Vector3(30-14*u,33-11*u,94+7*u), Vector3(6,5,14), 46.0, 37.0, 0.016)
+		var eye := Vector3(75,26,102).lerp(Vector3(53,31,127),u)
+		_track("wing",eye,Vector3(9,5,19),lerpf(39.,36.,u),57.,.012)
+
+func latch(u: float) -> void:
+	if ship.fixed_hull:
+		var look: Vector3 = [Vector3(-9,13,-26),Vector3(-14,5,-24),Vector3(-8,19,2)][ship.ship_index-4]
+		var offset := Vector3(-32.,3.,-15.+13.*u)
+		if ship.ship_index==6: offset.y=14.
+		_track("latch",look+offset,look,41.,9.,.012)
+		return
+	# Catch the locking shoes and the power indication on the same axle.
+	var eye := Vector3(-47,13,12).lerp(Vector3(-43,11,18),u)
+	_track("latch",eye,Vector3(-27.7,8.17,21.25),lerpf(42.,39.,u),5.,.02)
 
 func traverse(u: float) -> void:
 	# A crane follows the running lights, then eases down toward the touchdown circle.
@@ -86,14 +123,15 @@ func descend(u: float) -> void:
 func gear(u: float) -> void:
 	# Stationary pad reference retains the suspension movement through compression.
 	var origin := port.pad + Vector3.UP * Vessel.GEAR_HEIGHT
-	var eye := origin + Vector3(13.5 - u * 0.4, -5.3, 2.0 - u * 0.5)
-	var aim := origin + Vector3(4.2, -3.65, 11.0)
+	# Keep the view between the landing shoe and the inboard edge of the drive.
+	var eye := origin + Vector3(11.7 - u * .4, -5.3, 17.8 - u * .5)
+	var aim := origin + Vector3(4.2, -3.65, 12.0)
 	if u <= 2.0:
 		# The rig is bolted to the plate. A damped impulse follows wheel
 		# contact, with a smaller one when the four jaws reach their stops.
 		var elapsed := (u - 1.0) * 2.36
 		var kick := _impact(elapsed) + .38 * _impact(elapsed - 2.0)
-		eye = origin + Vector3(16.6 - 1.25*u, -4.83 - .17*u, -2.9 + 1.9*u)
+		eye = origin + Vector3(11.9 - .93*u, -4.96 - .17*u, 18.1 - 1.13*u)
 		eye.y += kick * .06
 		aim = origin + Vector3(4.6, -4.2 - .54 * smoothstep(.0, 1.4, u) - kick * .09, 12.0)
 	_frame("gear", port.to_global(eye), port.to_global(aim), port.global_basis.y, 46.0 if u <= 2.0 else 49.0, 7.0, 0.03)
@@ -102,10 +140,16 @@ func _impact(seconds: float) -> float:
 	return 0.0 if seconds < 0.0 else sin(seconds * 31.0) * exp(-seconds * 8.0)
 
 func parked(u: float) -> void:
-	var eye := Vector3(-76, 32, -79).lerp(Vector3(-80, 26, -67), u)
-	_track("parked", eye, Vector3(0, 5, -13), 38.0, 49.0, 0.025)
+	if ship.fixed_hull:
+		_track("parked",Vector3(-91,21,-106).lerp(Vector3(-106,18,-92),u),Vector3(0,10,-10),33.5,51.,.016)
+		return
+	var eye := Vector3(-79, 20, -92).lerp(Vector3(-92, 14, -79), u)
+	_track("parked", eye, Vector3(0, 4, -13), 31.8, 52.0, 0.021)
 
 func ignition(u: float) -> void:
+	if ship.fixed_hull:
+		_track("ignition",Vector3(-58,16,79).lerp(Vector3(-52,20,85),u),Vector3(0,10,33),36.,22.,.018)
+		return
 	var eye := Vector3(-43, 13, 83).lerp(Vector3(-36, 11, 79), u)
 	_track("ignition", eye, Vector3(0, 5, 34), 37.0, 23.0, 0.036)
 

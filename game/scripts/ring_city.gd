@@ -53,6 +53,8 @@ var people_t: Node3D
 var people_l: Node3D
 var shuttles: Array = []      # {"n", "a", "b", "dur", "t0"}
 var portal_ships: Array = []
+const StreetLights = preload("res://scripts/relay_street_lights.gd")
+var lamps := StreetLights.new()
 var canyon_fill: DirectionalLight3D
 var terrace_fill: DirectionalLight3D
 var terrace_sun: DirectionalLight3D
@@ -135,12 +137,6 @@ func _flush() -> void:
 	batches.clear()
 	_slabs.install(host)
 
-func _light(p: Vector3, col: Color, e: float, r: float, att := 0.5) -> OmniLight3D:
-	var l := OmniLight3D.new(); l.position = p; l.light_color = col; l.light_energy = e; l.omni_range = r
-	l.omni_attenuation = att; l.light_cull_mask = MASK; l.light_specular = 0.0; l.shadow_enabled = false
-	host.add_child(l)
-	return l
-
 func _mats() -> void:
 	M["floor"] = Finish.material("relay_plaza",3)
 	M["deckway"] = Finish.material("relay_floor",2)
@@ -167,6 +163,8 @@ func build(station: Station, loading = null) -> void:
 	_mats()
 	canyon = Node3D.new(); canyon.name = "TradeCanyon"; add_child(canyon)
 	terrace = Node3D.new(); terrace.name = "Terrace"; add_child(terrace)
+	lamps.name = "StreetLights"
+	add_child(lamps)
 	host = canyon
 	if loading: await loading.step(0.22)
 	await _canyon(loading)
@@ -201,7 +199,20 @@ func build(station: Station, loading = null) -> void:
 	_portal_traffic()
 	# area fills: a soft 'sky' from the canyon ceiling, and daylight scatter under the terrace glass
 	canyon_fill = DirectionalLight3D.new(); canyon_fill.light_color = Color(0.66, 0.74, 1.0); canyon_fill.light_energy = 0.0
-	canyon_fill.rotation_degrees = Vector3(-90, 0, 0); canyon_fill.light_cull_mask = MASK; canyon_fill.shadow_enabled = false; canyon_fill.light_specular = 0.1
+	# A broad bank in the sky vault rakes across the road. Canopies and
+	# bridges occlude it, including when the ring curves away from Dock 3.
+	canyon_fill.light_cull_mask = MASK
+	canyon_fill.shadow_caster_mask = MASK
+	canyon_fill.light_specular = .14
+	canyon_fill.light_angular_distance = 1.15
+	canyon_fill.shadow_enabled = st.detail > .9
+	canyon_fill.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	canyon_fill.directional_shadow_max_distance = 57.
+	canyon_fill.directional_shadow_split_1 = .26
+	canyon_fill.directional_shadow_blend_splits = true
+	canyon_fill.shadow_bias = .025
+	canyon_fill.shadow_normal_bias = .52
+	canyon_fill.shadow_opacity = .59
 	add_child(canyon_fill)
 	terrace_fill = DirectionalLight3D.new(); terrace_fill.light_color = Color(0.62, 0.78, 1.0); terrace_fill.light_energy = 0.0
 	# skylight scattered by the glass, from the side the sun doesn't reach, so the shaded homes aren't black
@@ -299,13 +310,6 @@ func _canyon(loading = null) -> void:
 						spots.stands.append(Tf(phi, TF - PAVING, pz).translated_local(Vector3(dx2, 0, 0)))
 				spots.lamps.append(Tf(phi, TF - PAVING, TZ0 + 18.0 + 164.0 * float(j % 2)).translated_local(Vector3(-w * 0.25 + j * w * 0.17, 0, 0)))
 				spots.seats.append(Tf(phi, TF - PAVING, pz + 6.0).translated_local(Vector3(dx2 * 0.5, 0, 0)))
-		# light: warm shop spill on both sides and a cool overhead in the middle (only where people walk)
-		if absf(phi) <= 16.5 and k % 2 == 0:
-			for side: float in [-1.0, 1.0]:
-				# the colour of the signs overhead: rose, cyan, lamplight, turn about
-				var hue: Color = [Color(1.0, 0.30, 0.62), Color(0.28, 0.72, 1.0), Color(1.0, 0.66, 0.42)][posmod(k / 2 + (1 if side > 0 else 0), 3)]
-				_light(A(phi, TF - 8.0, (TZ0 + 22.0) if side < 0 else 508.0), hue, 1.35, 44.0, 0.5)
-			_light(A(phi, TF - 30.0, 430.0), Color(0.66, 0.70, 1.0), 1.25, 150.0, 0.25)
 		# billboards on the upper cliffs: one image per ADS line
 		if k % 5 == 2 and absf(phi) < 24.0:
 			var side2 := -1.0 if (k / 5) % 2 == 0 else 1.0
@@ -356,8 +360,6 @@ func _terrace() -> void:
 					put("home",phi,LF,H*.5,wz-6.,Vector3(part.y,H,12.),Vector3(part.x,0,0))
 			else:put("home", phi, LF, H * 0.5, wz + side * 6.0, Vector3(w, H, 12.0))
 			# Housing and lifts occupy the former solid bands out to the hull.
-		if absf(phi) <= 12.5 and k % 2 == 0:
-			_light(A(phi, LF - 9.0, 430.0), Color(1.0, 0.80, 0.58), 0.7, 60.0, 0.4)
 	var cp := 1.2
 	var tp := -2.0
 	# lift head on the park's south edge
@@ -385,8 +387,9 @@ static func gate_parts(width:float,radius:float)->Array:
 
 func _collision() -> void:
 	var body := StaticBody3D.new(); add_child(body)
-	var add := func(T: Transform3D, size: Vector3):
+	var add := func(T: Transform3D, size: Vector3, surface: String = "stone"):
 		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = size; cs.shape = bs; cs.transform = T; body.add_child(cs)
+		if surface != "stone": cs.set_meta(&"impact_surface",surface)
 	# canyon floor, the shopfront line on both sides, and end barriers
 	var n := int(WALK_T * 2.0 / STEP)
 	var w := TF * deg_to_rad(STEP) + 1.0
@@ -402,7 +405,7 @@ func _collision() -> void:
 	for e: float in [-1.0, 1.0]:
 		add.call(Tf(e * (WALK_T + STEP * 0.5), TF - 10.0, TRADE_MID), Vector3(2.0, 20.0, TZ1 - TZ0))
 	# lift tower
-	add.call(Tf(0.0, TF - 15.0, TZ0 + 2.0), Vector3(12.0, 30.0, 6.0))
+	add.call(Tf(0.0, TF - 15.0, TZ0 + 2.0), Vector3(12.0, 30.0, 6.0), "metal")
 	# terrace floor and the house fronts either side of the park
 	n = int(WALK_L * 2.0 / STEP)
 	w = LF * deg_to_rad(STEP) + 1.0
@@ -410,7 +413,7 @@ func _collision() -> void:
 		var phi := -WALK_L + k * STEP
 		add.call(Tf(phi, LF + 1.0, HOME_MID), Vector3(w, 2.0, LZ1 - LZ0 + 2.0))
 		# The first residential band is open. The path behind it reaches the next shell.
-		add.call(Tf(phi, LF + .03, 430.), Vector3(w, .14, PZ1 - PZ0))
+		add.call(Tf(phi, LF + .03, 430.), Vector3(w, .14, PZ1 - PZ0), "green")
 		for path_z in [PZ0 + 1., 430., PZ1 - 1.]:
 			add.call(Tf(phi, LF, path_z), Vector3(w, .2, 10.))
 		if phi==STEP:
@@ -520,12 +523,12 @@ func _crowds() -> void:
 			var face := fposmod(atan2(-sin(a), -cos(a)) / TAU, 1.0)
 			street_people.append([(x + cos(a) * 0.62) / 66.49, z + sin(a) * 0.62, 0.0, face])
 	var here := {"floor_r": TF - PAVING, "span": 16.0, "air": 1.0}
-	people_t = Crowd.fill(self, "StreetPeople", street_people, here, 0.30)
+	people_t = Crowd.fill(self, "StreetPeople", street_people, here, 0.30, true)
 	# and the ones going across, at the gaps between the shops
 	var crossing := []
 	for x: float in [4.4, 49.4, -50.6, -95.0, 95.0, -12.5, 157.0, -186.0]:
 		for i in maxi(2, int(7 * st.detail)): crossing.append([(x + q.randf_range(-1.1, 1.1)) / 66.49, 0.0, q.randf_range(1.0, 1.5), q.randf()])
-	Crowd.fill(people_t, "Crossing", crossing, here.merged({"across": Vector2(345.0, 514.0)}), 0.30)
+	Crowd.fill(people_t, "Crossing", crossing, here.merged({"across": Vector2(345.0, 514.0)}), 0.30, true)
 	# the decks above: a floor each, seen from below
 	for li in 3:
 		var up := []
@@ -621,6 +624,11 @@ func tick(delta: float, cam_local: Vector3, sealed := false) -> void:
 	var under_dock:=absf(cam_local.x)<Station.HALL_X and cam_local.y<AY-TF-2. and cam_local.z>=Station.HALL_Z1
 	terrace.visible=tier==3 or (not under_dock and not sealed and tier<0 and not hub and not annex and zone!="canyon")
 	districts.view(tier)
+	lamps.view(cam_local, 2 if zone == "canyon" else (tier if zone == "terrace" else -1),
+		2 if st.detail > .9 else (1 if st.detail > .5 else 0))
+	if zone == "canyon":
+		var phi := atan2(cam_local.x, AY - cam_local.y)
+		canyon_fill.basis = Station.ring_basis(phi) * Basis.looking_at(Vector3(.44, -.87, .28).normalized(), Vector3.FORWARD)
 	blocks.neighbourhoods.view(cam_local,zone,tier)
 	routes.view(cam_local,zone)
 	var open:=zone=="terrace" or hub or annex
@@ -637,10 +645,12 @@ func tick(delta: float, cam_local: Vector3, sealed := false) -> void:
 		intensity=lerpf(intensity,lerpf(1.18,districts.energy(4+index),.32),mix_t)
 		if level<=0.:intensity=lerpf(1.18,intensity,smoothstep(40.,190.,cam_local.y))
 	terrace_sun.light_color=light_tint
-	fade_source(canyon_fill, .346 if zone == "canyon" else 0., delta)
+	# Keep the wet street below the shopfronts. The glass roof supplies
+	# directional light and the gardens return a warmer colour from below.
+	fade_source(canyon_fill, .391 if zone == "canyon" else 0., delta)
 	fade_source(terrace_sun, intensity if open else 0., delta)
-	fade_source(terrace_fill, (.376 if tier==3 else .325) if open else 0., delta)
-	fade_source(terrace_bounce, (.138 if tier==3 else .225) if open else 0., delta)
+	fade_source(terrace_fill, (.27 if tier==3 else .228) if open else 0., delta)
+	fade_source(terrace_bounce, (.135 if tier==3 else .148) if open else 0., delta)
 	# hover traffic (always: it is visible from the canyon and, through the far end, nowhere else)
 	var local_traffic=blocks.shore.traffic if blocks.shore else null
 	if local_traffic:local_traffic.clear_express()

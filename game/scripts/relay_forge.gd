@@ -379,11 +379,11 @@ func place(parent: Node3D, title: String, mat: Material, range_end := 0., shadow
 
 ## Many copies of one mesh. They are split into blocks along the ring, because the engine culls and fades a
 ## MultiMesh as a whole: without blocks a bench 600 m away would keep every other bench in the scene.
-static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0.) -> MultiMeshInstance3D:
+static func many(parent: Node3D, title: String, m: Mesh, mat: Material, spots: Array, custom := [], range_end := 0., shadows := false, margin := 0., cell := 0., group: StringName = &"") -> MultiMeshInstance3D:
 	var blocks := partition(spots,range_end,cell)
 	var last: MultiMeshInstance3D
 	for key in blocks:
-		last = batch(parent,key,blocks[key],title,m,mat,spots,custom,range_end,shadows,margin,blocks.size()==1)
+		last = batch(parent,key,blocks[key],title,m,mat,spots,custom,range_end,shadows,margin,blocks.size()==1,group)
 	return last
 
 static func partition(spots: Array, range_end: float, cell: float) -> Dictionary:
@@ -397,7 +397,7 @@ static func partition(spots: Array, range_end: float, cell: float) -> Dictionary
 	return blocks
 
 static func batch(parent: Node3D, key: Vector3i, list: Array, title: String, m: Mesh, mat: Material,
-		spots: Array, custom: Array, range_end: float, shadows: bool, margin: float, single: bool) -> MultiMeshInstance3D:
+		spots: Array, custom: Array, range_end: float, shadows: bool, margin: float, single: bool, group: StringName = &"") -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = not custom.is_empty()
@@ -413,8 +413,24 @@ static func batch(parent: Node3D, key: Vector3i, list: Array, title: String, m: 
 	last.extra_cull_margin = margin
 	# Repeated architectural details and foliage can switch before the
 	# subpixel threshold used on isolated close models.
-	if range_end>=90. and mat is ShaderMaterial and mat.shader.resource_path.get_file() in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:last.lod_bias=.56
+	if mat is ShaderMaterial and mat.shader:
+		var shader: String = mat.shader.resource_path.get_file()
+		if range_end >= 90. and shader in ["relay_clad.gdshader","relay_prop.gdshader","relay_leaf.gdshader","relay_bark.gdshader","relay_rainscreen.gdshader"]:
+			last.lod_bias = .56
+		elif range_end == 0. and shader in ["relay_clad.gdshader","relay_prop.gdshader","relay_rainscreen.gdshader"]:
+			# Full-length facade rows remain visible across the entire ring.
+			last.lod_bias = .7
 	_common(last,range_end,shadows)
+	if not group.is_empty():
+		last.add_to_group(group)
+		# Streamed cells can be created after the initial reflection and quality passes.
+		if group == &"street_reflector":
+			last.layers |= RingCity.StreetLights.MIRROR
+		else:
+			var host := parent
+			while host and not host.has_method(&"apply_detail_batch"):
+				host = host.get_parent_node_3d()
+			if host: host.call(&"apply_detail_batch", last)
 	parent.add_child(last)
 	return last
 

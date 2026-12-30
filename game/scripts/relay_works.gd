@@ -282,6 +282,7 @@ func _rail(density: float):
 		spots.append(Transform3D.IDENTITY)
 		custom.append(Color(a,rng.randf(),.5,rng.randf()))
 	var mi := Forge.many(root,"Crawlers",c.mesh(),Mats.sm("relay_fleet",{"lane":3,"radius":4000.-RAIL_Y,"depth":861.+51.4,"speed":9.,"spread":Vector2.ZERO,"reach":.016,"stand":1.}),spots,custom)
+	mi.add_to_group(&"relay_density")
 	mi.custom_aabb = AABB(Vector3(-4000,-200,800),Vector3(8000,8000,200))
 
 func _platforms():

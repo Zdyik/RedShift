@@ -24,13 +24,14 @@ const SCANS := {
 	"relay_fleet":["metal_plate_02"],
 	"cargo_finish":["metal_plate_02","rough_linen"],
 	"kestrel_finish":["metal_plate_02"],
+	"kestrel_lining":["metal_plate"],
 	"relay_shell":["metal_plate_02"],
 	"relay_deck":["metal_plate_02"],
 	"floor":["metal_plate"],
 	"interior":["wool_boucle","fabric_leather_01","metal_plate_02"],
 	"relay_bark":["bark_willow"],
 	"relay_meadow":["sparse_grass"],
-	"relay_concourse":["concrete_floor"],
+	"relay_concourse":["concrete_floor","wood_table_001"],
 	"relay_paving":["concrete_floor"],
 	"relay_plaza":["concrete_floor"],
 	"relay_cycleway":["asphalt_01","concrete_floor"],
@@ -38,7 +39,7 @@ const SCANS := {
 	"relay_clad":["white_plaster_02","marble_01","herringbone_parquet","red_brick_03","sandstone_blocks_05","wood_floor","wood_table_001","wool_boucle","terrazzo_tiles","rough_linen"],
 	"relay_rainscreen":["red_brick_03","sandstone_blocks_05"]}
 # Shaders that read the sculpted relief arrays (shaders/relief.gdshaderinc, assets/relief).
-const RELIEF := ["hull","solid","display","ship","floor_paint","town"]
+const RELIEF := ["hull","solid","display","ship","floor_paint","town","kestrel_lining"]
 const DIFFUSE := ["white_plaster_02","marble_01","herringbone_parquet","fabric_leather_01","metal_plate_02","metal_plate","asphalt_01","sparse_grass","concrete_floor","rusty_metal_sheet","rough_linen","concrete"]
 
 static func _scan(id:String,channel:String)->Texture2D:
@@ -73,7 +74,7 @@ static func sm(name: String, params := {}) -> ShaderMaterial:
 		m.set_shader_parameter("hairlines",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 	if name=="relay_prop":
 		m.set_shader_parameter("panel_faces",preload("res://assets/ui/panel_faces.png"))
-	if name=="relay_prop" or name=="relay_joinery":
+	if name in ["relay_prop","relay_joinery","relay_concourse"]:
 		m.set_shader_parameter("wood_table_001_d",preload("res://assets/botanical/wood_table_001_diff_1k.jpg"))
 	if name=="relay_joinery":
 		m.set_shader_parameter("wool_boucle_d",preload("res://assets/botanical/wool_boucle_diff_1k.jpg"))

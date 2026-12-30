@@ -64,10 +64,31 @@ Press **F** near a resident to speak. English voices follow the subtitles and ch
 
 The shipped Ogg files live in `game/audio/mix` and `game/audio/dialogue`. Playback works offline. The [sound test](game/tests/ch01_sound.gd) checks the four audio buses, dialogue timing and scene changes.
 
+## Chapter 1 fleet
+
+Open **Fleet** on the title screen. Choose with **1–7**, the arrow keys, the wheel or a ship portrait. Drag to orbit and press **Enter** to assign the ship. Ships 1–4 also support **T** to preview their second flight profile. **Esc** discards the preview. The last confirmed assignment is stored in `user://settings.cfg`.
+
+After docking at Bay 03, leave the seat. On the ship or the hangar floor, open **Esc → Fleet / Bay 03** to change vessels without restarting the chapter. The option is unavailable in flight, during service operations, or while player control is locked. The pilot, carried items, damage, shared two-deck cabin, landing gear and mission progress stay in place. Radio traffic uses the crew's Kestrel call sign.
+
+| Ship | Cruise / combat speed (m/s) | Cruise / combat roll (°/s) | Profile |
+| --- | ---: | ---: | --- |
+| Kestrel 07 | 650 / 500 | 70 / 105 | Balanced courier with twin vector drives |
+| Shrike 12 | 820 / 610 | 96 / 146 | Interceptor with swept shoulders and canted thermal blades |
+| Mastiff 34 | 485 / 385 | 48 / 72 | Six freight cassettes and two telescoping grapples with opposing jaws |
+| Lumen 09 | 585 / 440 | 62 / 91 | Fast yaw, articulated sensor arms and a folding rotary array |
+| Zhaoshui 16 | 548 | 56 | Jinglan pleasure boat with a timber hull, lanterns, carved railings and tiled pavilions |
+| Nightbell 05 | 728 | 51 | Brumere steam locomotive with coupled wheels, fixed chimney, cab and passenger coach |
+| Nacre 21 | 684 | 86 | Vesper planetarium with a scalloped pearl canopy and a domed observatory |
+
+Ships 5–7 have one fixed shape and one set of flight rates. They keep their full silhouettes through cruise and docking. Only the express has running wheels and coupling rods. The shared boarding ramp and landing gear still operate on all seven ships.
+
+On ships 1–4 the cockpit hologram mirrors the motion of the fitted ship. The front mechanisms use the same **T** switch as the rear drives. Reverse mid-stroke by pressing it again. Port clearance automatically stows the forward assemblies before transit. The mechanical profiles affect flight response. Grabbing cargo, scanning with the probes and firing weapons are outside this chapter's current controls.
+
 ## Living Station
 
-- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect Kestrel. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance. **F** requests docking and toggles manual flight until the guidance rings lock on. Once the channel is locked, hold **Space** for 0.8 seconds to cut to the final gear descent. Touchdown and clamping still run. The central display shows speed, bank and thrust.
-- The center horizon follows pitch and bank. The blue scale tracks speed and the amber scale tracks thrust. The left display shows range and heading, then switches to cruise charge on departure. The right display tracks wing position and hull integrity. If damaged, cut thrust and hold **R** until the scan turns blue again.
+- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect your ship. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance. **F** requests docking and toggles manual flight until the guidance rings lock on. Once the channel is locked, hold **Space** for 0.8 seconds to cut to the final gear descent. Touchdown and clamping still run. The central display shows speed, bank and thrust.
+- On ships 1–4 press **T** in free flight to switch between cruise and combat. Watch the nacelles in rear view or on the right-hand projection. The combat profile raises two empty equipment mounts and trades top speed for a faster roll and tighter turns. Press **T** again during a shift to reverse it. Docking and charging for a jump retract the mounts automatically.
+- The center horizon follows pitch and bank. The blue scale tracks speed and the amber scale tracks thrust. The left display shows range and heading, then switches to cruise charge on departure. The right display tracks the vector drives and hull integrity. If damaged, cut thrust and hold **R** until the scan turns blue again.
 - Fly past the new traffic lanes to Bay 03. Keep right on approach. The pressure lock leads to the hangar with moving cranes, freight equipment and service arms.
 - Follow the customs lights past the planet projection to Ring Transfer. Approach the central car, press **F** and choose a stop. The express boards and exits automatically. Look around with the mouse while the car follows the rail. Walking resumes on the landing.
 - Take the lift to the market, visit Kessari Leaf, then ride Line 3 to Garden Gate or Foundry. Follow the lit service walks to the outer shops and high-rises.
@@ -176,7 +197,7 @@ Open **N** on foot, select **City flight**, then press **Enter**. From the first
 
 Look for the **H** marking in a rectangular bay to catch a low air cab. Only the operable upper windows support a ramp. A berth takes one aircraft at a time. Parked vehicles and their condition persist across deck changes in the current play session. Vehicles in active traffic are simulated around the player.
 
-Inter-deck flight still uses the Transfer Atrium. Its aircraft and the hangar fleet are serviced at their pads. In free flight the Kestrel can take damage from the station or a passing shuttle. Cut throttle and hold **R** for repairs, or return to the landing pad.
+Inter-deck flight still uses the Transfer Atrium. Its aircraft and the hangar fleet are serviced at their pads. In free flight your ship can take damage from the station or a passing shuttle. Cut throttle and hold **R** for repairs, or return to the landing pad.
 
 ## Station architecture
 
@@ -400,6 +421,8 @@ godot --path game --windowed --resolution 1600x900 --fixed-fps 30 --script res:/
 ## Materials and lived-in spaces
 
 Every hard surface is now put together from parts at real size. Panels have joints of a few millimetres, rolled edges and fasteners sized for the job, and the material's own grain on top. Surfaces are clean: paint is one even colour, and nothing is stained, smeared or worn by noise. The only marks are faint tyre tracks in the hangar's drive lanes and chipped corners on freight cases. The code is in [relief.gdshaderinc](game/shaders/relief.gdshaderinc) and the tiles are described in [assets/relief](game/assets/relief/SOURCES.md).
+
+The Kestrel uses a fixed pair of cruise engines and two movable twin-engine pods. During approach the pods slide forward, pivot downward and lock. The nozzles keep pointing down as the landing gear extends and the pods lift away from the deck. Press **V** in free flight for the rear view. The cockpit projection follows the same pivots.
 
 The Kestrel's mess, berths, captain's cabin, medical bay, armoury, navigation room, engine room and hold are furnished for the people who use them, and Hangar Bay 3 has the ground equipment a parked ship needs. A room is drawn only while its door is open. The models come from the scripts in [art](art/README.md).
 

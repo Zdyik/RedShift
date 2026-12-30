@@ -183,7 +183,7 @@ func _walkway(f,body:StaticBody3D,w:float,home:bool) -> void:
 		f.paint(SILVER,.31,.56)
 		f.box(Vector3(0,.126,z),Vector3(w,.25,.19))
 		f.rod(Vector3(-w*.5,1.13,z),Vector3(w*.5,1.13,z),.075)
-		Kit.box_part(body,tr*Vector3(0,.585,z),Vector3(w,1.17,.18),tr.basis)
+		Kit.box_part(body,tr*Vector3(0,.585,z),Vector3(w,1.17,.18),tr.basis).set_meta(&"impact_surface","metal")
 		for y in [.36,.56,.76,.96]:
 			f.rod(Vector3(-w*.5,y,z),Vector3(w*.5,y,z),.026,-1.,6)
 		for j in n:
@@ -485,7 +485,6 @@ func _suite(deck:int,kind:int):
 # Ceiling wash in the local frame of a suite. Lights stream with the unit
 # and use the renderer's distance fade, including in the exterior camera.
 func _wash(unit:Node3D,deck:int)->SpotLight3D:
-	if city.st.detail<.6:return null
 	var tint:Color=Storey.IVORY.lerp(L.HUE[deck],.22) if deck!=3 else Color("ffdcaa")
 	var lamp:=SpotLight3D.new()
 	lamp.position=Vector3(1.29,3.31,-.27)
@@ -499,6 +498,8 @@ func _wash(unit:Node3D,deck:int)->SpotLight3D:
 	lamp.spot_angle_attenuation=.89
 	lamp.spot_range=5.45
 	lamp.spot_attenuation=.95
+	lamp.add_to_group(&"relay_suite_light")
+	lamp.visible=city.st.detail>.5
 	lamp.shadow_enabled=city.st.detail>.9
 	lamp.shadow_bias=.018
 	lamp.shadow_normal_bias=.45

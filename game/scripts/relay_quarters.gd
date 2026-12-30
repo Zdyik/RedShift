@@ -623,17 +623,20 @@ static func _walk_markings(w:float)->Mesh:
 var _boxes:={}
 var _cylinders:={}
 
-static func _attach(body:StaticBody3D,at:Vector3,turn:Basis,shape:Shape3D):
-	var part:=body.create_shape_owner(body)
+static func _attach(body:StaticBody3D,at:Vector3,turn:Basis,shape:Shape3D,alloy:=false):
+	# Shared box meshes and the soil beds sit on one body. Ray hits use
+	# the owner of the individual shape, not the player's current floor.
+	var owner_node:Node=body.get_node("StreetHardware") if alloy else body
+	var part:=body.create_shape_owner(owner_node)
 	body.shape_owner_set_transform(part,Transform3D(turn,at))
 	body.shape_owner_add_shape(part,shape)
 
-func _fixed_box(body:StaticBody3D,at:Vector3,size:Vector3,turn:Basis):
+func _fixed_box(body:StaticBody3D,at:Vector3,size:Vector3,turn:Basis,alloy:=false):
 	if not _boxes.has(size):
 		var box_shape:=BoxShape3D.new()
 		box_shape.size=size
 		_boxes[size]=box_shape
-	_attach(body,at,turn,_boxes[size])
+	_attach(body,at,turn,_boxes[size],alloy)
 
 func _fixed_cylinder(body:StaticBody3D,at:Vector3,r:float,h:float,turn:Basis):
 	var dims:=Vector2(r,h)
@@ -653,12 +656,18 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 	host.add_child(nearby)
 	street_props[deck]=nearby
 	var colour:Color=LIGHT[deck]
+	var lamp_tint := Color("ffe6ce").lerp(colour,.39)
+	var power := 10.9 if deck==2 else (9.1 if deck==6 else 7.2)
 	var hood:Color=TONES[deck]
 	var street:=F.new(loading,"boulevard_street_%d"%deck)
 	var paving:=F.new(loading,"boulevard_paving_%d"%deck)
 	var details:=F.new(loading,"boulevard_details_%d"%deck)
 	var body:=StaticBody3D.new()
 	body.name="Promenade"
+	var fittings:=Node.new()
+	fittings.name="StreetHardware"
+	fittings.set_meta(&"impact_surface","metal")
+	body.add_child(fittings)
 	host.add_child(body)
 	var trees:=[]
 	var portals:=[]
@@ -754,15 +763,20 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 				details.box(pt+Y*5.45,Vector3(.46,.52,2.84))
 				details.paint(CREAM,.26,.24,1.2)
 				details.box(pt+Y*5.17,Vector3(.29,.08,2.68))
+				city.lamps.mount(deck,tr,pt+Vector3(0,5.04,-s*.94),pt+Vector3(-1.46,0,-s*2.16),
+					lamp_tint,power,11.5,53.,.135,.07 if deck==2 else .012)
 				details.paint(colour,.23,.26,.65)
 				details.box(pt+Y*1.6-Z*s*.21,Vector3(.07,2.4,.04))
-				_fixed_box(body,tr*(pt+Y*2.66),Vector3(.3,5.33,.41),tr.basis)
+				_fixed_box(body,tr*(pt+Y*2.66),Vector3(.3,5.33,.41),tr.basis,true)
 		# A pair of connected shade galleries on alternate bays.
 		if k%2==0:
 			var x:float=-23. if k%4==0 else 25.
 			portals.append(tr.translated_local(X*x))
+			for side in [-1.,1.]:
+				city.lamps.mount(deck,tr,Vector3(x,8.06,side*5.3),Vector3(x+1.3,0,side*3.1),
+					colour.lerp(Color.WHITE,.26),power*1.12,14.,50.,.2,.061)
 			for s in [-1.,1.]:
-				_fixed_box(body,tr*Vector3(x,4.31,s*7.9),Vector3(1.19,8.62,.72),tr.basis)
+				_fixed_box(body,tr*Vector3(x,4.31,s*7.9),Vector3(1.19,8.62,.72),tr.basis,true)
 		if absi(k)<=4:
 			for x in [-31.,33.]:
 				var place:=tr*Vector3(x,4.,8.995)
@@ -772,7 +786,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 				details.paint(DARK)
 				details.box(Vector3(x,4.,8.79),Vector3(7.71,1.,.4))
 				details.box(Vector3(x,2.,8.79),Vector3(.22,4.,.31))
-				_fixed_box(body,tr*Vector3(x,2.,8.79),Vector3(.22,4.,.31),tr.basis)
+				_fixed_box(body,tr*Vector3(x,2.,8.79),Vector3(.22,4.,.31),tr.basis,true)
 		if k==0:
 			for z in [511. if deck==2 else 516.,549.,626.,704.,841.,991.,1135.,1187.]:
 				details.at=frame(deck,0.,z)
@@ -795,7 +809,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 				for side in [-1.,1.]:
 					var x0:float=9.4+7.54*side
 					details.box(Vector3(x0,4.8,0.),Vector3(.22,9.62,.23))
-					_fixed_box(body,details.at*Vector3(x0,4.8,0.),Vector3(.22,9.62,.23),details.at.basis)
+					_fixed_box(body,details.at*Vector3(x0,4.8,0.),Vector3(.22,9.62,.23),details.at.basis,true)
 			for z in range(506,1198,3):
 				details.at=frame(deck,0.,float(z))
 				details.paint(colour,.37,.18,.46)
@@ -804,7 +818,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 	if loading: await loading.step()
 	street.place(host,"CourtStone",stone_mat,0.,false,loading)
 	F.many(host,"CourtGrates",grates.mesh(),stone_mat,runs,[],0.,false,0.,240.)
-	paving.place(host,"Cycleway",Mats.sm("relay_cycleway",ROAD_SCAN),0.,false)
+	paving.place(host,"Cycleway",Mats.sm("relay_cycleway",ROAD_SCAN.merged({"rain_street":deck==2})),0.,false)
 	var lane_mesh:=lines.mesh()
 	DetailGrid.many(host,"StreetLanes",lane_mesh,mat,runs,[],290.,false,0.,195.)
 	if loading: await loading.step()
@@ -856,17 +870,21 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 			if garden:winter_gardens.append(tr.translated_local(X*(-36.)))
 			else:spans.append(tr.translated_local(X*(-36. if festival!=2 else -10.)))
 			if festival!=0:spans.append(tr.translated_local(X*19.))
+			if not garden:
+				var x0:= -36. if festival!=2 else -10.
+				city.lamps.mount(deck,tr,Vector3(x0,6.68,0),Vector3(x0,0,0),colour.lerp(Color("ffcd91"),.54),
+					power*.76,13.,58.,0.,.088)
 			if posmod(k+AVENUES.find(z),3)==2:
 				var gate:=tr.translated_local(X*1.7)
 				crossings.append(gate)
 				for s in [-1.,1.]:
-					_fixed_box(body,gate*Vector3(0,3.52,s*7.81),Vector3(2.31,7.04,.55),gate.basis)
+					_fixed_box(body,gate*Vector3(0,3.52,s*7.81),Vector3(2.31,7.04,.55),gate.basis,true)
 					if absi(k)<=4:
 						var title:="0%d    /    %s"%[deck,NAMES[deck].to_upper()]
 						var board:=Kit.label(body,title,gate*Vector3(.18*s,6.76,0),146,CREAM,1.12,Vector3.ZERO,Ui.head)
 						board.basis=gate.basis*Basis(Y,s*PI*.5)
 						board.visibility_range_end=197.
-				_fixed_box(body,gate*(Y*6.76),Vector3(.345,1.39,7.61),gate.basis)
+				_fixed_box(body,gate*(Y*6.76),Vector3(.345,1.39,7.61),gate.basis,true)
 			for s in [-1.,1.]:
 				for x in [-24.,29.,42.]:
 					if (x==42. and s<0.) or (x<42. and x*s>0.):continue
@@ -879,12 +897,17 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 					if code<4 or (k==0 and x==42. and z==853.):
 						var rack:=planter.translated_local(Vector3(-3.76,0.,-.165))
 						parked[code%2].append(rack)
-						_fixed_box(body,rack*Vector3(0.,.51,.02),Vector3(1.76,1.02,.52),rack.basis)
+						_fixed_box(body,rack*Vector3(0.,.51,.02),Vector3(1.76,1.02,.52),rack.basis,true)
 						for hub in [-.565,.535]:
 							shadows.append(rack.translated_local(Vector3(hub,.009,0.)).scaled_local(Vector3(.86,1.,.63)))
 							prints.append(Color(.097,.046,.041,.89))
 						shadows.append(rack.translated_local(Vector3(0.,.008,.119)).scaled_local(Vector3(1.54,1.,.94)))
 						prints.append(Color(.557,.138,.091,.41))
+					for end in [-1.86,1.86]:
+						shadows.append(planter.translated_local(Vector3(end,.018,-.13)).scaled_local(Vector3(1.41,1.,1.99)))
+						prints.append(Color(.232,.462,.104,.71))
+					shadows.append(planter.translated_local(Vector3(0,.017,.15)).scaled_local(Vector3(6.36,1.,2.72)))
+					prints.append(Color(2.26,.5,.21,.43))
 					_fixed_box(body,planter*Vector3(0,.392,.273),Vector3(4.856,.784,.904),planter.basis)
 					_fixed_box(body,planter*Vector3(0,.278,-.458),Vector3(4.81,.556,.566),planter.basis)
 				var q:=Vector3(15.5*s,0,s*13.86)
@@ -897,11 +920,17 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 					var post:=tr.translated_local(stem)
 					if s<0.:post=post.rotated_local(Y,PI)
 					poles.append(post)
+					shadows.append(post.translated_local(Y*.018).scaled_local(Vector3(1.49,1.,1.49)))
+					prints.append(Color(.185,.185,.185,.73))
+					# The twin diffusers straddle the pole. Offset the key
+					# towards the seating, clear of the centre shaft.
+					city.lamps.mount(deck,post,Vector3(0,5.37,-.89),Vector3(-1.84,.3,-1.48),
+						lamp_tint,power,11.6,56.,.14,.067 if deck==2 else .014)
 					if not garden or x!=-36.:
-						_fixed_box(body,tr*(stem+Y*2.81),Vector3(.31,5.62,.31),tr.basis)
+						_fixed_box(body,tr*(stem+Y*2.81),Vector3(.31,5.62,.31),tr.basis,true)
 	DetailGrid.many(host,"OuterLanes",lane_mesh,mat,avenues,[],360.,false,0.,144.)
 	DetailGrid.many(nearby,"AvenueGrates",_walk_markings(w),mat,avenues,[],139.,false,0.,110.)
-	DetailGrid.many(nearby,"BenchFrames",_seat(deck),Finish.material("relay_clad",deck),islands,[],163.,true,0.,92.)
+	DetailGrid.many(nearby,"BenchFrames",_seat(deck),Finish.material("relay_clad",deck),islands,[],163.,true,0.,92.,&"street_reflector")
 	preload("res://scripts/relay_bench.gd").install(nearby,islands,deck)
 	DetailGrid.many(nearby,"PlantedBenches",_planter(deck),mat,islands,[],101.,true,0.,69.)
 	var rubber:=PlaneMesh.new()
@@ -933,14 +962,14 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 			var distant:=host.get_child(index) as MultiMeshInstance3D
 			distant.visibility_range_begin=427.
 			distant.visibility_range_begin_margin=25.
-	DetailGrid.many(host,"AvenueLights",lamps.mesh(),mat,poles,[],288.,true)
+	DetailGrid.many(host,"AvenueLights",lamps.mesh(),mat,poles,[],288.,true,0.,96.,&"street_reflector")
 	DetailGrid.many(nearby,"AvenueMarkers",_avenue_detail(deck),mat,poles,[],146.,true,0.,114.)
 	_banners(nearby,deck,poles)
 	var broadsides:=[]
 	preload("res://scripts/relay_orangery.gd").build(host,body,deck,winter_gardens,broadsides)
 	_banners(nearby,deck,broadsides)
 	var garland:=preload("res://scripts/relay_promenade.gd").festoon(deck)
-	DetailGrid.many(nearby,"MarketLanterns",garland,mat,spans,[],175.,false,0.,128.)
+	DetailGrid.many(nearby,"MarketLanterns",garland,mat,spans,[],175.,false,0.,128.,&"street_reflector")
 	DetailGrid.many(host,"CourtyardSeats",bed.mesh(),mat,beds,[],310.,true)
 	if loading: await loading.step()
 	if deck==3:G.spring_walk(host,body,runs,w,beds)
@@ -972,7 +1001,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 	for side in [-1.,1.]:
 		arch.paint(STEEL)
 		arch.box(Vector3(0,8.48,side*7.9),Vector3(11.33,.83,.69))
-	DetailGrid.many(host,"FoldedPergola",arch.mesh(),mat,portals,[],680.,true)
+	DetailGrid.many(host,"FoldedPergola",arch.mesh(),mat,portals,[],680.,true,0.,146.,&"street_reflector")
 
 # Distant buildings retain their real footprint and floor count. Only the
 # timber, vents, individual shades and room lighting swap to a cheaper skin.
@@ -1005,6 +1034,10 @@ func dress(plots:Array, loading = null):
 		for d in plots:
 			if d.deck!=deck or d.n<2:continue
 			var t:Transform3D=d.frame
+			if deck>=2:
+				# Key the entry and door hardware from the transom strip.
+				city.lamps.mount(deck,t,Vector3(-1.16,3.14,.53),Vector3(.32,.23,1.97),
+					colour.lerp(Color("fff2d9"),.55),4.33,6.85,51.,.086)
 			var h:float=d.n*3.8
 			for i in range(d.n,0,-(3+d.id%4)):
 				belts.append(t.translated_local(Y*i*3.8).scaled_local(Vector3(d.size.x/15.2,1.,d.size.y/11.4)))

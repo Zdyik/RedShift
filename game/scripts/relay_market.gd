@@ -3,7 +3,7 @@ const Cargo=preload("res://scripts/cargo_list.gd")
 ## The first storefront out of the market lift, and the lift itself.
 ##
 ## Kessari Leaf is one floating pavilion: a plinth, a counter in a single curve, five columns of tea under field,
-## and a roof that nothing touches. The lift is a gravity tube: a column of light with a platform riding in it.
+## and a ribbed canopy. The lift is a gravity tube: a column of light with a platform riding in it.
 ##
 ## Shop frame: x along the ring, y up from the paving, z toward the street.
 ##   -z  lift side: counter, menus, standing tables  (warm light)
@@ -20,6 +20,7 @@ const TO_LIFT := Basis(Vector3(-1,0,0),Vector3(0,1,0),Vector3(0,0,-1))   # turns
 const UPRIGHT := Basis(Vector3(1,0,0),Vector3(0,0,-1),Vector3(0,1,0))    # stands a loft's axis upright
 const TEAS := [Color(1.,.42,.10),Color(.16,.85,.50),Color(1.,.16,.12),Color(1.,.66,.14),Color(.62,.24,1.)]
 
+var lights
 var a                                    # relay_architecture: frame, block, pool
 var host: Node3D
 var pearl: StandardMaterial3D
@@ -32,8 +33,9 @@ static func shop_frame() -> Transform3D:
 	f.origin += f.basis*Vector3(SHOP.x,SHOP.y,0)
 	return f
 
-func build(architecture, canyon: Node3D):
+func build(architecture, canyon: Node3D, loading = null):
 	a = architecture
+	lights = canyon.get_parent().lamps
 	_finishes()
 	host = _node("TeaHouse",canyon,shop_frame())
 	_pavilion()
@@ -43,7 +45,7 @@ func build(architecture, canyon: Node3D):
 	_signs()
 	_street_side()
 	_drones()
-	_tables()
+	_tables(loading)
 	_way()
 	host = _node("MarketLift",canyon,RingCity.Tf(0,RingCity.TF,335))
 	_lift()
@@ -82,12 +84,19 @@ func _mi(mesh: Mesh, mat: Material, title: String, at := Transform3D.IDENTITY, p
 	mi.material_override = mat
 	mi.name = title
 	mi.transform = at
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if title in ["Plinth", "BackShell", "Counter", "RoofTop", "Sled", "Pallet", "SledCanopy", "Body"]:
+		mi.layers |= RingCity.StreetLights.MIRROR
+	else:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if title in ["RoofEdge", "PortRing", "PortField", "RoofUnder"] or title.begins_with("Tea"):
+		mi.layers |= RingCity.StreetLights.MIRROR
 	(parent if parent else host).add_child(mi)
 	return mi
 
 func _many(mesh: Mesh, mat: Material, at: Array, title: String, parent: Node3D = null) -> MultiMeshInstance3D:
-	var mi := Kit.multi(parent if parent else host,mesh,mat,at,false)
+	var solid := title in ["Pods", "Pod", "Tables", "TableFeet", "TeaCollars"]
+	var mi := Kit.multi(parent if parent else host,mesh,mat,at,solid)
+	if solid or title in ["BrewRings", "TeaRings", "SledLamps"]: mi.layers |= RingCity.StreetLights.MIRROR
 	mi.name = title
 	return mi
 
@@ -161,7 +170,7 @@ func _pavilion():
 	var base := [[5.7,2.1,.06,3.6],[6.05,2.45,.075,3.6],[6.1,2.5,.115,3.6],[6.02,2.42,.148,3.6],[5.6,2.,.155,3.6],[.2,.1,.155,3.6]]
 	_mi(Exterior.loft(base,true,96),dark,"Plinth",_at(mid,UPRIGHT))
 	_mi(_aura(6.,2.4,1.1,3.6),Street.glow_mat(Color(1.,.45,.16),.75),"PlinthGlow",_at(mid+Vector3(0,.02,0)))
-	a.block(Vector3(0,1.95,.3),Vector3(HALF*2,3.9,5))
+	a.block(Vector3(0,1.95,.3),Vector3(HALF*2,3.9,5),"metal")
 	# The street side is one curved wall, pearl outside, with the delivery port let into it.
 	_mi(_ribbon(Vector2(5.6,2.15),3.2,PI*1.03,PI*1.97,[Vector2(0,.14),Vector2(.12,1.),Vector2(.16,2.),Vector2(.12,3.),Vector2(0,3.62)]),Mats.sm("relay_arc",{"scales":15.,"comets":1.,"speed":.16,"drive":.6,"pearl":Color(.17,.19,.235),"energy":Color(1.,.46,.14),"energy_b":Color(1.,.08,.5)}),"BackShell",_at(mid))
 	_mi(_ribbon(Vector2(5.5,2.05),3.2,PI*1.03,PI*1.97,[Vector2(0,3.62),Vector2(.12,2.),Vector2(0,.14)]),Mats.solid(Color(.030,.026,.028),.72,.1),"BackLining",_at(mid))
@@ -196,8 +205,12 @@ func _counter():
 	var cups := []
 	for p in [Vector3(-1.9,1.135,-2.02),Vector3(-1.45,1.135,-1.92),Vector3(1.1,1.135,-2.),Vector3(3.6,1.135,-1.86)]: cups.append(_at(p))
 	for cup in cups:Cargo.display(host,[[Cargo.TEA,cup.origin]])
-	_pool(Vector3(-2.8,3.0,-.6),Color(1,.74,.48),.74,6.5,.7)
-	_pool(Vector3(3,3.0,-.6),Color(1,.74,.48),.74,6.5,.7)
+	# Backlight the infusion jars, then graze the lacquer from the front rim.
+	for side in [-1., 1.]:
+		lights.mount(2, host.transform, Vector3(side*3.7,3.64,-2.28), Vector3(side*2.4,.94,-.6),
+			Color("ffddaa"), 4.6, 6.35, 52., .093)
+		preload("res://scripts/relay_lighting.gd").strip(host, Vector3(side*2.6,1.06,-2.03),
+			Vector3(side*2.6,.15,-3.3), Vector2(3.34,.085), Color("ff995e"), 1.18, 2.82)
 
 func _teas():
 	# Five teas in five columns, the full height of the room.
@@ -246,8 +259,11 @@ func _roof():
 		wide.append(.045)
 		thick.append(.03)
 	_mi(Exterior.blade(edge,face,wide,thick,8),Mats.sm("relay_arc",{"scales":1.,"comets":2.,"speed":.12,"drive":1.6,"energy":Color(1.,.46,.14)}),"RoofEdge",_at(mid+Vector3(0,4.02,0)))
-	_pool(Vector3(-3.4,2.7,-4.2),Color(1,.70,.44),.84,8.5,.62)
-	_pool(Vector3(3.4,2.7,-4.2),Color(1,.70,.44),.84,8.5,.62)
+	# Three distinct pools across the customer tables. Keep the sources
+	# just clear of the sign and aim out from under the overhang.
+	for x in [-3.6, 0., 3.4]:
+		lights.mount(2, host.transform, Vector3(x-.58,3.81,-3.49), Vector3(x,1.08,-6.67),
+			Color("ffd29c"), 6.26, 7.65, 36., .14, .053)
 
 func _signs():
 	# The name hangs over the roof and reads from both sides. Menus hang over the counter, tipped to the queue.
@@ -325,7 +341,7 @@ func _pallet_cradle(p: Vector3):
 			f.paint(Color("bd5627"),.46,.31)
 			f.bevel(bracket+Vector3(0,-.012,.014*end),Vector3(.05,.069,.017),Basis.IDENTITY,.002)
 		f.rod(Vector3(x,1.47,-.54),Vector3(x,1.47,.54),.039,.039,6)
-	f.place(host,"LoadRetainers",pod_finish,83.).position=p
+	f.place(host,"LoadRetainers",pod_finish,83.,true).position=p
 
 func _street_side():
 	# The delivery port: a lit iris in the back wall.
@@ -350,7 +366,7 @@ func _street_side():
 	var pods := []
 	for i in 3: pods.append(_at(p+Vector3(0,.62,-.68+.68*i)))
 	for i in 2: pods.append(_at(p+Vector3(.04,1.20,-.34+.68*i)))
-	a.block(p+Vector3(0,.8,0),Vector3(2.35,1.6,1.5))
+	a.block(p+Vector3(0,.8,0),Vector3(2.35,1.6,1.5),"metal")
 	# The sled: a blade with a cradle, half unloaded from the shop end.
 	var s := Vector3(-2.7,0,7.35)
 	var path := PackedVector3Array()
@@ -373,11 +389,13 @@ func _street_side():
 		for x in [0.]:
 			pods.append(_at(s+Vector3(x,1.02,-1.42+.70*row)))
 			if row>0: pods.append(_at(s+Vector3(x,1.60,-1.77+.70*row)))
-	a.block(s+Vector3(0,1.05,.1),Vector3(1.95,2.1,3.95))
+	a.block(s+Vector3(0,1.05,.1),Vector3(1.95,2.1,3.95),"metal")
 	_pods(pods,"Pods")
 	_pallet_cradle(p)
-	_pool(Vector3(-2.8,2.9,3.6),Color(.82,.92,1),1.7,5.5,.8)
-	_pool(Vector3(-2.2,3.9,6.2),Color(.82,.92,1),2.3,10,.55)
+	_pool(Vector3(-2.72,2.45,3.13),Color(.70,.87,1),.96,4.6,.87)
+	for x in [-2.7,2.72]:
+		lights.mount(2, host.transform, Vector3(x+.51,3.72,3.17), Vector3(x,.27,6.23),
+			Color("bce2ff"), 10., 9.3, 43., .135, .086)
 
 func _drones():
 	# Two drones work the sled. Each takes a pod to the port, goes back empty, and gives way to the other.
@@ -417,17 +435,15 @@ func _drones():
 		if i==1: loop.custom_step(5.5)
 
 # ------------------------------------------------------------------ lift side
-func _tables():
+func _tables(loading):
 	var tops := []
 	var pucks := []
 	var beams := []
-	var cups := [[],[]]
-	for t in [[Vector3(-3.9,0,-6.5),2],[Vector3(-.4,0,-7.1),1],[Vector3(3.3,0,-6.4),2]]:
-		var p: Vector3 = t[0]
+	var tables := [Vector3(-3.9,0,-6.5),Vector3(-.4,0,-7.1),Vector3(3.3,0,-6.4)]
+	for p:Vector3 in tables:
 		tops.append(_at(p+Vector3(0,1.02,0)))
 		pucks.append(_at(p))
 		beams.append(_at(p+Vector3(0,.04,0)))
-		for i in t[1]: cups[i].append(_at(p+Vector3(cos(i*2.6)*.22,1.21,sin(i*2.6)*.22)))
 		Kit.col_cylinder(host,.46,.09,p+Vector3(0,1.04,0))
 		Kit.col_cylinder(host,.20,.06,p+Vector3.UP*.03)
 	_many(Street.dish(.46,.075,.04),pearl,tops,"Tables")
@@ -451,9 +467,8 @@ func _tables():
 	for j in 24:
 		var turn:=Basis(Vector3.UP,TAU*j/24.)
 		trim.box(turn.z*.146+Vector3.UP*.061,Vector3(.012,.007,.015),turn)
-	Forge.many(host,"TableFittings",trim.mesh(),District.art_mat([]),pucks,[],49.)
-	for i in 2:
-		for cup in cups[i]:Cargo.display(host,[[Cargo.TEA if i==0 else Cargo.TONIC,cup.origin-Vector3.UP*.115]])
+	Forge.many(host,"TableFittings",trim.mesh(),District.art_mat([]),pucks,[],49.,true)
+	preload("res://scripts/kessari_pavilion.gd").dress(host,tables,loading)
 	Cargo.display(host,[[Cargo.BOX,Vector3(-4.75,.013,-6.1),-.2],[Cargo.BOX,Vector3(4.15,.013,-6.),.28]])
 
 func _way():
@@ -510,7 +525,7 @@ func _lift():
 	var fins := []
 	for s in [-1.,1.]:
 		fins.append(_at(Vector3(s*4.12,0,0)))
-		a.block(Vector3(s*4.3,2.1,.42),Vector3(3,4.2,.86))
+		a.block(Vector3(s*4.3,2.1,.42),Vector3(3,4.2,.86),"metal")
 	_many(Exterior.blade(path,face,wide,thick,20),Mats.sm("relay_arc",{"scales":13.,"comets":2.,"speed":.22,"drive":.9}),fins,"Blades")
 	# The tube: glass, hoops, and the column of light inside.
 	var axis := Vector3(0,0,-2.05)
@@ -536,7 +551,12 @@ func _lift():
 	_holo("holo_deliveries",Vector3(4.72,2.3,.98),Vector2(1.66,1.14))
 	# Call plate.
 	_mi(_ball(.06),_lit(Color(.6,.9,1.),2.6),"Call",_at(Vector3(3.02,1.3,.92)))
-	_pool(Vector3(0,3.6,2.7),Color(.80,.92,1),2.5,11,.5)
+	lights.mount(2,host.transform,Vector3(0,3.84,.33),Vector3(0,0,3.3),Color("b5e6ff"),8.05,9.,46.,.11,.085)
+	for side in [-1.,1.]:
+		lights.mount(2, host.transform, Vector3(side*3.36,5.41,1.1), Vector3(side*3.85,0,7.27),
+			Color("a0d6ff"), 12.55, 13.78, 47., .148,.064)
+		preload("res://scripts/relay_lighting.gd").strip(host, Vector3(side*2.7,1.98,.5),
+			Vector3(side*1.42,1.33,4.3), Vector2(.24,3.), Color("8cbaff"), 2.6, 5.91)
 	_platform(axis)
 
 func _platform(axis: Vector3):
@@ -564,7 +584,7 @@ func terrace_doors(architecture, terrace: Node3D):
 	if pearl==null: _finishes()
 	host = _node("TerraceLift",terrace,RingCity.Tf(0,RingCity.LF,RingCity.PZ0-3))
 	_arch(Vector3(0,0,.05))
-	for s in [-1.,1.]: a.block(Vector3(s*3.4,2.1,.42),Vector3(1.1,4.2,.86))
+	for s in [-1.,1.]: a.block(Vector3(s*3.4,2.1,.42),Vector3(1.1,4.2,.86),"metal")
 	var core := CylinderMesh.new()
 	core.top_radius = 1.7
 	core.bottom_radius = 1.7

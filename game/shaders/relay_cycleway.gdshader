@@ -3,6 +3,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+uniform bool rain_street=false;
 #include "res://shaders/relay_sweepings.gdshaderinc"
 uniform sampler2D asphalt_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D asphalt_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -106,7 +107,21 @@ void fragment(){
 	ink*=1.-.63*fill;
 	road=mix(road,vec3(.625,.585,.472),ink);
 	float rough=mix(.783-.105*tread+clamp(salt*7.,-.113,.113)-.17*ink,.75+.68*stone_r+.067*gap,verge);
-	float height=verge*(.003*run*rib-.005*gap)-.005*seam+.00062*ink;
+	// Water darkens the old asphalt in the tram district. Tread and
+	// paint shed water first. The covered upper cycleways stay dry.
+	float film=0.;
+	if(rain_street){
+		float runoff=clamp(.53+1.46*wide+.24*chips-.21*tread+.22*gap,.0,1.);
+		film=smoothstep(.18,.78,runoff)*(1.-ink*.68)*(1.-gap*.65);
+		road*=1.-.28*film;
+		stone*=1.-.19*film;
+		rough=mix(rough,.224+.15*verge,film);
+	}
+	float margin=(1.-smoothstep(.0,.091+px,split))*detail*verge;
+	float fines=margin*clamp(.29+.61*chips+.14*paving,0.,1.);
+	stone*=1.-.31*fines;
+	rough+=.115*fines-.044*tread*detail;
+	float height=verge*(.003*run*rib-.005*gap)-.005*seam+.00062*ink-.0015*margin+.00034*fines;
 	float binder=tar*(1.-verge);
 	height+=.0021*binder-.0032*fill*(1.-verge)+.0008*leaf;
 	float rough_grit=max(leaf,max(.67*stain,grit*(1.-verge)))*(1.-.69*ink);
@@ -114,14 +129,14 @@ void fragment(){
 	rough=mix(rough,.41,binder);
 	normal_xy=mix(normal_xy,debris.normal_xy,.79*rough_grit);
 	NORMAL=bump_dd(VERTEX,NORMAL,height,detail);
-	NORMAL=relief_normal(VERTEX,NORMAL,p,normal_xy,detail*mix(1.04,.88,verge)*(1.-ink*.62));
+	NORMAL=relief_normal(VERTEX,NORMAL,p,normal_xy,detail*mix(1.12,1.05,verge)*(1.-ink*.62)*(1.-.57*film));
 	float sun_break=smoothstep(116.,354.,length(VERTEX));
 	vec3 bed=mix(road,stone,verge)*(1.-.77*seam);
 	bed*=1.-vec3(.38,.45,.52)*stain*(.88-debris.stone*.61);
 	ALBEDO=mix(bed,debris.colour,leaf)*(1.-sun_break*.59);
 	EMISSION=vec3(.008,.013,.017)*sun_break;
-	AO=1.-.52*max(seam,gap*verge);
+	AO=clamp(1.-.59*max(seam,gap*verge)-.24*fines,.18,1.);
 	AO_LIGHT_AFFECT=.57;
-	ROUGHNESS=filtered_roughness(clamp(rough,.39,.94),NORMAL);
+	ROUGHNESS=filtered_roughness(clamp(rough,rain_street?.208:.39,.94),NORMAL);
 	SPECULAR=.36;
 }

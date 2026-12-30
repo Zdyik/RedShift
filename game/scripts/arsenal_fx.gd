@@ -6,10 +6,10 @@ const D=preload("res://scripts/arsenal_data.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
-enum {STAR,RING,BLOOM,SHARDS,SQUARES,SUN,JETS,ARCS,VOID,FLAME,CUT,CROSS,PRISM,WIND,WELL,INDUCTION,DEFLECT,FAULT,COIL,EXHAUST}
-enum {SLUG,LINE,DASH,VEIL,RAILRAY,BOLT,HELIX,RAY,PELLET}
-enum {SPARK,PIXEL,SPLINTER,EMBER}
-enum {HOLE,SCORCH,SCORE,CRATER,MOLTEN,GLITCHED}
+enum {STAR,RING,BLOOM,SHARDS,SQUARES,SUN,JETS,ARCS,VOID,FLAME,CUT,CROSS,PRISM,WIND,SURGE,PLUME,FOCUS,FIREBALL,WELL,INDUCTION,DEFLECT,FAULT,COIL,EXHAUST}
+enum {SLUG,LINE,DASH,VEIL,RAILRAY,BOLT,HELIX,RAY,PELLET,FORK}
+enum {SPARK,PIXEL,SPLINTER,EMBER,GLINT,ASH,SKIP}
+enum {HOLE,SCORCH,SCORE,CRATER,MOLTEN,GLITCHED,SPALL,BUCKLE,PRESS}
 
 class Pool:
 	var mm:=MultiMesh.new()
@@ -56,6 +56,7 @@ var clock:=0.
 var rng:=RandomNumberGenerator.new()
 var sprites:Pool
 var near:Pool                # muzzle light on the first-person weapon, in its own space
+var beam_line:=-1
 var streaks:Pool
 var sparks:Pool
 var smoke:Pool
@@ -70,6 +71,7 @@ var cases:=[]
 var charges:=[]
 var moon:MeshInstance3D
 var moon_t:=0.
+var moon_step:=-1
 var struck:={}
 var smoke_t:=0.
 
@@ -177,7 +179,9 @@ func _process(dt:float):
 	_charges(dt)
 	if moon_t>0.:
 		moon_t-=dt
-		if moon_t<=0. and is_instance_valid(moon):moon.hide()
+		if moon_t<=0. and is_instance_valid(moon):
+			moon.hide()
+			moon_step=-1
 	for a in struck.keys():
 		var h:Dictionary=struck[a]
 		h.flash=maxf(0.,h.flash-dt*6.5)
@@ -213,7 +217,11 @@ func streak(kind:int,a:Vector3,b:Vector3,width:float,life:float,col:Color,travel
 	var d:=b-a
 	if d.length()<.05:return -1
 	var s:=d.cross(Y).normalized() if absf(d.normalized().y)<.98 else X
-	return streaks.put(Transform3D(Basis(d,Vector3(width,sway,travel),s),a),col,Color(clock,life,kind,seed_ if seed_>=0. else rng.randf()),slot)
+	var xf:=Transform3D(Basis(d,Vector3(width,sway,travel),s),a)
+	var params:=Color(clock,life,kind,seed_ if seed_>=0. else rng.randf())
+	var index:=streaks.put(xf,col,params,slot)
+	if kind==RAY:beam_line=index
+	return index
 
 func spray(kind:int,at:Vector3,n:Vector3,count:int,speed:float,spread:float,size:float,life:float,col:Color,gravity:=9.,drag:=1.6):
 	var up:Vector3=c.p.up_direction if is_instance_valid(c.p) else Y
@@ -231,11 +239,11 @@ func puff(at:Vector3,drift:Vector3,s0:float,s1:float,dense:float,life:float,col:
 func decal(kind:int,at:Vector3,n:Vector3,size:float,life:float,col:Color,turn:=-1.):
 	decals.put(Transform3D(_plane(n,turn if turn>-1. else rng.randf()*TAU).scaled_local(Vector3(size,size,1.)),at+n*(.006+rng.randf()*.003)),col,Color(clock,life,kind,rng.randf()))
 
-func chip(at:Vector3,n:Vector3,count:int,speed:float,size:float,col:Color):
+func chip(at:Vector3,n:Vector3,count:int,speed:float,size:float,col:Color,ground:=false):
 	var up:Vector3=c.p.up_direction if is_instance_valid(c.p) else Y
 	for i in count:
 		var d:=(n+_ball()*.75).normalized()
-		chips.put(Transform3D(Basis(d*speed*rng.randf_range(.4,1.),Vector3(size*rng.randf_range(.5,1.3),13.,.5),up),at+n*.02),col*rng.randf_range(.7,1.2),Color(clock,rng.randf_range(.5,.95),0.,rng.randf()))
+		chips.put(Transform3D(Basis(d*speed*rng.randf_range(.4,1.),Vector3(size*rng.randf_range(.5,1.3),13.,.5),up),at+n*.02),col*rng.randf_range(.7,1.2),Color(clock,rng.randf_range(.5,.95),float(ground),rng.randf()))
 
 func lamp(at:Vector3,col:Color,energy:float,reach:float,life:float):
 	var l:=lamps[lamp_at]
@@ -267,24 +275,28 @@ func muzzle(id:int,xf:Transform3D,view:=false,shot:=0,shrink:=1.):
 	var at:=xf.origin
 	var fwd:=xf.basis.x.normalized()
 	var put:=func(k:int,ahead:float,size:float,life:float,ch:Color,turn:=-1.,st:=1.):
-		# Up close the soft glow would cover whoever is being shot at.
+		# Confine the near flash to the weapon, especially when sighted.
 		if view:
-			size*=.78 if k!=BLOOM else .65
-			var gain:=.22 if k==BLOOM else .68
-			ch=Color(ch.r*gain,ch.g*gain,ch.b*gain,ch.a)
+			size*=.61 if k==BLOOM else .73
+			if k==BLOOM:ch=Color(ch.r*.38,ch.g*.38,ch.b*.38,ch.a)
 		(near if view else sprites).put(Transform3D(Basis.from_scale(Vector3(size,size*st,1.)*shrink),at+fwd*ahead),ch,Color(clock,life,k,turn if turn>=0. else rng.randf()))
+	var jet:=func(length_:float,radius:float,life:float,ch:Color):
+		var shape:=xf.basis.orthonormalized().scaled_local(Vector3(length_,radius,radius)*shrink)
+		(near if view else sprites).put(Transform3D(shape,at),ch,Color(clock,life,PLUME,rng.randf()))
 	var smoke_col:=Color(.42,.44,.47,.0)
 	match kind:
 		D.EMBER:
-			put.call(STAR,.035,.115,.055,col)
+			jet.call(.36,.078,.06,col)
+			put.call(STAR,.018,.086,.045,col)
 			put.call(BLOOM,.03,.20,.07,ink(id,1.6))
 		D.SOLAR:
-			put.call(SUN,.05,.235,.075,col)
-			put.call(JETS,.0,.30,.084,ink(id,2.),0.,.50)
-			put.call(BLOOM,.04,.36,.10,ink(id,1.4))
-			put.call(RING,.10,.17,.15,ink(id,2.))
+			jet.call(.69,.133,.087,col)
+			put.call(SUN,.03,.108,.049,col)
+			put.call(JETS,.0,.17,.050,ink(id,2.6),0.,.47)
+			put.call(BLOOM,.04,.22,.081,ink(id,1.2))
 		D.ION:
-			put.call(STAR,.045,.15,.050,col)
+			jet.call(.48,.087,.064,col)
+			put.call(STAR,.028,.10,.041,col)
 			put.call(JETS,-.030,.17,.045,ink(id,2.6),0.,.34)
 			put.call(BLOOM,.03,.26,.065,ink(id,1.3))
 		D.GLITCH:
@@ -292,49 +304,76 @@ func muzzle(id:int,xf:Transform3D,view:=false,shot:=0,shrink:=1.):
 			put.call(STAR,.03,.085,.040,tone(D.hue(id,"deep"),D.hue(id),2.8))
 		D.IRIS:
 			var h:Color=[Color("39d8ff"),Color("a56bff"),Color("ff5fa2")][shot%3]
+			jet.call(.37,.072,.058,tone(h,h.darkened(.4),2.8))
 			put.call(PRISM if shot%3==2 else STAR,.05,.17 if shot%3==2 else .13,.075,tone(h,h.darkened(.4),3.2))
 			put.call(BLOOM,.03,.24,.07,tone(h,h,1.3))
 		D.GALE:
-			put.call(WIND,.05,.17,.060,col)
-			put.call(JETS,.02,.165,.050,ink(id,1.65),0.,.46)
+			jet.call(.45,.105,.060,col)
+			put.call(WIND,.05,.14,.057,col)
 			put.call(STAR,.04,.13,.040,tone(Color("fff2c2"),Color("ff9a3c"),3.))
 		D.MAGMA:
-			put.call(SUN,.06,.210,.075,col)
-			put.call(JETS,.02,.31,.095,ink(id,2.1),0.,.63)
-			put.call(FLAME,.16,.135,.13,ink(id,2.1))
-			put.call(BLOOM,.05,.34,.10,ink(id,1.2))
+			jet.call(.82,.22,.118,col)
+			put.call(SUN,.03,.157,.063,col)
+			put.call(BLOOM,.05,.32,.097,ink(id,1.5))
 			smoke_col=Color(.40,.36,.33,.05)
 		D.METEOR:
-			put.call(RING,.06,.19,.18,ink(id,2.6))
+			jet.call(.59,.19,.14,col)
+			put.call(RING,.06,.13,.115,ink(id,1.9))
 			put.call(STAR,.05,.18,.08,col)
 			put.call(BLOOM,.04,.34,.12,ink(id,1.3))
 		D.VOID:
-			put.call(VOID,.05,.30,.24,ink(id,2.6))
+			put.call(VOID,.05,.172,.16,ink(id,1.8))
 			put.call(STAR,.04,.20,.06,ink(id,3.6))
 			put.call(BLOOM,.03,.38,.10,ink(id,1.4))
 			smoke_col=Color(.20,.15,.30,.12)
 		D.RAIL:
-			put.call(CROSS,.04,.36,.10,ink(id,3.6),0.)
-			put.call(RING,.08,.23,.20,ink(id,2.6))
-			put.call(ARCS,.0,.22,.20,ink(id,2.8))
-			put.call(BLOOM,.04,.46,.16,ink(id,1.7))
+			put.call(CROSS,.04,.28,.074,ink(id,3.1),0.)
+			jet.call(.64,.10,.089,ink(id,2.6))
+			put.call(ARCS,.0,.15,.13,ink(id,2.4))
+			put.call(BLOOM,.04,.28,.105,ink(id,1.2))
 		D.ARC:
-			put.call(ARCS,.03,.25,.12,ink(id,3.6))
-			put.call(BLOOM,.02,.36,.12,ink(id,1.7))
+			put.call(ARCS,.015,.175,.10,ink(id,2.45))
+			put.call(BLOOM,.02,.22,.094,ink(id,1.1))
 		D.BEAM:
 			put.call(BLOOM,.02,.13,.06,ink(id,1.2))
 			put.call(STAR,.02,.075,.05,ink(id,2.2))
 		_:
 			put.call(STAR,.04,.20,.06,tone(Color("ff6a52"),Color("b01010"),3.))
 	if kind!=D.BEAM:
+		# After ejection the sparks move independently of the recoiling view model.
+		var muzzle_world:Transform3D=near.node.global_transform*xf if view else xf
+		_vent(id,kind,muzzle_world,view,shot,shrink)
 		var heavy:float=D.SPEC[id].weight
 		for i in (3 if heavy>=1.3 else (1 if shot%2==0 else 0)):
 			puff(at+fwd*(.03+.05*i),fwd*(.8+.5*i)+xf.basis.y.normalized()*.18+_ball()*.12,.035*(1. if view else 1.4),.15*heavy*(1. if view else 1.6),.20 if view else .26,.55+.35*heavy,smoke_col,view)
 
+func _vent(id:int,fx:int,xf:Transform3D,view:bool,shot:int,shrink:float):
+	var big:=fx in [D.SOLAR,D.MAGMA,D.METEOR,D.RAIL]
+	var rapid:=fx in [D.ION,D.GLITCH,D.GALE,D.IRIS]
+	if rapid and shot%2==0:return
+	var count:=17 if big else (4 if rapid else 8)
+	var scale_:=.29 if view else 1.
+	var axis:=xf.basis.orthonormalized()
+	var up:Vector3=c.p.up_direction
+	var hot:=fx in [D.SOLAR,D.EMBER,D.MAGMA,D.METEOR,D.GALE]
+	var glow:=tone(Color("ffbd63"),Color("ff4416"),3.1) if hot else ink(id,2.9)
+	for i in count:
+		var angle:=rng.randf()*TAU
+		var side:=axis.z*cos(angle)+axis.y*sin(angle)
+		var drift:=side*rng.randf_range(.8,3.4)*shrink+axis.x*rng.randf_range(2.3,7.6)
+		var pos:=xf.origin+(axis.x*.036+side*.023)*scale_
+		var chip_kind:=SPARK if i%3!=1 else (EMBER if hot else SPLINTER)
+		var data:=Vector3(rng.randf_range(.0018,.0056)*scale_*shrink,4.*scale_,5.8)
+		sparks.put(Transform3D(Basis(drift*scale_,data,up),pos),glow,
+			Color(clock,rng.randf_range(.08,.24),chip_kind,rng.randf()))
+	if big:
+		puff(xf.origin+axis.x*.08*scale_,(axis.x*1.4+up*.49)*scale_,
+			.054*scale_,.34*scale_,.36,.48,Color(.33,.31,.28,.16))
+
 func flare(id:int,at:Vector3,scale_:=1.):
 	var s:Dictionary=D.SPEC[id]
 	var w:float=clampf(s.kick[3],.15,1.4)
-	lamp(at,D.hue(id),(1.6+4.2*w)*scale_,4.+4.*w,.07+.06*w)
+	lamp(at,D.hue(id),(.76+2.65*w)*scale_,2.7+2.65*w,.05+.05*w)
 
 ## A single ring drawn in muzzle space. The sights stay clear as the coils close.
 func induction(xf:Transform3D,view:bool,ads:float,amount:float):
@@ -347,12 +386,12 @@ func induction(xf:Transform3D,view:bool,ads:float,amount:float):
 func trace(id:int,a:Vector3,b:Vector3,shot:=0):
 	var L:=a.distance_to(b)
 	if L<.12:return
-	var travel:=clampf(L/420.,.012,.16)
+	var travel:=clampf(L/420.,.018,.16)
 	match int(D.SPEC[id].fx):
 		D.EMBER:streak(SLUG,a,b,.020,travel*1.5+.03,ink(id,3.2),travel)
 		D.SOLAR:
 			streak(SLUG,a,b,.052,travel*1.5+.06,ink(id,3.6),travel)
-			streak(LINE,a,b,.016,.20,ink(id,1.6),travel*.6)
+			streak(LINE,a,b,.012,.092,ink(id,1.6),travel*.6)
 			var d:=(b-a)/L
 			var count:=mini(12,int(L*1.3))
 			for i in count:
@@ -379,11 +418,13 @@ func trace(id:int,a:Vector3,b:Vector3,shot:=0):
 			streak(HELIX,a,b,.013,.95,ink(id,2.6),.001,.13,0.)
 			streak(HELIX,a,b,.013,.95,tone(D.hue(id,"deep"),D.hue(id),2.6),.001,.13,.5)
 			var d:=(b-a)/L
-			for i in 9:
-				var distance:=1.2+i*2.6
-				if distance+.02>=L:break
-				var size:=minf(distance*.18,.50-.025*i)
-				sheet(RING,a+d*distance,d,size,.28+.034*i,ink(id,1.5))
+			# Pressure ripples follow the slug. Keep the first metre clear of the lens.
+			for i in 8:
+				var along:=1.64+2.2*i
+				if along>=L:break
+				var r:=minf(.33,along*.076)
+				var frame:=_plane(d).scaled_local(Vector3(r,r,1.))
+				sprites.put(Transform3D(frame,a+d*along),ink(id,1.9),Color(clock+.007*i,-.23,RING,rng.randf()))
 		D.HOSTILE,_:streak(SLUG,a,b,.030,travel*1.5+.05,tone(Color("ff5a44"),Color("c01010"),3.4),travel)
 
 func hostile(a:Vector3,b:Vector3):
@@ -400,23 +441,42 @@ func bolt(id:int,pts:Array):
 	for i in pts.size()-1:
 		var a:Vector3=pts[i]
 		var b:Vector3=pts[i+1]
-		var w:=.034 if i==0 else .024
-		streak(BOLT,a,b,w,.20+.03*i,ink(id,3.6),.001,.34)
-		streak(BOLT,a,b,w*.45,.24+.03*i,tone(D.hue(id,"deep"),D.hue(id),3.),.001,.62)
-		var L:=a.distance_to(b)
-		for k in 2:
-			var from:=a.lerp(b,rng.randf_range(.25,.8))
-			streak(BOLT,from,from+(_ball()+(b-a)/maxf(L,.1)*.8).normalized()*minf(1.1,L*.35),.011,.15,ink(id,2.4),.001,.22)
-		sprite(ARCS,b,.42-.06*i,.18,ink(id,3.2))
-		lamp(b,D.hue(id),3.4,4.5,.16)
+		var w:=.029 if i==0 else .021
+		var seed_:=rng.randf()*.99
+		var life:=.196+.026*i
+		# Integer part chooses a fork. Fractional part reproduces the parent path.
+		streak(BOLT,a,b,w,life,ink(id,2.85),.001,.27,seed_)
+		for k in 3:
+			streak(FORK,a,b,w*.43,life,tone(D.hue(id,"deep"),D.hue(id),2.7),.001,.27,seed_+k+1.)
+		sprite(ARCS,b,maxf(.18,.32-.04*i),.15,ink(id,2.65))
+		lamp(b,D.hue(id),2.1,3.7,.12)
 
 ## One core and one winding filament, irrespective of the rendering rate.
 func ray(id:int,a:Vector3,b:Vector3,strength:float):
-	streak(RAY,a,b,.016+.019*strength,1.,ink(id,2.1+1.2*strength),.001,0.,strength,0)
+	streak(RAY,a,b,.026+.018*strength,1.,ink(id,2.1+1.2*strength),.001,0.,strength,0)
 	streak(HELIX,a,b,.002+.002*strength,1.,ink(id,1.4+strength),.001,.039+.026*strength,fposmod(-clock*2.,1.),1)
 
 # ------------------------------------------------------------------ where it lands
 const DUST:={"metal":Color(.34,.36,.39),"stone":Color(.50,.48,.45),"green":Color(.30,.38,.20),"sand":Color(.58,.46,.32),"snow":Color(.82,.88,.94),"body":Color(.40,.42,.45),"shield":Color(.4,.7,.9),"glass":Color(.6,.7,.75)}
+
+# A clustered fan tangent to the struck surface stays readable from head on.
+# Small particles leave later than the first incandescent fragments.
+func _impact_fan(at:Vector3,n:Vector3,count:int,speed:float,col:Color,cold:=false):
+	var plane:=_plane(n)
+	var up:Vector3=c.p.up_direction
+	var start:=rng.randf()*TAU
+	var lobes:=rng.randi_range(3,6)
+	for i in count:
+		var a:=start+TAU*(i%lobes)/lobes+rng.randfn(0.,.22)
+		var side:=plane.x*cos(a)+plane.y*sin(a)
+		var slow:=i%3==1
+		var d:=side+n*rng.randf_range(.15,1.05)+up*.17
+		var v:=d*speed*rng.randf_range(.43,1.17)*(.53 if slow else 1.)
+		var kind:=SPARK if not slow else (SPLINTER if cold else EMBER)
+		var data:=Vector3(rng.randf_range(.012,.029),3.1 if cold else 9.8,3.3)
+		var delay:=rng.randf_range(.012,.055) if slow else -.009
+		var life:=rng.randf_range(.17,.38)+(.14 if slow else 0.)
+		sparks.put(Transform3D(Basis(v,data,up),at+n*.022),col,Color(clock+delay,life,kind,rng.randf()))
 
 func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 	if n.length_squared()<.5:n=Y
@@ -424,19 +484,28 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 	var fx:int=D.SPEC[id].fx
 	var col:=ink(id,3.2)
 	var p:=at+n*.03
-	var mark:=not body
+	var soft:=what in ["sand","snow","green"]
+	var mark:=not (body or soft)
 	match fx:
 		D.EMBER:
 			sprite(STAR,p,.20*power,.085,col)
 			spray(SPARK,at,n,7,6.5,.75,.009,.32,col)
 			if mark:decal(HOLE,at,n,.060,9.,ink(id,1.))
 		D.SOLAR:
-			sprite(SUN,p,.52*power,.16,col)
-			sheet(RING,at,n,.62*power,.30,ink(id,2.4))
-			spray(EMBER,at,n,16,3.4,.9,.017,.85,col,1.4,2.2)
-			spray(SPARK,at,n,10,9.,.8,.012,.42,col)
-			lamp(p,D.hue(id),3.6,4.5,.16)
-			if mark:decal(MOLTEN,at,n,.13,10.,ink(id,1.))
+			sprite(SUN,p,.27*power,.086,col)
+			# Retain the Vesper flash on all hits. Only a hard, conductive
+			# surface sustains the long incandescent spray and hot crater.
+			if soft:
+				spray(EMBER,at,n,3,2.1,.82,.011,.17,col,6.,3.)
+			elif what=="stone":
+				spray(EMBER,at,n,5,2.8,.9,.013,.24,col,6.,3.)
+				decal(HOLE,at,n,.084,9.,ink(id,.45))
+			else:
+				sheet(SURGE,at,n,.45*power,.185,ink(id,1.8))
+				spray(EMBER,at,n,16,3.4,.9,.017,.85,col,1.4,2.2)
+				spray(SPARK,at,n,10,9.,.8,.012,.42,col)
+				if mark:decal(MOLTEN,at,n,.13,10.,ink(id,1.))
+			lamp(p,D.hue(id),2.3,3.6,.12)
 		D.ION:
 			sprite(SHARDS,p,.30*power,.17,col)
 			if shot%2==0:sheet(RING,at,n,.30*power,.20,ink(id,2.2))
@@ -474,9 +543,9 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 			lamp(p,D.hue(id),4.2,5.,.22)
 			if mark:decal(HOLE,at,n,.11,12.,ink(id,1.3))
 		D.RAIL:
-			sprite(CROSS,p,.95*power,.18,ink(id,4.))
+			sprite(CROSS,p,.72*power,.14,ink(id,3.))
 			sprite(ARCS,p,.62*power,.26,col)
-			sheet(RING,at,n,1.05*power,.34,ink(id,2.8))
+			sheet(SURGE,at,n,.83*power,.29,ink(id,2.2))
 			spray(SPARK,at,n,30,14.,.85,.016,.62,col,7.,1.1)
 			lamp(p,D.hue(id),4.2,6.,.20)
 			if mark:decal(MOLTEN,at,n,.17,14.,ink(id,1.5))
@@ -484,27 +553,41 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 			spray(SPARK,at,n,8,5.5,.95,.010,.32,col,3.,2.)
 			if mark:decal(SCORCH,at,n,.22,8.,ink(id,.9))
 		D.BEAM:
-			sprite(STAR,p,(.10+.10*power),.055,ink(id,2.8+power))
+			sprite(STAR,p,(.061+.072*power),.044,ink(id,2.1+power))
 			if shot%2==0:spray(SPARK,at,n,3,5.5,.75,.009,.34,col)
 			if shot%5==0:
-				sprite(BLOOM,p,.30,.10,ink(id,1.4))
+				sprite(BLOOM,p,.21,.086,ink(id,1.05))
 				if mark:decal(MOLTEN,at,n,.055,6.,ink(id,1.4))
 				lamp(p,D.hue(id),2.2,3.4,.12)
 		_:
 			sprite(STAR,p,.20,.09,tone(Color("ff6a52"),Color("b01010"),3.))
 			spray(SPARK,at,n,6,6.,.8,.009,.3,tone(Color("ff8a5a"),Color("b01010"),3.))
 			if mark:decal(HOLE,at,n,.060,8.,Color(1.,.3,.15,1.))
+	if not soft:
+		var heavy:=fx in [D.SOLAR,D.RAIL,D.VOID]
+		var cold:=fx in [D.RAIL,D.ARC,D.BEAM,D.ION,D.VOID,D.GLITCH,D.IRIS]
+		var fan:=tone(Color("ffbe62"),Color("ec3a0d"),3.3) if not cold else col
+		var count:=29 if heavy else (12 if fx in [D.EMBER,D.ARC] else 6)
+		if fx==D.MAGMA:count=3
+		if what=="stone":
+			_impact_fan(at,n,ceili(count*.25),5.2 if heavy else 3.65,fan,cold)
+		else:
+			_impact_fan(at,n,count,9.4 if heavy else 6.7,fan,cold)
+		if heavy:puff(p,n*.8+c.p.up_direction*.38,.09,.64,.39,.54,Color(.3,.28,.29,.14))
 	if body:return
 	# The surface answers in its own colour whatever hit it.
 	var dust:Color=DUST.get(what,DUST.stone)
 	if fx in [D.BEAM]:
 		if shot%6==0:puff(p,n*.5,.03,.20,.25,.5,Color(dust,0.))
 		return
-	var soft:=what in ["sand","snow","green"]
-	puff(p,n*1.1,.04,(.34 if soft else .22)*power,.42 if soft else .28,.6,Color(dust,0.))
+	if soft:
+		puff(p,n*.78,.068,.41*power,.55,.56,Color(dust,0.))
+		chip(at,n,8,2.7,.028*sqrt(power),dust*.66,n.dot(c.p.up_direction)>.88)
+		return
+	puff(p,n*1.1,.04,(.28 if what=="stone" else .17)*power,.28,.6,Color(dust,0.))
 	if what=="metal":
 		if fx!=D.MAGMA or shot==0:spray(SPARK,at,n,4,8.5,.8,.007,.32,tone(Color("ffe2a8"),Color("ff8a2c"),3.))
-	else:chip(at,n,2 if fx in [D.GALE,D.GLITCH,D.MAGMA] else 5,3.4,.018*sqrt(power),dust*.8)
+	else:chip(at,n,2 if fx in [D.GALE,D.GLITCH,D.MAGMA] else 8,3.6,.029*sqrt(power),dust*.8)
 
 ## Extra emphasis for a precision hit.
 func crit(id:int,at:Vector3):
@@ -564,70 +647,209 @@ func finish(id:int,at:Vector3,feet:Vector3,up:Vector3):
 # ------------------------------------------------------------------ explosions
 func boom(id:int,at:Vector3,n:Vector3,radius:float,what:="stone",power:=1.):
 	var col:=ink(id,3.6)
-	shock(at,radius*1.05,.42,D.hue(id).srgb_to_linear(),n)
-	shock(at+n*.05,radius*1.5,.50,D.hue(id).srgb_to_linear(),n,true)
-	sprite(SUN,at+n*.35,radius*.44,.16,ink(id,3.2))
-	sprite(FLAME,at+n*.75,radius*.50,.46,ink(id,3.2))
-	sprite(RING,at+n*.3,radius*.92,.30,col)
-	sheet(RING,at,n,radius*1.35,.50,ink(id,2.8))
-	sprite(BLOOM,at+n*.3,radius*.75,.24,ink(id,.6))
-	spray(EMBER,at+n*.1,n,int(34*power),7.5,1.1,.030,1.25,col,6.,1.1)
+	var surface:=what not in ["body","shield"]
+	var up:Vector3=c.p.up_direction
+	var size:=radius*sqrt(power)
+	shock(at,size*.93,.33,D.hue(id).srgb_to_linear(),n)
+	if surface:
+		shock(at+n*.05,size*1.16,.42,D.hue(id).srgb_to_linear(),n,true)
+		sheet(SURGE,at,n,size*1.08,.42,ink(id,2.25))
+		decal(SCORCH,at,n,size*.42,18.,ink(id,1.5))
+	var center:=at+n*.11
+	sprite(SUN,center,size*.37,.105,col)
+	sprite(FIREBALL,center+up*size*.085,size*.47,.43,ink(id,2.05),0.,1.1)
+	# Offset lobes rise with gravity as the flash breaks into smoke.
+	for i in 5:
+		var side:=_plane(up)*Vector3(cos(i*2.4),sin(i*2.4),0.)
+		var drift:=side*size*rng.randf_range(.12,.26)+up*size*rng.randf_range(.07,.31)
+		var r:=size*rng.randf_range(.17,.31)
+		sprites.put(Transform3D(Basis.from_scale(Vector3(r,r*1.25,1.)),center+drift),
+			ink(id,1.7),Color(clock+.017*i,.33+.034*i,FIREBALL,rng.randf()))
+	sprite(BLOOM,center,size*.47,.145,ink(id,.6))
+	spray(EMBER,at+n*.1,n,int(46*power),8.9,1.1,.027,1.17,col,6.,1.1)
+	_impact_fan(center,n,int(47*power),15.4,tone(Color("ff9135"),Color("e82a08"),3.7))
 	spray(SPARK,at+n*.1,n,int(26*power),13.,1.1,.020,.70,col,9.,.9)
 	var dust:Color=DUST.get(what,DUST.stone)
-	chip(at,n,int(16*power),8.,.042,dust*.8)
+	if surface:chip(at,n,int(16*power),8.,.042,dust*.8)
 	for i in 7:
 		var d:=(n*.7+_ball()).normalized()
 		puff(at+d*.25,d*rng.randf_range(1.4,3.4)+n*.6,.22,radius*rng.randf_range(.38,.62),.62,rng.randf_range(1.,1.8),Color(dust*.42,.10))
-	lamp(at+n*.5,D.hue(id),9.*power,radius*3.4,.38)
-	decal(SCORCH,at,n,radius*.42,18.,ink(id,1.5))
+	lamp(center+up*.39,D.hue(id),5.8*power,radius*2.5,.34)
 
-## The hammer's landing: cracks, a flat front and everything loose lifted off the floor.
+## Hard impacts leave a compact impression. The damage radius only controls
+## how far the loose material travels, never the size of the hammer face.
+func _hammer_floor(at:Vector3,n:Vector3,radius:float,level:int,what:String):
+	var power:=clampf(float(level-1)*.5,0.,1.)
+	var plate:=what=="metal"
+	var soft:=what in ["sand","snow","green"]
+	var dust:Color=DUST.get(what,DUST.stone)
+	if what=="stone":dust=Color(.32,.30,.28)
+	var forward:Vector3=(-c.p.actor.global_basis.z).slide(n).normalized()
+	if forward.length_squared()<.01:forward=_plane(n).x
+	var across:=forward.cross(n)
+	var plane:=Basis(across,forward,n)*Basis(Z,rng.randf_range(-.27,.27))
+	var kind:=BUCKLE if plate else (PRESS if soft else SPALL)
+	var life:=13. if soft else 19.
+	var reach:=(.48 if plate or soft else .71)+power*(.10 if plate or soft else .22)
+	decals.put(Transform3D(plane.scaled_local(Vector3(reach,reach,1.)),at),
+		Color(dust.r,dust.g,dust.b,power),Color(clock,life,kind,rng.randf()))
+	# The capacitor flashes once at contact. No persistent energy or expanding disc.
+	var pulse:=tone(Color("effffd"),Color("65b8ce"),2.3)
+	sprite(CROSS,at+n*.11,.44+power*.18,.079,pulse)
+	lamp(at+n*.27,Color("c4eeff"),1.72+power,1.55+power*.42,.097)
+	var glints:=tone(Color("fff1c6"),Color("ec863c"),2.9)
+	var up:Vector3=c.p.up_direction
+	var flat:=n.dot(up)>.88
+	var scatter:=minf(radius,3.8)
+	var jets:=5+level
+	# Unequal radial clusters break up the dust front. Metal sheds shallow
+	# hot flecks, earth folds into dust and paving throws chips and grit.
+	for i in jets:
+		var theta:=TAU*(i+rng.randf_range(-.39,.39))/jets
+		var side:Vector3=plane.x*cos(theta)+plane.y*sin(theta)
+		var start:=at+n*.041+side*rng.randf_range(.07,.215)
+		var speed:=rng.randf_range(.58,1.16)
+		var dir:=(side+n*rng.randf_range(.17,.64)).normalized()
+		if not soft:
+			spray(SKIP if flat else SPARK,start,dir,(6 if plate else 2)+level,
+				speed*(7.+scatter),.24,.014,.39,glints if plate or i%3==0 else pulse,14.,2.25)
+		if plate:continue
+		var fine:=rng.randf_range(.135,.256)
+		puff(start,dir*speed*scatter*1.88,.12,fine*scatter,.68,.43+.18*speed,Color(dust*.79,.0))
+		if i%2==0:
+			puff(start,(side*1.75+n*1.38)*speed,.13,.34+.17*speed,.49,.68,Color(dust*.65,.0))
+		if not soft:
+			chip(start,dir,2+level,speed*scatter*1.9,.037,dust*.38,flat)
+			# Short-range chips leave a few lit edges around the crushed core.
+			for j in rng.randi_range(2,5):
+				var d:=(side+_ball()*.44).slide(n).normalized()
+				var v:=d*rng.randf_range(.15,1.51)+n*rng.randf_range(.42,1.31)
+				var size:=(.012+.050*pow(rng.randf(),2.2))*(1.+power*.24)
+				var launch:=at+n*.012+d*rng.randf_range(.046,.15)
+				chips.put(Transform3D(Basis(v,Vector3(size,12.,2.7),n),launch),
+					dust*rng.randf_range(.105,.44),Color(clock,life,2.,rng.randf()))
+
 func slam(id:int,at:Vector3,n:Vector3,radius:float,level:int,what:="stone"):
 	var col:=ink(id,3.2)
 	var dust:Color=DUST.get(what,DUST.stone)
-	if what=="body":
-		sprite(SHARDS,at,.62,.24,col)
-		spray(SPLINTER,at,n,10,5.4,.92,.024,.34,col,5.)
+	var ground:=what not in ["body","shield"]
+	if ground and id==C.HAMMER:
+		_hammer_floor(at,n,radius,level,what)
 		return
-	shock(at+n*.05,radius*1.25,.40+.06*level,D.hue(id).srgb_to_linear(),n,true)
-	sheet(FAULT,at,n,radius*1.04,.48+.035*level,ink(id,2.2))
-	sprite(CROSS,at+n*.15,.42+.26*level,.12,ink(id,3.))
-	sprite(BLOOM,at+n*.2,radius*.38,.16,ink(id,.46))
+	if ground:
+		shock(at+n*.05,radius*1.13,.40+.06*level,D.hue(id).srgb_to_linear(),n,true)
+		sheet(SURGE,at,n,radius*1.13,.35+.05*level,ink(id,1.45))
+	else:
+		shock(at,radius*.70,.29,D.hue(id).srgb_to_linear(),n)
+	sprite(CROSS,at+n*.15,.44+.20*level,.105,ink(id,2.8))
+	sprite(BLOOM,at+n*.2,radius*.27,.14,ink(id,.54))
 	spray(SPARK,at+n*.05,n,10+8*level,8.+2.*level,1.2,.016,.55,col,9.,1.2)
-	chip(at,n,8+7*level,5.+1.6*level,.040,dust*.8)
-	for i in 6+3*level:
-		var a:=TAU*i/(6+3*level)+rng.randf()*.4
-		var side:=_plane(n)*Vector3(cos(a),sin(a),0.)
-		# Lift a broken crown of grit behind the advancing pressure front.
-		var dist:=rng.randf_range(.22,.77)
-		var origin:=at+side*radius*dist+n*.05
-		var delay:=.12*dist
-		smoke.put(Transform3D(Basis(side*radius*.78+n*.9,Vector3(.08,radius*.26,.55),Z),origin),Color(dust*.68,0.),Color(clock+delay,.85,0.,rng.randf()))
-		var speed:=rng.randf_range(1.8,3.8)
-		var v:=n*speed+side*radius*.35
-		sparks.put(Transform3D(Basis(v,Vector3(.022,9.,.65),n),origin),col,Color(clock+delay,.34+.05*level,SPLINTER,rng.randf()))
-	lamp(at+n*.6,D.hue(id),2.6+1.2*level,radius*2.2,.26)
-	decal(CRATER,at,n,radius*.80,22.,ink(id,1.4))
+	lamp(at+n*.5,D.hue(id),1.35+.85*level,radius*1.75,.19)
+	if not ground:return
+	var floor_hit:=n.dot(c.p.up_direction)>.88
+	var haze:=dust.lerp(Color(.19,.24,.31),.77) if what in ["stone","metal"] else dust
+	chip(at,n,10+6*level,4.+1.3*level,.063,dust*.71,floor_hit)
+	var plane:=_plane(n)
+	var vents:=8+3*level
+	var cold:=ink(id,2.6)
+	var warm:=tone(Color("ffb96c"),Color("e6420b"),3.)
+	for i in vents:
+		var a:=TAU*i/vents+rng.randf()*.4
+		var side:=plane*Vector3(cos(a),sin(a),0.)
+		var vent:=at+side*radius*rng.randf_range(.07,.33)+n*.034
+		var rise:=rng.randf_range(.18,.82)
+		var outward:=(n*rise+side).normalized()
+		chip(vent,outward,3,rng.randf_range(3.2,6.4),.072,dust*.75,floor_hit)
+		# Low, skipping sparks outrun the dust. Only the floor offers a second contact.
+		spray(SKIP if floor_hit else SPARK,vent,outward,5,10.,.24,.022,.64,
+			warm if i%3==0 and what=="metal" else cold,13.,1.8)
+		puff(vent,side*radius*rng.randf_range(1.4,2.2)+n*rise,.11,radius*rng.randf_range(.16,.32),
+			.64,.94,Color(haze*.76,.09))
+		if i%2==0:
+			puff(vent,outward*3.2+n*1.65,.08,.63,.49,.76,Color(haze*.65,.1))
+	decal(CRATER,at,n,radius*.55,22.,ink(id,1.4))
 
 # ------------------------------------------------------------------ blades
+# A pin of light peels off tangentially. Leave just a few shorter glints
+# along the inner bevel to give the two paths different apparent speeds.
+func wisp_trace(root:Vector3,tip:Vector3,velocity:Vector3,normal:Vector3,power:float):
+	var pace:=clampf(velocity.length()*.28,0.,1.)
+	if pace<.35:return
+	var up:Vector3=c.p.up_direction
+	var at:=root.lerp(tip,rng.randf_range(.92,1.03))
+	var v:=velocity*rng.randf_range(1.32,2.5)+normal*rng.randf_range(-.92,.92)
+	var data:=Vector3(.012*minf(power,1.23),0.,4.8)
+	var life:=rng.randf_range(.105,.197)
+	sparks.put(Transform3D(Basis(v,data,up),at),ink(C.GLAIVE,1.95*pace),Color(clock,life,GLINT,rng.randf()))
+	if rng.randf()<.57*pace:
+		var inner:=root.lerp(tip,rng.randf_range(.49,.84))
+		var slow:=velocity*.32+normal*rng.randf_range(-1.2,1.2)
+		sparks.put(Transform3D(Basis(slow,data,up),inner),ink(C.GLAIVE,1.7,"core"),Color(clock,.21,GLINT,rng.randf()))
+
+# Release a little of the tip's velocity into the wake. Calls are spaced by
+# distance rather than frames. Reuse the existing ballistic instance pool.
+func edge_spray(id:int,root:Vector3,tip:Vector3,tangent:Vector3,normal:Vector3,power:float):
+	var hot:=id==C.KATANA
+	var short:=id==C.KNIFE
+	var up:Vector3=c.p.up_direction
+	var blade:=(tip-root).normalized()
+	var col:=ink(id,3.35)
+	var alt:=tone(Color("ff8325"),Color("cf1a0a"),2.85) if hot else ink(id,2.75,"core")
+	var count:=5 if hot else 3
+	# A few fast flecks escape over the edge. Slower ones detach at different
+	# depths along the blade and hang behind the arc after it has collapsed.
+	for i in count:
+		var fast:=i==0 or (i==1 and power>1.22 and rng.randf()<.42)
+		var offset:=rng.randf_range(.88,1.06) if fast else rng.randf_range(.32,.96)
+		var at:=root.lerp(tip,offset)+_ball()*.026
+		var v:=tangent*rng.randf_range(.42,2.8)+normal*rng.randf_range(-2.45,2.45)
+		v+=blade*rng.randf_range(.25,2.6)+_ball()*.61
+		if fast:v+=tangent*rng.randf_range(1.2,3.9)+normal*rng.randf_range(-1.6,1.6)
+		var kind:=SPARK if fast else SPLINTER
+		var life:=rng.randf_range(.21,.52)
+		var gravity:=5.
+		if hot:
+			if not fast:kind=EMBER if i%3!=0 else ASH
+			gravity=3.6 if fast else -.65
+			if not fast:life*=1.2
+		elif short:
+			life*=.69
+			v*=.78
+		var width:=rng.randf_range(.007,.022)*minf(power,1.14)
+		if not fast and i%2==0:width*=.58
+		var data:=Vector3(width,gravity,2.65 if fast else 3.5)
+		sparks.put(Transform3D(Basis(v,data,up),at),alt if i%3==0 else col,
+			Color(clock-rng.randf()*.008,life,kind,rng.randf()))
+
+
 func slice(id:int,at:Vector3,n:Vector3,along:Vector3,what:String,heavy:=1.):
 	var cam:Camera3D=c.p.cam
 	var flat:=cam.global_basis.inverse()*along
 	var turn:=atan2(flat.y,flat.x)
 	if turn<0.:turn+=TAU
-	var col:=ink(id,3.6)
-	var reach:float=.49 if id==C.KNIFE else (.64 if id==C.HAMMER else .98)
-	var life:=.145 if id==C.KNIFE else .235
-	if id!=C.HAMMER:
-		var size:=Vector3(reach*heavy,.53*reach*heavy,1.)
-		sprites.put(Transform3D(Basis.from_scale(size),at),col,Color(clock,life,CUT,turn))
-	sprite(STAR if heavy<1.3 else SUN,at,.24*heavy,.075,col)
+	var col:=ink(id,2.7)
 	var fx:int=D.SPEC[id].fx
-	var kind:=SPLINTER if fx in [D.FROST,D.DUSK,D.WISP] else SPARK
-	spray(kind,at,(n*.32+along).normalized(),int(12*heavy),8.6,.38,.018,.38,col,5.,1.8)
-	spray(SPARK,at,(n*.24-along).normalized(),5,5.,.55,.009,.26,tone(Color("ffedc6"),D.hue(id),2.4),6.)
-	if fx==D.CRIMSON:spray(EMBER,at,along,8,3.2,.8,.018,.8,col,.6,2.4)
-	lamp(at,D.hue(id),2.6*heavy,4.,.12)
+	var direction:=(n+along*.9).normalized()
+	var span:=.91*heavy
+	sprites.put(Transform3D(Basis.from_scale(Vector3(span,span,1.)),at),col,Color(clock,.18,CUT,turn))
+	match fx:
+		D.FROST:
+			sprites.put(Transform3D(Basis.from_scale(Vector3.ONE*.66),at),col,Color(clock,.235,FOCUS,turn/TAU))
+			spray(SPLINTER,at,direction,11,6.,.45,.014,.33,col,3.,2.)
+		D.CRIMSON:
+			spray(SPARK,at,direction,13,9.,.42,.013,.32,col,5.,1.8)
+			spray(EMBER,at,along,8,3.2,.8,.018,.8,col,.6,2.4)
+		D.WISP:
+			# A single slicing flash, followed by a few lines along the cut.
+			var grazing:=along.slide(n).normalized()
+			var axis:=(grazing+n*.16).normalized()
+			spray(GLINT,at,axis,11,11.*heavy,.28,.015,.24,col,0.,3.7)
+		D.DUSK:
+			var echo:=ink(id,2.4,"deep","energy")
+			sprites.put(Transform3D(Basis.from_scale(Vector3.ONE*span*.82),at),echo,Color(clock+.026,.18,CUT,turn+.24))
+			spray(SPLINTER,at,direction,14,7.,.55,.016,.42,col,4.,1.8)
+	_impact_fan(at,n,int(14*heavy),6.7,col,fx!=D.CRIMSON)
+	lamp(at,D.hue(id),1.4*heavy,3.2,.095)
 	if what in ["body","shield"]:return
 	# Orient the cut along the swing projected onto the surface, even on a tilted deck.
 	var local:=_plane(n).transposed()*along
@@ -694,7 +916,7 @@ func phial(id:int,at:Vector3,radius:float):
 	spray(EMBER,at,Y,10,4.,1.4,.020,.80,tone(D.hue(id,"deep"),D.hue(id),3.2),1.,1.8)
 	lamp(at,D.hue(id),6.5,5.5,.24)
 
-## The glaive's flying crescent. The body is one bent sheet carried along, splinters fall out of its wake.
+## The thrown crescent sheds a fine point of light from each horn.
 func crescent(id:int,at:Vector3,dir:Vector3,side:Vector3,t:float):
 	if not is_instance_valid(moon):
 		moon=MeshInstance3D.new()
@@ -702,33 +924,42 @@ func crescent(id:int,at:Vector3,dir:Vector3,side:Vector3,t:float):
 		moon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var m:=ShaderMaterial.new()
 		m.shader=load("res://shaders/arsenal_trail.gdshader")
+		m.set_shader_parameter("family",D.WISP-D.CRIMSON)
+		m.set_shader_parameter("projectile",true)
 		moon.material_override=m
 		add_child(moon)
 	for key in ["energy","core","deep"]:moon.material_override.set_shader_parameter(key,D.hue(id,key))
 	moon.material_override.set_shader_parameter("gain",1.1*(1.-smoothstep(.60,.78,t)))
+	moon.material_override.set_shader_parameter("drift",t)
 	moon_t=.05
 	moon.show()
 	var up:=side.cross(dir).normalized()
 	var wide:=1.05+.45*minf(1.,t*3.)
 	# Tilted a little towards the eye, or it would be a line.
 	moon.global_transform=Transform3D(Basis(side,.42)*Basis(side*wide,up*wide,-dir*wide),at)
-	if rng.randf()<.8:
-		sparks.put(Transform3D(Basis(-dir*2.+_ball()*1.6,Vector3(.016,.2,2.),up),at+side*rng.randf_range(-.9,.9)),ink(id,3.),Color(clock,.45,SPLINTER,rng.randf()))
-	if int(t*60.)%4==0:lamp(at,D.hue(id),2.4,4.5,.14)
+	var tick:=int(t*36.)
+	if tick==moon_step:return
+	moon_step=tick
+	for sign_:float in [-1.,1.]:
+		var tip:=moon.global_transform*Vector3(.952*sign_,0.,.264)
+		var v:=dir*6.8+side*sign_*1.26+up*rng.randf_range(-.4,.4)
+		var data:=Vector3(.015,0.,4.2)
+		sparks.put(Transform3D(Basis(v,data,up),tip),ink(id,2.5),Color(clock,.135,GLINT,rng.randf()))
+	if tick%3==0:lamp(at,D.hue(id),1.7,3.8,.13)
 
 static func _moon()->ArrayMesh:
 	var pos:=PackedVector3Array()
 	var uv:=PackedVector2Array()
 	var tint:=PackedColorArray()
 	var idx:=PackedInt32Array()
-	for i in 33:
-		var u:=(i/32.-.5)*2.
+	for i in 57:
+		var u:=(i/56.-.5)*2.
 		var a:=u*1.28
 		for j in 5:
 			var k:=j*.25
 			# Outer edge on a circle, inner edge on a flatter one, meeting at the horns.
 			var out:=Vector3(sin(a),0.,-cos(a)+.55)
-			var inside:=Vector3(sin(a)*.98,0.,-cos(a)*.42+.387)
+			var inside:=out+Z*(.42*(1.-u*u))
 			pos.append(inside.lerp(out,k))
 			uv.append(Vector2(u*1.6+3.,k))
 			tint.append(Color(.10+.75*pow(absf(u),2.2),1.15,0.,1.))

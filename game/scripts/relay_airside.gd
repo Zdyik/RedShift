@@ -30,8 +30,8 @@ func build(inside:Node3D,frame:Transform3D,loading = null):
 	if loading: await loading.step()
 	var tree:=G.tree(2,11)
 	var leaf:=G.Canopy.material({"tint":Color("a0edbf"),"petals":.095,"petal":Color("ffc583")})
-	F.many(room,"Orchard",tree[0],G.bark_material(),greenery,[],105.,false,0.,100.)
-	F.many(room,"Crown",tree[1],leaf,greenery,[],105.,false,1.,100.)
+	F.many(room,"Orchard",tree[0],G.bark_material(),greenery,[],105.,true,0.,100.)
+	F.many(room,"Crown",tree[1],leaf,greenery,[],105.,true,1.,100.)
 
 func _balconies(room:Node3D,greenery:Array,loading):
 	# Two crescents of planted skywalk, carried on stayed crossheads.
@@ -202,7 +202,7 @@ func _atrium(room:Node3D,greenery:Array,loading):
 		f.paint(COPPER,.42,.39)
 		for z in [-1.92,1.92]:
 			f.box(Vector3(20.6,.022,z),Vector3(14.,.038,.162))
-	f.place(room,"GardenRim",W.lit([]),99.,false,loading)
+	f.place(room,"GardenRim",W.lit([]),99.,true,loading)
 
 func _planter(f:F,p:Vector3,rot:Basis,seed_index:int):
 	# Recessed plinth, thrown ceramic, rolled rim and a drip line just
