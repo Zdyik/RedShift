@@ -4,6 +4,10 @@ extends CanvasLayer
 
 var game: Node
 var cv: Control
+var _flight_plate: Control
+var _plate_key: Array = []
+var _compass: Control
+var _compass_heading := INF
 var font: Font
 var font_b: Font
 var font_logo: Font
@@ -25,6 +29,7 @@ var side: Array = []             # optional side jobs / finds: [text, done]
 var obj_flash := 0.0
 var obj_args := {}
 var compact_mission := false
+var planned_port := ""
 # compass / marker / radar
 var heading := 0.0                 # degrees, 0 = north (-Z)
 var marker = null                  # {pos, label, dist, unit}
@@ -73,6 +78,17 @@ var combat_panel: Control
 func _ready() -> void:
 	Ui.init()
 	layer = 10
+	_flight_plate = Control.new()
+	_flight_plate.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flight_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flight_plate.hide()
+	add_child(_flight_plate)
+	_flight_plate.draw.connect(_draw_plate)
+	_compass = Control.new()
+	_compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flight_plate.add_child(_compass)
+	_compass.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_compass.draw.connect(_draw_compass)
 	cv = Control.new()
 	cv.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -89,6 +105,7 @@ func reset() -> void:
 	choice_cb = Callable()
 	seq_wait = 0.
 	compact_mission = false
+	planned_port = ""
 	opening_alpha = 0.0
 	fly = {"throttle": 0.0, "speed": 0.0, "stick": Vector2.ZERO}
 	obj_title = ""; obj_keys = []; obj_done = []; marker = null; blips = []; side = []
@@ -215,7 +232,46 @@ func _process(delta: float) -> void:
 	if card_t >= 0.0:
 		card_t += delta
 		if card_t > 6.0: card_t = -1.0
+	_refresh_plate()
 	cv.queue_redraw()
+
+# The compact mission text, compass graduations and keycaps are relatively
+# expensive to shape. Retain their canvas commands while the inputs match.
+# All moving symbols, including the actual bearing, stay on the live layer.
+func _refresh_plate() -> void:
+	if not (mode == "fly" and compact_mission and partner.is_empty() and not Input.is_key_pressed(KEY_TAB)):
+		if _flight_plate.visible:
+			_flight_plate.hide()
+			_plate_key.clear()
+			_compass_heading = INF
+		return
+	var active := active_index()
+	# A turn scrolls the scale without shaping the objectives and keycaps again.
+	if heading != _compass_heading or _plate_key.is_empty() or _plate_key[0] != cv.size:
+		_compass_heading = heading
+		_compass.queue_redraw()
+	var key := [cv.size, Loc.lang, obj_title, active, _obj_text(active) if active >= 0 else "",
+		planned_port, obj_flash, fly.get("departing", false), fly.get("view_allowed", true),
+		fly.get("profile_allowed",false), fly.get("combat",false), fly.get("profile_motion",false)]
+	if key == _plate_key: return
+	_plate_key = key
+	_flight_plate.show()
+	_flight_plate.queue_redraw()
+
+func _draw_plate() -> void:
+	var foreground := cv
+	cv = _flight_plate
+	K = cv.size.y / 1080.0
+	_draw_objectives(cv.size)
+	_draw_flight_keys(cv.size)
+	cv = foreground
+
+func _draw_compass() -> void:
+	var foreground := cv
+	cv = _compass
+	K = cv.size.y / 1080.0
+	_draw_scale(cv.size)
+	cv = foreground
 
 # ------------------------------------------------------------------ drawing (REDSHIFT UI v2)
 # Everything is laid out in 1080p design pixels and multiplied by K.
@@ -239,8 +295,10 @@ func _draw_hud() -> void:
 	var armed: bool = visor and combat_panel.c.weapon>=0
 	var alert: bool = visor and combat_panel.c.patrol.alarm>0.
 	if mode != "none" and mode != "cine" and mode != "menu" and partner=="":
-		if not (armed or alert) or Input.is_key_pressed(KEY_TAB): _draw_objectives(s)
-		if mode != "fleet" and mode != "map": _draw_compass(s)
+		if not _flight_plate.visible:
+			if not (armed or alert) or Input.is_key_pressed(KEY_TAB): _draw_objectives(s)
+			if mode != "fleet" and mode != "map": _draw_scale(s)
+		if mode != "fleet" and mode != "map": _draw_bearing(s)
 		if mode in ["tp", "fleet"] and not armed: _draw_radar(Vector2(140, s.y / K - 140) * K, 86.0 * K)
 		if mode == "fp": _draw_fp(s)
 		elif mode == "fleet": _draw_fleet(s)
@@ -301,6 +359,7 @@ func _draw_objectives(s: Vector2) -> void:
 	Ui.diamond(cv, Vector2(x + 5.0 * K, y), 5.0 * K, Ui.ACC, true)
 	var tag := Loc.t(obj_title).to_upper()
 	if compact_mission: tag = "01   /   " + tag
+	if collapsed and planned_port!="":tag="FLIGHT PLAN   /   "+planned_port
 	_txt(Vector2(x + 20.0 * K, y + 6.0 * K), tag, 16, Color(Ui.TXT2, 0.95), Ui.head_wide)
 	cv.draw_line(Vector2(x, y + 20.0 * K), Vector2(x + 34.0 * K, y + 20.0 * K), Ui.ACC, 2.0 * K)
 	cv.draw_line(Vector2(x + 38.0 * K, y + 20.0 * K), Vector2(x + 330.0 * K, y + 20.0 * K), Color(Ui.TXT, 0.14), 1.0)
@@ -313,6 +372,7 @@ func _draw_objectives(s: Vector2) -> void:
 	if act >= 0:
 		cv.draw_rect(Rect2(x, yy - 20.0 * K, 3.0 * K, 26.0 * K), Ui.ACC)
 		var goal := _obj_text(act)
+		if collapsed and planned_port!="":goal="Take the helm aboard Kestrel" if mode=="tp" else "Clearing the hangar"
 		if compact_mission and mode == "fly" and fly.get("departing", false):
 			goal = Loc.t("c1_outbound")
 		_txt(Vector2(x + 16.0 * K, yy), goal, 23, Ui.TXT, Ui.body_m)
@@ -320,7 +380,8 @@ func _draw_objectives(s: Vector2) -> void:
 			_txt(Vector2(x + 16.0 * K, yy - 30.0 * K), "OBJECTIVE UPDATED", 13, Color(Ui.ACC, clampf(obj_flash * 2.0, 0, 1)), Ui.head_wide)
 		yy += 40.0 * K
 	if collapsed:
-		Ui.keyhint(cv, Vector2(x, yy - 7.0 * K), "Tab", Loc.t("c1_log"), K * 0.9, 0.87)
+		if planned_port!="":Ui.keyhint(cv,Vector2(x,yy-7.*K),"P","Flight plan",K*.9,.87)
+		else:Ui.keyhint(cv, Vector2(x, yy - 7.0 * K), "Tab", Loc.t("c1_log"), K * 0.9, 0.87)
 		return
 	# remaining and completed, compact
 	for i in obj_keys.size():
@@ -352,7 +413,7 @@ func _draw_objectives(s: Vector2) -> void:
 			yy += 24.0 * K
 
 # ---------------------------------------------------------------- compass tape (top centre)
-func _draw_compass(s: Vector2) -> void:
+func _draw_scale(s: Vector2) -> void:
 	var cx := s.x * 0.5
 	var y := 72.0 * K
 	var half := minf(285.*K,s.x*.155)
@@ -373,6 +434,13 @@ func _draw_compass(s: Vector2) -> void:
 			_txt(Vector2(x-28.*K,y-21.*K),lab,21,Color(Ui.TXT,fade*.87),Ui.head,HORIZONTAL_ALIGNMENT_CENTER,56.*K)
 	Ui.tri(cv,Vector2(cx,y+2.*K),10.*K,PI*.5,Color("ffca82"))
 	_txt(Vector2(cx-52.*K,y-21.*K),"%03d°"%posmod(roundi(heading),360),25,WHITE,Ui.mono,HORIZONTAL_ALIGNMENT_CENTER,104.*K)
+
+func _draw_bearing(s: Vector2) -> void:
+	var cx := s.x * 0.5
+	var y := 72.0 * K
+	var half := minf(285.*K,s.x*.155)
+	var span := 52.
+	var deg_px := half/span
 	# objective bearing
 	if marker != null and marker.get("compass", true) and game.chapter and game.chapter.player:
 		var pl: Node3D = game.chapter.player
@@ -589,9 +657,7 @@ func _flight_command(s: Vector2, key: String, command: String, progress := -1.) 
 		var track := Rect2(at+Vector2(0,25)*K, Vector2(width, 3.*K))
 		cv.draw_rect(track, Color(FLY_INK,.24))
 		track.size.x *= progress
-		# A cancelled charge can leave a subpixel sliver with coincident corners.
-		if track.size.x >= .5:
-			Ui.hgrad(cv, track, Color("86a7ff"), Color("bdffff"))
+		Ui.hgrad(cv, track, Color("86a7ff"), Color("bdffff"))
 
 # In chase view these two compact readouts replace the entire instrument panel.
 func _chase_readouts(center: Vector2) -> void:
@@ -609,9 +675,10 @@ func _chase_readouts(center: Vector2) -> void:
 		rail.size.x *= amount
 		Ui.hgrad(cv, rail, Color(accent,.7), Color.WHITE)
 
-func _draw_fly(s: Vector2) -> void:
+func _draw_flight_keys(s: Vector2) -> void:
 	# input legend, top right
 	var hints := [["Esc", Loc.t("p_menu")]]
+	if fly.get("view_allowed", true): hints.push_front(["P", "Flight plan"])
 	if fly.get("profile_allowed",false):
 		var target := "Cruise" if fly.combat else "Combat"
 		if fly.profile_motion: target = "Deploying" if fly.combat else "Retracting"
@@ -621,7 +688,10 @@ func _draw_fly(s: Vector2) -> void:
 		var y := (58.0 + i * 38.0) * K
 		var w := Ui.keycap_w(hints[i][0], K) + 9.0 * K + _txt_w(hints[i][1].to_upper(), 15, Ui.head)
 		Ui.keyhint(cv, Vector2(s.x - 56.0 * K - w, y), hints[i][0], hints[i][1], K)
-	var cc := s * .5
+
+func _draw_fly(s: Vector2) -> void:
+	if not _flight_plate.visible: _draw_flight_keys(s)
+	var cc := s * 0.5
 	if fly.get("pilot", "") != "":
 		var warning: bool = fly.get("stage", "") == "" and fly.get("hull", 1.) < 1.
 		var base := cc.y - 66.*K if warning else s.y*.572

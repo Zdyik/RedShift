@@ -15,7 +15,7 @@ const STEEL:=Color("acb8b7")
 const IVORY:=Color("f6dfb5")
 
 static func material(lamps:Array,street:=true)->ShaderMaterial:
-	return W.lit(lamps,{"print_sheet":preload("res://assets/ui/street_goods.png"),
+	return W.lit(lamps,{"print_sheet":preload("res://assets/ui/prints/market.png"),
 		"air":.74 if street else 0.,"wear":.27,"grime":.19})
 
 static func board(f:F,at:Vector3,size:Vector3,c:Color,turn:=Basis.IDENTITY):

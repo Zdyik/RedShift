@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, skip_vertex_transform;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform float optic = 0.;
 varying flat vec4 info;
 varying flat vec3 body;
 varying flat vec3 deep;
@@ -121,5 +122,12 @@ void fragment() {
 		float wire = (1. - v) * (1. - t) * step(u, head);
 		ALBEDO = tone * wire * .73;
 		ALPHA = wire * .3;
+	}
+	if (optic > .0) {
+		float radius = length((SCREEN_UV - .5) * VIEWPORT_SIZE) / VIEWPORT_SIZE.y;
+		float lens = smoothstep(.012, .065, radius);
+		float transmission = 1. - optic * (1. - lens) * mix(.96, .70, smoothstep(.2, 3., -VERTEX.z));
+		ALBEDO *= transmission;
+		ALPHA *= transmission;
 	}
 }

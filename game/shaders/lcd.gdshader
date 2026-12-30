@@ -1,51 +1,62 @@
-// Display panel: emits a live SubViewport UI through an RGB sub-pixel mask behind glossy glass.
+// Kestrel instrument cover. Only the live viewport emits. The coated
+// glass above it receives light, reflections, edge occlusion and fog.
 shader_type spatial;
-render_mode cull_back, unshaded;
-uniform sampler2D tex : source_color, filter_linear_mipmap;
+render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/common.gdshaderinc"
+uniform sampler2D tex : source_color, filter_linear, repeat_disable;
 uniform float energy = 1.6;
-uniform bool laminated = false;
 uniform vec2 px = vec2(512.0, 320.0);
+varying flat vec2 face_m;
+varying flat vec3 right_vs;
+varying flat vec3 down_vs;
+
+void vertex() {
+	// All five displays are QuadMeshes with metric dimensions.
+	face_m = max(2.*abs(VERTEX.xy),vec2(.001));
+	right_vs = normalize(MODELVIEW_MATRIX[0].xyz);
+	down_vs = -normalize(MODELVIEW_MATRIX[1].xyz);
+}
+
+// Live viewports have no mip chain. Integrate the projected footprint
+// along both axes, keeping a single bilinear tap when seen up close.
+vec3 display_value(vec2 uv) {
+	vec2 dx = dFdx(uv), dy = dFdy(uv);
+	vec2 reach = vec2(length(dx*px),length(dy*px));
+	if(max(reach.x,reach.y)<=.88) return textureLod(tex,uv,0.).rgb;
+	vec2 w = .229*smoothstep(vec2(.88),vec2(1.95),reach);
+	dx *= w.x;
+	dy *= w.y;
+	return .25*(textureLod(tex,uv+dx+dy,0.).rgb + textureLod(tex,uv-dx+dy,0.).rgb
+	         + textureLod(tex,uv+dx-dy,0.).rgb + textureLod(tex,uv-dx-dy,0.).rgb);
+}
+
 void fragment() {
-	// A live viewport has no mip chain. Average across the projected pixel
-	// footprint when an angled screen covers several texels per pixel.
-	vec2 dx = dFdx(UV) * .25, dy = dFdy(UV) * .25;
-	vec2 footprint = fwidth(UV * px);
-	float distant = smoothstep(.78, 1.55, max(footprint.x, footprint.y));
-	dx *= distant;
-	dy *= distant;
-	vec3 c = .25 * (texture(tex, UV+dx+dy).rgb + texture(tex, UV+dx-dy).rgb
-		+ texture(tex, UV-dx+dy).rgb + texture(tex, UV-dx-dy).rgb);
-	vec2 g = fract(UV * px);
-	vec3 mask = vec3(step(g.x, 0.333), step(0.333, g.x) * step(g.x, 0.666), step(0.666, g.x));
-	mask = mix(vec3(1.0), mask * 2.2, 0.35) * (0.8 + 0.2 * step(0.12, g.y));
-	mask = mix(mask, vec3(.89), distant);
-	float vig = smoothstep(0.0, 0.04, min(UV.x, 1.-UV.x)) * smoothstep(0.0, 0.05, min(UV.y, 1.-UV.y));
-	// self-lit panel: cabin lights must never wash it out. A faint view-angle sheen stands in for the glass.
-	float sheen = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0) * 0.06;
-	ALBEDO = c * mask * energy * vig + vec3(0.002) + vec3(0.5, 0.6, 0.7) * sheen;
-	if (laminated) {
-		// Apparent reflection of a long overhead slit in the cover pane.
-		// Work in panel space. Limit the reflection to the edge so a
-		// heading, a white glyph or a warning keeps its original contrast.
-		vec3 sight = normalize((INV_VIEW_MATRIX * vec4(VIEW,0.)).xyz);
-		vec2 slope = vec2(dot(sight,normalize(MODEL_MATRIX[0].xyz)),dot(sight,normalize(MODEL_MATRIX[1].xyz)));
-		vec2 edge = min(UV,1.-UV)*vec2(px.x/px.y,1.);
-		float rim = 1.-smoothstep(.0,.13,min(edge.x,edge.y));
-		float stripe = abs(.082+.09*(UV.x-.5)+.42*slope.y-.093*slope.x-UV.y);
-		float glint = .045*(1.-smoothstep(.0,.034,stripe))+.012*(1.-smoothstep(.01,.23,stripe));
-		vec3 coat = mix(vec3(.53,.76,1.),vec3(.89,.69,.47),smoothstep(.47,.99,UV.x));
-		float dark = 1.-smoothstep(.055,.35,max(c.r,max(c.g,c.b)));
-		// The polished bevel and its inner gasket follow the physical
-		// edge of the laminate. Keep the reflected line off bright glyphs.
-		float d = min(edge.x,edge.y);
-		float aa = max(.0004, fwidth(d));
-		float bevel = 1.-smoothstep(.002,.006+aa,abs(d-.009));
-		float gasket = 1.-smoothstep(.0007,.0028+aa,abs(d-.019));
-		float grazing = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),2.);
-		float line = .045*(1.-smoothstep(0.,.008+aa,abs(stripe-.043)));
-		float lip = bevel*min(1.,.006/aa)*(.22+.78*(1.-UV.y));
-		vec3 film = mix(coat,vec3(.32,.64,.86),clamp(.19+.57*grazing,0.,1.));
-		ALBEDO *= 1.-gasket*.36*dark;
-		ALBEDO += film * dark * (rim*.014+(glint+line)*(.14+.86*rim)+lip*(.078+.13*grazing));
-	}
+	float nv = clamp(dot(NORMAL,VIEW),0.,1.);
+	// The active layer is 1.1 mm beneath the cover. Refract the sight
+	// line into glass; dust and the housing stay on the outside surface.
+	vec2 ray = vec2(dot(VIEW,right_vs),dot(VIEW,down_vs));
+	vec2 st = UV-.0011*ray*inversesqrt(1.49*1.49-1.+nv*nv)/face_m;
+	vec2 texel = st*px;
+	vec2 resolved = 1.-smoothstep(vec2(.13),vec2(.47),fwidth(texel));
+	// Subpixel stripes converge to neutral transmission before Nyquist.
+	vec3 rgb = 1.+.24*resolved.x*cos(TAU*(vec3(texel.x)-vec3(.166667,.5,.833333)));
+	float row = 1.-.103*resolved.y*cos(TAU*texel.y);
+	vec2 margin = min(UV,1.-UV)*face_m;
+	float edge = min(margin.x,margin.y);
+	float gasket = 1.-smoothstep(.0004,.0032,edge);
+	float rim = 1.-smoothstep(.001,.012,edge);
+	vec2 p = (UV-.5)*face_m;
+	float film = vnoise2(p*vec2(19.,42.));
+	float drag = vnoise2(vec2(17.*p.x,185.*(p.y+.18*p.x*p.x)));
+	float soil = rim*(.23+.54*drag)+.14*film;
+	float glance = pow(1.-nv,4.);
+	float through = (.90-.21*glance-.07*soil)*(1.-.89*gasket-.085*rim);
+	EMISSION = display_value(st)*rgb*row*(energy*through);
+	ALBEDO = vec3(.006,.009,.012)+vec3(.016,.014,.011)*soil;
+	ROUGHNESS = .232+.118*soil+.042*drag;
+	SPECULAR = .16+.083*rim;
+	AO = 1.-.48*rim;
+	// A soft roll at the recessed sealing lip catches nearby cabin lights.
+	float relief = -.00036*gasket+.000023*film+.000006*drag;
+	NORMAL = bump_dd(VERTEX,NORMAL,relief,.74);
 }

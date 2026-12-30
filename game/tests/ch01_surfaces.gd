@@ -185,7 +185,7 @@ func routes():
 	for fastener in [["screw",.0045],["bezel_screw",.007],["selector",.012]]:
 		var radius=paints[fastener[0]].get_shader_parameter("turned_radius")
 		check(radius is float and is_equal_approx(radius,fastener[1]),"Turned hardware "+fastener[0])
-	var atlas:=preload("res://assets/ui/signs/campaign.png")
+	var atlas:=preload("res://assets/ui/prints/campaign.png")
 	check(atlas.get_size()==Vector2(1536,1024) and (DisplayServer.get_name()=="headless" or atlas.get_image().has_mipmaps()),"Campaign atlas 3 x 4 with mipmaps")
 	var textile:=preload("res://assets/ui/signs/festival.png")
 	check(textile.get_size()==Vector2(1536,1024) and (DisplayServer.get_name()=="headless" or textile.get_image().has_mipmaps()),"Street banner triptych with mipmaps")

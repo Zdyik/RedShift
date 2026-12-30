@@ -1,15 +1,28 @@
 shader_type spatial;
+#include "res://shaders/vesper/oxide_runoff.gdshaderinc"
+#include "res://shaders/vesper/recess.gdshaderinc"
+#include "res://shaders/patina.gdshaderinc"
+uniform sampler2D roller_stock : source_color, filter_linear_mipmap, repeat_disable;
 
 // Intersect a ray from the viewer with a shallow shop beyond each
 // piece of glass. Fixtures at different depths slide past one another.
 uniform sampler2D patina : repeat_enable, filter_linear_mipmap;
 uniform sampler2D promos : source_color, filter_linear_mipmap, repeat_disable;
-uniform sampler2D screens : source_color, filter_linear_mipmap, repeat_disable;
-uniform sampler2D labels : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D cabinets : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D service : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D timber : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D linen : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D scoring : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cabinet : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grain_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D oxide : source_color, filter_linear_mipmap, repeat_enable;
 varying vec3 ray;
 varying vec2 point;
 varying flat vec2 extent;
 varying flat float front;
+varying flat float bay;
+varying flat vec3 along;
+varying flat vec3 across;
 
 void vertex() {
 	mat3 axes = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
@@ -18,6 +31,64 @@ void vertex() {
 	ray = transpose(axes) * mat3(INV_VIEW_MATRIX) * eye.xyz;
 	point = VERTEX.xy * extent * 2.;
 	front = NORMAL.z;
+	// Express the seed within a block. Floating-origin shifts are always
+	// multiples of 192 m, so stains and replacement parts stay put.
+	vec2 anchor = mod(floor(MODEL_MATRIX[3].xz*8.+.2),vec2(1536.));
+	bay = fract(dot(anchor,vec2(.02734375,.11328125))+COLOR.a*.71);
+	along = normalize(MODELVIEW_MATRIX[0].xyz);
+	across = normalize(MODELVIEW_MATRIX[1].xyz);
+	if(COLOR.a > .797 && COLOR.a < .816) {
+		extent.y = .5*length(MODEL_MATRIX[2].xyz);
+		point = VERTEX.xz*extent*2.;
+		front = NORMAL.y;
+		across = normalize(MODELVIEW_MATRIX[2].xyz);
+	}
+	if(COLOR.a > .825 && COLOR.a < .85) {
+		float x = point.x + bay*8.;
+		float free_end = .5-VERTEX.y;
+		VERTEX.z += free_end*(1.12*sin(x*17.4)+.89*cos(x*21.)+1.26*sin(TIME*1.7+x*2.3));
+		VERTEX.y += free_end*(.052*sin(x*7.3)+.025*cos(TIME*1.7+x));
+	}
+}
+
+float band(float distance_from_centre, float radius, float aa) {
+	return 1.-smoothstep(radius-aa*.4,radius+aa*.6,abs(distance_from_centre));
+}
+
+// Clearance to a fitting in its receiver's local metres. A narrow contact
+// and a softer shoulder share an edge, including at the rounded corners.
+float seat(vec2 offset, vec2 half_size, float radius, float reach, float px) {
+	float gap = length(max(abs(offset)-half_size+radius,vec2(0.)))-radius;
+	return .55*(1.-smoothstep(0.,.014+px,gap))+.45*(1.-smoothstep(0.,reach+px,gap));
+}
+
+// Match the origins and non-uniform scale in Street._counter. Beyond the
+// appliance feet the brushed steel remains free to reflect the shop lights.
+float worktop(vec2 p, float w, float station, float px) {
+	vec2 till = vec2(p.x/min(1.,w*.124),p.y+.02);
+	float shade = seat(till-vec2(0.,.04),vec2(.695,.195),.008,.096,px);
+	shade = max(shade,seat(till-vec2(-.989,.071),vec2(.2325,.162),.009,.06,px));
+	shade = max(shade,seat(till-vec2(.825,.257),vec2(.1175,.137),.01,.092,px));
+	shade = max(shade,seat(till-vec2(1.086,.298),vec2(.068),.068,.123,px));
+	shade = max(shade,seat(till-vec2(.995,-.171),vec2(.074),.074,.083,px));
+	float gap = w*.25+.51;
+	vec2 left = (p+vec2(gap,.028))/.92;
+	vec2 right = p-vec2(gap,-.028);
+	if (station < .1) {
+		shade = max(shade,seat(left,vec2(.83,.34),.012,.172,px));
+		right.x -= .592*clamp(round(right.x/.592),-1.,1.);
+		shade = max(shade,seat(right+vec2(0.,.056),vec2(.217),.217,.158,px));
+	} else if (station < .85) {
+		shade = max(shade,seat(left+vec2(.17,0.),vec2(.4905,.255),.012,.158,px));
+		shade = max(shade,seat(left+vec2(.974,-.002),vec2(.163,.197),.012,.107,px));
+		shade = max(shade,seat(left-vec2(.659,.153),vec2(.2305,.23),.005,.036,px));
+		shade = max(shade,seat(left-vec2(1.211,.055),vec2(.084),.084,.126,px));
+		shade = max(shade,seat(vec2(abs(right.x)-.56,right.y),vec2(.555,.358),.009,.072,px));
+	} else {
+		shade = max(shade,seat(left,vec2(.885,.33),.012,.08,px));
+		shade = max(shade,seat(right-vec2(0.,.031),vec2(1.06,.348),.012,.113,px));
+	}
+	return shade;
 }
 
 float rand1(vec2 q) {
@@ -30,52 +101,88 @@ float rand1(vec2 q) {
 // illustration changes with the worktop equipment outside the window.
 vec3 backdrop(vec2 h, float variant, float aa, bool back) {
 	float card = variant < .3 ? 0. : (variant < .58 ? 8. : 3.);
-	float groove = abs(fract(h.x * 6.) - .5);
-	float relief = smoothstep(.035,.082+aa,groove);
-	float grain = texture(patina,h*vec2(.66,.23)).r;
+	float planks = h.x*5.42+.067*sin(h.x*8.51+bay);
+	float groove = abs(fract(planks) - .5);
+	float relief = smoothstep(.017,.042+aa*3.8,groove);
+	float cut = rand1(vec2(floor(planks+.5),bay));
+	float grain = texture(patina,h*vec2(.66,.23)+bay).r;
+	grain += .82*(texture(timber,h*vec2(.21,1.43)+bay).g-.5);
+	grain *= .67+.26*cut+1.34*texture(cabinet,h*vec2(.244,.38)+bay).r;
 	vec3 walnut = variant < .58 ? vec3(.29,.114,.036) : vec3(.13,.045,.057);
 	float cone = exp(-1.9*abs(h.y-1.26)) * (1.+.64*cos(h.x*3.71));
-	vec3 light = walnut * (.11+cone) * (.42+.85*grain) * (.21+.79*relief);
+	vec3 light = walnut * (.11+cone) * (.38+.88*grain) * (.24+.76*relief);
+	// Dark deposits above the cooking equipment, a cleaner section
+	// where the backsplash has been cut out for the menu.
+	float vapour = smoothstep(.1,.81,h.y)*exp(-.94*abs(abs(h.x)-2.26));
+	light *= 1.-vapour*(.68-.42*grain);
 	float rail = abs(h.y+.33);
 	light += vec3(.87,.34,.093)*(1.-smoothstep(.012,.024+aa,rail));
 	if (back) {
-		vec2 p = (h-vec2(.84,.49)) / vec2(2.72,1.36);
+		vec2 p = (h-vec2(-.16,.708)) / vec2(2.18,1.09);
 		float edge = max(abs(p.x),abs(p.y));
 		if (edge < .538) {
-			vec2 uv = clamp(p*vec2(1.,-1.)+.5,vec2(.01),vec2(.99));
+			vec2 uv = p*vec2(1.,-1.)+.5;
 			vec2 offset = vec2(mod(card,3.),floor(card / 3.));
-			vec3 menu = texture(promos,(offset+uv)/vec2(3.,4.)).rgb;
-			light = mix(menu*1.15,vec3(.022,.017,.012),smoothstep(.492,.502+aa,edge));
+			vec2 layout=vec2(3.,4.);
+			vec2 a=dFdx(uv), b=dFdy(uv);
+			float footprint=max(length(a),length(b));
+			float keep=min(1.,.048/max(.00001,footprint));
+			vec2 guard=vec2(.008+1.42*footprint*keep);
+			vec3 menu=textureGrad(promos,(offset+clamp(uv,guard,1.-guard))/layout,a*keep/layout,b*keep/layout).rgb;
+			// The same letter darkens below the canopy and at the turned
+			// edge, taking the colour of the lights over the service bay.
+			float lip=1.-.38*smoothstep(.445,.502,edge);
+			menu*=vec3(1.,.921,.79)*(.48+.19*grain+.25*cone)*lip;
+			light=mix(menu,vec3(.022,.017,.012),smoothstep(.492,.502+aa,edge));
 			light += vec3(.49,.236,.078)*(1.-smoothstep(.002,.007+aa,abs(edge-.527)));
 		}
 	}
 	return light;
 }
 
-vec3 stock(vec2 xy, vec3 bulb, vec3 tint, float aa, bool bottles) {
-	vec2 q = xy*vec2(5.8,1.98);
-	vec2 uv = fract(q);
-	float seed = rand1(floor(q));
-	float group = rand1(floor(q*vec2(.25,1.)));
-	float y = (uv.y-.086)/(.52+.29*group+.076*seed);
-	float x = uv.x-.5+.11*(seed-.5);
-	float r = bottles ? mix(.29,.085,smoothstep(.57,.752,y)) : .405;
-	float shape = (1.-smoothstep(r-.022,r+.027+aa,abs(x)))*step(.0,y)*step(y,1.);
-	shape *= step(.165,seed);
-	float label = smoothstep(.104,.146,y)*(1.-smoothstep(.526,.557,y));
-	vec2 art = vec2(floor(group*8.),0.)+clamp(vec2(x+.5,1.28-2.19*y),vec2(.026),vec2(.974));
-	vec3 print_color = texture(labels,art*.125).rgb;
-	vec3 ink = mix(bulb,tint,group) * (bottles ? .06 : .29);
-	ink = mix(ink,print_color*(.41+.29*group),label);
-	ink += bulb * (1.-smoothstep(.01,.039+aa,abs(x+.66*r))) * (.14+.27*group);
-	ink += bulb * step(.914,y) * .21;
-	vec3 light = mix(vec3(.034,.021,.012)+bulb*.31*pow(uv.y,3.),ink,shape);
-	light *= .62+.37*uv.y;
-	light *= .22+.78*smoothstep(.013,.028+aa,fract(xy.x*.62));
-	light += bulb * (1.-smoothstep(.012,.029+aa,abs(uv.y-.039)))*.64;
-	return light;
+// The shelves are attached to the far and return walls of a 3.4 m deep
+// display. Round the number of runs, not the hit, so slim bays have no
+// partial shelf and the image never slides over the foreground glass.
+// Rotate within each trade. A return seen from the left projects behind
+// the right side of the glass, so it gets the complementary stock.
+float adjacent_stock(float id, bool left) {
+	float step_id=left ? 1. : -1.;
+	if(id>=4. && id<=7.) return 4.+mod(id-4.+step_id,4.);
+	if(id==1.) return left ? 8. : 11.;
+	if(id==8.) return left ? 11. : 1.;
+	if(id==11.) return left ? 1. : 8.;
+	if(id==9. || id==10.) return 19.-id;
+	if(id==0.) return left ? 2. : 3.;
+	if(id==2.) return left ? 3. : 0.;
+	return left ? 0. : 2.;
 }
-
+vec3 cabinet_wall(vec2 hit, float depth, float aisle, vec3 tint, float aa) {
+	bool rear = depth>=3.4;
+	bool food = aisle>=3.;
+	float h = 2.*extent.y;
+	float width = rear ? 2.*extent.x : 3.4;
+	float bays = max(1.,round(width/h));
+	float sx = (rear ? hit.x+extent.x : (hit.x<0. ? depth : 3.4-depth))*bays/width;
+	float run = min(floor(sx),bays-1.);
+	float section = run-floor(bays*.5);
+	float variant = fract(aisle);
+	float id = floor(variant*12.);
+	if(food) id = variant<.2 ? 4. : (variant<.3 ? 7. : (variant<.58 ? 5. : 6.));
+	if(!rear || section!=0.) {
+		bool left=rear ? section<0. : hit.x>=0.;
+		id=adjacent_stock(id,left);
+		if(rear && abs(section)>1.) id=adjacent_stock(id,left);
+	}
+	vec2 st = vec2(sx-run,.5-hit.y/h);
+	if(fract(bay*7.3+run*.67)>.48) st.x=1.-st.x;
+	vec3 photo = recessed_photo(cabinets,id,st,aa*1.4/h);
+	float post = min(st.x,1.-st.x)*width/bays;
+	float shadow = smoothstep(.0,.126+aa,post)*smoothstep(.0,.35+aa,extent.y-abs(hit.y));
+	float casing = 1.-smoothstep(.013,.029+aa,post);
+	vec3 stock = photo*(1.51+.32*bay)*mix(vec3(1.),tint,.21);
+	stock += tint*(.027+.037*st.y);
+	return mix(stock*(.54+.46*shadow),vec3(.02,.016,.014)+.035*tint,casing)*(rear ? 1. : .63);
+}
 vec3 interior(vec2 slope, vec3 tint, float aa, float aisle) {
 	vec2 edge = abs(mix(-extent, extent, step(vec2(0.), slope)) - point) / max(abs(slope), vec2(.00001));
 	float depth = min(3.4, min(edge.x, edge.y));
@@ -85,44 +192,69 @@ vec3 interior(vec2 slope, vec3 tint, float aa, float aisle) {
 	vec3 bulb = mix(vec3(1., .57, .24), vec3(.64, .88, 1.), warm);
 	vec3 light = tint * (.26 + .24 * warm);
 	if (depth >= 3.4 || edge.x <= edge.y) {
-		float u = (depth >= 3.4 ? hit.x : depth) + aisle;
-		if (style == 1.) {
-			// Vertical cryo cells with tubes and a lit control bar.
-			float cell = abs(fract(u * 1.2) - .5);
-			light = tint * (1. - smoothstep(.0, .38, cell)) * .57;
-			light += bulb * (1. - smoothstep(.007, .019 + aa, abs(cell - .33)));
-			light *= .1 + .9 * step(.05, abs(hit.y + .48));
-			light *= .4 + .6 * smoothstep(.2, 1., extent.y - abs(hit.y));
-			light *= .14 + .52 * smoothstep(.034,.08,abs(hit.y-1.04));
-			light += bulb * step(.927,fract(u*1.2)) * step(.51,fract(hit.y*8.)) * .19;
-		} else if (style == 2.) {
-			// Terminals in brushed dark-metal rack housings.
-			vec2 coord = vec2(u*.79,(hit.y+.6)*1.48);
-			vec2 box = fract(coord);
-			float id = floor(rand1(floor(coord))*16.);
-			vec2 tile = vec2(mod(id,4.),floor(id*.25));
-			vec2 uv = (box-vec2(.5,.55))*vec2(1.19,-1.346);
-			vec3 readout = texture(screens,(tile+clamp(uv+.5,vec2(.03),vec2(.97)))*.25).rgb;
-			float glass = 1.-smoothstep(.484,.5+aa,max(abs(uv.x),abs(uv.y)));
-			light = tint * (.021+.044*box.y);
-			light = mix(light,readout*(.35+.056*id),glass);
-			light += bulb * step(.96,box.x) * .21;
-			light += bulb * step(.74,fract(box.x*22.)) * step(box.y,.082) * .19;
-		} else if (style == 3. && (abs(hit.x-.84) < 2.36 || fract(aisle) < .58 || depth < 3.4)) {
-			light = backdrop(vec2(u-aisle,hit.y),fract(aisle),aa,depth>=3.4);
-		} else {
-			light = stock(vec2(u,hit.y+.43),bulb,tint,aa,style==3.);
+		light = cabinet_wall(hit,depth,aisle,tint,aa);
+		if(style==3. && depth>=3.4){
+			// Keep the menu and its light well at the original depth.
+			float reveal = 1.-smoothstep(1.35,1.48+aa,abs(hit.x+.16));
+			light = mix(light,backdrop(hit,fract(aisle),aa,true),reveal);
 		}
 	} else if (hit.y > 0.) {
 		float strip = abs(fract((style == 3. ? depth : hit.x) * .5) - .5);
-		light = tint * .12 + bulb * (1. - smoothstep(.05, .08 + aa, strip)) * 1.78;
+		float light_pan = 1.-smoothstep(.045,.067+aa,strip);
+		float beam = 1.-smoothstep(.005,.023+aa,abs(fract(hit.x*.4)-.5));
+		if(style==3.) {
+			// Penetrations for extractor ducts and inset ceiling tracks.
+			float vent = abs(fract((hit.x+.36)*.68)-.5);
+			float end = 1.-smoothstep(.36,.393+aa,vent);
+			float slot = abs(fract(vent*29.)-.5);
+			float grille = 1.-smoothstep(.074,.097+aa,abs(strip-.229));
+			float mesh = smoothstep(.18,.29+aa*29.,slot);
+			light_pan *= end;
+			light = bulb*(.018+.062*exp(-strip*5.)+.48*light_pan);
+			light *= 1.-.76*grille*(1.-mesh);
+			light *= .58+.54*texture(patina,vec2(hit.x,depth)*.58).r;
+		} else {
+			// Recessed diffuser cassettes stop short of the return-air
+			// channel. Use the virtual ceiling hit for correct parallax.
+			vec2 sheet = vec2(hit.x,depth);
+			float wear = texture(patina,sheet*vec2(.49,1.17)+bay).r;
+			float joint = abs(fract(depth*.79)-.5);
+			float lip = band(joint,.02,aa);
+			float collar = band(strip-.082,.008,aa*.5);
+			float louvers = band(strip-.341,.063,aa*.5);
+			float vent = band(fract(depth*14.)-.5,.26,aa*14.);
+			louvers *= 1.-smoothstep(.02,.06,aa);
+			light_pan *= smoothstep(.039,.073+aa,joint);
+			light = tint*.042+bulb*(.024+.084*exp(-strip*6.)+.86*light_pan+.063*collar);
+			light *= (.63+.7*wear)*(1.-.68*lip)*(1.-.81*louvers*vent);
+		}
+		light *= 1.-.88*beam;
 	} else {
-		light *= .31;
+		// Back of the display case: segmented metal trays underneath
+		// the lamps, with a ventilation cut along the glass channel.
+		vec2 tray = vec2(hit.x,depth);
+		float pitch = abs(fract(hit.x*1.2+aisle)-.5);
+		float shade = texture(patina,tray*vec2(.68,1.46)+bay).r;
+		float seam = band(pitch-.5,.022,aa);
+		float reflection = exp(-pitch*6.)*smoothstep(.67,2.7,depth);
+		light *= (.127+.257*shade+.29*reflection)*(1.-.76*seam);
+		float grille = band(fract(hit.x*12.)-.5,.24,aa*12.)*band(depth-.72,.18,aa);
+		light *= 1.-.84*grille*(1.-smoothstep(.024,.061,aa));
 	}
 	vec2 counter = point + slope * .94;
 	if (depth > .94 && counter.y < -.27 && (style == 0. || style == 3.)) {
-		float slat = smoothstep(.27, .31, -counter.y);
-		light = mix(bulb, tint * (.07 + .09 * fract(counter.x * 6.)), slat);
+		// Folded stainless backsplash, with lap seams and drip lines
+		// immediately below the rolled return and its retaining screws.
+		vec2 apron = vec2(counter.x,-counter.y-.27);
+		float joint = abs(fract(apron.x*.82+bay)-.5)*1.22;
+		float brush = texture(patina,apron*vec2(.37,2.61)+bay).r;
+		float splash = texture(patina,apron*vec2(2.84,.51)+bay).r;
+		float line = band(joint,.007,aa);
+		float screw = band(length(vec2(joint-.037,apron.y-.079)),.014,aa);
+		float drip = smoothstep(.19,.78,1.-splash)*exp(-apron.y*2.);
+		vec3 apron_light = mix(vec3(.08,.076,.072),bulb*.33,exp(-apron.y*6.));
+		apron_light *= (.69+.53*brush)*(1.-.32*drip-.57*line-.71*screw);
+		light = mix(bulb*(.59+.35*brush),apron_light,smoothstep(.014,.044+aa,apron.y));
 	}
 	// Black glazing bars and a satin safety band on the entrance.
 	float x = point.x + extent.x;
@@ -130,42 +262,161 @@ vec3 interior(vec2 slope, vec3 tint, float aa, float aisle) {
 	float bar = abs(fract((x - 2.27) / 1.78 + .5) - .5);
 	float frame = max(step(x, 2.26), smoothstep(.009, .019 + aa, bar));
 	frame *= smoothstep(.029, .049 + aa, abs(y - 2.43));
+	if(style==3. && x>2.27) frame = 1.;
 	if (x < 2.26 && abs(y - 1.32) < .074) light = tint * .47;
 	return light * mix(.04, 1., frame);
 }
 
 void fragment() {
-	float aa = min(.2, length(fwidth(point)));
-	float dirt = texture(patina, point * vec2(.33, .24)).r;
+	float aa = clamp(length(fwidth(point)),.0006,.2);
+	float detail = 1.-smoothstep(.013,.066,aa);
+	float dirt = texture(patina, point * vec2(.33, .24) + bay).r;
 	vec3 surface = vec3(.018, .027, .039);
 	vec3 glow = vec3(.0);
 	float matte = .23;
+	float metal = .36;
+	float shade = 0.;
+	vec2 tilt = vec2(0.);
 	if (front > .5) {
 		if (COLOR.a > .95) {
 			// A roll shutter or an equipment grille.
-			float rib = fract(point.y * 10.1);
-			float relief = mix(.5, smoothstep(.12, .9, rib), 1. - smoothstep(.015, .068, aa));
-			surface = vec3(.09, .13, .17) * (.37 + .63 * relief);
+			vec2 xy = point+extent;
+			float scrape = texture(scoring,point*vec2(.63,1.76)+bay).r;
+			float bruise = length((xy-vec2(extent.x*(.4+1.13*bay),.45))*vec2(1.,2.1));
+			float dent = 1.-smoothstep(.042,.37,bruise);
 			if (COLOR.a < .99) {
-				float radius = length(point) / extent.y;
-				float grille = abs(fract(radius * 8.) - .5);
-				float fan = smoothstep(.08, .14 + aa, grille) * step(.22, radius) * step(radius, .88);
-				surface = mix(vec3(.17, .22, .25), vec3(.012), fan);
+				vec2 opening = point/extent*vec2(.5,-.5);
+				float recess = smoothstep(.426,.495,max(abs(opening.x),abs(opening.y)));
+				vec3 fan = recessed_photo(service,8.+floor(bay*4.),opening+.5,aa);
+				surface = mix(fan*.93,vec3(.093,.117,.131),recess);
+				matte = mix(.63,.37,recess);
+			} else {
+				// One press run across the whole door. The last two slats
+				// take the handle dents and oxide deposits without a UV seam.
+				vec2 st=vec2(.5)+vec2(point.x,-point.y-.021*dent)/max(2.*extent,vec2(.001));
+				float px=aa/max(.01,2.*min(extent.x,extent.y));
+				float model=floor(bay*9.);
+				vec3 paint=patina_face(roller_stock,model,st,px);
+				float valley=1.-smoothstep(.014,.068,paint.g);
+				surface=paint*(.77+.47*dirt)*(.67+.33*smoothstep(.0,.083,extent.x-abs(point.x)));
+				float rib=fract((point.y+.021*dent)*10.1);
+				// The lowest interlocking slats catch trolley hits and
+				// splashback. Oxide collects under the rolled joint.
+				float rust = smoothstep(.31,.67,1.-dirt+.24*dent+.17*(1.-rib));
+				rust *= (1.-smoothstep(.05,.57,xy.y))*(.28+.72*bay);
+				float ridge = valley*detail;
+				surface = mix(surface,texture(oxide,xy*.53+bay).rgb,rust*.81);
+				surface *= 1.-.16*ridge-.36*dent;
+				surface += vec3(.24,.23,.2)*scrape*(dent+.28);
+				tilt.y = -.12*ridge+dent*(rib-.5)*.87;
+				matte=.34+.21*valley+.18*rust;
+				glow=surface*(.048+.081*smoothstep(.0,.45,st.y));
 			}
-			matte = .48;
 		} else if (COLOR.a > .89) {
-			float board = abs(fract(point.x * 6.2) - .5);
-			float lip = smoothstep(.0, .055 + aa, board);
-			float grain = .65 + .35 * cos(point.x * 125. + dirt * 3.1);
-			surface = COLOR.rgb * (.18 + .82 * lip) * grain;
-			glow = vec3(.33, .096, .012) * (.25 + .75 * lip) * exp((point.y - extent.y) * 4.);
-			matte = .36;
-		} else if (COLOR.a > .8) {
+			// Real cabinet scans, sliced along the grain. A continuous
+			// panel of repeated UVs makes the same knot appear every metre.
+			float board = point.x * 5.34 + bay;
+			float cut = rand1(vec2(floor(board),bay));
+			float edge = fract(board)-.5;
+			float joint = abs(edge);
+			float lip = 1.-band(.5-joint,.017,aa*5.34)*detail;
+			vec2 chart = vec2(.019+.11*floor(cut*8.)+.093*(edge+.5),point.y*.734+cut);
+			vec2 du = dFdx(point)*vec2(.497,.734);
+			vec2 dv = dFdy(point)*vec2(.497,.734);
+			vec3 oak = textureGrad(cabinet,chart,du,dv).rgb;
+			vec2 fibres = textureGrad(grain_normal,chart,du,dv).rg-.5;
+			float grain = clamp(.54+2.41*oak.r,.4,1.6);
+			float y = point.y + extent.y;
+			float stain = texture(patina,point*vec2(2.15,.43)+bay).r;
+			float streak = smoothstep(.23,.73,1.-stain)*exp(-max(.0,y-.18)*3.8);
+			float scuff = texture(scoring,point*vec2(.45,1.74)+bay).r;
+			float damage = smoothstep(.16,.59,scuff+.38*streak)*detail;
+			float replacement = smoothstep(.91,.96,cut);
+			surface = mix(COLOR.rgb,oak,.45)*(.77+.38*cut);
+			surface = mix(surface,vec3(.34,.18,.074),replacement*.55+damage*.4);
+			surface *= (.36+.64*smoothstep(.07,.39,y))*(1.-.69*streak)*(.17+.83*lip);
+			glow = mix(vec3(.218,.068,.021),vec3(.316,.152,.051),replacement);
+			glow *= (.2+.8*lip)*exp((point.y-extent.y)*3.33)*grain*(.78+.41*cut);
+			glow *= (1.-.51*streak)*(.74+.35*stain)+damage*.4;
+			tilt = vec2(.26*sign(edge)*band(.5-joint,.042,aa*5.34),0.) + fibres*.51;
+			matte = .32+.24*streak+.22*damage+.17*cut;
+			metal = .08;
+			// Service hatch, four rail returns, straps and the projecting
+			// steel lip. Use the fascia's own X scale for the anchor plates.
+			float w = extent.x*2.;
+			vec2 fix = vec2(abs(point.x)*7./w,point.y-.267);
+			shade = seat(fix-vec2(3.26,0.),vec2(.046),.046,.067,aa);
+			fix.x -= fix.x < 1.83 ? .88 : 2.78;
+			shade = max(shade,seat(fix,vec2(.071),.071,.116,aa));
+			shade = max(shade,seat(fix+vec2(0.,.649),vec2(.056,.0525),.006,.038,aa));
+			shade = max(shade,seat(point+vec2(w*.25+.51,.151),vec2(.645,.2165),.014,.089,aa));
+			shade = max(shade,seat(vec2(abs(point.x)-w*.26,point.y+.08),vec2(.018,.445),.002,.047,aa));
+			shade = max(shade,seat(vec2(abs(point.x)-w*.4,point.y-.04),vec2(.065,.51),.006,.068,aa));
+			shade = max(shade,.84*(1.-smoothstep(.028,.152,extent.y-point.y)));
+			shade = max(shade,.67*(1.-smoothstep(.18,.253,y)));
+			// The two return screws touch timber directly. A narrow oxide
+			// streak follows the grain, then pools behind the folded toe.
+			float screw=abs(point.x)-(abs(point.x)<.261*w?.88:2.78)*w/7.;
+			float age=fract(.71*bay+.46*step(0.,point.x)+.63*step(1.83,abs(point.x)*7./w));
+			float flakes=texture(oxide,vec2(point.x*1.64,-point.y*.57)+bay).g;
+			float pits=clamp(.33+.59*stain+.27*(1.-lip)+.21*damage,0.,1.);
+			float vein=clamp(.63*stain+.23*cut+.17*smoothstep(.01,.11,flakes),0.,1.);
+			vec3 imprint=leach_trace(screw,.267-point.y,1.06,.043,aa,vein,pits,age);
+			float sill=1.-smoothstep(.14,.294,y);
+			imprint=max(imprint,leach_trace(screw,.62-point.y,.48,.036,aa,vein,pits,age)*.72);
+			imprint=max(imprint,vec3(.39,.88,.17)*sill*pits*(1.-smoothstep(.067,.28,abs(screw))));
+			float fade=detail*(1.-smoothstep(10.,19.,length(VERTEX)));
+			deposit_oxide(imprint,vein,.2+.23*sill,fade,surface,matte);
+			glow*=1.-.43*imprint.y*fade;
+		} else if (COLOR.a > .825 && COLOR.a < .85) {
+			vec3 threads = texture(linen,point*1.34).rgb;
+			float fold = .72+.16*cos(point.x*19.)+.1*sin(point.x*24.+point.y);
+			float trim = 1.-smoothstep(.004,.009+aa,abs(abs(point.y+.282)-.019));
+			surface = mix(COLOR.rgb,vec3(.74,.46,.16),trim)*fold*(.67+threads);
+			glow = surface * (.31+.23*dirt) * fold;
+			metal = 0.;
+			matte = .79;
+		} else if (COLOR.a >= .816) {
 			// Recessed lightbox behind the physical drink trays.
 			vec2 pos = point / extent;
 			float rim = smoothstep(.944,.978,max(abs(pos.x),abs(pos.y)));
 			glow = COLOR.rgb * (.052 + rim*.94);
 			glow += vec3(.17) * step(pos.y,.0) * step(.67,fract(2.*pos.y));
+		} else if (COLOR.a > .797) {
+			// Scouring runs lengthwise. Dust under equipment, wiped bare
+			// steel at the pass and a patch of dark hot oil near each hob.
+			// Top is tagged .807. Keep the vending glass above .816.
+			float brush = texture(patina,point*vec2(.16,4.91)+bay).r;
+			float heat = abs(abs(point.x)-(.5*extent.x+.47));
+			float mark = length(vec2(heat*.62,point.y*1.78));
+			float spots = texture(patina,point*3.14+bay).r;
+			float oil = (1.-smoothstep(.31,.9,mark+spots*.21))*smoothstep(.38,.79,1.-spots+.22*dirt);
+			shade = worktop(point,2.*extent.x-.16,COLOR.r,aa);
+			float polish = smoothstep(.31,.51,point.y);
+			vec2 cup = point-vec2(-.54-.193*bay,.38);
+			float ring = band(length(cup)-.062,.004,aa)*detail*smoothstep(.12,.66,spots);
+			float score = texture(scoring,point*vec2(.77,2.13)+bay).r;
+			surface = mix(vec3(.34,.362,.386),vec3(.139,.083,.038),oil);
+			surface *= (.62+.52*brush+.23*polish)*(1.-.31*ring);
+			surface += vec3(.22)*score;
+			metal = .72-.28*oil;
+			matte = .22+.26*brush-.14*oil-.11*polish+.31*ring+.37*score;
+			tilt = vec2(.032*(spots-.5),.076*(brush-.5)+.07*score);
+			// The polished serving lip catches a blurred image of the
+			// lit grill, induction rings and the printed sign above it.
+			vec2 reflected=ray.xz/max(.12,-ray.y);
+			float centre=.5*extent.x+.47;
+			vec2 sign_hit=point+reflected*.277-vec2(0.,.118);
+			float panel=1.-smoothstep(.03,.137,abs(sign_hit.y));
+			glow+=vec3(.157,.073,.027)*panel*(1.-smoothstep(.41,.63,abs(sign_hit.x)))*detail;
+			if(COLOR.r<.1){
+				vec2 burner=point+reflected*.059-vec2(centre,-.084);
+				burner.x-=.592*clamp(round(burner.x/.592),-1.,1.);
+				vec2 grill=point+reflected*.187+vec2(centre,.028);
+				float strip=(1.-smoothstep(.22,.36,abs(grill.y)))*(1.-smoothstep(.65,.81,abs(grill.x)));
+				float coil=1.-smoothstep(.018,.106,abs(length(burner)-.151));
+				glow+=vec3(.32,.062,.009)*(strip+coil)*detail;
+			}
 		} else if (COLOR.a > .76) {
 			// Brushed fluted metal, with narrow gasket lines and an uplight
 			// picked up at the base of the recessed public entrance.
@@ -175,17 +426,84 @@ void fragment() {
 			float join = smoothstep(.003, .014 + aa, min(edge.x, edge.y));
 			surface = mix(vec3(.078,.12,.16), COLOR.rgb, .11) * (.36 + .67 * bevel) * join;
 			glow = COLOR.rgb * (.033 + .17 * exp(-.98 * (point.y + extent.y))) * join;
-			matte = .24;
+			float skirt = 1.-smoothstep(.25,.85,point.y+extent.y);
+			float channel = 1.-smoothstep(.05,.31,rib);
+			float runoff = texture(patina,point*vec2(2.47,.32)+bay).r;
+			float stain = smoothstep(.15,.71,1.-runoff+.25*channel);
+			stain *= .25+.62*skirt+.24*exp(-edge.y*2.8);
+			surface = mix(surface,texture(oxide,point*.38+bay).rgb,.52*stain);
+			glow *= 1.-stain*.81;
+			matte = .24+.42*stain;
+			tilt.x = .179*(bevel-.57);
+			if (extent.x < 1.4) {
+				// Mirror the upright, but not the distinct equipment on each wing.
+				vec2 panel = vec2(2.81+point.x*(COLOR.a>.785 ? 1. : -1.),point.y+1.77);
+				shade = seat(panel-vec2(2.74,2.98),vec2(.605,.308),.014,.14,aa);
+				shade = max(shade,.87*(1.-smoothstep(1.83,1.972,panel.x)));
+				shade = max(shade,.75*smoothstep(3.518,3.625,panel.x));
+				shade = max(shade,.84*(1.-smoothstep(.54,.685,panel.y)));
+				if (COLOR.a > .785) {
+					shade = max(shade,seat(panel-vec2(2.73,2.16),vec2(.795,.27),.006,.099,aa));
+					shade = max(shade,seat(panel-vec2(2.37,1.38),vec2(.285,.409),.016,.093,aa));
+				} else {
+					shade = max(shade,seat(panel-vec2(2.73,1.86),vec2(.565,.74),.006,.093,aa));
+				}
+			}
 		} else {
 			vec2 slope = ray.xy / max(.001, -ray.z);
 			glow = interior(slope, COLOR.rgb, aa, COLOR.a * 5.);
 			float fresnel = pow(1. - max(.0, dot(NORMAL, VIEW)), 3.);
-			glow = mix(glow, COLOR.rgb * .13, fresnel * .93);
-			glow *= .66 + .27 * dirt;
+			bool booth = COLOR.a >= .6 && point.x+extent.x>2.27;
+			float grime = texture(patina,point*vec2(.92,.137)).r;
+			float rim = min(extent.y-abs(point.y),extent.x-abs(point.x));
+			float seal = smoothstep(.012,.14+aa,rim);
+			glow = mix(glow, COLOR.rgb * .043, fresnel * (booth ? .24 : .88));
+			glow *= (.53+.22*dirt)*(.32+.68*seal);
+			if(!booth) {
+				float fogged = (1.-seal)*.5+smoothstep(.53,.88,grime)*.34;
+				// Dirt collects at the glass stops. Smears stay around the
+				// two handles, while the rest of the pane is wiped clean.
+				vec2 xy = point+extent;
+				vec2 hand = vec2(abs(xy.x-1.29)-.147,xy.y-1.175);
+				shade = seat(vec2(hand.x,abs(hand.y)-.259),vec2(.055),.055,.072,aa);
+				shade = max(shade,seat(xy-vec2(1.29,1.125),vec2(.055,1.26),0.,.046,aa));
+				shade = max(shade,seat(xy-vec2(1.29,2.525),vec2(1.09,.08),0.,.099,aa));
+				shade = max(shade,seat(xy-vec2(2.33,1.255),vec2(.065,1.265),0.,.087,aa));
+				shade = max(shade,seat(xy-vec2(1.29,.133),vec2(.956,.145),.008,.06,aa));
+				float smear = 1.-smoothstep(.043,.242,length(hand*vec2(1.,.46)));
+				float print_mask = texture(patina,xy*vec2(4.9,2.77)+bay).r;
+				float jamb = band(xy.x-2.33,.156,aa);
+				float bottom = 1.-smoothstep(.25,.87,xy.y);
+				float crust = smoothstep(.46,.83,1.-grime+.16*print_mask);
+				fogged += (.29*bottom+.22*jamb)*crust + smear*(.51-.49*print_mask);
+				// Skewed glue trace from a removed notice on some doors.
+				vec2 notice = xy-vec2(.51+.38*bay,1.62+.28*bay);
+				notice.y += notice.x*(bay-.6)*.39;
+				float stamp = max(abs(notice.x)-.143,abs(notice.y)-.102);
+				float gum = (1.-smoothstep(.004,.011+aa,stamp))*step(.42,bay);
+				gum *= smoothstep(.42,.83,1.-print_mask+.39*band(stamp,.012,aa));
+				fogged = clamp(fogged+gum*.55,0.,.82);
+				matte = .071+fogged;
+				surface = mix(vec3(.022,.035,.046),vec3(.16,.19,.184),fogged);
+				surface += gum*vec3(.21,.16,.079);
+				tilt.x = (grime-.53)*.041+gum*.062;
+				glow *= 1.-fogged*.75;
+			} else {
+				matte = .86;
+				metal = 0.;
+				surface = vec3(.006);
+			}
 		}
 	}
-	ALBEDO = surface * (.7 + .65 * dirt);
-	ROUGHNESS = matte + .14 * dirt;
-	METALLIC = .36;
-	EMISSION = glow;
+	// Reduce both reflected and baked light locally. Fade before the
+	// mountings are culled so an empty pane cannot keep their silhouettes.
+	shade *= detail*(1.-smoothstep(13.,20.,length(VERTEX)));
+	AO = 1.-.68*shade;
+	AO_LIGHT_AFFECT = .48;
+	SPECULAR = .5-.32*shade;
+	ALBEDO = surface * (.7 + .65 * dirt) * (1.-.46*shade);
+	ROUGHNESS = clamp(matte + .14 * dirt+.29*shade,.075,.98);
+	METALLIC = metal;
+	EMISSION = glow*(1.-.73*shade);
+	NORMAL = normalize(NORMAL+detail*(along*tilt.x+across*tilt.y));
 }

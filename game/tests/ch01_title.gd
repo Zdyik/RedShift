@@ -48,7 +48,7 @@ func _run() -> void:
 	var home := game.menu_root as UiMenu
 	var orbit: Node3D = game.title_scene
 	var loader: Control = game.loading
-	if not home or home.screen != "title" or home.items.size() != 6 or not loader:
+	if not home or home.screen != "title" or home.items.size() != 7 or not loader:
 		return _fail("missing title actions or preloader")
 	if not orbit or not orbit.cam.current or not home.wordmark.texture:
 		return _fail("missing orbit or wordmark")
@@ -77,32 +77,42 @@ func _run() -> void:
 	if game.transitioning or game.menu_root != home:
 		return _fail("background accepted a click")
 	await _key(KEY_UP)
-	if home.sel != 5: return _fail("selection wrap")
+	if home.sel != home.items.size()-1: return _fail("selection wrap")
 	await _key(KEY_DOWN)
 	await _key(KEY_DOWN)
 	if home.sel != 1: return _fail("keyboard selection")
+	await _key(KEY_ENTER)
+	if not game.planet_panel or home.is_visible_in_tree(): return _fail("free flight")
+	await _key(KEY_ESCAPE)
+	if game.planet_panel or not home.is_visible_in_tree(): return _fail("free flight return")
+	await _key(KEY_DOWN)
 	await _key(KEY_ENTER)
 	if game.menu_root.screen != "chapters": return _fail("chapter selection")
 	await _key(KEY_ESCAPE)
 	if game.menu_root.screen != "title": return _fail("chapter return")
 	home = game.menu_root
-	await _point(home._item_rect(3).get_center())
-	if home.sel != 3: return _fail("pointer selection")
-	await _point(home._item_rect(3).get_center(), true)
+	await _point(home._item_rect(4).get_center())
+	if home.sel != 4: return _fail("pointer selection")
+	await _point(home._item_rect(4).get_center(), true)
 	if game.menu_root.screen != "settings": return _fail("settings")
 	await _key(KEY_E)
 	if game.menu_root.tab != 1: return _fail("settings tabs")
 	await _key(KEY_ESCAPE)
 	if game.menu_root.screen != "title": return _fail("settings return")
 	home = game.menu_root
-	await _point(home._item_rect(2).get_center(), true)
+	await _point(home._item_rect(3).get_center(), true)
 	if not game.chart or home.is_visible_in_tree(): return _fail("star map")
 	await _key(KEY_ESCAPE)
 	if game.chart or not home.is_visible_in_tree() or paused: return _fail("star map return")
+	await _point(home._item_rect(3).get_center(), true)
+	await _key(KEY_P)
+	if game.chart or not game.planet_panel or home.is_visible_in_tree(): return _fail("chart to flight plan")
+	await _key(KEY_ESCAPE)
+	if game.planet_panel or not home.is_visible_in_tree() or paused: return _fail("flight plan return")
 	if game.loading != loader or game.title_scene != orbit or not orbit.cam.current:
 		return _fail("navigation replaced the preloader or orbit")
 	var original: int = game.ship_index
-	await _point(home._item_rect(4).get_center(),true)
+	await _point(home._item_rect(5).get_center(),true)
 	if game.menu_root.screen != "fleet": return _fail("fleet entry")
 	var menu = game.menu_root
 	for i in [1,2,3,4,5,6,0]:
@@ -124,12 +134,12 @@ func _run() -> void:
 	await _key(KEY_ESCAPE)
 	if game.menu_root.screen != "title" or not orbit.cam.current or orbit.ship.ship_index != original or orbit.ship.sweep_goal != 0.:
 		return _fail("cancel preview")
-	await _point(game.menu_root._item_rect(4).get_center(),true)
+	await _point(game.menu_root._item_rect(5).get_center(),true)
 	menu = game.menu_root
 	await _point(menu._tab(5.).get_center(),true)
 	await _point(menu._action(menu.ASSIGN).get_center(),true)
 	if game.ship_index != 5 or not orbit.cam.current or orbit.ship.ship_index != 5: return _fail("assign ship")
-	await _point(game.menu_root._item_rect(4).get_center(),true)
+	await _point(game.menu_root._item_rect(5).get_center(),true)
 	await _key(KEY_1+original)
 	await _key(KEY_ENTER)
 	home = game.menu_root
@@ -162,9 +172,12 @@ func _run() -> void:
 			if root.get_texture().get_image().save_png(game.targs.return_preview) != OK:
 				return _fail("return screenshot")
 		print("Title: flight prompt cleared, camera and preloader reset")
-	await _point(home._item_rect(5).get_center())
-	if home.sel != 5: return _fail("quit selection")
+	await _point(home._item_rect(home.items.size()-1).get_center())
+	if home.sel != home.items.size()-1: return _fail("quit selection")
 	print("Title: navigation complete, activating Quit")
 	await _key(KEY_ENTER)
-	await process_frame
+	# Allow the audio thread to drain even under accelerated fixed-FPS tests.
+	var quit_deadline := Time.get_ticks_msec() + 2000
+	while Time.get_ticks_msec() < quit_deadline:
+		await process_frame
 	_fail("Quit did not close the game")

@@ -1,20 +1,22 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, fog_disabled;
+render_mode unshaded, blend_mul, depth_draw_never, fog_disabled, shadows_disabled;
+#include "res://shaders/contact_receiver.gdshaderinc"
 
-// One transparent batch per room. Panel UVs are metres from the centre.
-varying vec2 profile;
+// Derive the feather at the vertices. Both UV channels are in metres,
+// avoiding a 3.92 mm quantisation step on thin book and pen contacts.
+varying flat vec2 profile;
 void vertex(){
-	profile = CUSTOM0.xy;
+	profile=vec2(max(.001,abs(UV.x)-UV2.x),CUSTOM0.y);
 }
 void fragment(){
-	float feather = max(.005,profile.x);
-	vec2 extent = UV2 - vec2(feather);
-	float radius = max(0.,min(extent.x,extent.y)*profile.y);
-	vec2 q = abs(UV) - extent + vec2(radius);
-	float d = length(max(q,vec2(0.))) + min(max(q.x,q.y),0.) - radius;
-	float t = clamp(d / feather, 0., 1.);
-	// Tight at the foot, widening underneath the overhang.
-	float shade = (1.-t)*(1.-t);
-	ALBEDO = vec3(.002,.0015,.001);
-	ALPHA = COLOR.a * shade * (1.-smoothstep(10.,15.,length(VERTEX)));
+	vec2 base=UV2;
+	float feather=profile.x;
+	float radius=min(base.x,base.y)*profile.y;
+	vec3 pt=supported_point(UV,VERTEX,NORMAL,SCREEN_UV,INV_PROJECTION_MATRIX,feather>.09?.021:.008);
+	float d=edge_distance(pt.xy,base,radius);
+	float lifted=1.-smoothstep(.30,.48,COLOR.a);
+	float loss=seat_visibility(d,feather,COLOR.a,lifted);
+	loss*=pt.z*(1.-smoothstep(10.,15.,length(VERTEX)));
+	ALBEDO=seat_filter(loss,COLOR.rgb);
+	ALPHA=1.;
 }

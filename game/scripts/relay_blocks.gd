@@ -32,6 +32,7 @@ var streets:Dictionary={}
 var live:Dictionary={}
 var memory:Dictionary={}
 var kits:Dictionary={}
+var _kit_jobs:Dictionary={}
 const Plate=preload("res://scripts/relay_floorplate.gd")
 const Suite=preload("res://scripts/relay_suite.gd")
 var plates:={}
@@ -41,6 +42,10 @@ const Finish=preload("res://scripts/relay_finish.gd")
 var glass:={}
 var cladding:={}
 var curtain:={}
+var envelope:={}
+const ELEVATIONS:={
+	"precast_elevation":preload("res://assets/exterior/mineral.png"),
+	"maintenance_elevation":preload("res://assets/exterior/alloy.png")}
 var previous:=Vector3.INF
 var prompt:Dictionary
 var focus:Dictionary={}
@@ -63,7 +68,12 @@ func build(ring:RingCity, loading = null) -> void:
 		if loading: await loading.step(0.40 + 0.002 * deck)
 		glass[deck]=Finish.material("relay_laminate",deck)
 		cladding[deck]=Finish.material("relay_clad",deck)
-		curtain[deck]=Finish.material("relay_curtain",deck)
+		# A separate material instance keeps the exterior sheets off the
+		# live rooms and shared furniture shader. Both use the same scans.
+		envelope[deck]=Finish.material("relay_clad",deck,ELEVATIONS)
+		envelope[deck].set_shader_parameter("building_envelope",true)
+		curtain[deck]=Finish.material("relay_curtain",deck,ELEVATIONS)
+		curtain[deck].set_shader_parameter("office_bays",preload("res://assets/exterior/city.png"))
 	for k in range(-23,24):
 		for side in [0,1]:
 			var yaw:=PI if side else 0.
@@ -261,7 +271,10 @@ func _batch(key:Vector3i,row:Array) -> void:
 			var tint:Color=Storey.PALETTE[(d.theme+i/4)%6].lightened(.43)
 			if home:tint=tint.lerp(GOLD if deck==3 else L.HUE[deck],.44).lerp(Quarters.enamel(d).lightened(.4),.31)
 			if (d.id*7+i*3)%11<4:tint=tint.darkened(.56)
-			tint.a=d.style+1
+			# Float custom data, exact integer fields. Preserve the storey
+			# and service alignment when a live room returns to its proxy.
+			var service:bool=d.n>9 and i>2 and i<d.n-1 and (i+d.id%4)%6==0
+			tint.a=d.style+1+8*(i%4)+32*int(i==0)+64*int(i==d.n-1)+128*int(service)
 			mm.set_instance_custom_data(index,tint)
 			index+=1
 	var inst:=MultiMeshInstance3D.new()
@@ -316,9 +329,17 @@ func bind(host) -> void:
 	prompt=shore.ch.add_use(Vector3.ZERO,func():return action_text,_use,2.45)
 	prompt.on=false
 
-func _stream(lp:Vector3,force:=false) -> void:
-	if not force and previous.distance_squared_to(lp)<1.0:return
-	previous=lp
+func prepare_landing(at:Vector3) -> void:
+	# Both the sill and the first few metres of the exit are visible at
+	# door opening. Prepare their exact kits without mounting live rooms.
+	_stream(at,false,true)
+	_stream(at+Vector3.BACK*3.48,false,true)
+
+func _stream(lp:Vector3,force:=false,preview:=false,spread:=false) -> void:
+	var mounted:=false
+	if not preview:
+		if not force and previous.distance_squared_to(lp)<1.0:return
+		previous=lp
 	var zone:=city.zone_of(lp)
 	var deck:=city.residential_deck(lp) if zone=="terrace" else (L.west(lp) if zone=="west" else 2)
 	var keep:Dictionary={}
@@ -334,11 +355,23 @@ func _stream(lp:Vector3,force:=false) -> void:
 				var level:=floori(v.y/H)
 				for i in range(maxi(0,level-3),mini(d.n,level+4)):
 					var id:=Vector2i(d.id,i)
+					if preview:
+						if dist<=RANGE*RANGE and absf(i*H+H*.5-v.y)<=H*2.6:
+							_storey(d,i,true)
+							if d.style>=0:_plate(d,i,true)
+						continue
 					if not live.has(id):
 						if dist>RANGE*RANGE or absf(i*H+H*.5-v.y)>H*2.6:continue
+						# The cabin is still sealed. Attach at most one storey
+						# per tick and keep the existing rooms until the last.
+						if spread and (mounted or not _kit_jobs.is_empty()):
+							previous=Vector3.INF
+							return
 						_spawn(d,i,id)
+						mounted=true
 					_furnish(live[id],v-Vector3.UP*i*H)
 					keep[id]=true
+	if preview:return
 	for id in live.keys():
 		if keep.has(id):continue
 		var r:Dictionary=live[id]
@@ -355,7 +388,7 @@ func _theme(d:Dictionary,i:int)->int:
 	if d.expanded:count+=4
 	return posmod(d.theme+i,count)
 
-func _storey(d:Dictionary,i:int):
+func _storey(d:Dictionary,i:int,preview:=false):
 	var ground:=i==0
 	var top:bool=i==d.n-1
 	var theme:=_theme(d,i)
@@ -364,13 +397,44 @@ func _storey(d:Dictionary,i:int):
 	var exits:=0 if d.style<0 else 3
 	var variant:=posmod(int(d.id)/10+int(d.style)+i/2,2) if d.home else 0
 	var key:=Vector4i(d.deck,theme,int(ground)+2*variant,int(top)+exits*2)
-	if not kits.has(key):kits[key]=Storey.new().make(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0)
+	if kits.has(key):return kits[key]
+	if preview:
+		if not _kit_jobs.has(key):
+			var kit:=Storey.new()
+			# Bind values only. No plot, mutable player state, shared mesh
+			# dictionary or scene node is accessible to this job.
+			var bake:=kit.make.bind(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0,true)
+			_kit_jobs[key]=[WorkerThreadPool.add_task(bake),kit]
+		return null
+	if _kit_jobs.has(key):
+		_finish_kit(key)
+	else:
+		kits[key]=Storey.new().make(d.home,theme,ground,top,d.size if d.style<0 else FULL,exits,d.deck,variant,d.style<0)
 	return kits[key]
 
-func _plate(d:Dictionary,i:int):
+func _finish_kit(key:Variant) -> void:
+	var job:Array=_kit_jobs[key]
+	WorkerThreadPool.wait_for_task_completion(job[0])
+	var store:=plates if key is Vector3i else kits
+	store[key]=job[1].finish_build()
+	_kit_jobs.erase(key)
+
+func _exit_tree() -> void:
+	for job in _kit_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(job[0])
+	_kit_jobs.clear()
+
+func _plate(d:Dictionary,i:int,preview:=false):
 	var exits:int=d.openings if i==d.link else 0
 	var key:=Vector3i(roundi(d.size.x*10.),roundi(d.size.y*10.),exits)
-	if not plates.has(key):plates[key]=Plate.new().assemble(d.size,exits)
+	if plates.has(key):return plates[key]
+	if preview:
+		if not _kit_jobs.has(key):
+			var plate:=Plate.new()
+			_kit_jobs[key]=[WorkerThreadPool.add_task(plate.assemble.bind(d.size,exits,true)),plate]
+		return null
+	if _kit_jobs.has(key):_finish_kit(key)
+	else:plates[key]=Plate.new().assemble(d.size,exits)
 	return plates[key]
 
 func _collisions(node:StaticBody3D,shapes:Array):
@@ -420,7 +484,7 @@ func _suite(deck:int,kind:int):
 
 # Ceiling wash in the local frame of a suite. Lights stream with the unit
 # and use the renderer's distance fade, including in the exterior camera.
-func _wash(unit:Node3D,deck:int):
+func _wash(unit:Node3D,deck:int)->SpotLight3D:
 	var tint:Color=Storey.IVORY.lerp(L.HUE[deck],.22) if deck!=3 else Color("ffdcaa")
 	var lamp:=SpotLight3D.new()
 	lamp.position=Vector3(1.29,3.31,-.27)
@@ -445,6 +509,7 @@ func _wash(unit:Node3D,deck:int):
 	lamp.distance_fade_shadow=3.85
 	lamp.distance_fade_length=2.16
 	unit.add_child(lamp)
+	return lamp
 
 func _furnish(r:Dictionary,pt:Vector3):
 	if not r.has("plate"):return
@@ -461,19 +526,24 @@ func _furnish(r:Dictionary,pt:Vector3):
 				r.suites.erase(j)
 			continue
 		if dist>20.*20.:continue
-		var deco=_suite(r.d.deck,_suite_kind(r.d,r.i,j))
+		var kind:=_suite_kind(r.d,r.i,j)
+		var deco=_suite(r.d.deck,kind)
 		var unit:=StaticBody3D.new()
 		unit.name="Suite_%d_%d_%d"%[r.d.id,r.i,j]
 		r.node.add_child(unit)
 		unit.transform=t
-		_wash(unit,r.d.deck)
+		var wash:=_wash(unit,r.d.deck)
 		r.suites[j]=unit
 		_collisions(unit,deco.shapes)
-		Kit.mi(unit,deco.mesh,deco.material).lod_bias=.60
-		Kit.mi(unit,deco.finish_mesh,null).lod_bias=.60
+		var props:=Kit.mi(unit,deco.mesh,deco.material)
+		var clad:=Kit.mi(unit,deco.finish_mesh,null)
+		props.lod_bias=.60
+		clad.lod_bias=.60
 		deco.install(unit)
 		Kit.label(unit,"%02d   /   "%(j+1)+deco.title.to_upper(),Vector3(0,3.18,rooms[j][1].y*.5+.101),37,Storey.IVORY,1.,Vector3.ZERO,Ui.head)
-		if shore and shore.cargo:shore.cargo.mount(unit,str(unit.name),deco.loose)
+		if shore and shore.cargo:
+			shore.cargo.mount(unit,str(unit.name),deco.loose)
+			shore.cargo.bind_room(unit,clad,props,wash,kind==0)
 
 func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	var ground:=i==0
@@ -506,17 +576,24 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 	r.panel=_leaf(node,"entry",d.style)
 	r.door_z=0. if ground else -5.66
 	r.pane=_leaf(node,"glass",-1,d.deck)
+	if state.get("shattered",false):
+		_clear_glass(r.pane)
+	else:
+		r.pane.set_meta("break_pane",_strike_pane.bind(id))
+		if state.has("scars"):Relief.new().rebuild(r.pane.get_node("GlassSheet"),state.scars)
+		for scar in state.get("scars",[]):
+			Fracture.Web.new().mount(r.pane.get_node("GlassSheet"),scar,false)
 	if not kit.compact:
-		Kit.label(node,"%02d"%(i+1),Vector3(6.21,2.1,.357),76 if ground else 51,Storey.IVORY,1.,Vector3.ZERO,Ui.head)
-		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.34),48,Storey.IVORY)
-		Kit.label(node,"LIFT   /   STAIRS    >",Vector3(ENTRY,3.06,-5.455),48,ICE,1.,Vector3.ZERO,Ui.head)
+		Kit.label(node,"%02d"%(i+1),Vector3(6.21,2.1,.31 if ground else .347),132 if ground else 100,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.31),53,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
+		Kit.label(node,"LIFT   /   STAIRS    >",Vector3(ENTRY,3.06,-5.467),54,ICE,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 		r.shutter=_leaf(node,"gate")
-		Kit.label(node,"LIFT    %02d  /  %02d"%[i+1,d.n],Vector3(CAR,3.17,-8.015),50,ICE)
+		Kit.label(node,"LIFT    %02d  /  %02d"%[i+1,d.n],Vector3(CAR,3.17,-8.037),50,ICE,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
 		if exits:
 			var sign_text:=("<   " if exits&1 else "")+"SKYWALK"+("   >" if exits&2 else "")
-			Kit.label(node,sign_text,Vector3(-1.48,2.32,-11.185),62,GOLD,1.,Vector3.ZERO,Ui.head)
-		Kit.label(node,"%02d"%(i+1),Vector3(4.24,1.83,-.172),112,Storey.IVORY,1.,Vector3(0,180,0),Ui.head)
-		Kit.label(node,"STAIRS",Vector3(4.24,1.37,-.172),44,SILVER,1.,Vector3(0,180,0))
+			Kit.label(node,sign_text,Vector3(-1.3,2.32,-11.196),62,GOLD,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+		Kit.label(node,"%02d"%(i+1),Vector3(4.24,1.83,-.172),112,Storey.IVORY,1.,Vector3(0,180,0),Kit.Type.DIN,"glass")
+		Kit.label(node,"STAIRS",Vector3(4.24,1.37,-.172),44,Storey.IVORY,1.,Vector3(0,180,0),Kit.Type.DIN,"glass")
 	if ground:
 		if d.style>=0:
 			var awning:bool=d.style in [0,1]
@@ -527,14 +604,17 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 			if d.style in [0,1,5]:
 				for side in [-1.,1.]:
 					Kit.label(node,d.address,Vector3(6.618+side*.059,2.871,1.178),47,GOLD,1.,Vector3(0,90.*side,0),Ui.head)
-		Kit.label(node,kit.title.to_upper(),Vector3(-3.5,2.12,.2),48,Storey.IVORY,1.,Vector3.ZERO,Ui.head)
-		Kit.label(node,"%s   /   %02d F"%( [d.address,d.n] ),Vector3(-3.5,1.78,.2),36,GOLD)
+		var nameplate:=Kit.label(node,kit.title.to_upper(),Vector3(-3.5,2.12,.253),88,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.ROMAN if d.home else Kit.Type.DIN,"glass")
+		nameplate.pixel_size=minf(.00258,1.94/maxf(1.,nameplate.font.get_string_size(nameplate.text,HORIZONTAL_ALIGNMENT_LEFT,-1,88).x))
+		Kit.label(node,"%s   /   %02d F"%( [d.address,d.n] ),Vector3(-3.5,1.78,.253),34,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
 	else:
-		Kit.label(node,kit.title.to_upper(),Vector3(ENTRY,3.07,-5.812),43,Storey.IVORY,1.,Vector3(0,180,0),Ui.head)
+		Kit.label(node,kit.title.to_upper(),Vector3(ENTRY,3.,-5.798),43,Storey.IVORY,1.,Vector3(0,180,0),Kit.Type.DIN,"glass")
 	if not d.home:
-		Kit.label(node,"OPEN    /    "+kit.title.to_upper(),kit.desk+Vector3(0,1.563,.247),33,Storey.IVORY)
-		Kit.label(node,"WORKBENCH     /     F" if Works.index(r)>=0 else "08 CR     /     DISPATCH   +28",kit.desk+Vector3(0,-.72,.58),27,ICE)
-	Kit.label(node,kit.title,kit.desk+Vector3(0,-.46,.58),45,Storey.IVORY)
+		Kit.label(node,"OPEN    /    "+kit.title.to_upper(),kit.desk+Vector3(0,1.563,.237),33,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+		var tariff:=Kit.label(node,"WORKBENCH     /     F" if Works.index(r)>=0 else "08 CR     /     DISPATCH   +28",kit.desk+Vector3(0,-.06,.619),60,ICE,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
+		tariff.pixel_size=.00132
+	var brand:=Kit.label(node,kit.title,kit.desk+Vector3(-.29,-.50,.592 if d.home else .585),64,Color("312820"),1.,Vector3.ZERO,Kit.Type.ROMAN,"ink")
+	brand.pixel_size=minf(.00144,.439/maxf(1.,brand.font.get_string_size(brand.text,HORIZONTAL_ALIGNMENT_LEFT,-1,64).x))
 	if ground and d.home and not state.locked and d.id%2==1:
 		r.npc=Actor.make("Tenant"+str(d.id),{"resident":true,"female":d.id%4==1,"top":kit.accent,"pants":INK})
 		node.add_child(r.npc)
@@ -630,8 +710,52 @@ func _leaf(parent:Node3D,type:String,style:=-1,deck:=3) -> AnimatableBody3D:
 	b.shape_owner_add_shape(b.create_shape_owner(b),data[0])
 	Kit.mi(b,data[1],data[2])
 	if type=="glass":
-		Kit.mi(b,data[3],glass[deck]).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sheet:=Kit.mi(b,data[3],glass[deck])
+		sheet.name="GlassSheet"
+		sheet.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return b
+
+# Only the sliding glass in a streamed street room can fail. The pressure
+# hull, structural glazing, frame, and any coupled vehicle remain intact.
+const Relief=preload("res://scripts/glass_relief.gd")
+const Fracture=preload("res://scripts/fracture.gd")
+func _strike_pane(at:Vector3,chance:float,roll:float,seed_value:int,id:Vector2i)->int:
+	var r:Dictionary=live.get(id,{})
+	if r.is_empty() or r.state.get("shattered",false) or r.state.locked:return Fracture.Hit.BLOCKED
+	if r.window>.01 or r.state.window or (shore and shore.traffic and shore.traffic.sockets.has(id)):return Fracture.Hit.BLOCKED
+	var local:Vector3=r.pane.to_local(at)
+	var point:=Vector2(local.x,local.y)
+	if absf(point.x)>.985 or absf(point.y)>1.31:return Fracture.Hit.BLOCKED
+	if point.x<-.824 and absf(point.y+.55)<.073:return Fracture.Hit.BLOCKED
+	var scars:Array=r.state.get("scars",[])
+	var result:=Fracture.outcome(scars,point,chance,roll)
+	if result==Fracture.Hit.WEB:
+		var wound:={"point":point,"seed":seed_value,"side":1. if local.z>=0. else -1.}
+		scars.append(wound)
+		r.state.scars=scars
+		Relief.new().rebuild(r.pane.get_node("GlassSheet"),scars)
+		var debris=shore.cargo.fragile if shore and shore.cargo else null
+		wound.shed=debris.chip_budget(at) if debris else 0
+		var sheet:MeshInstance3D=r.pane.get_node("GlassSheet")
+		var loose:=Fracture.Web.new().mount(sheet,wound,true)
+		if not loose.is_empty():debris.shed_glass(sheet,wound,loose)
+	else:
+		r.state.shattered=true
+		r.state.erase("scars")
+		_clear_glass(r.pane)
+	memory[id]=r.state
+	return result
+
+func _clear_glass(pane:AnimatableBody3D):
+	var sheet:=pane.get_node("GlassSheet") as MeshInstance3D
+	sheet.hide()
+	Fracture.new().lip(pane,sheet.material_override,hash(pane.get_parent().position))
+	if pane.has_meta("break_pane"):pane.remove_meta("break_pane")
+	# Do not change the shared BoxShape. Replace only this sash's owner.
+	pane.remove_shape_owner(pane.get_shape_owners()[0])
+	for side in [-1.,1.]:
+		Kit.box_part(pane,Vector3(1.04*side,0,0),Vector3(.11,2.78,.1))
+		Kit.box_part(pane,Vector3(0,1.35*side,0),Vector3(1.97,.08,.12))
 
 func _pose(r:Dictionary) -> void:
 	r.panel.position=Vector3(ENTRY-2.13*smoothstep(0.,1.,r.door),1.4,r.door_z)
@@ -646,7 +770,18 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 			var phi:=snappedf(rad_to_deg(atan2(lp.x,Station.AY+L.shift(city.residential_deck(lp)).y-lp.y)),RingCity.STEP)
 			normal=(city.global_basis*Station.ring_basis(deg_to_rad(phi))).y.normalized()
 		p.deck_up(normal)
-	_stream(lp)
+	if not _kit_jobs.is_empty():
+		for key in _kit_jobs.keys():
+			if WorkerThreadPool.is_task_completed(_kit_jobs[key][0]):
+				_finish_kit(key)
+				break
+	# A sealed express cannot see or enter buildings along the shaft.
+	# Switch once to the actual destination, with time for rooms to mount.
+	if shore and shore.lift_busy and shore.lift.phase=="run":
+		var ride=shore.lift
+		if ride.duration-ride.time<1.4:_stream(ride.stops[ride.dest],false,false,true)
+	else:
+		_stream(lp)
 	prompt.on=false
 	focus={}
 	interior_deck=-1
@@ -698,7 +833,7 @@ func tick(dt:float,p:PlayerTP,lp:Vector3) -> void:
 		if not near or absf(pt.y)>.92 or not travel.is_empty() or not p.control:continue
 		var targets:=[["door",Vector3(ENTRY,.78,r.door_z),2.08]]
 		if pt.z<-.33:
-			var grab:bool=r.i>0 and r.window>.99 and pt.z>-.96 and absf(pt.x-WINDOW)<.79
+			var grab:bool=r.i>0 and (r.window>.99 or r.state.get("shattered",false)) and pt.z>-.96 and absf(pt.x-WINDOW)<.79
 			targets.append(["ledge" if grab else "window",Vector3(WINDOW,.72,0),1.87])
 		if pt.z<-.35 and pt.z>-5.45:
 			targets.append(["desk",r.kit.desk-Vector3.UP*.23,2.22])
@@ -737,7 +872,15 @@ func _operate(r:Dictionary,dt:float) -> void:
 		node.position=r.kit.desk
 		if k==0:node.position=Vector3(.66,.012,-3.83)
 		if k==5:
-			r.journal=Kit.label(node,"",Vector3(0,1.05,.15),32,ICE)
+			var easel:=Forge.new()
+			easel.paint(Storey.OAK,.52)
+			easel.bevel(Vector3(0,.343,.033),Vector3(.058,.707,.053),Basis.IDENTITY,.006)
+			easel.bevel(Vector3(0,.712,.065),Vector3(.799,.449,.041),Basis.IDENTITY,.013)
+			easel.paint(Color("e4cc99"),.81)
+			easel.box(Vector3(0,.712,.088),Vector3(.74,.394,.007))
+			Kit.mi(node,easel.mesh(),Mats.sm("relay_prop"))
+			r.journal=Kit.label(node,"",Vector3(0,.712,.0926),76,Color("332519"),1.,Vector3.ZERO,Kit.Type.SCRIPT,"ink")
+			r.journal.pixel_size=.000761
 			r.journal.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		else:
 			if not devices.has(k):
@@ -790,7 +933,7 @@ func _operate(r:Dictionary,dt:float) -> void:
 			r.work.light_energy=.7+.42*sin(elapsed*2.)
 		5:
 			var entry:int=posmod(r.i+r.d.id,3)
-			r.journal.text=["We keep a light on\nfor the night shift.","The garden is growing\ntoward the far side.","I saw the same courier\nafter thirty years."][entry]
+			Kit.Type.update(r.journal,["We keep a light on\nfor the night shift.","The garden is growing\ntoward the far side.","I saw the same courier\nafter thirty years."][entry])
 
 func _resident_lane(z:float)->float:
 	return ENTRY-.55-.97*smoothstep(1.05,2.48,absf(z))
@@ -833,7 +976,9 @@ func _label(r:Dictionary,type:String) -> String:
 			var text:="Close" if r.state.door else "Open"
 			if r.state.locked:text="Request access"
 			return "%s   /   %s   %s · %02d"%[text,r.kit.title,r.d.address,r.i+1]
-		"window":return "Slide window shut" if r.state.window else "Slide window open  /  step out"
+		"window":
+			if r.state.get("shattered",false):return "Slide frame back" if r.state.window else "Slide empty frame aside"
+			return "Slide window shut" if r.state.window else "Slide window open  /  step out"
 		"ledge":return "Grab facade rail   /   step out to drop"
 		"lift":return "Call lift   ·   %02d floors"%r.d.n
 		"rail":return "Climb facade   /   W  S"
@@ -991,8 +1136,14 @@ func _car() -> void:
 	f.box(Vector3(0,2.56,0),Vector3(1.6,.09,1.9))
 	f.paint(SILVER)
 	f.rod(Vector3(-1.3,.95,-1.31),Vector3(1.3,.95,-1.31),.043)
+	# The moving lift is open-backed. Fix the indicator to a lintel
+	# between the two grab rails rather than suspending it in the gap.
+	f.paint(SILVER,.37,.54)
+	f.box(Vector3(0,2.04,-1.392),Vector3(2.71,.335,.074))
+	f.paint(INK,.24,.14)
+	f.bevel(Vector3(0,2.04,-1.351),Vector3(1.63,.305,.045),Basis.IDENTITY,.012)
 	Kit.mi(car,f.mesh(),Mats.sm("relay_prop"))
-	travel.screen=Kit.label(car,"",Vector3(0,2.04,-1.34),34,GOLD)
+	travel.screen=Kit.label(car,"",Vector3(0,2.04,-1.326),43,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"led")
 	travel.duration=1.45+absf(travel.to-travel.from)*H/11.
 	travel.mode="ride"
 	travel.time=0.
@@ -1098,7 +1249,7 @@ func _ride(t:float,p:PlayerTP,frame:Transform3D) -> void:
 	var pos:Vector3=travel.start.lerp(Vector3(CAR,y+.08,-9.65),boarding)
 	pos=pos.lerp(Vector3(CAR,end*H+.07,-6.85),leave)
 	travel.car.global_transform=frame.translated_local(Vector3(CAR,y,-9.65))
-	travel.screen.text="%02d   /   %02d"%[roundi(y/H)+1,end+1]
+	Kit.Type.update(travel.screen,"%02d   /   %02d"%[roundi(y/H)+1,end+1])
 	p.global_position=frame*pos
 	p.cam_dist=travel.distance*smoothstep(.72,1.98,e)
 	p.shoulder=travel.side*smoothstep(.72,1.98,e)

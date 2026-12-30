@@ -244,6 +244,6 @@ static func build(host:Node3D,body:StaticBody3D,deck:int,hubs:Array,flags:Array)
 				flags.append(anchor.scaled_local(Vector3(1.,2.5,2.51)).translated_local(Vector3(0,-3.75,-.699)))
 	for i in 2:
 		var tree:=G.tree(i*2,330+i*21+deck)
-		var leaves:=Mats.sm("relay_leaf",{"tint":Color("bad981") if i==0 else Color("a1b969"),"petals":.0 if i==0 else .64,"petal":Color("ffaeae") if deck==3 else Color("f8c487")})
+		var leaves:=G.Canopy.material({"tint":Color("bad981") if i==0 else Color("a1b969"),"petals":.0 if i==0 else .64,"petal":Color("ffaeae") if deck==3 else Color("f8c487")})
 		F.many(host,"OrchardCrown",tree[1],leaves,orchard[i],[],313.,true,0.,166.)
 		F.many(host,"OrchardBark",tree[0],G.bark_material(),orchard[i],[],317.,true,0.,166.)

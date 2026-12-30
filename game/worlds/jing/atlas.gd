@@ -26,6 +26,7 @@ var woods := _noise(701, 0.0065, 2)
 var flank := _noise(1605, .0039, 3)
 var strata := _noise(2746, .00112, 4)
 var drainage := _noise(5497, .0042, 3)
+var uplift := _noise(134, .00081, 2)
 
 static func _noise(key: int, freq: float, octaves: int) -> FastNoiseLite:
 	var field := FastNoiseLite.new()
@@ -97,13 +98,23 @@ func _index_path(line: PackedVector2Array) -> void:
 				bins[key].append(b)
 
 func road_distance(p: Vector2) -> float:
+	return track_offset(p).length()
+
+# Interpolate the vector first, then take its length in the shader. Opposite
+# sides of a diagonal track can have identical distances on a 2 m grid.
+func track_offset(p: Vector2) -> Vector2:
 	var key := Vector2i((p / BIN).floor())
-	if not bins.has(key): return 170.0
+	var best := Vector2(170.,0.)
+	if not bins.has(key): return best
 	var pairs: Array = bins[key]
 	var d2 := 170.0 * 170.0
 	for i in range(0, pairs.size(), 2):
-		d2 = minf(d2, p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, pairs[i], pairs[i + 1])))
-	return sqrt(d2)
+		var delta := p - Geometry2D.get_closest_point_to_segment(p,pairs[i],pairs[i+1])
+		var ds := delta.length_squared()
+		if ds < d2:
+			d2 = ds
+			best = delta
+	return best
 
 func cell(p: Vector2) -> Vector2i:
 	return Vector2i((p / GRID).round()).clamp(Vector2i(-15, -15), Vector2i(15, 15))
@@ -117,6 +128,19 @@ func site_y(s: Dictionary) -> float:
 
 # A buffer around the village, paths and field edges keeps each bank walkable.
 func field(site: Dictionary, p: Vector2, road := -1.) -> float:
+	var apron := _field_apron(site,p,road)
+	if apron<=0. or not photo: return apron
+	# Leave wooded fingers along drains. The height field must continue
+	# across them, or a notch can cut straight through the retaining bank.
+	var q: Vector2 = p-site.pos
+	var gully := q.x+.37*q.y+16.*sin(.033*q.y+.74*sin(q.x*.019))+14.*flank.get_noise_2d(p.x,p.y)
+	var down := q.y-.43*q.x+12.*cos(q.x*.046)+21.*basin.get_noise_2d(p.x*4.,p.y*4.)
+	var margin := minf(absf(fposmod(gully+55.,143.)-71.5),absf(fposmod(down+49.,192.)-96.))
+	var grass := smoothstep(3.,16.,margin+3.*sin(.073*p.y+.035*p.x))
+	var landing := 1.-smoothstep(7.,24.,q.distance_to(Vector2(155.,184.)))
+	return apron*lerpf(.066,1.,maxf(grass,landing))
+
+func _field_apron(site: Dictionary,p: Vector2,road: float) -> float:
 	if not site.rice: return 0.
 	var q: Vector2 = (p-site.pos)*Vector2(1.,.89)
 	var radius := q.length()
@@ -126,6 +150,15 @@ func field(site: Dictionary, p: Vector2, road := -1.) -> float:
 
 func terrace(q: Vector2) -> float:
 	var radius := (q*Vector2(1.,.89)).length()
+	if photo:
+		# Cut branching, asymmetric shelves along the hillside. Adjacent
+		# basins have different slopes and bend independently of the road.
+		var x := q.x+17.*sin(.032*q.y+.008*q.x)
+		var z := q.y+11.*sin(.019*q.x-.026*q.y)
+		var grade := .56*radius+.26*absf(x-.44*z)+.32*absf(z+.48*x)
+		var meander := 13.*sin(.039*x+.012*z)+8.*cos(.051*z-.022*x)
+		var drift := 17.*ripple.get_noise_2d(x*.84,z*.72)
+		return maxf(.0,(grade+meander+drift-91.)/13.6)
 	return maxf(0.,(radius - 98. + 17.*sin(q.x*.036+.46*sin(q.y*.043)) + 13.*cos(q.y*.047+q.x*.012))/15.5)
 
 # x: ground height, y: distance to track, z: town paving (+) or village green (-).
@@ -157,25 +190,30 @@ func sample(p: Vector2) -> Vector3:
 	if photo:
 		# Folded ridges run along a regional strike. Warp the smaller faults
 		# into this same frame so the gullies cut through successive ledges.
-		var u := .86*x + .51*z + 117.*massif
-		var v := .86*z - .51*x + 68.*massif
-		spur = flank.get_noise_2d(.63*u,1.46*v+11.*grain)
-		var bedding := strata.get_noise_2d(.61*u,1.72*v+87.*spur)
-		var ridge := maxf(0.,1.-absf(bedding+.21*spur)*1.68)
-		var range_mask := smoothstep(-.28,.57,massif*.78+.26*strength+.12*spur)
-		var crest := ridge*ridge*range_mask
-		var flank_cut := absf(drainage.get_noise_2d(1.33*u+31.*spur,.73*v+9.*grain))
-		var incision := 1.-smoothstep(.012,.195,flank_cut)
-		var rock := maxf(0.,massif+.16+spur*.27)
-		var face := smoothstep(.21,.56,rock+crest*.28)
-		h += (69.+231.*strength)*(.43*rock+.29*face+.39*crest+.12*range_mask)
-		h += (26.*spur+16.*grain-12.*teeth)*range_mask
-		# Narrow channels cut more deeply on the high slopes. The two
-		# shoulders of each wash carry a low apron of deposited material.
-		h += range_mask*((1.-face)*6.*smoothstep(.04,.14,flank_cut)
-				*(1.-smoothstep(.14,.29,flank_cut))-(6.+24.*face+15.*crest)*incision)
-		var layer := (base+h+13.*spur+6.*grain)/18.
-		h += (smoothstep(.16,.66,fposmod(layer,1.))-fposmod(layer,1.))*7.2*face
+		var u := .86*x + .51*z
+		var v := .86*z - .51*x
+		var fold := uplift.get_noise_2d(u*.49,v*1.37)
+		u += 114.*fold+47.*massif
+		v += 142.*fold+38.*massif
+		spur = flank.get_noise_2d(.48*u,1.37*v+12.*grain)
+		var bedding := strata.get_noise_2d(.38*u,1.47*v+32.*spur)
+		# Tilted beds create a long dip slope and a broken scarp on opposite
+		# sides of the divide. Round the crest instead of folding at zero.
+		var flank_d := bedding+.12*spur
+		var crest := 1.-smoothstep(.028,.72,absf(flank_d)*(1.34 if flank_d<0. else .89))
+		var range_mask := smoothstep(-.32,.59,.66*massif+.36*fold+.25*strength+.11*spur)
+		var face := smoothstep(.27,.79,range_mask+.16*spur+.23*crest)
+		var flank_cut := absf(drainage.get_noise_2d(1.74*u+47.*spur,.69*v+23.*grain))
+		var incision := 1.-smoothstep(.024,.27,flank_cut)
+		var escarpment := smoothstep(.28,.51,massif*.75+.19*spur+.24*fold+.23*crest)
+		h += (93.+195.*strength)*range_mask*(.37+.29*crest+.29*escarpment+.21*fold)
+		h += (36.*spur+18.*grain-11.*teeth)*range_mask
+		h += range_mask*((1.-face)*9.*smoothstep(.04,.14,flank_cut)
+				*(1.-smoothstep(.14,.33,flank_cut))-(6.+24.*face+14.*crest)*incision)
+		# Resistant layers stand proud along dipping beds. Cut scarps line up
+		# with the outcrops in land.gdshader, with soft intervening shelves.
+		var layer := fposmod((base+h+.081*x-.057*z+3.*grain)/23.,1.)
+		h += (smoothstep(.32,.55,layer)-layer)*12.5*face
 	else:
 		h += (88.0 + 367.0 * strength) * (shoulder*shoulder*.81+shoulder*.19)
 	h *= smoothstep(9.0, 166.0, road)
@@ -186,7 +224,7 @@ func sample(p: Vector2) -> Vector3:
 		# Broad silt flats at the water line, flanked by steep cut banks.
 		var edge_m := bank + 17.*grain + 19.*spur
 		var sand := smoothstep(-43.,3.,edge_m)
-		var rise := smoothstep(-6.,171.+91.*spur,edge_m)
+		var rise := smoothstep(-6.,211.+62.*spur,edge_m)
 		var shelf := clampf((11.4+grain*1.2)/maxf(13.,base+h+11.),.025,.65)
 		shore = lerpf(sand*shelf,1.,rise)
 	var y := lerpf(-11.0 + grain * 6.0, base + h, shore)
@@ -216,9 +254,18 @@ func sample(p: Vector2) -> Vector3:
 		var path_edge := smoothstep(7.,46.,local.distance_to(trail))
 		y = lerpf(site_y(site),y,minf(basin_edge,path_edge))
 	if site.rice:
-		var weight := field(site,p,road)
+		var weight := _field_apron(site,p,road)
 		if weight > 0.:
 			var step := terrace(local)
 			var shelf := floorf(step)+smoothstep(.77,1.,fposmod(step,1.))
-			y = lerpf(y,site_y(site)+shelf*2.45,weight)
+			if photo:
+				# Variable step heights retain a horizontal water table in
+				# each parcel. Smooth shoulders meet the walkable mesh.
+				var rim := fposmod(step,1.)
+				shelf = floorf(step)+smoothstep(.692,.972,rim)
+				var bed := shelf*2.18+.48*sin(shelf*1.38)
+				bed += .115*smoothstep(.50,.63,rim)*(1.-smoothstep(.63,.76,rim))
+				y = lerpf(y,site_y(site)+bed,weight)
+			else:
+				y = lerpf(y,site_y(site)+shelf*2.45,weight)
 	return Vector3(y, road, 0.0)

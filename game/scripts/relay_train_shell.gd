@@ -262,7 +262,26 @@ func _windows(a:float,b:float,s:float,count:int):
 	for i in count:
 		var x:=a+pitch*(i+.5)
 		f.paint(PEARL,.34,.25)
+		f.pivot=Vector2(pitch*.5-.006,976.)
 		f.box(Vector3(x,.319,s*1.475),Vector3(pitch-.012,.684,.047))
+		f.pivot=Vector2.INF
+		# Each service bay has one release socket and a pair of recessed
+		# stiffeners. Keep the surface under the sweep of the open door.
+		var turn:=Basis(Y,0. if s>0. else PI)
+		var face:=Vector3(x,.456,s*1.499)
+		for k:float in [-1.,1.]:
+			var rib:=face+Y*k*.063
+			f.paint(Color("919fae"),.4,.26)
+			f.panel(rib+turn.z*.001,Vector2(pitch-.316,.023),turn)
+			f.paint(PEARL,.33,.27)
+			f.panel(rib-Y*.004+turn.z*.003,Vector2(pitch-.338,.013),turn)
+		var socket:=face+X*(.5*pitch-.155)+Y*.112
+		f.paint(GUN,.38,.55)
+		f.bevel(socket,Vector3(.126,.056,.009),Basis.IDENTITY,.002)
+		f.paint(RUBBER,.58,.15)
+		f.panel(socket+turn.z*.006,Vector2(.089,.021),turn)
+		f.paint(ALLOY,.33,.66)
+		f.panel(socket+turn.z*.008,Vector2(.032,.013),turn)
 		f.paint(BLUE,.31,.22)
 		f.box(Vector3(x,.048,s*1.503),Vector3(pitch-.008,.157,.02))
 		f.paint(GOLD,.27,.67)
@@ -292,8 +311,27 @@ func _door(d:float):
 		f.pivot=pivot
 		glass.pivot=pivot
 		f.paint(PEARL,.334,.25,0.,F.DOOR)
-		f.box(Vector3(x,.385,-1.539),Vector3(.917,.701,.047))
-		f.box(Vector3(x,2.152,-1.539),Vector3(.917,.181,.047))
+		# The door's X payload is the motor travel. The second component
+		# identifies the sliding kick panel without changing that travel.
+		f.pivot=Vector2(pivot.x,976.)
+		f.bevel(Vector3(x,.385,-1.539),Vector3(.917,.701,.047),Basis.IDENTITY,.008)
+		f.pivot=pivot
+		f.bevel(Vector3(x,2.152,-1.539),Vector3(.917,.181,.047),Basis.IDENTITY,.007)
+		# Recessed inspection cover over the carrier bogie. Retaining
+		# sockets at each end, interrupted burnish along the pressed return.
+		var lid:=Vector3(x,2.151,-1.563)
+		f.paint(GUN,.4,.48,0.,F.DOOR)
+		f.bevel(lid,Vector3(.712,.117,.012),Basis.IDENTITY,.002)
+		f.paint(ALLOY,.38,.61,0.,F.DOOR)
+		f.bevel(lid-Z*.006,Vector3(.692,.096,.009),Basis.IDENTITY,.0018)
+		f.paint(INK,.47,.24,0.,F.DOOR)
+		f.box(lid-Z*.011,Vector3(.438,.021,.004))
+		for k:float in [-1.,1.]:
+			var pin:=lid+X*k*.301-Z*.01
+			f.rod(pin,pin-Z*.006,.021,.019,10)
+			f.paint(PEARL,.33,.27,0.,F.DOOR)
+			f.box(pin-Z*.007,Vector3(.024,.005,.002),Basis(Z,k*.437))
+			f.paint(INK,.47,.24,0.,F.DOOR)
 		_window(Vector3(x,1.395,-1.561),.918,1.329,-1.,true)
 		f.paint(BLUE,.32,.27,0.,F.DOOR)
 		f.box(Vector3(x,.114,-1.569),Vector3(.913,.13,.022))
@@ -302,7 +340,13 @@ func _door(d:float):
 		f.paint(FIRE,.4,.16,0.,F.DOOR)
 		f.box(Vector3(d+s*.064,1.131,-1.586),Vector3(.046,2.202,.017))
 		f.paint(GUN,.31,.65,0.,F.DOOR)
-		f.box(Vector3(x,.448,-1.569),Vector3(.291,.096,.022))
+		f.bevel(Vector3(x,.448,-1.569),Vector3(.291,.096,.022),Basis.IDENTITY,.004)
+		for h:float in [.315,.578]:
+			f.paint(Color("8996a2"),.41,.47,0.,F.DOOR)
+			f.bevel(Vector3(x,h,-1.565),Vector3(.644,.031,.009),Basis.IDENTITY,.0018)
+			f.paint(PEARL,.36,.25,0.,F.DOOR)
+			f.box(Vector3(x,h-.004,-1.57),Vector3(.618,.018,.003))
+		f.paint(GUN,.31,.65,0.,F.DOOR)
 		# Recessed lower kick plate and hinge caps travel with each leaf.
 		f.box(Vector3(x,.207,-1.57),Vector3(.793,.02,.019))
 		f.box(Vector3(x,.678,-1.57),Vector3(.793,.024,.019))
@@ -310,6 +354,12 @@ func _door(d:float):
 			f.box(Vector3(x+q*.389,.442,-1.57),Vector3(.013,.474,.019))
 			for top:float in [.252,.631]:
 				f.rod(Vector3(x+q*.351,top,-1.562),Vector3(x+q*.351,top,-1.581),.014,-1.,6)
+		# A sliding shoe seats in the lower track below the blue band.
+		f.paint(INK,.55,.16,0.,F.DOOR)
+		f.box(Vector3(x,.102,-1.582),Vector3(.742,.051,.007))
+		f.paint(ALLOY,.43,.67,0.,F.DOOR)
+		for rail:float in [-1.,1.]:
+			f.box(Vector3(x,.102+rail*.013,-1.587),Vector3(.713,.006,.004))
 		for j in 3:
 			f.paint(GOLD,.4,.36,0.,F.DOOR)
 			f.box(Vector3(x-.083+j*.083,.448,-1.585),Vector3(.029,.073,.012),Basis(Z,-.42))
@@ -319,7 +369,9 @@ func _door(d:float):
 func _roof(mid:float,span:float):
 	# Matching curved shoulders above the windows, with twin cable rails.
 	f.paint(PEARL,.32,.26)
+	f.pivot=Vector2(mid+700.,977.)
 	f.box(Vector3(mid,2.819,0),Vector3(span,.197,1.812))
+	f.pivot=Vector2.INF
 	for s:float in [-1.,1.]:
 		for j in range(21,SECTIONS.size()-1):
 			f.paint(INK if j==21 else (GOLD if j==22 else PEARL),.32,.29)
@@ -329,15 +381,19 @@ func _roof(mid:float,span:float):
 					var section:Vector4=SECTIONS[row]
 					var n:=_normal(row,s)
 					var x:=mid+dx*span*.5
-					f._v(Vector3(x,section.x,section.y*s),n,Vector2(x,section.x-section.y),RAW)
+					f._v(Vector3(x,section.x,section.y*s),n,Vector2(x,section.x-section.y),Vector2(mid+700.,977.))
 			if s>0.:f._idx.append_array(PackedInt32Array([base,base+1,base+2,base+2,base+1,base+3]))
 			else:f._idx.append_array(PackedInt32Array([base,base+2,base+1,base+2,base+3,base+1]))
 		f.paint(GUN,.34,.54)
 		f.box(Vector3(mid,2.622,s*1.172),Vector3(span,.107,.343),Basis(X,.47*s))
 		f.paint(INK,.33,.34)
 		f.box(Vector3(mid,2.412,s*1.374),Vector3(span,.133,.088))
-		f.paint(ICE,.3,.0,1.03)
-		f.box(Vector3(mid,2.422,s*1.425),Vector3(span-.061,.031,.017))
+		for k in 9:
+			var c:=Vector3(mid+(k-4)*span/9.,2.422,s*1.425)
+			f.paint(ICE,.3,.0,1.03)
+			f.box(c,Vector3(span/9.-.086,.031,.017))
+			f.paint(GUN,.42,.47)
+			f.box(c-X*(span/18.-.034),Vector3(.053,.114,.032))
 		f.paint(GUN,.32,.69)
 		f.rod(Vector3(mid-span*.5+.21,2.929,s*.937),Vector3(mid+span*.5-.21,2.929,s*.937),.044,-1.,8)
 		for i in 9:
@@ -359,6 +415,13 @@ func _roof(mid:float,span:float):
 				f.box(p+Y*.034+turn*X*.289,Vector3(.462,.038,.097),turn*Basis(Y,.265))
 			f.paint(GOLD,.36,.64)
 			f.rod(p+Y*.02,p+Y*.082,.132,-1.,12)
+			# Two slender crossed guards bolt to the service ring.
+			f.paint(ALLOY,.38,.62)
+			for d:float in [-1.,1.]:
+				f.box(p+Y*.087,Vector3(1.194,.012,.028),Basis(Y,d*PI*.25))
+				for q:float in [-1.,1.]:
+					var support:=p+Vector3(d*.412,.039,q*.412)
+					f.rod(support,support+Y*.061,.028,-1.,6)
 	f.paint(GUN,.42,.54)
 	f.bevel(Vector3(mid,2.982,0),Vector3(span*.286,.147,1.23),Basis.IDENTITY,.044)
 	f.paint(INK,.49,.29)

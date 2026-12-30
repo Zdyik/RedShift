@@ -1,7 +1,11 @@
 shader_type spatial;
 render_mode cull_disabled;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/relay_air.gdshaderinc"
+#include "res://shaders/relay_envelope.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/relay_quarry.gdshaderinc"
 uniform sampler2D red_brick_03_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D red_brick_03_r : repeat_enable, filter_linear_mipmap;
 uniform sampler2D sandstone_blocks_05_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -12,6 +16,7 @@ varying flat vec3 pigment;
 varying flat int style;
 varying flat int part;
 varying flat float floors;
+varying flat float vent_phase;
 varying flat float exposure_age;
 varying vec3 local;
 varying vec3 side;
@@ -19,7 +24,8 @@ varying vec3 side;
 void vertex(){
 	pigment=pow(INSTANCE_CUSTOM.rgb,vec3(2.2));
 	style=int(mod(INSTANCE_CUSTOM.a,8.)+.01);
-	floors=floor(INSTANCE_CUSTOM.a/8.);
+	vent_phase=mod(floor(INSTANCE_CUSTOM.a/8.),4.);
+	floors=floor(INSTANCE_CUSTOM.a/32.);
 	exposure_age=hash12(vec2(float(INSTANCE_ID),INSTANCE_CUSTOM.a*.391));
 	local=VERTEX*vec3(1.,3.8*floors,1.);
 	side=NORMAL;
@@ -53,8 +59,7 @@ void fragment(){
 	// Narrow vertical lights on the stone towers, squat punched openings
 	// on the warehouses and uninterrupted ribbon windows on the exchanges.
 	// Five to seven floors share a service band, offset for each building.
-	float shaft=mod(level+floor(exposure_age*4.),6.);
-	bool service=!top && level>2. && shaft<1. && floors>9.;
+	bool service=mechanical_floor(level,floors,vent_phase);
 	if(!ground){
 		if(style==0){
 			jamb=bay*.324;
@@ -141,12 +146,17 @@ void fragment(){
 		vec2 uv=p/tile+vec2(fract(level*.503+exposure_age),0.);
 		vec3 shell=textureGrad(sandstone_blocks_05,uv,dx/tile,dy/tile).rgb;
 		vec3 limestone=podium || ground?pearl:pigment;
-		base=limestone*(.189+shell*1.75)*age;
+		vec4 stone_panel=precast_sheet(p,dx,dy,exposure_age);
+		base=limestone*mix(.189+shell*1.75,stone_panel.rgb,.84)*age;
 		if(far_<1.){
+			vec4 cut=quarry_cut(mod(float(style),3.),p*.69+exposure_age*8.1,footprint*.69);
+			base*=1.+.57*cut.rgb;
+			rough-=.112*cut.a;
+			bump+=.00095*cut.a;
 			scanned=textureGrad(sandstone_blocks_05_n,uv,dx/tile,dy/tile).rg;
-			pores=textureGrad(sandstone_blocks_05_r,uv,dx/tile,dy/tile).r-.833;
-			depth_scale=.77;
-			bump+=dot(shell,vec3(.004));
+			pores=.48*(textureGrad(sandstone_blocks_05_r,uv,dx/tile,dy/tile).r-.833)+.54*(.396-stone_panel.a);
+			depth_scale=.43;
+			bump+=.007*(stone_panel.a-.41)+dot(shell,vec3(.001));
 		}
 		if(deco && part==2){
 			float groove=smoothstep(.24,.48,abs(fract(p.x/.105)-.5))*fine;
@@ -154,10 +164,12 @@ void fragment(){
 			bump-=.004*groove;
 		}
 	}else if(iron || tower){
-		base=pigment*(.56+.44*age);
+		vec4 zinc=folded_sheet(p,dx,dy,exposure_age);
+		base=pigment*(.56+.44*age)*zinc.rgb;
 		// Powder coating over the aluminium reads as dielectric paint.
-		rough=.416+deposit*.32;
-		metal=.092;
+		rough=.387+deposit*.32+clamp((.358-zinc.a)*.56,-.093,.205);
+		metal=.23*smoothstep(.02,.23,zinc.a);
+		bump+=.002*(zinc.a-.35);
 	}
 	vec3 led=vec3(0.);
 	if(part==1){
@@ -204,11 +216,19 @@ void fragment(){
 		pores=0.;
 	}
 	if(service && !opening && part==1){
-		float strip=abs(mod(y,.19)-.095);
-		float slat=mix(.46,smoothstep(.022,.077,strip),fine);
-		base=mix(steel,bronze,.1+.24*slat)*(.57+.57*slat);
-		metal=.53;
-		rough=.39;
+		// Complete access hatches stay below the opening. The narrower
+		// folded vent sits under the slab above, separated by real glazing.
+		bool bottom=y<sill;
+		float h=bottom?sill:3.48-head;
+		vec2 rate=vec2(1./(2.*bay),-1./h);
+		vec2 chart=vec2(.5+UV.x*rate.x,1.+(bottom?y:y-head)*rate.y);
+		vec4 hardware=register_sheet(chart,dx*rate,dy*rate,bottom?.0:1.);
+		float occlusion=smoothstep(.024,.22,hardware.a);
+		base=hardware.rgb*mix(vec3(.43,.46,.49),pigment,.46)*age;
+		base*=.58+.42*smoothstep(.008,.16,edge);
+		bump=.004*(hardware.a-.36);
+		metal=.13+.48*occlusion;
+		rough=.635-.23*occlusion;
 		depth_scale=0.;
 	}
 	if(y>3.48 || level==1. && y<.22 || top && y>3.12){
@@ -229,6 +249,15 @@ void fragment(){
 			rough+=.08*skirt;
 			bump-=.007*joint;
 		}
+	}
+	// Mill direction follows each horizontal strip. Sample before the
+	// masonry repairs and use the wall derivatives from before the cutouts.
+	if(metal>.08 && fine>0.){
+		vec2 pitch=vec2(.44,.63);
+		vec2 splice=hash22(vec2(level,exposure_age*19.));
+		vec3 sheet=mill_cut_grad(p*pitch,splice,dx*pitch,dy*pitch);
+		float coat=mix(.41,.78,smoothstep(.08,.58,metal));
+		bump+=.00062*mill_finish(sheet,coat*fine,base,rough);
 	}
 	// Mineral repairs at grade and run-off from the two ends of a sill.
 	// Use the existing vertical wall chart, not screen position. A patched
@@ -264,15 +293,36 @@ void fragment(){
 	AO=clamp(1.-pocket,.26,1.);
 	AO_LIGHT_AFFECT=.57;
 	if(ground)base*=mix(vec3(.51,.49,.46),vec3(1.),smoothstep(.01,.54+deposit,y));
+	// The underside of the projecting cassette screens receives less
+	// ceiling light. Vary by slab and pier instead of tinting whole walls.
+	if(part==1 && !opening){
+		float corner=1.-smoothstep(.0,.36+footprint,edge);
+		float lip=1.-smoothstep(.0,.354+footprint,3.8-y);
+		base*=1.-.26*corner-.21*lip;
+	}
+	// Keep the head flashing and continuous transfer beams readable from
+	// the neighbouring roofs, after the small stonework has filtered away.
+	if(!opening && floors>8. && part!=3){
+		float transfer=1.-step(1.,mod(level+vent_phase+1.,6.));
+		float upstand=smoothstep(3.08,3.49+pixel.y,y);
+		float shadow=smoothstep(2.96,3.48+pixel.y,y)*(1.-upstand*.74);
+		float key=max(transfer,top?1.:.0);
+		vec3 trim=mix(steel,bronze,.34*batch);
+		base*=1.-.39*shadow*key;
+		base=mix(base,trim*(.62+.54*runoff),.87*key*upstand);
+		metal=mix(metal,.53,key*upstand);
+		rough=mix(rough,.437,key*upstand);
+	}
 	base*=.76+.24*smoothstep(.0,.55,3.8-y);
 	NORMAL=bump_dd(VERTEX,NORMAL,bump,1.-far_);
 	NORMAL=relief_normal(VERTEX,NORMAL,vec2(p.x,-p.y),scanned,depth_scale*(1.-far_));
 	// Distant walls past the last shadow split were almost as bright as
 	// a sunlit shopfront. Soften the unshadowed shell without veiling the sky.
 	float distant=smoothstep(64.,346.,length(VERTEX));
-	ALBEDO=base*(1.-.55*distant);
-	EMISSION=base*(.057-.019*distant)+led*(1.-.43*distant)+vec3(.044,.059,.079)*distant;
-	SPECULAR=mix(.296,.422,metal);
+	float trans=terrace_transmission(length(VERTEX));
+	ALBEDO=base*trans*(1.-.24*distant);
+	EMISSION=(base*(.057-.019*distant)+led)*trans+terrace_scatter(trans);
+	SPECULAR=mix(.296,.422,metal)*trans;
 	METALLIC=metal;
 	float grain=pores*(1.-far_)*.74;
 	float floor_roughness=depth_scale>.01?.563:.303;

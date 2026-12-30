@@ -129,7 +129,7 @@ func _introduce(id:String):
 
 func _badge(a:Actor,id:String):
 	var color:=GOLD if id in Story.DUTIES else SKY
-	var label:=Kit.label(a,"",Y*(float(a.spec.height)+.41),64,color,1.12)
+	var label:=Kit.label(a,"",Y*(float(a.spec.height)+.41),64,color,1.12,Vector3.ZERO,null,"marker")
 	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	label.outline_size=14
 	label.pixel_size=.0033
@@ -138,7 +138,7 @@ func _badge(a:Actor,id:String):
 	routines[id].tag=label
 
 func refresh():
-	manifest.text="03   /   IN TRANSIT" if wins.has("rook") else "03   /   STANDBY"
+	Kit.Type.update(manifest,"03   /   IN TRANSIT" if wins.has("rook") else "03   /   STANDBY")
 	manifest.modulate=MINT if wins.has("rook") else GOLD
 	for deck in roster:
 		for d in deck:
@@ -247,7 +247,7 @@ func _cargo_bay():
 	f.place(cart,"Dispatch",W.lit([]),92.)
 	Kit.col_box(cart,Vector3(4.58,.58,1.25),Y*.29)
 	Kit.col_box(cart,Vector3(4.32,.84,1.11),Y)
-	manifest=Kit.label(cart,"",Vector3(0,.342,.619),48,GOLD,1.,Vector3.ZERO,Ui.head)
+	manifest=Kit.label(cart,"",Vector3(0,.342,.628),48,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"led")
 	manifest.visibility_range_end=32.
 
 const BRASS:=Color("f1b164")

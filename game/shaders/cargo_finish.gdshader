@@ -1,6 +1,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/prop_print.gdshaderinc"
+#include "res://shaders/prop_bottle.gdshaderinc"
 #include "res://shaders/task_lighting.gdshaderinc"
 
 // Brushed alloys, painted cases and paper all use the same per-vertex
@@ -13,10 +14,13 @@ uniform sampler2D rough_linen_d : source_color, repeat_enable, filter_linear_mip
 uniform sampler2D rough_linen_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D rough_linen_r : repeat_enable, filter_linear_mipmap;
 uniform bool studio = false;
+uniform sampler2D hairlines : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform bool projection = false;
 varying vec3 paint;
 varying vec3 finish;
 varying vec3 pos;
+varying float seat_height;
+varying float seat_side;
 // Surface codes are written by cargo_field_models.gd through Forge.
 varying flat int surface_id;
 const int PAPER=18;
@@ -35,6 +39,8 @@ void vertex(){
 	finish=CUSTOM0.xyz;
 	surface_id=int(CUSTOM0.w*32.+.5);
 	pos=VERTEX;
+	seat_height=dot(INSTANCE_CUSTOM.xyz,VERTEX)+INSTANCE_CUSTOM.w;
+	seat_side=dot(INSTANCE_CUSTOM.xyz,INSTANCE_CUSTOM.xyz)>.9 ? 1.-abs(dot(INSTANCE_CUSTOM.xyz,NORMAL)) : 0.;
 }
 void fragment(){
 	vec3 base=pow(max(paint,vec3(0.)),vec3(2.2));
@@ -57,12 +63,12 @@ void fragment(){
 	float spec=.43;
 	if(printed){
 		coating=print_colour(UV);
-		float foil=smoothstep(.12,.41,coating.r-coating.b)*smoothstep(.13,.3,coating.g)*.48;
-		metal=foil;
-		rough=.64-.37*foil+.07*grain;
+		vec3 press=ink_finish(coating);
+		metal=press.x;
+		rough=press.y+.085*grain;
 		spec=.31;
 		patina=0.;
-		height=.000033*foil;
+		height=press.z+.000021*grain;
 	}else if(surface_id==BOTTLE){
 		float edge=1.-clamp(dot(VIEW,NORMAL),0.,1.);
 		float streak=vnoise3(pos*vec3(141.,19.,141.))-.5;
@@ -72,6 +78,7 @@ void fragment(){
 		patina=.055*streak;
 		metal=0.;
 		coating*=.28+.44*edge;
+		pressed_glass(UV,UV2,pixel,coating,rough,height);
 		spec=.55;
 	}else if(surface_id==PRODUCE){
 		float bloom=vnoise3(pos*67.)-.5;
@@ -93,6 +100,27 @@ void fragment(){
 			hinge*=smoothstep(.029,.034,abs(pos.z));
 			coating*=1.-.36*hinge;
 			height-=hinge*.00076;
+			// Friction turns the cloth pale at the corners and across the
+			// hinge. Restrict card exposure to the very edge of the board.
+			float turn=1.-smoothstep(.001,.006,max(0.,min(remain.x,remain.y)));
+			float corner=1.-smoothstep(.003,.019,length(remain));
+			float score=smoothstep(.06,.43,texture(hairlines,pos.xy*3.8+pos.z).r);
+			float split=smoothstep(.29,.66,vnoise3(pos*176.)+.23*score);
+			float loss=clamp(turn*(.34+corner)+score*(.24+.6*hinge),0.,1.)*split*fine;
+			coating=mix(coating,vec3(.63,.456,.237),loss*.87);
+			height-=.00037*loss;
+		}
+		if(surface_id==CLOTH && abs(UV2.x-.349)<.001 && abs(UV2.y-.256)<.001){
+			float cuff=abs(UV.x)-.278;
+			float aa=clamp(fwidth(UV.x),.0002,.002);
+			float seam=1.-smoothstep(.001,.0025+aa,abs(abs(cuff)-.008));
+			float thread=1.-smoothstep(.00065,.0017+aa,abs(abs(cuff)-.014));
+			float weave=smoothstep(.08,.5,abs(fract(UV.y*152.)-.5))*fine;
+			coating*=1.-.28*smoothstep(.006,.01,cuff);
+			coating=mix(coating,vec3(.052,.136,.133),seam);
+			coating=mix(coating,vec3(.46,.31,.155),thread*(.56+.44*weave));
+			height+=.00043*seam+.00027*thread*weave;
+			coating*=.73+.27*smoothstep(.014,.104,pos.y);
 		}
 		float fibres=(vnoise2(UV*vec2(238.,605.))-.5)*(1.-smoothstep(.00045,.0025,pixel));
 		float leaves=(vnoise2(vec2(pos.z*640.,pos.y*6.))-.5)*(1.-smoothstep(.0006,.003,pixel));
@@ -101,6 +129,24 @@ void fragment(){
 		patina=.32*fibres+.43*leaves+.14*mark;
 		height+=.000106*fibres+.000081*leaves;
 		rough=.715+.106*pulp+.083*mark+.062*fibres-.048*worn;
+		if(surface_id==PAPER && abs(UV2.x-984.)<.125){
+			// Page grain follows the thickness axis even around the cut
+			// corner. Fade only the individual leaves beyond resolution.
+			float span=max(UV2.y,.002);
+			float nick=vnoise2(vec2(73.*UV.x,149.*pos.z));
+			float sheet=pos.z+.00031*(nick-.5)+.00019*sin(UV.x*42.+42.*pos.z);
+			float visible=1.-smoothstep(.00015,.0011,fwidth(sheet));
+			float lines=(vnoise2(vec2(sheet*3580.,UV.x*9.))-.5)*visible;
+			float stack=vnoise2(vec2(sheet*613.,UV.x*14.))-.5;
+			float yellow=smoothstep(.39,.76,vnoise2(vec2(UV.x*19.,sheet*35.)));
+			float near_cover=smoothstep(.66,1.,abs(pos.z)/span);
+			float fox=smoothstep(.75,.86,vnoise2(vec2(UV.x,sheet)*713.))*yellow*fine;
+			coating*=mix(vec3(1.),vec3(.85,.69,.48),yellow*.68+fox*.31);
+			coating*=1.-.42*near_cover-.39*fox;
+			patina=.71*lines+.31*stack+.17*(nick-.5);
+			height=.00013*lines+.00018*stack;
+			rough=.85+.09*lines;
+		}
 		spec=.235;
 	} else if(surface_id==GLAZE){
 		// Fine throwing marks under a clear, slightly mottled glaze.
@@ -110,6 +156,38 @@ void fragment(){
 		patina=.035*wheel+.32*slip-.52*iron;
 		height+=.000028*wheel+.000106*slip-.00011*iron;
 		rough=.274+.16*slip+.018*wheel+.18*iron;
+		// A discontinuous tannin line on the inside wall above the tea.
+		// The thumb polishes the loop, while bare stoneware shows through
+		// the thin glaze in one small spot on the outward roll of the rim.
+		if(abs(UV2.x-985.)<.125){
+			// Cobalt underglaze. In the well the only evidence of use is
+			// cutlery scoring, strongest where the well meets the shoulder.
+			float r=length(pos.xz);
+			float phase=UV.x*5.;
+			float turn=r+.00039*slip+.00012*sin(phase*6.);
+			float taper=1.-smoothstep(.001,.005,pixel);
+			float pin=abs(abs(turn-.111)-.003);
+			float line=1.-smoothstep(.00045,.001+pixel,pin);
+			float band=1.-smoothstep(.003,.0044+pixel,abs(turn-.134-.0026*sin(phase*24.)));
+			float pigment=clamp(band+line*taper,0.,1.)*(.79+.18*slip);
+			float marks=smoothstep(.04,.45,texture(hairlines,pos.xz*3.7).r);
+			marks*=taper*(1.-smoothstep(.085,.108,r));
+			coating=mix(coating,vec3(.019,.099,.137),pigment);
+			coating*=1.-.09*marks;
+			rough+=.17*marks-.047*pigment;
+			height-=.000073*marks;
+		}else if(abs(UV2.x-983.)<.125){
+			float r=length(pos.xz);
+			float stain=(1.-smoothstep(.00042,.00165+pixel,abs(pos.y-.1646-.0018*slip)))
+				*(1.-smoothstep(.0628,.065,r))*smoothstep(-.34,.23,slip);
+			float nick=length((pos-vec3(-.031,.174,.065))*vec3(.74,1.48,1.));
+			float chip=(1.-smoothstep(.002,.005+pixel,nick+.0015*mark))*fine;
+			float thumb=smoothstep(.084,.106,pos.x)*smoothstep(.08,.12,pos.y);
+			coating*=1.-vec3(.22,.43,.58)*stain;
+			coating=mix(coating,vec3(.45,.262,.132),chip);
+			height-=.00068*chip;
+			rough+=.36*chip+.12*stain-.09*thumb;
+		}
 		spec=.43;
 	} else if(surface_id==TEA){
 		float distance_=length(pos.xz);
@@ -161,6 +239,9 @@ void fragment(){
 	// would otherwise inherit the same rolled-metal marks as the camera.
 	if(!household && finish.z<.01 && metal>.1){
 		vec2 scan_uv=UV*2.34;
+		float scratch=smoothstep(.06,.5,texture(hairlines,scan_uv*1.62+pos.z).r)*fine;
+		rough+=scratch*.19;
+		ALBEDO=mix(ALBEDO,vec3(.53,.49,.417),scratch*(.08+.37*worn));
 		float response=.75*metal*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
 		float variation=texture(metal_plate_02_d,scan_uv).g-.064;
 		ALBEDO*=1.+response*clamp(variation*3.6,-.57,.56);
@@ -174,6 +255,14 @@ void fragment(){
 		vec4 indirect=local_return(world,frame*NORMAL,frame*VIEW,ALBEDO,METALLIC,ROUGHNESS,1.);
 		if(surface_id==BOTTLE) EMISSION*=1.-.68*indirect.a;
 		EMISSION+=indirect.rgb;
+	}
+	if(!studio && seat_side>.01){
+		// Local plane follows the book or vessel when the room is rotated.
+		// Preserve the glossy rim, attenuate the indirect lobe at the foot.
+		float cavity=(1.-smoothstep(.0005,.018,seat_height))*seat_side;
+		AO=1.-cavity*.38;
+		AO_LIGHT_AFFECT=.25;
+		EMISSION*=1.-cavity*.22;
 	}
 	if(studio){
 		vec3 r=reflect(-VIEW,NORMAL);

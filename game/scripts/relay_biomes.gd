@@ -85,9 +85,8 @@ func _street(deck:int,host:Node3D,loading = null):
 	body.name="Street"
 	host.add_child(body)
 	var canopy:=_piece(deck,0)
-	var tree:=_piece(deck,1)
-	var garden:=_piece(deck,2)
-	var stand:=_piece(deck,3)
+	var garden:=_piece(deck,1)
+	var stand:=_piece(deck,2)
 	var spots:=[[],[],[],[]]
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=1289+deck
@@ -207,9 +206,10 @@ func _street(deck:int,host:Node3D,loading = null):
 		material.shader=group[1]
 		material.set_shader_parameter("region",idx)
 		group[0].place(host,"StreetFinish",material,0.,false,loading)
-	for i in 4:
-		var item=[canopy,tree,garden,stand][i]
-		F.many(host,"District"+str(i),item.mesh(),mat,spots[i],[],410. if i==1 else 640.,true)
+	for i in [0,2,3]:
+		var item=[canopy,null,garden,stand][i]
+		F.many(host,"District"+str(i),item.mesh(),mat,spots[i],[],640.,true)
+	plant_trees(host,deck,spots[1],"District1",410.)
 	# The express boarding floor stays clear all the way to the first bridge.
 	var desk:=at(deck,0.,360.)
 	var fascia:=F.new()
@@ -220,8 +220,21 @@ func _street(deck:int,host:Node3D,loading = null):
 	fascia.paint(tint,.33,.23,.62)
 	fascia.box(Vector3(0,5.5,1.93),Vector3(9.37,.13,.21))
 	Kit.mi(host,fascia.mesh(),mat)
-	Kit.label(host,L.label(deck),desk*Vector3(0,4.96,1.95),108,tint,1.,Vector3.ZERO,Ui.head)
-	Kit.label(host,"ATRIUM     110 m    >     /     ESCALATORS    +    FLIGHT",desk*Vector3(0,4.54,1.95),48,PALE)
+	Kit.label(host,L.label(deck),desk*Vector3(0,4.96,1.924),108,tint,1.,Vector3.ZERO,Kit.Type.DIN,"glass").basis=desk.basis
+	Kit.label(host,"ATRIUM     110 m    >     /     ESCALATORS    +    FLIGHT",desk*Vector3(0,4.54,1.924),48,PALE,1.,Vector3.ZERO,Kit.Type.DIN).basis=desk.basis
+
+# Streets and the residential avenues must draw the same two layers at the same distance.
+var climate_trees:Dictionary={}
+func plant_trees(host:Node3D,deck:int,poses:Array,label:String,distance:float):
+	if not climate_trees.has(deck):
+		var crown:=G.Canopy.new()
+		var timber:=F.new()
+		preload("res://scripts/relay_botany.gd").tree(timber,deck,crown)
+		var tint_leaf:Color=[Color("d8ffe4"),Color("ffa45d"),Color("b7dbe0")][deck-4]
+		climate_trees[deck]=[timber.mesh(),crown.mesh(),G.Canopy.material({"tint":tint_leaf})]
+	var tree:Array=climate_trees[deck]
+	F.many(host,label,tree[0],G.bark_material(),poses,[],distance,true)
+	F.many(host,label+"Foliage",tree[1],tree[2],poses,[],distance,true,1.,86.)
 
 func _piece(deck:int,style:int)->F:
 	var f:=F.new()
@@ -245,8 +258,6 @@ func _piece(deck:int,style:int)->F:
 				f.paint(c,.21,.42,.66)
 				f.box(Y*7.,Vector3(.26,.17,11.43))
 		1:
-			preload("res://scripts/relay_botany.gd").tree(f,deck)
-		2:
 			f.paint(base.darkened(.39))
 			f.rod(Vector3.ZERO,Y*.72,1.67,1.43,12)
 			if deck==5:
@@ -258,7 +269,7 @@ func _piece(deck:int,style:int)->F:
 					f.paint(Color("26797c") if deck==4 else Color("83b3cd"),.27,.3,.19)
 					var v:=Vector3(cos(i*2.4),0,sin(i*2.4))
 					f.rod(Y*.63+v*.54,Y*(2.+i%4*.61)+v*1.21,.26,.02,5)
-		3:
+		2:
 			f.paint(DARK)
 			f.box(Y*.235,Vector3(3.22,.47,1.16))
 			f.paint(base)
@@ -294,15 +305,15 @@ func _venues(deck:int,host:Node3D,loading = null):
 			f.box(Vector3(side*6.,2.88,-.42),Vector3(.2,4.15,.08))
 		f.paint(DARK)
 		f.box(Y*5.39,Vector3(12.84,.96,1.11))
-		Kit.label(root,SITES[i][j].to_upper(),Vector3(0,5.43,-.58),121,tint,1.,Y*180.,Ui.head)
-		Kit.label(root,SITES[i][j].to_upper(),Vector3(0,5.43,.58),121,tint,1.,Vector3.ZERO,Ui.head)
+		Kit.label(root,SITES[i][j].to_upper(),Vector3(0,5.43,-.559),121,tint,1.,Y*180.,Kit.Type.ROMAN,"glass")
+		Kit.label(root,SITES[i][j].to_upper(),Vector3(0,5.43,.559),121,tint,1.,Vector3.ZERO,Kit.Type.ROMAN,"glass")
 		# Inset console on the approach. Both sides of the plaza stay open.
 		f.paint(PATH[i])
 		f.box(Vector3(0,.68,-4.64),Vector3(2.18,1.,.88))
 		Kit.box_part(root,Vector3(0,.7,-4.64),Vector3(2.18,1.,.88))
 		f.paint(tint,.23,.43,.72)
 		f.box(Vector3(0,1.21,-4.64),Vector3(1.97,.061,.79))
-		Kit.label(root,GAMES[i] if not j else "ROTATE   /   0"+str(j),Vector3(0,.93,-5.1),57,DARK,1.,Y*180.,Ui.head)
+		Kit.label(root,GAMES[i] if not j else "ROTATE   /   0"+str(j),Vector3(0,.93,-5.083),57,DARK,1.,Y*180.,Kit.Type.DIN,"ink")
 		f.place(root,"Venue",W.lit([[Vector3(0,4.96,0),11.,tint,1.4]]),0.,true,loading)
 		var m:=F.new()
 		if deck==4:
@@ -341,7 +352,7 @@ func _venues(deck:int,host:Node3D,loading = null):
 		g.hide()
 		gates.append(g)
 
-func bind(s):
+func prepare_people(s, loading):
 	shore=s
 	var overlay:=CanvasLayer.new()
 	overlay.layer=9
@@ -354,7 +365,9 @@ func bind(s):
 	board.draw.connect(_draw)
 	for deck in range(4,7):
 		var idx:=deck-4
+		if loading: await loading.step()
 		var guide:=Actor.make(NAMES[idx],{"resident":true,"top":L.HUE[deck],"female":deck!=5,"pants":DARK})
+		shore.stage_branch(guide)
 		locals[deck][0].add_child(guide)
 		guide.position=Vector3(3.,.21,-4.)
 		guide.add_collider(.24)
@@ -366,6 +379,7 @@ func bind(s):
 		# Residents share the avenue with the player, outside the race line.
 		for n in 10:
 			var actor:=Actor.make("Walker%d_%d"%[deck,n],{"resident":true,"female":n%2==0,"top":L.HUE[deck].darkened(.19+.11*(n%4))})
+			shore.stage_branch(actor)
 			hosts[deck].add_child(actor)
 			actor.state="walk"
 			actor.speed=1.09

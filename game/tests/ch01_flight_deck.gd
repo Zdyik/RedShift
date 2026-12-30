@@ -9,6 +9,14 @@ func record_frame():
 		movie.store_buffer(root.get_texture().get_image().save_jpg_to_buffer(.95))
 		frame_count += 1
 
+func tap(code: Key) -> void:
+	for pressed in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = pressed
+		root.push_input(event,true)
+
 func run():
 	game=load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
@@ -17,13 +25,17 @@ func run():
 		movie=FileAccess.open(game.targs.reel,FileAccess.WRITE)
 		if not movie: return fail("open movie")
 		RenderingServer.frame_post_draw.connect(record_frame)
-	await create_timer(3.8).timeout
+	# The flight fixture can include the external flyby. Sample the display after the seat handoff.
+	while ch.opening:
+		await process_frame
+		if ch.t > 10.: return fail("opening timeout")
+	await create_timer(.55).timeout
 	var deck=ch.pit.projections
 	if not deck.is_visible_in_tree() or ch.pit.panels.size()!=5: return fail("projector handoff")
 	var displays := {}
 	for vp in ch.pit.panels:
 		var display = vp.get_child(0)
-		if display.optics: displays[display.kind] = display
+		if display is Cockpit.FlightDisplays and display.optics: displays[display.kind] = display
 	for screen in ["main","planet","graph"]:
 		if not displays.has(screen) or not displays[screen].refresh: return fail("instrument missing " + screen)
 	save_image("deck")
@@ -44,18 +56,18 @@ func run():
 	if coast.y >= peak.y or coast.x <= peak.x: return fail("coast")
 	if deck.focus!=1 or deck.zoom.x<1.3: return fail("relay focus")
 	save_image("relay")
-	await key(KEY_2)
-	# Bleed speed before the turn to stay outside automatic lane capture.
+	# Brake before testing reversals so automatic lane capture cannot retract the mounts.
 	Input.action_press("b")
+	await key(KEY_2)
 	Input.action_press("l")
 	await create_timer(.67).timeout
 	Input.action_release("l")
+	Input.action_release("b")
 	if deck.focus!=2 or deck.zoom.y<1.3 or absf(ch.pit.data.bank)<.1: return fail("bank or focus")
 	if absf(displays.main.optics.get_shader_parameter("bank"))<.1: return fail("director bank")
 	save_image("bank")
 	await key(KEY_V)
 	await create_timer(.55).timeout
-	Input.action_release("b")
 	if deck.visible or not ch.chase_on:return fail("chase")
 	save_image("outside")
 	await key(KEY_T)
@@ -72,6 +84,18 @@ func run():
 	if not deck.rails[0].is_visible_in_tree() or displays.graph.optics.get_shader_parameter("sweep")!=-1.:
 		return fail("combat display")
 	save_image("tactical")
+	# The cockpit and the flight plan share number keys. Menu input must
+	# never focus a projector or change the course without confirmation.
+	tap(KEY_P)
+	await process_frame
+	if not game.planet_panel or not paused:return fail("flight plan from cockpit")
+	tap(KEY_2)
+	await process_frame
+	if game.planet_panel.selected!=1 or deck.focus!=0:return fail("route key leaked into cockpit")
+	tap(KEY_ESCAPE)
+	for i in 4:await process_frame
+	if paused or game.planet_panel or deck.focus!=0 or ch.flight_target!=-1:return fail("cancel flight plan")
+	print("FLIGHT PLAN INPUT OK")
 	await key(KEY_F)
 	await key(KEY_T)
 	await create_timer(1.7).timeout

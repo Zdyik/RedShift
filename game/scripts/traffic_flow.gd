@@ -34,6 +34,9 @@ var pilot:Car
 var evicted:=[]
 var test_box:=PhysicsShapeQueryParameters3D.new()
 
+func _exit_tree() -> void:
+	models.stop()
+
 func spawn(kind:int,level:int)->Car:
 	serial+=1
 	var car:=Car.new()
@@ -73,6 +76,10 @@ func _batch_for(v:Car)->Dictionary:
 		b.mm.visible_instance_count=0
 	return b
 
+var _lanes: Array = []
+var _next_lane := 0
+var _observer := 0.
+
 func _populate(pos:Vector3):
 	var lanes:=[]
 	# [z, cruise height, signed speed, pitch, profile group]. Ground
@@ -94,38 +101,39 @@ func _populate(pos:Vector3):
 			lanes.append_array([[375.,44.,23.,89.,2],[483.,32.,-25.,96.,2],[432.,68.,28.,114.,2]])
 		else:
 			lanes.append_array([[410.,21.,31.,91.,2],[449.,44.,-26.,103.,2]])
-	var observer:=arc(pos)
-	var step:=0
-	for line in lanes:
-		var pitch:float=line[3]*(1.27 if shore.game.quality==0 else 1.)
-		var n:=floori(350./pitch) if deck<2 else ceili(482./pitch)
-		var direction:=signf(line[2])
-		var data:={"z":line[0],"height":line[1],"speed":absf(line[2]),"group":line[4],"size":pitch*n}
-		lane_cars[line[0]]=[]
-		for j in n:
-			var k:int=[4,8,5,9][(j+step)%4] if line[4]==0 else [0,1,6,3,7,2][(j+step)%6]
-			var car:=spawn(k,deck)
-			car.batch=_batch_for(car)
-			traffic.append(car)
-			lane_cars[line[0]].append(car)
-			car.lane=data
-			car.mode="route"
-			car.facing=direction
-			car.run=(-487.+j*pitch+step*2. if deck<2 else observer+(j-floori(n*.5))*pitch+fmod(16.+step*22.,pitch))
-			car.next_stop=car.run+direction*(9.+fmod(17.*j+step*7.,48.))
-			if line[4]==1:car.next_stop=Q.cab_stop(deck,car.next_stop+direction*12.)
-			car.speed=data.speed
-			car.clearance=line[1]
-			car.collision_layer=0
-			if line[4]==1 and j==floori(n*.5):
-				if deck>=2:car.run=observer+(13. if step==2 else -14.)
-				car.run=Q.cab_stop(deck,car.run)
-				car.stop_time=7.
-				car.speed=0.
-				car.clearance=1.095
-				car.next_stop=Q.cab_stop(deck,car.run+direction*80.)
-			car.transform=_lane_pose(car)
-		step+=1
+	_lanes=lanes
+	_next_lane=0
+	_observer=arc(pos)
+
+func _add_lane(line:Array,step:int,observer:float):
+	var pitch:float=line[3]*(1.27 if shore.game.quality==0 else 1.)
+	var n:=floori(350./pitch) if deck<2 else ceili(482./pitch)
+	var direction:=signf(line[2])
+	var data:={"z":line[0],"height":line[1],"speed":absf(line[2]),"group":line[4],"size":pitch*n}
+	lane_cars[line[0]]=[]
+	for j in n:
+		var k:int=[4,8,5,9][(j+step)%4] if line[4]==0 else [0,1,6,3,7,2][(j+step)%6]
+		var car:=spawn(k,deck)
+		car.batch=_batch_for(car)
+		traffic.append(car)
+		lane_cars[line[0]].append(car)
+		car.lane=data
+		car.mode="route"
+		car.facing=direction
+		car.run=(-487.+j*pitch+step*2. if deck<2 else observer+(j-floori(n*.5))*pitch+fmod(16.+step*22.,pitch))
+		car.next_stop=car.run+direction*(9.+fmod(17.*j+step*7.,48.))
+		if line[4]==1:car.next_stop=Q.cab_stop(deck,car.next_stop+direction*12.)
+		car.speed=data.speed
+		car.clearance=line[1]
+		car.collision_layer=0
+		if line[4]==1 and j==floori(n*.5):
+			if deck>=2:car.run=observer+(13. if step==2 else -14.)
+			car.run=Q.cab_stop(deck,car.run)
+			car.stop_time=7.
+			car.speed=0.
+			car.clearance=1.095
+			car.next_stop=Q.cab_stop(deck,car.run+direction*80.)
+		car.transform=_lane_pose(car)
 
 func _lane_pose(car:Car)->Transform3D:
 	var z:float=car.lane.z
@@ -140,6 +148,7 @@ func _lane_pose(car:Car)->Transform3D:
 	return q
 
 func _deck_change(value:int,pos:Vector3):
+	_lanes.clear()
 	lane_cars.clear()
 	for b in batches.values():
 		b.mm.visible_instance_count=0
@@ -159,6 +168,17 @@ func _deck_change(value:int,pos:Vector3):
 		car.collision_layer=int(car.visible)
 	if deck<0:return
 	_populate(pos)
+
+# The only camera that can defer a lane is the isolated express cabin.
+# Preserve lane and serial order, and finish all lanes before opening.
+func _finish_lanes() -> bool:
+	var spread:bool=shore.lift_busy and shore.lift.phase=="run"
+	var end:=Time.get_ticks_usec()+1400
+	while _next_lane<_lanes.size():
+		_add_lane(_lanes[_next_lane],_next_lane,_observer)
+		_next_lane+=1
+		if spread and Time.get_ticks_usec()>=end:return false
+	_lanes.clear()
 	if not first_car.has(deck):
 		var hub:Dictionary=blocks.neighbourhoods.hubs[deck]
 		var car:=spawn(0,deck)
@@ -167,6 +187,7 @@ func _deck_change(value:int,pos:Vector3):
 		car.transform=hub.frame.translated_local(Vector3(5.11,1.04,7.81))
 		first_car[deck]=car
 		parked.append(car)
+	return true
 
 func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 	if v.hull.cooldown>0.:v.hull.tick(dt)
@@ -248,6 +269,7 @@ func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 	# scene bodies stationary until they need individual physics or lights.
 	if distance>58.*58.:
 		if v.visible:
+			v.motion_known=false
 			v.visible=false
 			v.collision_layer=0
 			if v.driver:v.seat(false)
@@ -275,7 +297,7 @@ func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 	v.velocity=-v.basis.z*v.speed
 	if distance<16.*16. and not v.driver:v.seat(true)
 	if distance>22.*22. and v.driver:v.seat(false)
-	v.light(clock,v.speed<1. or cruise<v.speed,v.stop_time>0.)
+	v.light(clock,v.speed<1. or cruise<v.speed,v.stop_time>0.,dt)
 
 func free_at(car:Car,tr:Transform3D)->bool:
 	test_box.shape=car.shape
@@ -434,9 +456,11 @@ func _rejoin(v:Car,observer:float):
 	traffic.append(v)
 
 func flow(dt:float,pos:Vector3,current:int,foot:bool):
+	models.advance()
 	clock+=dt
 	if current!=deck:_deck_change(current,pos)
 	if deck<0:return
+	if not _lanes.is_empty() and not _finish_lanes():return
 	var observer:=arc(pos)
 	for b in batches.values():b.count=0
 	for car in traffic:_drive_route(car,dt,pos,observer,foot)
@@ -444,7 +468,7 @@ func flow(dt:float,pos:Vector3,current:int,foot:bool):
 		if b.mm.visible_instance_count!=b.count:b.mm.visible_instance_count=b.count
 	for car in parked:
 		if car.hull.cooldown>0.:car.hull.tick(dt)
-		if car.deck==deck:car.light(clock,false,false)
+		if car.deck==deck:car.light(clock,false,false,dt)
 	for i in range(visits.size()-1,-1,-1):
 		var v:=visits[i]
 		if not _commuter(v,dt):

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>镜岚 · 山野光影实机对照</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+</style>
+</head>
+<body><main>
+<header><div><h1>镜岚 · 山野光影</h1><small>第八轮　/　Godot 实机　/　1600 × 900</small></div>
+<div><a href="镜岚写实对照.html">第七轮 · 器物与街景 ↗</a>　<a href="镜岚林岩对照.html">第九轮 · 林冠与岩壁 ↗</a></div></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="42" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence/jing_nature 目录。</div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="switch"><button data-show="100">调整前</button><button data-show="42">滑动对照</button><button data-show="0">本轮</button></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动画面比较　·　A / D 切换机位　·　1 / 2 / 3 切换晨雾、午后、黄昏</span>
+<span><a href="qa/evidence/jing_nature/gpu.csv">GPU 记录</a>　<a href="qa/evidence/jing_nature/exposure.csv">曝光抽样</a></span>
+</footer>
+<small>RTX 5070 Ti Laptop　·　每个机位取 31 帧的 GPU 耗时中位数，数值越低越快。风、云、水流与行人持续运动。</small>
+</main>
+<script>
+const frames = [["road","绛京南道","路心留下两道断续的车辙。泥土越低，水面越平，凸起的石粒会露出水面。","路面与河岸",6.06,1193,5679256,6.77,1440,7089615],
+["verge","雨后路肩","从离地 72 厘米处看土块、浅水和零散枯枝。远坡原先的白色草片也能在这里对照。","路面与河岸",5.73,1075,4443351,6.19,1269,5354690],
+["track","沿着车辙","观察弯道前的两条湿痕、轮间碎石，以及车辙向路肩的过渡。","路面与河岸",5.84,1185,5469923,6.58,1426,6685181],
+["wild","山溪浅滩","看近处草丛的深浅和远岸草坡。溪边的低灌木与裸露的河石分布不均。","路面与河岸",6.18,1419,6659726,6.94,1591,7843284],
+["boulder","溪边孤石","岩石底部更潮湿，石面有剥蚀和凹坑。逆光下仍能辨认出裂隙。","路面与河岸",6.77,2017,5542187,7.76,2137,6834935],
+["thicket","松竹林 · 午后","此处有三个固定时辰。先看近处草丛的明暗、林下的小树和树冠透出的天空。","林下草木",6.64,2048,6350738,7.09,2195,7124897],
+["amber","松竹林 · 黄昏","同一片林地。夕阳照亮树皮侧面，背光草叶和地面仍保留冷色。","林下草木",7.81,2162,7012522,8.38,2324,8174366],
+["dew","松竹林 · 晨雾","同一片林地。雾集中在远树与低处，近处的草叶、岩块和树皮更清楚。","林下草木",9.32,2137,6393472,9.28,2281,7404440],
+["grove","秋林逆光","比较成年树、幼木和树下的草坡。视线沿着树冠间的缝隙穿向远山。","林下草木",7.34,1013,3044656,7.45,1151,3461115],
+["roots","树根与砾石","近看树皮纹理、石头底部和叶片投影。树根背面是这轮暗部检查的重点。","林下草木",5.88,523,5679335,6.43,636,6659538],
+["stump","路旁草根","对照草叶落在地面的细影和裸露的腐殖层。近处仍能辨认部分简化的叶片。","林下草木",5.93,583,5889573,6.46,706,6818339],
+["fern","树下蕨丛","在低机位检查树根背阴处的蕨叶，以及窄叶和阔叶之间的差别。","林下草木",7.74,905,2760040,6.84,1061,3281657],
+["canopy","亭外树荫","同一机位里能看到树冠、檐影和树下的细草。","林下草木",7.11,991,3280328,6.12,1151,3838008],
+["meadow","背阴草坡","贴坡仰视芒穗与矮草，检查暗处湿土和倒伏的叶片。","林下草木",6.42,1251,6400303,7.07,1504,7569925],
+["wish","祈愿古树","树干接合处、旧铜带和脚下微光的青色灵花。","林下草木",7.3,1484,6795439,7.36,1594,7255274],
+["path","山寺林缘","对面林地的近树和远草分开过渡。纸鸢和飞禽的位置会随时间变化。","山岩与云瀑",8.68,1400,6226190,7.74,1653,7152940],
+["hills","群峰远眺","检查近山树冠的疏密和谷中薄雾。极远处的林地仍由贴图和简化树形共同表现。","山岩与云瀑",6.64,1020,2359348,5.26,1188,2475611],
+["ridge","岩脊松坡","近处草穗、崖底苔斑和远处山形，分别处在三个距离层次。","山岩与云瀑",6.46,1263,7043435,6.95,1518,7805418],
+["scree","剑阁栈道下","木构、横索和垂蔓之间露出峭壁。看脚边的碎石和石脚的阴影。","山岩与云瀑",8.68,1287,5492427,11.02,1416,6233364],
+["needle","石峰断面","斜向裂缝、墙面水痕和岩缝里的植物。贴近飞行时仍能看见部分硬折面。","山岩与云瀑",5.9,2336,3935165,7.7,2364,4310277],
+["ravine","峡口岩松","观察一侧向阳、一侧背光的岩壁，以及石峰与城内远景的明暗差异。","山岩与云瀑",7.59,2307,4745565,7.26,2368,5445356],
+["cliff","问剑崖","检验崖壁投影、空中栈道和远方山峰的层次。","山岩与云瀑",5.58,941,2946849,5.33,992,3049703],
+["spring","浮岛泉眼","比较泉口的薄水、泡沫与岸石。悬崖外可看见下方河谷。","山岩与云瀑",4.83,1746,4429458,6.03,1825,4444191],
+["brook","飞瀑边缘","水流越过崖边后分为几股，比较近处泡沫、断开的水帘和薄水透光。","山岩与云瀑",4.53,2044,2572512,6.16,2042,2595055],
+["tower","绛京云台","从空中看浮岛边缘、瀑布和山间林带。","山岩与云瀑",4.11,2080,2510074,4.32,2078,2681387],
+["mist","云台晨雾","远山与浮岛逐层隐入晨雾，近处屋面和桥体仍要能看清。","山岩与云瀑",4.47,2197,2979533,4.57,2172,2984231],
+["harvest","田埂稻穗","从稻田看远山，复查金黄稻穗与远处林带的分离。","田野与城镇",5.32,1164,1926288,5.46,1456,2144194],
+["rice","层田俯瞰","检查改动后的山影是否掩盖田埂、灌溉水面和村落。","田野与城镇",6.86,1203,3483082,6.95,1379,3653074],
+["gate","绛京南门","城市复查。看门洞、屋檐暗部和石路的亮度，注意移动中的行人与纸鸢。","田野与城镇",4.82,2695,4250719,5,2698,4574052],
+["wharf","澄江码头","城市复查。迎光看江水、木板反光和远山，人物仍是占位模型。","田野与城镇",6.27,1212,5583074,6.18,1252,6137098],
+["night","月夜长街","城市复查。检查暗部细节和灯笼亮度。","田野与城镇",5.2,2873,5110274,5.26,2812,5157536]]
+const base = 'qa/evidence/jing_nature/'
+const el = id=>document.getElementById(id)
+const nav = document.querySelector('nav'), panel = el('strip'), slider = el('split')
+let current = 0, group = ''
+const path = (version, id)=>base+version+'/'+id+'.png'
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:42))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,oldTime,,,newTime]=frames[current]
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('problem').hidden=true
+ for(const [key,link,version] of [['past','left','before'],['now','right','after']]){
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?'调整前':'本轮')
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ el('timing').textContent='GPU 帧耗时　'+oldTime.toFixed(2)+' → '+newTime.toFixed(2)+' ms'
+}
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(['1','2','3'].includes(e.key))go(lookup(['dew','thicket','amber'][Number(e.key)-1]))
+})
+compare(42)
+display()
+</script>
+</body>
+</html>

@@ -103,10 +103,14 @@ static func box_into(s: SurfaceTool, T: Transform3D, size: Vector3) -> void:
 
 ## A box in the ring frame at angle phi: 'h' metres above the floor radius rf, centred at axial z,
 ## size = (along the ring, up, axial). off moves it in the local frame.
+var _slabs := preload("res://scripts/relay_occlusion.gd").new()
+
 func put(mat: String, phi: float, rf: float, h: float, z: float, size: Vector3, off := Vector3.ZERO) -> void:
 	var T := Tf(phi, rf - h, z)
 	T.origin += T.basis * off
 	box_into(_st(_key(mat, phi)), T, size)
+	if size.y >= 10. and mat in ["deckway", "floor"]:
+		_slabs.panel(T.origin, size, T.basis)
 
 ## A shop sign in the air: one cell of the 4 x 6 sheet assets/ui/signs/holo_shops.png (same order as SHOP_NAMES).
 func shop_sign(phi: float, h: float, z: float, side: float, dx: float, cell: int) -> void:
@@ -131,6 +135,7 @@ func _flush() -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		host.add_child(mi)
 	batches.clear()
+	_slabs.install(host)
 
 func _mats() -> void:
 	M["floor"] = Finish.material("relay_plaza",3)
@@ -675,6 +680,14 @@ func tick(delta: float, cam_local: Vector3, sealed := false) -> void:
 	if transit and zone == "canyon": transit.tick(t)
 	people_t.visible = zone == "canyon"
 	people_l.visible = tier==3
+	# The invisible city still advances the timetable (and its seeded
+	# routes). Reconstruct exact poses from t on the first visible tick.
+	if not is_visible_in_tree():
+		for s in shuttles:
+			if (t - float(s.t0)) / float(s.dur) > 1.0:
+				s.t0 = t
+				_new_route(s)
+		return
 	# shuttles across the hollow
 	for s in shuttles:
 		var u := (t - float(s.t0)) / float(s.dur)

@@ -123,7 +123,7 @@ func exchange(index: int) -> bool:
 	var pilot_camera := root.get_camera_3d()
 	await menu_press(KEY_ESCAPE)
 	for commit in [false,true]:
-		if not paused or not game.menu_root or game.menu_root.screen != "pause" or game.menu_root.items.size()!=5:
+		if not paused or not game.menu_root or game.menu_root.screen != "pause" or game.menu_root.items.size()!=6:
 			return false
 		await menu_press(KEY_DOWN)
 		await menu_press(KEY_ENTER)
@@ -241,7 +241,11 @@ func check_shot():
 				return fail("hero shot framing")
 	var moment := {"orbit":2.1,"flyby":.72,"rings":2.3,"reveal":2.15,"wing":.90,"latch":.68,"traverse":5.86,"descent":1.65,"gear":1.79,"parked":1.4,
 		"ignition":1.5,"turn":2.6,"depart":2.78,"escape":3.05}
-	if moment.has(shot) and not angles[shot].has("capture") and ch.t > angles[shot].first + moment[shot]:
+	# The pad traverse now eases into a faster slide. Sample the original
+	# camera pose on its animation timeline, independent of wall time.
+	if not moment.has(shot) or angles[shot].has("capture"): return
+	var at_pose:bool = ch.dock_t > 7.55 + moment[shot] if shot == "traverse" else ch.t > angles[shot].first + moment[shot]
+	if at_pose:
 		angles[shot].capture = ch.t
 		save_image(shot)
 
@@ -339,6 +343,9 @@ func run():
 		await walk(ch.vessel.to_global(Vector3(route[i].x,0,route[i].y)))
 	await walk(ch.helm_i.pos,1.0)
 	await create_timer(0.4).timeout
+	var combat = ch.shore.cargo.combat
+	var view = combat.visuals.view
+	if view.get_parent() != ch.pl.cam: return fail("walk camera weapon rig")
 	await key(KEY_F)
 	if ch.step != 5: return fail("helm")
 	while not game.hud.fly.jump_ready:
@@ -354,6 +361,8 @@ func run():
 				save_image("departure")
 		if ch.t > 215: return fail("launch timeout")
 	if not obs.has("coreLoop") or not ch.field_done or ch.chase_on: return fail("departure handoff")
+	if not is_instance_valid(view) or view.get_parent() or combat.p or combat.panel.visible:
+		return fail("weapon rig during flight")
 	if pivot_error > 0.005 or flight_deployments != 1: return fail("pivot or wings")
 	if ch.bay:
 		if ch.bay.camera or not ch.env.ssr_enabled or not root.use_taa or ch.bay.effect._failed:
@@ -414,6 +423,15 @@ func run():
 		await process_frame
 		quit()
 		return
+	var bridge_timeout := create_timer(10.0)
+	while not ch.pl or combat.p != ch.pl:
+		await process_frame
+		if bridge_timeout.time_left <= 0.: return fail("outbound weapon handoff timeout")
+	if not is_instance_valid(view) or combat.visuals.view != view or view.get_parent() != ch.pl.cam:
+		return fail("outbound camera weapon rig")
+	for pool in [combat.fx.near, combat.fx.near_smoke]:
+		if not is_instance_valid(pool.node) or pool.node.get_parent() != view:
+			return fail("outbound muzzle effect pool")
 	var diagnostic: bool = game.targs.has("docked")
 	game.targs.erase("docked")
 	await game.start_chapter(0)

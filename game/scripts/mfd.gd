@@ -1,56 +1,82 @@
 class_name Mfd
 extends Control
 ## Multi-function display content rendered into a SubViewport and shown on a cockpit screen.
-## The Kestrel uses main, planet, graph, comms and power. All read shared flight data.
+## kinds: status, scanner, nav, comms, power. Reads live values from `data`.
 
 var kind := "status"
 var data := {}
 var font: Font
 var tt := 0.0
 var refresh := true
-var _next_frame := 0.
+var _last_readout := []
+var _scan_size := Vector2.ZERO
 var _scan_lines := PackedVector2Array()
+static var _features: ArrayMesh
+var _planet_surface: MeshInstance2D
+var _planet_material: ShaderMaterial
+var _grid: Node2D
+var _graph_fill := PackedVector2Array()
+var _graph_pts := PackedVector2Array()
+var _graph_indices := PackedInt32Array()
+static var _fill_colors := PackedColorArray([Color(0.42, 0.86, 1.0, 0.12)])
 const C := Color(0.42, 0.86, 1.0)
 const A := Color(1.0, 0.62, 0.22)
 const R := Color(1.0, 0.3, 0.22)
 const G := Color(0.4, 1.0, 0.6)
 
-static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary) -> Mfd:
+static func make(parent: Node3D, kind: String, size: Vector2, px: Vector2i, f: Font, pos: Vector3, rot: Vector3, data: Dictionary, display: Mfd = null) -> Mfd:
 	var vp := SubViewport.new(); vp.size = px; vp.transparent_bg = false; vp.disable_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	parent.add_child(vp)
-	var m := Mfd.new(); m.kind = kind; m.font = f; m.data = data
+	var m := display if display else Mfd.new()
+	m.kind = kind; m.font = f; m.data = data
 	m.size = Vector2(px); vp.add_child(m)
-	var mat := Mats.sm("lcd", {"tex": vp.get_texture(), "px": Vector2(px), "laminated": true})
+	var mat := Mats.sm("lcd", {"tex": vp.get_texture(), "px": Vector2(px)})
 	Kit.quad(parent, size, mat, pos, rot)
 	return m
 
 func _process(delta: float) -> void:
 	tt += delta
-	if refresh and kind == "main":
-		travel.x = fposmod(travel.x + delta * data.get("speed", 0.) * .009, TAU)
-		travel.y = fposmod(travel.y + delta * data.get("throttle", 0.) * 7., TAU)
-	# Instruments use the simulation clock even when the viewport sleeps.
-	# Limit offscreen rendering, not the frequency of flight data updates.
-	if not refresh or tt < _next_frame: return
-	var interval := 1. / 60. if kind == "main" else 1. / 30.
-	_next_frame = maxf(_next_frame + interval, tt + interval * .5)
-	(get_viewport() as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not refresh:
+		_last_readout.clear()
+		return
+	if _planet_material:
+		_planet_material.set_shader_parameter("angle", fmod(tt * (0.08 if kind == "planet" else 0.05), TAU))
+	# Keep the animated globe rendering, but let the two auxiliary LCDs
+	# keep their last texture between changes (including the clock tick).
+	if kind == "power" or kind == "comms" or kind == "planet":
+		var key := [int(tt), size, data.get("keys_" + kind), data.get("speaker", "")]
+		if kind == "power":
+			key.append_array([data.get("power"), int(data.get("throttle", 0.0) * 100), data.get("jump_charge"), data.get("outbound")])
+		elif kind == "comms":
+			key.append(data.get("channel"))
+		if (kind != "comms" or key[3] == "") and key == _last_readout: return
+		_last_readout = key.duplicate(true)
+		if kind != "planet":
+			var panel := get_viewport() as SubViewport
+			if panel: panel.render_target_update_mode = SubViewport.UPDATE_ONCE
 	queue_redraw()
 
-func _scan(alpha: float) -> void:
-	if _scan_lines.is_empty():
+func _scan(alpha: float):
+	if _scan_size != size:
+		_scan_size = size
+		_scan_lines.clear()
 		for y in range(0, int(size.y), 4):
 			_scan_lines.append(Vector2(0, y))
 			_scan_lines.append(Vector2(size.x, y))
-	draw_multiline(_scan_lines, Color(C, alpha), 1.)
+	if not _scan_lines.is_empty(): draw_multiline(_scan_lines, Color(C, alpha), 1.0)
 
 func _t(p: Vector2, s: String, sz: int, c: Color, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
+	# Clock and gauge readouts supply the right margin as the endpoint.
+	# draw_string expects the left end and a positive alignment width.
+	if al == HORIZONTAL_ALIGNMENT_RIGHT and w < 0.:
+		w = p.x
+		p.x = 0.
 	draw_string(font, p, s, al, w, sz, c)
 
 func _frame(title: String) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.03))
-	_scan(.025)
+	_scan(0.025)
 	draw_rect(Rect2(6, 6, size.x - 12, size.y - 12), Color(C, 0.35), false, 1.0)
 	draw_rect(Rect2(6, 6, size.x - 12, 26), Color(C, 0.12))
 	_t(Vector2(14, 25), title, 15, C)
@@ -125,9 +151,15 @@ func _nav() -> void:
 	_frame("NAV  ·  %s" % data.get("nav_target", "HIGH COUNCIL RELAY"))
 	var d: float = data.get("dist", 0.0)
 	var v: float = data.get("speed", 0.0)
-	_t(Vector2(18, 70), "RANGE", 13, Color(C, 0.7)); _t(Vector2(18, 102), ("%.2f KM" % (d / 1000.0)) if d > 1000 else ("%d M" % int(d)), 30, Color.WHITE)
+	var vector:=data.has("vector_error")
+	var reading:=("%.2f KM"%(d*.001)) if d>1000. else "%d M"%int(d)
+	if vector:reading="%.1f°"%data.vector_error
+	_t(Vector2(18,70),"OFFSET" if vector else "RANGE",13,Color(C,.7))
+	_t(Vector2(18,102),reading,30,Color.WHITE)
 	_t(Vector2(18, 134), "VELOCITY", 13, Color(C, 0.7)); _t(Vector2(18, 162), "%d M/S" % int(v), 24, Color.WHITE)
-	_t(Vector2(18, 192), "ETA", 13, Color(C, 0.7)); _t(Vector2(18, 218), ("%ds" % int(d / maxf(v, 1.0))) if v > 1.0 else "--", 20, Color.WHITE)
+	_t(Vector2(18,192),"CHARGE" if vector else "ETA",13,Color(C,.7))
+	var eta:=("%ds"%int(d/maxf(v,1.))) if v>1. else "--"
+	_t(Vector2(18,218),"%d%%"%int(100.*data.jump_charge) if vector else eta,20,Color.WHITE)
 	# docking alignment cross
 	var c := Vector2(size.x * 0.7, size.y * 0.52)
 	var rr := size.y * 0.32
@@ -178,189 +210,166 @@ func _power() -> void:
 	draw_rect(Rect2(size.x - 120, 150, 100, 8), Color(A, 0.15)); draw_rect(Rect2(size.x - 120, 150, 100 * jc, 8), A)
 
 
-# The forward glass uses its existing 2D viewport. The shader sits behind
-# native text, so the optics never smear the scale markings or the digits.
-const FROST := Color("cff5ff")
-const SKY := Color("78e3ff")
-const PEACH := Color("ffb47c")
-const DIRECTOR := Vector2(800., 233.)
-const PITCH_STEP := 12.0 # pixels per degree
-var optics: ShaderMaterial
-var travel := Vector2.ZERO
+# ------------------------------------------------------------------ wide main display
+func _bar(p: Vector2, w: float, v: float, col := C) -> void:
+	draw_rect(Rect2(p, Vector2(w, 6)), Color(col, 0.15))
+	draw_rect(Rect2(p, Vector2(w * clampf(v, 0, 1), 6)), col)
 
-func _ready() -> void:
-	match kind:
-		"main": optics = Mats.sm("flight_glass")
-		"planet": optics = Mats.sm("flight_nav")
-		"graph": optics = Mats.sm("flight_scan", {"plates": preload("res://assets/ui/kestrel_scan.png")})
-		_: return
-	var glass := ColorRect.new()
-	glass.size = size
-	glass.show_behind_parent = true
-	glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glass.material = optics
-	add_child(glass)
+func _rows(p: Vector2, n: int, w: float, seed_: int) -> void:
+	for i in n:
+		var len_ := w * (0.35 + 0.6 * fposmod(sin(float(i * 7 + seed_) * 12.9898) * 43758.5, 1.0))
+		draw_rect(Rect2(p + Vector2(0, i * 9), Vector2(len_, 3)), Color(C, 0.35))
 
-func _director(bank: float, pitch: float) -> void:
-	optics.set_shader_parameter("bank", bank)
-	optics.set_shader_parameter("pitch", pitch * PITCH_STEP)
-	# The zero is provided by the atmospheric limb itself. The moving ladder
-	# is drawn in the same rotated frame. The split cue stays with the ship.
-	draw_set_transform(DIRECTOR, bank)
-	var first := floori(pitch / 5.) * 5
-	for angle in range(first - 10, first + 16, 5):
-		if angle == 0 or absi(angle) > 90: continue
-		var y := (pitch - angle) * PITCH_STEP
-		var fade := 1. - smoothstep(86., 154., absf(y))
-		var major := angle % 10 == 0
-		for side in [-1., 1.]:
-			var x: float = side * (108. if major else 77.)
-			# Fade the pitch ladder where it passes under the two fixed blades.
-			var row := absf(Vector2(x*.73,y).rotated(bank).y)
-			var ink := Color(FROST, (.95 if major else .7) * fade * smoothstep(15.,38.,row))
-			draw_line(Vector2(side*42.,y), Vector2(x,y), ink, 3.5, true)
-			if major:
-				draw_line(Vector2(x,y), Vector2(x,y+signi(angle)*11.), ink, 3., true)
-				var label := Vector2(146.*side, y)
-				var screen_y := absf(label.rotated(bank).y)
-				ink.a *= smoothstep(24.,42.,screen_y) * (1. - smoothstep(116.,143.,screen_y))
-				if ink.a > .01:
-					Ui.text(self, label+Vector2(-28.,10.), str(absi(angle)), 33, ink, Ui.mono, HORIZONTAL_ALIGNMENT_CENTER, 56.)
-	draw_set_transform(DIRECTOR)
-	for side in [-1., 1.]:
-		var blade := PackedVector2Array([Vector2(side*209.,-3.), Vector2(side*83.,-7.),
-			Vector2(side*34.,11.), Vector2(side*82.,6.), Vector2(side*174.,5.)])
-		var rim := PackedVector2Array([blade[0],blade[1],blade[2]])
-		draw_polyline(rim, Color("001227db"), 14., true)
-		draw_polygon(blade, PackedColorArray([Color(SKY, .2), Color.WHITE, FROST, SKY, Color(SKY, .26)]))
-		draw_polyline(rim, Color.WHITE, 3., true)
-	draw_line(Vector2(0,-13), Vector2(0,13), Color("071627cb"), 15., true)
-	draw_line(Vector2(0,-11), Vector2(0,11), Color.WHITE, 6., true)
-	draw_set_transform(Vector2.ZERO)
-	var degrees := roundi(absf(rad_to_deg(bank)))
-	var turn := (" L" if bank > 0. else " R") if degrees else ""
-	_read_axis(72., "PITCH", "%d°" % roundi(pitch))
-	_read_axis(417., "BANK", "%d°" % degrees + turn)
+# One shared disc mesh for the two animated globes. The planet clock is
+# simulation time, so a pause or a hidden display behaves like the other LCDs.
+static func _globe_mesh() -> ArrayMesh:
+	if _features: return _features
+	const STEPS := 64
+	var vertices := PackedVector2Array()
+	var coords := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for k in 140:
+		var a := fposmod(sin(k * 3.7) * 1000.0, TAU)
+		var b := fposmod(sin(k * 1.3) * 777.0, 1.0) * 2.0 - 1.0
+		var radius := 0.05 + 0.07 * fposmod(k * 0.618, 1.0)
+		var first := vertices.size()
+		for i in STEPS:
+			vertices.append(Vector2.from_angle(i * TAU / STEPS) * radius)
+			coords.append(Vector2(a, b))
+			if i >= 2: indices.append_array(PackedInt32Array([first, first + i - 1, first + i]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = coords
+	arrays[Mesh.ARRAY_INDEX] = indices
+	_features = ArrayMesh.new()
+	_features.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_features.custom_aabb = AABB(Vector3(-1.2,-1.2,-0.1), Vector3(2.4,2.4,0.2))
+	return _features
 
-func _read_axis(y: float, title: String, value: String) -> void:
-	var w := Ui.tw(title, 32, Ui.head_wide) + 22.
-	var x := DIRECTOR.x - (w + Ui.tw(value, 44, Ui.body_m)) * .5
-	Ui.band(self, Rect2(x-71.,y-50.,(DIRECTOR.x-x)*2.+142.,74.), Color("031125bf"))
-	Ui.text(self, Vector2(x,y), title, 32, Color("97d6ec"), Ui.head_wide)
-	Ui.text(self, Vector2(x+w,y+3.), value, 44, Color.WHITE, Ui.body_m)
+func _globe(c: Vector2, r: float, tint: Color, rot: float) -> void:
+	draw_circle(c, r, Color(0.02, 0.05, 0.08))
+	if not _planet_surface:
+		_planet_material = ShaderMaterial.new()
+		_planet_material.shader = preload("res://shaders/mfd_globe.gdshader")
+		_planet_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+		_planet_material.set_shader_parameter("angle", fmod(rot, TAU))
+		_planet_surface = MeshInstance2D.new()
+		_planet_surface.mesh = _globe_mesh()
+		_planet_surface.material = _planet_material
+		add_child(_planet_surface)
+		_grid = Node2D.new()
+		add_child(_grid)
+		_grid.draw.connect(_draw_grid)
+	if _planet_surface.position != c or _planet_surface.scale.x != r:
+		_planet_surface.position = c
+		_planet_surface.scale = Vector2(r, r)
+		_grid.position = c
+		_grid.queue_redraw()
 
-# The port tape scrolls past a fixed index. On starboard the index moves
-# along the stationary idle-to-full quadrant of the throttle lever.
-func _tape(speed: float, thrust: float, port: bool) -> void:
-	var side := -1. if port else 1.
-	var accent := SKY if port else PEACH
-	var start := maxi(0, floori(speed/10.)-10) if port else 0
-	var finish := start + 21 if port else 21
-	for i in range(start, finish):
-		var dy := (speed - i*10.) * 2.1 if port else 164. - i*16.4
-		if absf(dy) > 205.: continue
-		var pos := DIRECTOR + Vector2(side*(661.+.00085*dy*dy), dy)
-		var major := i % 5 == 0
-		var alpha := 1. - smoothstep(155., 218., absf(dy))
-		var ink := Color(FROST, alpha * (.94 if major else .45))
-		if not port and i <= thrust*20.: ink = accent
-		draw_line(pos, pos + Vector2(side*(29. if major else 15.),0), ink, 3.5 if major else 2.4, true)
-		if major and (port or i % 10 == 0):
-			var label := str(i*10 if port else i*5)
-			Ui.text(self, pos + Vector2(side*67. - 35.,10.), label, 30, ink, Ui.cond, HORIZONTAL_ALIGNMENT_CENTER, 70.)
-	var y := 0. if port else 164. - thrust*328.
-	var mark := DIRECTOR + Vector2(side*(661.+.00085*y*y),y)
-	draw_line(mark - Vector2(side*20.,0), mark+Vector2(side*19.,0), Color(accent,.42), 15., true)
-	draw_line(mark - Vector2(side*20.,0), mark+Vector2(side*19.,0), Color.WHITE, 5., true)
-
-func _readout(x: float, label: String, value: String, unit: String, accent: Color) -> void:
-	var sz := 108 if value.length() >= 4 else 133
-	var w := Ui.tw(value,sz,Ui.body_m)
-	var start := x - .5*(w + 17. + Ui.tw(unit,50,Ui.body_m))
-	Ui.text(self, Vector2(x-166.,126.), label, 42, accent, Ui.head_wide, HORIZONTAL_ALIGNMENT_CENTER, 332.)
-	draw_string(Ui.body_m, Vector2(start,276.), value, HORIZONTAL_ALIGNMENT_LEFT, -1., sz, Color.WHITE)
-	Ui.text(self, Vector2(start+w+17.,273.), unit, 50, accent, Ui.body_m)
+func _draw_grid():
+	var r := _planet_surface.scale.x
+	for k in 5:
+		var yy := (k - 2) / 2.5
+		_grid.draw_arc(Vector2(0, yy * r), r * sqrt(1.0 - yy * yy), PI, TAU, 24, Color(C, 0.15), 1.0)
+	_grid.draw_arc(Vector2.ZERO, r, 0, TAU, 48, Color(C, 0.8), 1.5, true)
+	_grid.draw_arc(Vector2.ZERO, r * 1.08, -0.5, 1.2, 24, Color(C, 0.5), 1.0, true)
 
 func _main() -> void:
-	var speed: float = data.get("speed",0.)
-	var thrust: float = data.get("throttle",0.)
-	optics.set_shader_parameter("load_level", Vector2(clampf(speed/data.get("max_speed",650.),0.,1.),thrust))
-	optics.set_shader_parameter("travel", travel)
-	_director(data.get("bank",0.), rad_to_deg(data.get("pitch",0.)))
-	_tape(speed, thrust, true)
-	_tape(speed, thrust, false)
-	_readout(338., "VELOCITY", str(roundi(speed)), "m/s", SKY)
-	_readout(1286., "THRUST", str(roundi(thrust*100.)), "%", PEACH)
-	_scan(.02)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.008, 0.02, 0.03))
+	_scan(0.02)
+	var W := size.x; var H := size.y
+	# frame and header
+	# The topmost strip sits behind the illuminated lip from the pilot seat.
+	# Keep destination and clearance in separate bays below it.
+	draw_polyline(PackedVector2Array([Vector2(16, 62), Vector2(16, H - 16), Vector2(W - 16, H - 16), Vector2(W - 16, 62), Vector2(W * 0.7, 62), Vector2(W * 0.68, 67), Vector2(W * 0.32, 67), Vector2(W * 0.3, 62), Vector2(16, 62)]), Color(C, 0.55), 1.5, true)
+	_t(Vector2(30, 50), data.get("ship_name","KESTREL 07") + "  //  FLIGHT", 24, Color(C, 0.9))
+	_t(Vector2(W * .32, 50), data.get("nav_target", "NAV"), 23, Color(C, .93), HORIZONTAL_ALIGNMENT_CENTER, W * .36)
+	_t(Vector2(W - 30, 50), data.get("dock_msg", ""), 23, Color(C, .95), HORIZONTAL_ALIGNMENT_RIGHT)
+	# left: ship schematic + system bars
+	var sc := Vector2(W * 0.12, H * 0.55)
+	var fold := float(data.get("wing_fold",0.0))
+	var tip := Vector2(70,55).lerp(Vector2(36,32),fold)
+	var pts := [Vector2(0,-120),Vector2(11,-96),Vector2(20,-67),Vector2(23,-39),Vector2(28,-8),
+		Vector2(35,20),tip,Vector2(31,39),
+		Vector2(23,38),Vector2(21,98),Vector2(17,112),Vector2(0,112)]
+	for i in range(pts.size()-2,0,-1): pts.append(pts[i]*Vector2(-1,1))
+	var pp := PackedVector2Array()
+	for p in pts: pp.append(sc + p * 0.9)
+	pp.append(pp[0])
+	draw_colored_polygon(pp.slice(0, pp.size() - 1), Color(C, 0.1))
+	draw_polyline(pp, C, 3.0, true)
+	draw_arc(sc+Vector2(0,-64),12,0,PI,14,C,2.0,true)
+	if fold > 0:
+		draw_rect(Rect2(sc+Vector2(-33,19),Vector2(66,10)),Color(C,fold),false,2.5)
+	draw_rect(Rect2(sc+Vector2(-24,33),Vector2(48,9)),Color(C,0.8),false,2.0)
+	for i in [-1,0,1]: draw_line(sc+Vector2(i*11,82),sc+Vector2(i*11,100),C,2.0)
+	var sysv := [["SYS", 0.82], ["PWR", 0.4 + data.get("throttle", 0.0) * 0.55], ["SHD", 0.9], ["HUL", data.get("hull", 1.0)]]
+	for i in 4:
+		var y := H * 0.3 + i * 50
+		_t(Vector2(W * 0.21, y), sysv[i][0], 28, Color(C, 0.95))
+		draw_rect(Rect2(W * 0.21 + 80, y - 16, 190, 10), Color(C, 0.15)); draw_rect(Rect2(W * 0.21 + 80, y - 16, 190 * clampf(sysv[i][1], 0, 1), 10), C)
+	# centre: scanner with heading
+	var c := Vector2(W * 0.5, H * 0.56); var r := H * 0.36
+	for k in 3: draw_arc(c, r * (k + 1) / 3.0, 0, TAU, 64, Color(C, 0.6 if k == 2 else 0.3), 3.0 if k == 2 else 1.5, true)
+	for k in 36:
+		var a := TAU * k / 36.0
+		draw_line(c + Vector2(cos(a), sin(a)) * r, c + Vector2(cos(a), sin(a)) * (r + (10 if k % 3 == 0 else 5)), Color(C, 0.6), 1.0)
+	var sw := fmod(tt * 1.4, TAU)
+	for k in 14: draw_line(c, c + Vector2(cos(sw - k * 0.04), sin(sw - k * 0.04)) * r, Color(C, 0.14 * (1.0 - k / 14.0)), 2.0)
+	for b in data.get("blips3d", []):
+		var v: Vector3 = b[0]
+		var p := c + Vector2(v.x, -v.z) * r
+		if p.distance_to(c) > r: p = c + (p - c).normalized() * r
+		var col: Color = b[1]
+		if b.size() > 2:
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -7), p + Vector2(7, 0), p + Vector2(0, 7), p + Vector2(-7, 0)]), Color(A, 0.9))
+			_t(p + Vector2(10, -6), b[2], 13, A)
+		else: draw_circle(p, 3.0, col)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -14), c + Vector2(10, 10), c + Vector2(0, 4), c + Vector2(-10, 10)]), C)
+	# right: target body + readouts
+	_globe(Vector2(W * 0.8, H * 0.42), H * 0.17, Color(0.55, 0.62, 0.7), tt * 0.05)
+	_t(Vector2(W * 0.88, H * 0.27), "OFFSET" if data.has("vector_error") else "TGT", 14, Color(C, 0.7))
+	var d: float = data.get("dist", 0.0)
+	var distance_text := ("%.1f km" % (d / 1000.0)) if d > 1000 else ("%d m" % int(d))
+	if data.has("vector_error"):distance_text="%.1f°"%data.vector_error
+	_t(Vector2(W * 0.88, H * 0.38), distance_text, 32, Color.WHITE)
+	_t(Vector2(W * 0.88, H * 0.48), "%d m/s" % int(data.get("speed", 0.0)), 24, Color(C, 0.9))
+	var vals:Array=data.get("power",[.7,.45,.85,.3])
+	for i in 4:_bar(Vector2(W*.7,H*.68+i*18),W*.24,vals[i],Color(C,.8))
+	_rows(Vector2(36, H - 60), 4, W * 0.18, 3)
+	_rows(Vector2(W * 0.7, H - 60), 4, W * 0.2, 9)
 
-# Inboard typography stays inside the seated camera frustum even when
-# the outer ends of the angled displays are cropped by the canopy.
 func _planet() -> void:
-	var outbound: bool = data.get("outbound", false)
-	var bearing: float = data.get("bearing", 0.)
-	var charge: float = data.get("jump_charge", 0.)
-	var dist: float = data.get("dist", 0.)
-	optics.set_shader_parameter("course", deg_to_rad(bearing))
-	optics.set_shader_parameter("charge", charge)
-	var direction: Vector2 = data.get("align", Vector2.ZERO)
-	var tip := Vector2(345,110) + direction.limit_length(1.) * Vector2(36.,55.)
-	var route := 1. - clampf(dist/16000., 0., 1.)
-	if outbound:
-		tip = Vector2(376,49)
-		route = charge
-	var base := Vector2(176,367)
-	var ctrl := Vector2(235,91)
-	# A single great arc and a lit moving fix. The outbound arc doubles as
-	# the cruise accumulator, including whenever the pilot releases Space.
-	var points := PackedVector2Array()
-	var colors := PackedColorArray()
-	var accent := Color("bdbeff") if outbound else SKY
-	for i in 65:
-		var f := i / 64.
-		points.append(base.lerp(ctrl,f).lerp(ctrl.lerp(tip,f),f))
-		colors.append(Color(accent, 1. if f <= route else .36))
-	draw_polyline(points, Color("031424b0"), 8., true)
-	draw_polyline_colors(points, colors, 4., true)
-	var fix := base.lerp(ctrl,route).lerp(ctrl.lerp(tip,route),route)
-	draw_circle(fix, 16., Color(accent,.23), true, -1., true)
-	draw_circle(fix, 7., Color.WHITE, true, -1., true)
-	draw_circle(tip, 13.+4.*sin(tt*2.), Color(PEACH,.28), true, -1., true)
-	draw_circle(tip, 7., PEACH, true, -1., true)
-	var label := "CRUISE" if outbound else "BAY 03"
-	var number := str(roundi(charge*100.)) if outbound else ("%.1f" % (dist*.001) if dist >= 1000. else str(roundi(dist)))
-	var units := "%" if outbound else ("km" if dist >= 1000. else "m")
-	Ui.text(self, Vector2(378.,93.), label, 41, accent, Ui.head_wide, HORIZONTAL_ALIGNMENT_RIGHT, 252.)
-	var offset := Ui.tw(units,44,Ui.body_m)
-	Ui.text(self, Vector2(287.,206.), number, 94, Color.WHITE, Ui.body_m, HORIZONTAL_ALIGNMENT_RIGHT, 326.-offset)
-	Ui.text(self, Vector2(630.-offset,205.), units, 44, accent, Ui.body_m)
-	Ui.hgrad(self, Rect2(356.,247.,274.,2.), Color(accent,0.), Color(accent,.75))
-	Ui.text(self, Vector2(332.,323.), "HDG", 31, FROST, Ui.head_wide, HORIZONTAL_ALIGNMENT_RIGHT, 163.)
-	Ui.text(self, Vector2(496.,326.), "%03d°" % posmod(roundi(bearing),360), 49, FROST, Ui.mono, HORIZONTAL_ALIGNMENT_RIGHT, 134.)
-	_scan(.027)
-
-var displayed_ship := 0
+	_frame("NAV BODY  ·  KEPLER-9 b")
+	_globe(Vector2(size.x * 0.36, size.y * 0.52), size.y * 0.3, Color(0.5, 0.62, 0.72), tt * 0.08)
+	var x := size.x * 0.68
+	_t(Vector2(x, 70), "ORBIT", 13, Color(C, 0.7)); _t(Vector2(x, 94), "LEO 1,310 KM", 16, Color.WHITE)
+	_t(Vector2(x, 124), "GRAV", 13, Color(C, 0.7)); _t(Vector2(x, 148), "0.97 g", 16, Color.WHITE)
+	_t(Vector2(x, 178), "ATMO", 13, Color(C, 0.7)); _t(Vector2(x, 202), "N2 / O2", 16, Color.WHITE)
+	_rows(Vector2(x, 230), 6, size.x * 0.25, 5)
 
 func _graph() -> void:
-	var index: int = data.get("ship_index",0)
-	if index != displayed_ship:
-		displayed_ship = index
-		optics.set_shader_parameter("plates",load(preload("res://scripts/ship_roster.gd").scan_path(index)))
-	var health: float = data.get("hull",1.)
-	var service: float = data.get("repair",0.)
-	var sweep: float = data.get("wing_fold",0.)
-	optics.set_shader_parameter("sweep", sweep)
-	optics.set_shader_parameter("integrity", health)
-	optics.set_shader_parameter("service", service)
-	optics.set_shader_parameter("drive", data.get("throttle",0.))
-	optics.set_shader_parameter("clock", tt)
-	var ink := SKY if health >= 1. else PEACH
-	var value := str(roundi(health*100.))
-	var status := "LIFT LOCKED" if sweep >= 1. else ("VECTORING" if sweep > .0 else "DRIVE ONLINE")
-	if sweep < 0.: status = "COMBAT" if sweep <= -1. else "SHIFTING"
-	if health < 1.: status = "IDLE + R" if service <= 0. else "REPAIR  %d%%" % roundi(service*100.)
-	Ui.text(self, Vector2(68.,93.), "HULL", 41, ink, Ui.head_wide)
-	Ui.text(self, Vector2(63.,206.), value, 94, Color.WHITE, Ui.body_m)
-	Ui.text(self, Vector2(78.+Ui.tw(value,94,Ui.body_m),205.), "%", 44, ink, Ui.body_m)
-	Ui.hgrad(self, Rect2(68.,247.,253.,2.), Color(ink,.75), Color(ink,0.))
-	Ui.text(self, Vector2(68.,322.), status, 33, FROST if health>=1. else ink, Ui.head_wide)
-	_scan(.027)
+	_frame("REACTOR  ·  FLUX")
+	var r := Rect2(24, 50, size.x - 48, size.y - 110)
+	for k in 6: draw_line(Vector2(r.position.x, r.position.y + k * r.size.y / 5.0), Vector2(r.end.x, r.position.y + k * r.size.y / 5.0), Color(C, 0.12), 1.0)
+	# The curve is monotone in x. Its fill always has the same triangle
+	# connectivity, so there is no need to triangulate a polygon per frame.
+	if _graph_indices.is_empty():
+		_graph_fill.resize(240)
+		_graph_pts.resize(120)
+		for i in 119:
+			var j := i * 2
+			_graph_indices.append_array(PackedInt32Array([j, j+1, j+2, j+2, j+1, j+3]))
+	for i in 120:
+		var x := r.position.x + i * r.size.x / 119.0
+		var v := 0.5 + 0.25 * sin(i * 0.17 + tt * 1.5) + 0.12 * sin(i * 0.53 - tt * 2.3) + 0.08 * sin(i * 1.7 + tt)
+		var p := Vector2(x, r.end.y - v * r.size.y)
+		_graph_pts[i] = p
+		_graph_fill[i * 2] = p
+		_graph_fill[i * 2 + 1] = Vector2(x, r.end.y)
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _graph_indices, _graph_fill, _fill_colors)
+	draw_polyline(_graph_pts, C, 1.6, true)
+	for i in 8:
+		var h := (0.3 + 0.6 * fposmod(sin(i * 4.1 + floor(tt * 2.0)) * 99.0, 1.0)) * 40.0
+		draw_rect(Rect2(r.end.x - 90 + i * 11, r.position.y + 40 - h, 7, h), Color(A, 0.8))

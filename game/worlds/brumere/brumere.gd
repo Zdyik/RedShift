@@ -1,6 +1,8 @@
 extends Node3D
 ## Load from a chapter with change_scene_to_file("res://worlds/brumere/brumere.tscn").
 const Atlas = preload("atlas.gd")
+## Optional station extras. Without a scene we use simple scale figures.
+@export var station_travellers: Array[PackedScene] = []
 const KEYS := {"f":KEY_W,"b":KEY_S,"l":KEY_A,"r":KEY_D,"down":KEY_CTRL,"sprint":KEY_SHIFT,"jump":KEY_SPACE}
 var atlas := Atlas.new()
 var ground := preload("terrain.gd").new()
@@ -27,8 +29,6 @@ var stop := 0
 var total := 0
 var free_pointer := false
 var headless := DisplayServer.get_name()=="headless"
-var old_taa: bool
-var old_msaa: int
 
 func _ready() -> void:
 	# Rebase after the character's move_and_slide. Physics can then commit
@@ -39,14 +39,15 @@ func _ready() -> void:
 		var e := InputEventKey.new()
 		e.physical_keycode = KEYS[action]
 		if not InputMap.action_has_event(action,e): InputMap.action_add_event(action,e)
-	old_taa = get_viewport().use_taa
-	old_msaa = get_viewport().msaa_3d
 	for arg in OS.get_cmdline_user_args():
 		match arg:
 			"quality=low": sky.quality = 0
 			"quality=medium": sky.quality = 1
 	add_child(sfx)
 	add_child(sky)
+	district.traveller_models = station_travellers
+	ground.high_detail = sky.quality==2
+	district.palette["deep_setts"] = sky.quality==2
 	leather.shader = preload("leather.gdshader")
 	leather.set_shader_parameter("hide",preload("res://assets/surfaces/fabric_leather_01_diff_1k.jpg"))
 	for node in [ground,district,traffic,post]:
@@ -54,6 +55,7 @@ func _ready() -> void:
 		add_child(node)
 	traffic.setup(district.palette,null if headless else sfx.stream("rail"))
 	post.setup(district.palette)
+	survey.name = &"Survey"
 	survey.far = 4500.
 	survey.near = .22
 	survey.fov = 56
@@ -78,10 +80,9 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("city="): stop = clampi(arg.trim_prefix("city=").to_int()-1,0,atlas.stops.size()-1)
 	_enter_planet()
+	add_child(preload("res://scripts/surface_port.gd").new(preload("boarding.gd")))
 
 func _exit_tree() -> void:
-	get_viewport().use_taa = old_taa
-	get_viewport().msaa_3d = old_msaa as Viewport.MSAA
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func take_mouse() -> Vector2:
@@ -138,7 +139,7 @@ func _enter_planet() -> void:
 	total = _jobs_left()
 
 func _jobs_left() -> int:
-	return ground.pending.size()+district.pending.size()+overlay.strips_left()+district.streets.shops.remaining()
+	return ground.pending.size()+district.pending.size()+overlay.strips_left()+district.streets.shops.remaining()+int(district._building!=null)
 
 func _plan(p: Vector2) -> void:
 	last_plan = p
@@ -156,11 +157,13 @@ func _plan(p: Vector2) -> void:
 func _stream(budget: int) -> void:
 	var end := Time.get_ticks_usec()+budget
 	while Time.get_ticks_usec()<end:
-		if not ground.pending.is_empty(): ground.advance()
-		elif arriving and district.streets.shops.remaining()>0: district.streets.shops.warm_next()
-		elif not district.pending.is_empty(): district.advance()
+		if district.in_progress(): district.next_slice.emit()
+		elif not ground.pending.is_empty(): ground.advance()
+		elif arriving and district.streets.shops.remaining()>0: district.warm_shop()
+		elif not district.pending.is_empty(): district.advance(arriving)
 		elif arriving and overlay.strips_left()>0: overlay.draw_strip()
 		else: break
+		if district.in_progress(): break
 	if arriving:
 		var left := _jobs_left()
 		overlay.progress = 1.-left/float(maxi(total,1))
@@ -181,13 +184,17 @@ func _physics_process(_dt: float) -> void:
 		p = bounded
 	if p.distance_squared_to(offset)>768.*768.: _rebase(p)
 	if p.distance_squared_to(last_plan)>24.*24.: _plan(p)
+	if sky.quality==2 and not overhead and not overlay.show_map:
+		sky.meter(get_viewport().get_camera_3d(),walker,_dt)
 
 func _process(dt: float) -> void:
-	_stream(36000 if arriving else 3600)
+	_stream(10500 if arriving else 3600)
 	if arriving: return
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		sky.track(offset,atlas,cam)
+		if sky.quality==2 and district.pending.is_empty():
+			district.settle_plaza(overlay.city)
 		fixtures.tick_scene(self,cam,dt,sky.quality)
 	post.advance(at(),offset,dt)
 	traffic.advance(at(),dt)
@@ -226,7 +233,8 @@ func _input(e: InputEvent) -> void:
 		if e.keycode in [KEY_ESCAPE,KEY_M]:
 			_toggle_map()
 			return
-		if overlay.show_map and e.keycode == KEY_P:
+		if e.keycode == KEY_P:
+			if not overlay.show_map: _toggle_map()
 			overlay.add_child(preload("res://scripts/planet_routes.gd").new())
 			return
 		if e.keycode>=KEY_1 and e.keycode<=KEY_9:
@@ -255,6 +263,8 @@ func _input(e: InputEvent) -> void:
 			if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: distance = minf(1250.,distance*1.15)
 
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and walker and not arriving:
+	# Offscreen fixtures own a separate camera. An OS focus event must not
+	# switch one of those measurements back to the stationary player.
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and not headless and walker and not arriving:
 		free_pointer = true
 		_controls()

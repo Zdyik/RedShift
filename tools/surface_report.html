@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REDSHIFT · 实机画面检测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#edece4;background:#101416;font:15px/1.55 "Microsoft YaHei UI",sans-serif}main{width:min(1480px,96%);margin:26px auto 80px}
+small,#stats,.muted{color:#9ba9ab}small{font:13px/1.6 Consolas,monospace;letter-spacing:.1em}h1{font-size:clamp(21px,3vw,33px);font-weight:550;margin:3px 0 9px}h2{font-size:20px;font-weight:550}
+a{color:#8ee0d0}header,.controls,.tools{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+button,select{font:inherit;background:#1c2327;color:#e6e5df;padding:6px 13px;border:1px solid #404e52;border-radius:5px;cursor:pointer}select{max-width:100%}
+button[aria-pressed=true],button:hover{background:#b2ecdf;color:#0c171b;border-color:#b2ecdf}button:focus-visible,input:focus-visible{outline:2px solid #94ddd2}
+.controls{border-top:1px solid #415054;padding:15px 0}.tools{justify-content:start;gap:7px}
+main>section{display:grid;grid-template-columns:minmax(0,1fr) minmax(274px,24%);gap:24px}
+#stage{--cut:46%;position:relative;aspect-ratio:5/3;background:#090b0c;overflow:hidden}
+#stage img,#stage input{position:absolute;inset:0;width:100%;height:100%;margin:0}#stage input{opacity:0;cursor:col-resize}
+#stage:focus-within{outline:2px solid #7fdacd}#a{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#bar{position:absolute;left:var(--cut);height:100%;top:0;border-left:2px solid #fff;pointer-events:none;box-shadow:0 0 8px #0008}
+#bar:after{content:"‹ ›";position:absolute;top:50%;left:-19px;border:1px solid white;background:#182325d9;color:#fff;border-radius:50%;height:34px;width:34px;text-align:center;font:bold 21px/31px sans-serif}
+#stage b{position:absolute;top:14px;left:14px;background:#0c1116cb;font-size:13px;padding:4px 12px;border-radius:4px}
+#stage #right{left:auto;right:14px}#stage .spot{position:absolute;outline:2px dashed white;box-shadow:0 0 4px 1px #000;pointer-events:none}
+aside{min-width:0}aside h2{margin:0}aside p{color:#bfc9c9;font-size:14px}.legend{display:flex;gap:12px;flex-wrap:wrap;align-items:center;color:#bdc7c9;margin:11px 0;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;border-bottom:1px solid #303c41;padding:8px 3px;font-weight:400}
+td:first-child,th:first-child{text-align:left}th{color:#aebabe}td:last-child{color:#9fe1d9}
+#areas{overflow:auto;max-height:235px}#areas button{display:block;width:100%;font-size:13px;text-align:left;margin-bottom:3px}#areas button span{float:right}
+#strip{display:flex;gap:8px;overflow:auto;margin:12px 0 21px;padding-bottom:12px}#strip button{padding:4px;text-align:left;font-size:13px;line-height:20px}#strip img{display:block;width:125px;margin-bottom:3px}
+details{border-top:1px solid #334043;padding:14px 0}summary{cursor:pointer;color:#afdfd7}details p{color:#b6c2c4;max-width:980px}
+@media(max-width:945px){main>section{grid-template-columns:1fr}.tools{gap:5px}button,select{font-size:13px;padding:6px 8px}header{gap:4px}#stats{font-size:13px}}
+</style>
+<main>
+<header><div><small>REDSHIFT　 /　 CHAPTER 01　 /　 GODOT 4.8</small><h1>同色区域与长直边检测</h1></div><span id="stats"></span></header>
+<div class="controls"><div class="tools"><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><select id="select" aria-label="选择机位"></select><select id="sort" aria-label="排序"><option value="rank">重点机位</option><option value="share">改后同色占比</option><option value="length">改后候选边总长</option><option value="repeats">改后重复组数</option><option value="worse">同色占比上升</option></select></div>
+<div class="tools"><button id="raw">实机原图</button><button id="marks">检测标注</button>　<button id="onlyA">改前</button><button id="split">滑动对照</button><button id="onlyB">改后</button></div></div>
+<section><article>
+<div id="stage"><img id="b" alt="改后"><img id="a" alt="改前"><div id="bar"></div><b id="left">改前</b><b id="right">改后</b><div class="spot" id="spot" hidden></div><input id="cut" type="range" min="0" max="100" value="46" aria-label="左右拖动分界线"></div>
+<div class="legend"><span><i style="background:#fc472b"></i>低变化同色区</span><span><i style="background:#7e80d6"></i>暗部或过亮区</span><span><i style="background:#ffd820"></i>平坦区域旁的长边</span><span><i style="background:#1cc0f9"></i>其他长边</span><span><i style="background:#ff40c1"></i>重复间距</span></div>
+<div class="tools"><a target="_blank" id="srcA">改前原图 ↗</a>　<a target="_blank" id="srcB">改后原图 ↗</a>　<span class="muted">点击右侧编号定位区域，方向键切换机位。</span></div>
+</article>
+<aside><small id="id"></small><h2 id="title"></h2><p id="note"></p>
+<table><thead><tr><th>检测项</th><th>改前</th><th>改后</th></tr></thead><tbody id="metrics"></tbody></table>
+<p class="tools"><button id="listA">改前位置</button><button id="listB">改后位置</button><button id="lines">切换到直边</button></p><div id="areas"></div></aside></section>
+<div id="strip"></div>
+<details open><summary>怎样判读这些标记</summary>
+<p>每个机位以原分辨率统计，滑块只改变显示。以 1600 × 960 为基准，同色区至少 2,800 像素，需能容纳直径 24 像素的圆。轻度平滑后，以 11 和 27 像素两个窗口检查 Lab 色差波动，均方根上限分别为 1.35 和 2.65。区域内颜色与参考中位色的 ΔE76 不能超过 4。L* 低于 8 或高于 96 的区域单独显示，不计入同色占比。</p>
+<p>直边至少 192 像素，沿线至少 72% 的位置两侧 ΔE76 达到 6。距边 7、13、21 像素处抽样，一侧至少 60% 低变化时列入候选。粉色圆点标出至少四条近似等距平行线，角度差不超过 2.5°，投影至少重叠 55%，节距 10–180 像素，允许偏差为节距的 14%。长度随分辨率等比换算，面积按比例平方换算。</p>
+<p>这是屏幕上的可疑区域。轮廓、阴影、玻璃和标牌都会影响结果。正常留白、真实拼缝和安全标线需要结合原图判断。区域列表最多显示最大的 12 块，线段列表优先显示最长的 10 条候选边。完整统计和坐标保存在各组的 summary.csv 和 regions.json 中。</p>
+</details>
+</main><script>
+const data=__PAIRS__;
+const $=x=>document.getElementById(x),press=(id,v)=>$(id).setAttribute('aria-pressed',v);
+let ordered=data.slice(), idx=0, overlay=false, which='b', lines=false;
+function el(k,x){const e=document.createElement(k);e.textContent=x;return e}
+const fmt=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+function cut(x){
+ $('cut').value=x;$('stage').style.setProperty('--cut',x+'%');$('bar').hidden=x==0||x==100;
+ $('left').hidden=x<13;$('right').hidden=x>87;$('spot').hidden=true;
+ press('onlyA',x==100);press('onlyB',x==0);press('split',x!=0&&x!=100)
+}
+function mark(mode){
+ overlay=mode;press('marks',mode);press('raw',!mode);$('spot').hidden=true;
+ for(const part of ['a','b'])$(part).src=ordered[idx][part][mode?'mask':'src'];
+}
+function list(side){
+ which=side;press('listA',side==='a');press('listB',side==='b');
+ $('lines').textContent=lines?'切换到色块':'切换到直边';
+ let item=ordered[idx][side],rows=lines?item.edges:item.areas,wrap=$('areas');wrap.replaceChildren();
+ if(!rows.length)wrap.textContent='没有达到阈值的区域';
+ rows.forEach((row,k)=>{
+   const key=lines?(row.suspect?'候选边':'长边'):(row.zone==='body'?'色块':row.zone==='dark'?'暗部':'亮部');
+   let but=el('button',(k+1)+'　'+key),box;
+   if(lines){
+    let [x,y,u,v]=row.xy;box=[Math.min(x,u)-3,Math.min(y,v)-3,Math.abs(u-x)+6,Math.abs(v-y)+6];
+    but.title='端点 '+row.xy.join(' / ')+'　两侧平坦率 '+row.sides.map(x=>Math.round(x*100)+'%').join(' / ');
+    but.append(el('span',fmt(row.length,1)+' px'));
+   }else{
+    box=row.box;but.title='左上角与宽高 '+box.join(' / ');but.append(el('span',fmt(row.pixels)+' px²'));
+   }
+   but.onclick=()=>{
+    mark(true);cut(side==='a'?100:0);let spot=$('spot');spot.hidden=false;
+    ['left','top','width','height'].forEach((k,j)=>spot.style[k]=box[j]*100/(j%2?item.stats.height:item.stats.width)+'%')
+   };wrap.append(but)
+ })
+}
+function show(i){
+ idx=(i+ordered.length)%ordered.length;const v=ordered[idx];
+ $('title').textContent=v.name;$('note').textContent=v.info||'保留为对照机位。查看高光、低对比纹理和动态物体的影响。';
+ $('id').textContent=(v.group==='photo'?'SCENE':'TRANSIT')+'  /  '+v.id.slice(v.group.length+1).toUpperCase();
+ $('select').value=idx;$('srcA').href=v.a.src;$('srcB').href=v.b.src;
+ $('stage').style.aspectRatio=v.a.stats.width+' / '+v.a.stats.height;
+ $('metrics').replaceChildren();
+ for(let [key,label] of [['share','同色占比'],['largest','最大色块 px²'],['regions','同色区域'],['long_edges','所有长边'],['candidates','候选长边'],['length','候选总长 px'],['repeats','重复组']]){
+  let tr=el('tr','');tr.append(el('td',label));
+  for(let side of ['a','b']){
+    let val=v[side].stats[key];tr.append(el('td',key==='share'?fmt(val,2)+'%':fmt(val)))
+  }$('metrics').append(tr)
+ }
+ $('strip').replaceChildren();
+ for(let j=Math.max(0,idx-3);j<Math.min(ordered.length,idx+9);j++){
+   let p=ordered[j],btn=el('button',p.name),img=el('img','');img.src=p.b.src;img.alt='';btn.prepend(img);
+   btn.setAttribute('aria-pressed',j===idx);btn.onclick=()=>show(j);$('strip').append(btn)
+ }
+ list(which);mark(overlay);history.replaceState(null,'','#'+v.id);
+}
+function menu(){
+ let s=$('select');s.replaceChildren();ordered.forEach((v,i)=>{let e=el('option',(i+1)+' / '+data.length+'　'+v.name);e.value=i;s.append(e)})
+}
+$('sort').onchange=e=>{
+ let k=e.target.value;function score(r){return k==='rank'?-r.rank:k==='worse'?r.b.stats.share-r.a.stats.share:r.b.stats[k]}
+ ordered=data.slice().sort((a,b)=>score(b)-score(a));menu();show(0)
+};
+$('cut').oninput=e=>cut(+e.target.value);$('onlyA').onclick=()=>cut(100);$('onlyB').onclick=()=>cut(0);$('split').onclick=()=>cut(50);
+$('select').onchange=e=>show(+e.target.value);$('next').onclick=()=>show(idx+1);$('prev').onclick=()=>show(idx-1);
+$('raw').onclick=()=>mark(false);$('marks').onclick=()=>mark(true);
+$('listA').onclick=()=>list('a');$('listB').onclick=()=>list('b');$('lines').onclick=()=>{lines=!lines;list(which)};
+document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(e.key==='ArrowLeft')show(idx-1);if(e.key==='ArrowRight')show(idx+1)});
+$('stats').textContent=data.length+' 组同机位　 /　 '+data[0].a.stats.width+' × '+data[0].a.stats.height+'　 /　 每组独立统计';
+menu();cut(46);show(Math.max(0,ordered.findIndex(v=>v.id===location.hash.slice(1))));
+</script></html>
+

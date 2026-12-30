@@ -24,6 +24,20 @@ var beam:MeshInstance3D
 var contact:Decal
 var last_height:=-1.
 var last_ground_mode:=""
+var last_surface:=-1.
+var axle_sag:=Vector2.ZERO
+var support:=0.
+# Visual suspension only. Four tyre deflections in FL/FR/RL/RR order.
+var tyre_load:=Vector4.ZERO
+var wheel_pose:=Vector4.ZERO
+var suspension:=Vector3.ZERO # pitch, roll and heave compression (metres)
+var suspension_rate:=Vector3.ZERO
+var previous_velocity:=Vector3.ZERO
+var previous_lift:=0.
+var lift:=0.
+var ride_height:=0.
+var wheel_angle:=0.
+var motion_known:=false
 var running:=false
 var next_stop:=0.
 var stop_time:=0.
@@ -82,30 +96,125 @@ func init(models:Models,profile:int,level:int,index:int):
 		beam=f.place(lid,"Jets",models.material,120.,false)
 	owner_label=Models.NAMES[kind]
 	contact=Decal.new()
-	contact.texture_albedo=models.footprint(air)
+	contact.texture_albedo=models.footprint(air,kind)
 	contact.size=Vector3(4.8,.367,6.4)
 	contact.normal_fade=.68
 	contact.distance_fade_enabled=true
 	contact.distance_fade_begin=22.
 	contact.distance_fade_length=8.
 	add_child(contact)
+	if not air:axle_sag=Models.tyre_sag(kind)
 	ground(1.04 if air else .926)
 
+func _wheel_pose():
+	# Limit combined pitch and roll together, preserving total support.
+	var budget:=minf(.74*minf(axle_sag.x,axle_sag.y),.044-maxf(axle_sag.x,axle_sag.y))
+	var scale_load:=minf(1.,budget/maxf(.00001,absf(suspension.x)+absf(suspension.y)))
+	var pitch:=suspension.x*scale_load*support
+	var roll:=suspension.y*scale_load*support
+	var heave:=minf(suspension.z,.006)*support
+	var front:=axle_sag.x*support+heave+pitch
+	var rear:=axle_sag.y*support+heave-pitch
+	var loads:=Vector4(front-roll,front+roll,rear-roll,rear+roll)
+	if not loads.is_equal_approx(tyre_load):
+		tyre_load=loads
+		chassis.set_instance_shader_parameter("tyre_load",loads)
+	# Pitch and lean the visual body. The wheel shader cancels this rotation
+	# for the hubs so every contact patch stays on the lane plane.
+	var pose:=Vector4(fposmod(run*facing/.421,TAU),wheel_angle,-pitch*1.32,-roll*1.58)
+	if not pose.is_equal_approx(wheel_pose):
+		if pose.z!=wheel_pose.z or pose.w!=wheel_pose.w:
+			lid.rotation=Vector3(pose.z,0.,pose.w)
+		wheel_pose=pose
+		chassis.set_instance_shader_parameter("wheel_pose",pose)
+	if not is_equal_approx(lid.position.y,ride_height-heave):lid.position.y=ride_height-heave
+
+func _tyre_step(dt:float,brake:bool,yaw_rate:float):
+	if dt<=0. or not motion_known:
+		suspension=Vector3.ZERO
+		suspension_rate=Vector3.ZERO
+		wheel_angle=0.
+		previous_velocity=velocity
+		previous_lift=lift
+		motion_known=true
+		_wheel_pose()
+		return
+	# Steady cruise and parked cars skip the spring and steering work.
+	if (yaw_rate==0. and wheel_angle==0. and velocity==previous_velocity
+		and lift==previous_lift and (not brake or velocity==Vector3.ZERO)
+		and suspension==Vector3.ZERO and suspension_rate==Vector3.ZERO):
+		var spin:=fposmod(run*facing/.421,TAU)
+		if wheel_pose.x!=spin:
+			wheel_pose.x=spin
+			chassis.set_instance_shader_parameter("wheel_pose",wheel_pose)
+		return
+	var travel:=-velocity.dot(basis.z)
+	var accel:=(velocity-previous_velocity)/maxf(.001,dt)
+	previous_velocity=velocity
+	# Use measured acceleration with a small feed-forward term from actual
+	# yaw and the brake. A stationary car cannot load up by steering alone.
+	var decel:=accel.dot(basis.z)
+	if brake:decel=lerpf(decel,8.*clampf(travel*.24,-1.,1.),.37)
+	var side:=lerpf(-accel.dot(basis.x),travel*yaw_rate,.34)
+	var cg:=.72 if kind==5 else (.64 if kind==8 else (.45 if kind==9 else .54))
+	var spring:=(axle_sag.x+axle_sag.y)*cg/9.81
+	var goal:=Vector3(clampf(decel,-8.,10.)/2.744,clampf(side,-8.,8.)/1.934,0.)*spring
+	if support<=0.:
+		suspension=Vector3.ZERO
+		suspension_rate=Vector3.ZERO
+	else:
+		var rest:=(axle_sag.x+axle_sag.y)*.5
+		var touchdown:=clampf((previous_lift-lift)/rest,0.,support)
+		suspension_rate.z+=touchdown*clampf((previous_lift-lift)/maxf(dt,.001),0.,1.5)*.30
+		# Closed form of a critically damped spring. Even a long frame
+		# approaches equilibrium without an unstable integration step.
+		var omega:=19. if kind==5 else (27. if kind==9 else 23.)
+		var decay:=exp(-omega*dt)
+		var error:=suspension-goal
+		var impulse:=suspension_rate+error*omega
+		suspension=goal+(error+impulse*dt)*decay
+		suspension_rate=(suspension_rate-impulse*(omega*dt))*decay
+		if suspension.length_squared()<1e-12 and suspension_rate.length_squared()<1e-9:
+			suspension=Vector3.ZERO
+			suspension_rate=Vector3.ZERO
+	previous_lift=lift
+	var steer:=clampf(atan(2.744*yaw_rate/maxf(4.,absf(travel))),-.31,.31)
+	if travel<0.:steer=-steer
+	wheel_angle=lerpf(wheel_angle,steer,1.-exp(-dt*14.))
+	if absf(wheel_angle)<.00001:wheel_angle=0.
+	_wheel_pose()
+
 func ground(height:float):
-	if mode==last_ground_mode and is_equal_approx(height,last_height):return
+	var surface:=0.
+	if not air and deck>=2:
+		surface=.03 if mode=="route" else .03*(1.-smoothstep(1.12,2.55,absf(absf(position.z-640.)-11.05)))
+	if mode==last_ground_mode and is_equal_approx(height,last_height) and is_equal_approx(surface,last_surface):return
 	last_height=height
+	last_surface=surface
 	last_ground_mode=mode
 	contact.visible=height<2.69 and mode not in ["visit","moored","approach","crossing","returning","undock"]
 	if contact.visible:
 		contact.position.y=-height+.022
 		contact.modulate.a=1.-smoothstep(1.12,2.69,height)
-	if not air:lid.position.y=.903-height
+	if not air:
+		# The boulevard has a 30 mm raised lane; the western concourse is
+		# flush. In manual mode the drive controller uses a taller datum.
+		var nominal:=.957
+		if mode=="route":nominal=.909 if deck<2 else .926
+		lift=maxf(0.,height-nominal)
+		var rest:=(axle_sag.x+axle_sag.y)*.5
+		support=clampf(1.-lift/rest,0.,1.) if contact.visible else 0.
+		# The tyre recovers its round shape before separating from the road.
+		ride_height=.901+surface-rest-minf(height,nominal)
+		if contact.visible:
+			contact.modulate.a*=lerpf(.12,1.,support)
+		_wheel_pose()
 
-func light(t:float,brake:bool,flashing:bool):
+func light(t:float,brake:bool,flashing:bool,dt:=0.,yaw_rate:=0.):
 	if mode=="route":ground(clearance)
 	elif mode=="visit" or mode=="moored":ground(clearance)
 	if not air and visible:
-		chassis.set_instance_shader_parameter("axle",fposmod(run*facing/.421,TAU))
+		_tyre_step(dt,brake,yaw_rate)
 	elif air and visible and running!=(mode not in ["park","moored"]):
 		running=not running
 		chassis.set_instance_shader_parameter("fan_rate",16. if running else 0.)

@@ -33,6 +33,11 @@ func _init():
 		"lounge": Mats.sm("relay_windows",{"pitch":3.4,"power":1.,"lit":.8}),
 		"teak": Mats.sm("relay_joinery",{"tint":Color(.37,.201,.105),"rough":.462}),
 		"upholstery": Mats.sm("relay_joinery",{"finish":1,"tint":Color(.459,.192,.119),"rough":.796,"padded":true})}
+	for key in ["alloy","rib","copper"]:
+		finishes[key].set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
+	finishes.porcelain.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_0.png"))
+	finishes.shadow.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_2.png"))
+	finishes.teak.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_1.png"))
 	unit.size = Vector3.ONE
 
 func box(key: String, centre: Vector3, size: Vector3, rotation := Basis.IDENTITY):
@@ -78,7 +83,8 @@ func assemble(st: Station, loading = null):
 	if loading: await loading.step()
 	_hall(st)
 	if loading: await loading.step()
-	_concourse(st)
+	await _concourse(st, loading)
+	if loading: await loading.step()
 	await _city(st, loading)
 
 func _airlock(st: Station):
@@ -154,7 +160,7 @@ func _hall(st: Station):
 		for y in [-158.,-134.,-110.]:
 			for e in [-7.,7.]: box("rib",Vector3(x+e,y,220.6),Vector3(.45,.45,5.))
 		box("copper",Vector3(x,-108,224),Vector3(18,9,1))
-		var badge := Kit.label(dock,"03",Vector3(x,-131,224.2),144,Color(.8,.89,1),1.15)
+		var badge := Kit.label(dock,"03",Vector3(x,-131,223.514),144,Color(.8,.89,1),1.,Vector3.ZERO,Kit.Type.DIN)
 		badge.pixel_size = .097
 	box("shadow",Vector3(0,-139,221.8),Vector3(69,8.6,.45))
 	box("shadow",Vector3(0,-187.65,222),Vector3(62,4.2,.4))
@@ -163,12 +169,13 @@ func _hall(st: Station):
 		box("warm",Vector3(0,-204.92,226+i*8),Vector3(.25,.034,3))
 	knees.place(dock,"RunwayKnees",preload("res://scripts/relay_works.gd").lit([]),0.,false)
 	flush(dock,"ServiceDecks")
-func _concourse(st: Station):
+func _concourse(st: Station, loading = null):
 	var inside := st.interiors
 	# Echo the wheel overhead, with two suspended rails and a brass inlay
 	# around the existing hologram. Leave the aisle and lift triggers clear.
 	frame.origin = Vector3(0,-205,158)
-	preload("res://scripts/relay_airside.gd").new().build(inside,frame)
+	await preload("res://scripts/relay_airside.gd").new().build(inside,frame,loading)
+	if loading: await loading.step()
 	for item in [[11.4,16.8,.29,"bronze"],[11.4,16.5,.065,"warm_tube"],[9.7,17.7,.17,"alloy_tube"],[9.7,17.5,.07,"opal_tube"],[10.45,.01,.04,"bronze"],[10.8,.01,.03,"warm_tube"]]:
 		Kit.mi(inside,Geo.torus(item[0],item[2],128,8),finishes[item[3]],frame*Vector3(0,item[1],0),Vector3.ZERO,Vector3.ONE,false)
 	for i in 72:
@@ -262,8 +269,15 @@ func _concourse(st: Station):
 		for j in 10:
 			box("warm",Vector3(2.+j*2.6,.035,s*4.13),Vector3(.62,.02,.036))
 	for z in [-12.,12.]:
-		var logo := Kit.label(inside,"LAST LIGHT",frame*Vector3(-3.28,4.95,z),120,Color(1,.63,.35),1.8,Vector3(0,90,0))
-		logo.pixel_size = .0065
+		# Span the upright faces. Previously the uprights passed right
+		# through the name. The teak and brass return are real geometry.
+		box("bronze",Vector3(-2.99,4.95,z),Vector3(.102,1.32,5.62))
+		box("teak",Vector3(-2.91,4.95,z),Vector3(.068,1.23,5.51))
+		for side in [-1.,1.]:
+			box("warm",Vector3(-2.868,4.95+side*.564,z),Vector3(.024,.014,5.32))
+			box("bronze",Vector3(-2.867,4.95,z+side*2.592),Vector3(.03,.96,.023))
+		var logo := Kit.label(inside,"Last Light",frame*Vector3(-2.873,5.076,z),144,Color("ffcf86"),1.,Vector3(0,90,0),Kit.Type.SCRIPT,"brass")
+		logo.pixel_size = .00585
 	flush(inside,"Promenade")
 func _city(st: Station, loading = null):
 	# Attach the station furniture to the rotating gravity frame, not world up.

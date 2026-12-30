@@ -3,6 +3,9 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, skip_vertex_transform;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform sampler2D jet : filter_linear_mipmap, repeat_disable;
+uniform sampler2D branches : filter_linear_mipmap, repeat_disable;
+uniform float optic = 0.;
 varying flat vec4 info;
 varying flat vec3 body;
 varying flat vec3 deep;
@@ -43,7 +46,7 @@ void fragment() {
 	float k = 0.;                              // heat: 0 nothing, 1 white heart
 	float dark = 0.;
 	float gain = 1.;
-	vec3 tone = body;
+	vec3 tone = body, shadow_tone = deep;
 	if (kind == 0) {                           // star: uneven points that stretch, then thin out
 		float n = 4. + floor(s * 4.);
 		float w = fract(th / 6.2832 * n + s * 7.);
@@ -169,8 +172,8 @@ void fragment() {
 		float x = UV.x;
 		float shear = vnoise2(vec2(x * 5. - t * 5., p.y * 3. + s * 54.));
 		float eddy = vnoise2(vec2(x * 10. - t * 7., p.y * 9. + s * 13.));
-		float jet = min(1., .58 + t * 2.) * (1. - t * t * .74);
-		float h = x / jet;
+		float jet_length = min(1., .58 + t * 2.) * (1. - t * t * .74);
+		float h = x / jet_length;
 		float w = (.15 + (.56 + .25 * shear) * sin(3.14 * sqrt(min(1., h)))) * (1. - t * .55);
 		float dist = abs(p.y + (shear - .5) * .46 * x) / w;
 		float fuel = 1. - h - dist * .72 + (eddy - .5) * (.24 + h * .48);
@@ -205,6 +208,57 @@ void fragment() {
 		ALBEDO = body * (breaker * .62 + wake * .4 + jets * .26) * fade;
 		ALPHA = clamp((wake + breaker + jets) * fade, 0., .7);
 		k = -1.;
+	} else if (kind == 18) {                   // gravity well, rings drawn to the middle
+		float R = fract(r * 2.6 + t * 2.2 + s);
+		k = clamp(1. - abs(R - .5) / .16, 0., 1.) * (1. - r) * (1. - t) * smoothstep(0., .2, r);
+		k = max(k, spot(r, .20 * (1. - t)));
+	} else if (kind == 19) {                   // rail coils: opposed arcs and falling sparks
+		float spin = th - s * (1.8 + 3.5 * s);
+		float band = abs(r - (.63 - .22 * s));
+		float aa = max(fwidth(r), .006);
+		float pair = smoothstep(.32, .95, abs(cos(spin)));
+		float arc = (1. - smoothstep(.008, .034 + aa, band)) * pair;
+		float lane = (th + 3.14159) * 1.90986;
+		float h = hash11(floor(lane) + 11.);
+		float fall = fract(h + s * (1.2 + 1.6 * h));
+		float x = (fract(lane) - .5) * r;
+		float y = r - (.94 - .80 * fall);
+		float spark = max(0., 1. - length(vec2(x * 33., y * 7.))) * sin(fall * 3.14159);
+		k = max(arc * .62, spark * 1.45);
+		k = max(k, spot(r, .055 + s * s * .13));
+		gain = smoothstep(.0, .18, s) * (.58 + .54 * s);
+	} else if (kind == 20) {                   // perfect deflection: two opposed crescents peel apart
+		float open = ease_out(t);
+		float sweep = sin(th - 1.55 * open);
+		float band = abs(r - (.24 + .61 * open) + .11 * abs(sweep));
+		float w = (.02 + .087 * abs(sweep)) * (1. - t);
+		k = (1. - smoothstep(.0, w + fwidth(r), band)) * smoothstep(.20, .80, abs(sweep));
+		if (sweep < 0.) { tone = vec3(.26, 1.86, 2.86); shadow_tone = vec3(.02,.28,.93); }
+		gain = 1. - smoothstep(.4, 1., t);
+	} else if (kind == 21) {                   // a broken pressure front skimming the deck
+		float a = (th + 3.14159) * 2.22817;
+		float h = hash11(floor(a) + floor(s * 71.));
+		float front = ease_out(min(1., t * 1.8)) * (.74 + .23 * h);
+		float edge = front - r - .06 * abs(fract(a) - .5);
+		float aa = max(fwidth(r), .003);
+		float blade = (1. - smoothstep(.0, .014 + aa, abs(edge))) * smoothstep(.05, .38, fract(a));
+		float line = abs(fract(a) - .5 + .25 * sin(r * 6. + h * 5.));
+		float fan = spot(line * r, .029) * smoothstep(.0, .10, edge) * (1. - smoothstep(.10, .53, edge));
+		k = max(blade * .72, fan * .55) * smoothstep(.02,.15,r);
+		gain = 1. - smoothstep(.15, .92, t);
+	} else if (kind == 22) {                   // charge rings locked around the hammer
+		float phase = fract(th / 6.283185 * 3. + s * .33);
+		float aa = max(fwidth(r), .006);
+		float ring = 1. - smoothstep(.012, .041 + aa, abs(r - .84));
+		float trim = 1. - smoothstep(.004, .016 + aa, abs(r - .68));
+		k = max(ring * (.36 + .56 * phase) * step(.16,phase), trim * step(.66,phase) * .52);
+		gain = .80 + .19 * sin(now * 12. + s);
+	} else if (kind == 23) {                  // maul jets
+		float y = p.y * .5 + .5;
+		float jet_x = p.x + sin(now * 47. - y * 8.) * .08 * y;
+		float heat = texture(jet, vec2(jet_x * .5 + .5, 1. - y)).a;
+		k = max(heat, spot(abs(jet_x), (1. - y) * .65) * (1. - y)) * smoothstep(.04,.18,y);
+		gain = s;
 	} else {                                   // A rising fireball cools from the outside in.
 		float extent = .31 + .60 * ease_out(min(1., 2.3 * t));
 		vec2 q = (p - vec2(.0, .20 * t)) / extent;
@@ -225,7 +279,14 @@ void fragment() {
 	}
 	if (k >= 0.) {
 		float on = smoothstep(.02, .10, k);
-		ALBEDO = soft(hot(tone, deep * max(tone.r, max(tone.g, tone.b)) * .55, k), 2.1) * on * gain;
+		ALBEDO = soft(hot(tone, shadow_tone * max(tone.r, max(tone.g, tone.b)) * .55, k), 2.1) * on * gain;
 		ALPHA = clamp(max(dark, on * .35), 0., 1.);
+	}
+	if (optic > .0) {
+		float radius = length((SCREEN_UV - .5) * VIEWPORT_SIZE) / VIEWPORT_SIZE.y;
+		float lens = smoothstep(.012, .065, radius);
+		float transmission = 1. - optic * (1. - lens) * (-VERTEX.z < 1. ? .94 : .68);
+		ALBEDO *= transmission;
+		ALPHA *= transmission;
 	}
 }

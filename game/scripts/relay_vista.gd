@@ -148,7 +148,7 @@ func _balcony(view:Node3D,deck:int):
 		if i%2==0:
 			f.paint(DARK)
 			f.box(Vector3(22.,-4.22,1.27),Vector3(35.6,5.7,.9))
-			var signpost:=Kit.label(view,L.label(deck),Vector3(x+22.,-4.12,lip+1.77),794,c,1.,Vector3.ZERO,Ui.head)
+			var signpost:=Kit.label(view,L.label(deck),Vector3(x+22.,-4.12,lip+1.733),794,c,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 			signpost.visibility_range_end=245.
 	f.place(view,"GalleryEdge",mat)
 
@@ -227,7 +227,7 @@ func _park(view:Node3D,deck:int):
 	if deck==3:
 		var pair:=G.tree(2,8)
 		F.many(view,"CherryTrunks",pair[0],mat,trees)
-		F.many(view,"CherryWalk",pair[1],Mats.sm("relay_leaf",{"tint":Color("80b245"),"petals":.51,"petal":Color("ff9080")}),trees)
+		F.many(view,"CherryWalk",pair[1],G.Canopy.material({"tint":Color("80b245"),"petals":.51,"petal":Color("ff9080")}),trees)
 		var bridge:=F.new()
 		bridge.paint(GOLD)
 		bridge.ring(Y*1.6,Z,12.,.41,36,7,PI,TAU)
@@ -317,7 +317,7 @@ func _port(view:Node3D,deck:int):
 			f.paint(DARK)
 			f.box(Vector3(0.,22.4,13.),Vector3(43.,9.6,3.))
 			var word:String=["KESSARI","PRISM","LINE   3","VELA"][posmod(i,4)]
-			Kit.label(view,word,Vector3(x,22.4,25.69),1510,tint,1.,Vector3.ZERO,Ui.head)
+			Kit.label(view,word,Vector3(x,22.4,25.514),1510,tint,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 			f.paint(GOLD)
 			f.box(Vector3(0.,9.,39.),Vector3(66.,1.48,6.3))
 			f.box(Vector3(0.,4.5,39.),Vector3(3.,9.,4.9))

@@ -169,8 +169,14 @@ func _exit() -> void:
 	game.sfx.play("blip",-9.)
 	closed.emit(progress,reading)
 
+func _travel() -> void:
+	if archive: return
+	_exit()
+	game.open_planets()
+
 func handle(e:InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_P and not archive: _travel(); return
 		if e.keycode==KEY_ESCAPE: _back(); return
 		if e.keycode==KEY_M: _exit(); return
 		if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_L]:
@@ -207,7 +213,10 @@ func handle(e:InputEvent) -> void:
 			return
 		if e.button_index==MOUSE_BUTTON_LEFT:
 			if EXIT.has_point(pointer): _back(); return
-			if archive and NEXT.has_point(pointer): _next(); return
+			if NEXT.has_point(pointer):
+				if archive: _next()
+				else: _travel()
+				return
 			if not reading and PIN.has_point(pointer): _pin(); return
 			if not reading and INSPECT.has_point(pointer): _inspect(); return
 			if not reading and e.double_click and _pick(pointer)==selected and space.zoom<=1.:
@@ -249,6 +258,7 @@ func _paint() -> void:
 			_label(posmod(j+selected,4),fade)
 	_details()
 	_action(EXIT,"Esc","Overview" if space.zoom>1. and not archive else "Return",MIST)
+	if not archive: _action(NEXT,"P","Flight plan",AMBER)
 	if archive: _guide()
 	elif dragging or abs(space.yaw)>.01 or space.pan.length()>1.:
 		_t(258,848,"R   Reset view",17,MIST,Ui.body_m)

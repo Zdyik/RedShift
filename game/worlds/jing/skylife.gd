@@ -35,7 +35,9 @@ func setup(world: Node3D) -> void:
 	_handle = _draw("reel")
 	set_kite(false)
 	for i in 5:
-		_kites.append([_draw("dragon" if i in [1,3] else "swallow"),_draw("thread"),_draw("stake")])
+		var sail := _draw("dragon" if i in [1,3] else "swallow")
+		sail.set_instance_shader_parameter("pattern_id",float((i+1)%3))
+		_kites.append([sail,_draw("thread"),_draw("stake")])
 	for kind in ["phoenix","ray","ray","phoenix","crane","crane","crane","crane","crane",
 			"crane","crane","crane","ray","phoenix","crane","crane","crane"]:
 		_birds.append(_draw(kind))
@@ -60,6 +62,7 @@ func set_kite(enabled: bool) -> void:
 	if enabled:
 		# Each fresh launch takes the next kite off the rack.
 		_held.mesh = _models.mesh("swallow" if _launches%2==0 else "dragon")
+		_held.set_instance_shader_parameter("pattern_id",float((_launches >> 1)%3))
 		_launches += 1
 		_last_walker = _world.walker.get_instance_id()
 		_heading = deg_to_rad(_world.walker.yaw)-.18

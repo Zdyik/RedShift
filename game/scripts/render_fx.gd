@@ -8,6 +8,7 @@ extends RefCounted
 ##  · film post (grain, vignette, lens fringing) on a canvas layer under the HUD
 
 const GRADES := {
+	"relay":   {"shadow": Color(.035, .047, .063), "high": Color(1., .987, .965), "contrast": .067, "sat": 1., "lift": .003},
 	# What a camera balanced for the lamps of the place records: neutral greys, blacks that stay black.
 	"camera":  {"shadow": Color(0.022, 0.026, 0.031), "high": Color(1.0, 0.98, 0.95), "contrast": 0.13, "sat": 0.97, "lift": 0.0},
 	"space":   {"shadow": Color(0.04, 0.09, 0.14), "high": Color(1.0, 0.93, 0.84), "contrast": 0.12, "sat": 1.05, "lift": 0.0},
@@ -38,6 +39,24 @@ static func apply(ch: Node3D, opts: Dictionary) -> void:
 		if q >= 2:
 			env.ssao_enabled = true; env.ssao_detail = 0.6; env.ssao_horizon = 0.08; env.ssao_light_affect = 0.15
 			env.ssil_enabled = opts.get("ssil", true); env.ssil_radius = 4.0; env.ssil_intensity = 1.1
+	# contact shadows (needs TAA path, i.e. high quality without MSAA)
+	if q >= 2 and opts.get("contact", 0.0) > 0.0 and ch.sun_light and ch.world_env:
+		var cs := ContactShadows.new()
+		cs.light = ch.sun_light
+		cs.strength = opts.get("contact", 0.5)
+		cs.max_dist = opts.get("contact_dist", 1.2)
+		cs.thickness = opts.get("contact_thick", 0.45)
+		var comp := Compositor.new(); comp.compositor_effects = [cs]
+		ch.world_env.compositor = comp
+		# A SceneTree outlives the chapter. Disconnect before its camera is freed.
+		var frames := ch.get_tree().process_frame
+		var sync_camera := func():
+			var c := ch.get_viewport().get_camera_3d()
+			if c: cs.cam_near = c.near; cs.cam_far = c.far
+		frames.connect(sync_camera)
+		ch.tree_exiting.connect(func(): frames.disconnect(sync_camera))
+		# Reattach the same callback when a surface visit ends.
+		ch.tree_entered.connect(func(): frames.connect(sync_camera))
 	if ch.world_env: _lamp_shadows(ch)
 	# interior GI + reflections
 	for v in (opts.get("gi", []) if not ch.game.targs.has("novgi") else []):
@@ -61,9 +80,13 @@ static func _lamp_shadows(ch: Node3D) -> void:
 	if ch.game.targs.has("nols") or not ClassDB.class_exists("LocalShadowEffect"): return
 	var fx: CompositorEffect = ClassDB.instantiate("LocalShadowEffect")
 	fx.enabled = ch.game.quality >= 2
-	var passes := Compositor.new()
-	passes.compositor_effects = [fx]
-	ch.world_env.compositor = passes
+	var passes: Compositor = ch.world_env.compositor
+	if not passes:
+		passes = Compositor.new()
+		ch.world_env.compositor = passes
+	var effects := passes.compositor_effects
+	effects.append(fx)
+	passes.compositor_effects = effects
 	ch.lamp_shadows = ClassDB.instantiate("LocalShadowRig")
 	ch.lamp_shadows.name = "LampShadows"
 	ch.lamp_shadows.set("effect", fx)
@@ -104,5 +127,6 @@ static func film(ch: Node3D, opts: Dictionary) -> void:
 	var cl := CanvasLayer.new(); cl.layer = 4
 	var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.material = Mats.sm("film", {"grain": opts.get("grain", 0.035), "vignette": opts.get("vignette", 0.2), "fringe": opts.get("fringe", 0.0015)})
+	r.material.set_shader_parameter("adaptive_detail",opts.get("adaptive_detail",false))
 	cl.add_child(r)
 	ch.add_child(cl)

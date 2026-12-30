@@ -36,10 +36,21 @@ static func _cut(id:String,rows:Array)->ArrayMesh:
 static func piece(joint:Node3D,id:String,rows:Array,mat:Material,k:float):
 	Kit.mi(joint,_cut(id,rows),mat,Vector3.ZERO,Vector3.ZERO,Vector3.ONE*k)
 
+# Uniform details are rigid meshes. Share only the geometry, keeping the
+# same joint, local scale, shadow settings and draw range on each actor.
 static func _fit(g:F,parent:Node3D,id:String,k:float,reach:=22.):
-	if not trim:trim=Mats.sm("relay_prop",{"wear":.13,"grime":.16})
 	var m:=g.place(parent,id,trim,reach,reach==0.)
 	m.scale=Vector3.ONE*k
+
+static func _shared(parent:Node3D,id:String,k:float,reach:float,build:Callable):
+	if not patterns.has(id):
+		var g:=F.new()
+		build.call(g)
+		patterns[id]=g.mesh()
+	var part:=Kit.mi(parent,patterns[id],trim)
+	part.name=id.get_slice("_",0)
+	part.scale=Vector3.ONE*k
+	F._common(part,reach,reach==0.)
 
 static func dress(j:Dictionary,spec:Dictionary,k:float,shirt:Material,trousers:Material,pilot:bool):
 	var fem:bool=spec.get("female",false)
@@ -53,21 +64,9 @@ static func dress(j:Dictionary,spec:Dictionary,k:float,shirt:Material,trousers:M
 	piece(j.chest,"Collar",[Vector4(.222,.102,.095,0),Vector4(.257,.088,.079,0),Vector4(.291,.083,.071,0),Vector4(.294,.068,.058,0),Vector4(.256,.058,.056,0)],shirt,k)
 	if spec.get("coat",false):
 		piece(j.hips,"Overcoat"+tag,[Vector4(-.502,.245,.151,.014),Vector4(-.49,.251,.157,.014),Vector4(-.16,.197,.134,.011),Vector4(.023,sw*.99,.126,0),Vector4(.098,sw*.91,.113,0)],shirt,k)
+	if not trim:trim=Mats.sm("relay_prop",{"wear":.13,"grime":.16})
+	_shared(j.hips,"UtilityBelt",k,22.,_belt)
 	var f:=F.new()
-	f.paint(WEB,.66)
-	f.turned(Vector3.ZERO,[Vector2(.153,.055),Vector2(.174,.057),Vector2(.174,.112),Vector2(.157,.114)],22,Basis.from_scale(Vector3(1.09,1.,.74)))
-	f.paint(STEEL,.35,.64)
-	f.box(Vector3(0,.083,-.13),Vector3(.072,.042,.012))
-	f.paint(INK,.45,.32)
-	f.box(Vector3(0,.083,-.138),Vector3(.048,.027,.008))
-	for side in [-1.,1.]:
-		var o:=Vector3(side*.154,.054,.078)
-		f.paint(WEB,.66)
-		f.box(o,Vector3(.082,.118,.079),Basis(Y,side*.52))
-		f.paint(INK,.5)
-		f.box(o+Y*.032,Vector3(.09,.04,.086),Basis(Y,side*.52))
-	_fit(f,j.hips,"UtilityBelt",k)
-	f=F.new()
 	f.paint(INK,.59)
 	f.pipe([Vector3(0,-.016,-.113),Vector3(0,.115,-.116),Vector3(0,.208,-.105),Vector3(0,.286,-.073)],.007,7)
 	for side in [-1.,1.]:
@@ -114,31 +113,47 @@ static func dress(j:Dictionary,spec:Dictionary,k:float,shirt:Material,trousers:M
 			f.paint(accent,.55,.14)
 			f.rod(-Y*.136,-Y*.147,.069,.068,14)
 		if not f.empty():_fit(f,arm,"Sleeve",k)
-		f=F.new()
-		f.paint(INK,.44,.15)
-		f.rod(Y*.046,-Y*.014,.051,.044,12)
-		f.paint(WEB,.63)
-		f.ball(-Y*.048,Vector3(.035,.063,.046),10,6)
-		f.ball(Vector3(-side*.025,-.068,-.037),Vector3(.016,.039,.022),8,5,Basis(X,.51))
-		for i in 4:
-			var a:=Vector3(0,-.069,.02*i-.032)
-			f.rod(a,a+Vector3(-side*.008,-.068+.006*absf(i-1.),0),.014,.009,7)
-		if key=="l":
-			f.paint(STEEL,.32,.47)
-			f.box(Vector3(-.05,.014,0),Vector3(.018,.046,.052))
-			f.paint(ICE,.35,.21,.92)
-			f.box(Vector3(-.06,.014,0),Vector3(.006,.03,.04))
-		_fit(f,j["wr_"+key],"Gauntlet",k,0.)
-		f=F.new()
-		f.paint(INK,.72)
-		f.ball(Vector3(0,-.043,-.048),Vector3(.066,.027,.152),14,7)
-		f.paint(WEB,.61)
-		f.ball(Vector3(0,-.008,-.056),Vector3(.064,.064,.135),14,7)
-		f.paint(INK,.48)
-		f.ball(Vector3(0,-.019,-.143),Vector3(.059,.046,.057),12,6)
-		f.rod(-Y*.024,Y*.097,.068,.079,14)
-		f.paint(Color("485258"),.46,.15)
-		f.rod(Y*.065,Y*.083,.08,.081,14)
-		for i in 4:
-			f.rod(Vector3(-.037,.05-.006*i,-.075-i*.013),Vector3(.037,.05-.006*i,-.075-i*.013),.005,-1.,6)
-		_fit(f,j["an_"+key],"Boot",k,0.)
+		_shared(j["wr_"+key],"Gauntlet_"+key,k,0.,_gauntlet.bind(side))
+		_shared(j["an_"+key],"Boot",k,0.,_boot)
+
+static func _belt(f:F):
+	f.paint(WEB,.66)
+	f.turned(Vector3.ZERO,[Vector2(.153,.055),Vector2(.174,.057),Vector2(.174,.112),Vector2(.157,.114)],22,Basis.from_scale(Vector3(1.09,1.,.74)))
+	f.paint(STEEL,.35,.64)
+	f.box(Vector3(0,.083,-.13),Vector3(.072,.042,.012))
+	f.paint(INK,.45,.32)
+	f.box(Vector3(0,.083,-.138),Vector3(.048,.027,.008))
+	for side in [-1.,1.]:
+		var o:=Vector3(side*.154,.054,.078)
+		f.paint(WEB,.66)
+		f.box(o,Vector3(.082,.118,.079),Basis(Y,side*.52))
+		f.paint(INK,.5)
+		f.box(o+Y*.032,Vector3(.09,.04,.086),Basis(Y,side*.52))
+
+static func _gauntlet(f:F,side:float):
+	f.paint(INK,.44,.15)
+	f.rod(Y*.046,-Y*.014,.051,.044,12)
+	f.paint(WEB,.63)
+	f.ball(-Y*.048,Vector3(.035,.063,.046),10,6)
+	f.ball(Vector3(-side*.025,-.068,-.037),Vector3(.016,.039,.022),8,5,Basis(X,.51))
+	for i in 4:
+		var a:=Vector3(0,-.069,.02*i-.032)
+		f.rod(a,a+Vector3(-side*.008,-.068+.006*absf(i-1.),0),.014,.009,7)
+	if side<0.:
+		f.paint(STEEL,.32,.47)
+		f.box(Vector3(-.05,.014,0),Vector3(.018,.046,.052))
+		f.paint(ICE,.35,.21,.92)
+		f.box(Vector3(-.06,.014,0),Vector3(.006,.03,.04))
+
+static func _boot(f:F):
+	f.paint(INK,.72)
+	f.ball(Vector3(0,-.043,-.048),Vector3(.066,.027,.152),14,7)
+	f.paint(WEB,.61)
+	f.ball(Vector3(0,-.008,-.056),Vector3(.064,.064,.135),14,7)
+	f.paint(INK,.48)
+	f.ball(Vector3(0,-.019,-.143),Vector3(.059,.046,.057),12,6)
+	f.rod(-Y*.024,Y*.097,.068,.079,14)
+	f.paint(Color("485258"),.46,.15)
+	f.rod(Y*.065,Y*.083,.08,.081,14)
+	for i in 4:
+		f.rod(Vector3(-.037,.05-.006*i,-.075-i*.013),Vector3(.037,.05-.006*i,-.075-i*.013),.005,-1.,6)

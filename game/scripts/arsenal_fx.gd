@@ -6,7 +6,7 @@ const D=preload("res://scripts/arsenal_data.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
-enum {STAR,RING,BLOOM,SHARDS,SQUARES,SUN,JETS,ARCS,VOID,FLAME,CUT,CROSS,PRISM,WIND,SURGE,PLUME,FOCUS,FIREBALL}
+enum {STAR,RING,BLOOM,SHARDS,SQUARES,SUN,JETS,ARCS,VOID,FLAME,CUT,CROSS,PRISM,WIND,SURGE,PLUME,FOCUS,FIREBALL,WELL,INDUCTION,DEFLECT,FAULT,COIL,EXHAUST}
 enum {SLUG,LINE,DASH,VEIL,RAILRAY,BOLT,HELIX,RAY,PELLET,FORK}
 enum {SPARK,PIXEL,SPLINTER,EMBER,GLINT,ASH,SKIP}
 enum {HOLE,SCORCH,SCORE,CRATER,MOLTEN,GLITCHED,SPALL,BUCKLE,PRESS}
@@ -15,14 +15,17 @@ class Pool:
 	var mm:=MultiMesh.new()
 	var node:=MultiMeshInstance3D.new()
 	var at:=0
+	var capacity:int
+	var held:=0
 	var mat:ShaderMaterial
-	func _init(mesh:Mesh,shader:String,count:int):
+	func _init(mesh:Mesh,shader:String,count:int,reserved:=0):
+		capacity=count
 		mm.transform_format=MultiMesh.TRANSFORM_3D
 		mm.use_colors=true
 		mm.use_custom_data=true
 		mm.mesh=mesh
-		mm.instance_count=count
-		for i in count:
+		mm.instance_count=count+reserved
+		for i in mm.instance_count:
 			mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ONE*.0001),Vector3.ZERO))
 			mm.set_instance_custom_data(i,Color(-99.,1.,0.,0.))
 		mat=ShaderMaterial.new()
@@ -31,11 +34,18 @@ class Pool:
 		node.material_override=mat
 		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.custom_aabb=AABB(Vector3.ONE*-2e5,Vector3.ONE*4e5)
-	func put(xf:Transform3D,col:Color,custom:Color,reuse:=-1)->int:
-		var i:=reuse
-		if i<0:
-			i=at
-			at=(at+1)%mm.instance_count
+	# Continuous effects own the final slots for one frame. Combat refreshes
+	# them after the weapon pose, so a release or weapon swap leaves no ghost.
+	func begin_frame(now:float):
+		mat.set_shader_parameter("now",now)
+		for i in held:mm.set_instance_custom_data(capacity+i,Color(-99.,1.,0.,0.))
+		held=0
+	func put(xf:Transform3D,col:Color,custom:Color,slot:=-1)->int:
+		var i:=at
+		if slot>=0:
+			i=capacity+slot
+			held=maxi(held,slot+1)
+		else:at=(at+1)%capacity
 		mm.set_instance_transform(i,xf)
 		mm.set_instance_color(i,col)
 		mm.set_instance_custom_data(i,custom)
@@ -46,6 +56,7 @@ var clock:=0.
 var rng:=RandomNumberGenerator.new()
 var sprites:Pool
 var near:Pool                # muzzle light on the first-person weapon, in its own space
+var beam_line:=-1
 var streaks:Pool
 var sparks:Pool
 var smoke:Pool
@@ -62,7 +73,6 @@ var moon:MeshInstance3D
 var moon_t:=0.
 var moon_step:=-1
 var struck:={}
-var beam_line:=-1
 var smoke_t:=0.
 
 static func quad(n:=1)->ArrayMesh:
@@ -87,13 +97,19 @@ func setup(system):
 	top_level=true
 	rng.seed=90210
 	var flat:=quad()
-	sprites=Pool.new(flat,"arsenal_sprite",96)
-	near=Pool.new(flat,"arsenal_sprite",16)
-	streaks=Pool.new(quad(40),"arsenal_streak",72)
+	sprites=Pool.new(flat,"arsenal_sprite",96,4)
+	near=Pool.new(flat,"arsenal_sprite",16,1)
+	streaks=Pool.new(quad(40),"arsenal_streak",72,2)
 	sparks=Pool.new(flat,"arsenal_spark",420)
 	smoke=Pool.new(flat,"arsenal_smoke",72)
 	near_smoke=Pool.new(flat,"arsenal_smoke",18)
 	decals=Pool.new(flat,"arsenal_decal",96)
+	for pool in [sprites,near]:
+		pool.mat.set_shader_parameter("jet",preload("res://assets/arsenal/particles/muzzle_03.png"))
+		pool.mat.set_shader_parameter("branches",preload("res://assets/arsenal/particles/spark_04.png"))
+	for pool in [smoke,near_smoke]:
+		pool.mat.set_shader_parameter("plume",preload("res://assets/arsenal/particles/smoke_05.png"))
+	decals.mat.set_shader_parameter("scorch",preload("res://assets/arsenal/particles/scorch_02.png"))
 	var block:=BoxMesh.new()
 	block.size=Vector3.ONE
 	chips=Pool.new(block,"arsenal_chip",120)
@@ -142,7 +158,9 @@ func _process(dt:float):
 		clock-=900.
 		for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips]:
 			for i in p.mm.instance_count:p.mm.set_instance_custom_data(i,Color(-99.,1.,0.,0.))
-	for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips]:p.mat.set_shader_parameter("now",clock)
+	for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips]:p.begin_frame(clock)
+	var optic:float=c.p.optic if is_instance_valid(c.p) else 0.
+	for pool in [near,streaks,sprites]:pool.mat.set_shader_parameter("optic",optic)
 	for i in lamps.size():
 		var s:Array=lamp_life[i]
 		if s[0]<=0.:continue
@@ -173,12 +191,14 @@ func _process(dt:float):
 			struck.erase(a)
 			continue
 		var m:ShaderMaterial=h.mat
+		if is_instance_valid(h.bone):
+			m.set_shader_parameter("point",h.bone.to_global(h.offset))
 		m.set_shader_parameter("flash",h.flash)
 		m.set_shader_parameter("shield",h.shield)
 		m.set_shader_parameter("fall",h.fall)
 		if h.flash<=0. and h.shield<=0. and h.fall<=0.:
 			for g in h.list:
-				if is_instance_valid(g):g.material_overlay=null
+				if is_instance_valid(g) and g.material_overlay==m:g.material_overlay=null
 			struck.erase(a)
 
 # ------------------------------------------------------------------ primitives
@@ -193,16 +213,15 @@ static func _plane(n:Vector3,turn:=0.)->Basis:
 	var x:=n.cross(Y if absf(n.y)<.95 else X).normalized()
 	return Basis(x,n.cross(x),n)*Basis(Z,turn)
 
-func streak(kind:int,a:Vector3,b:Vector3,width:float,life:float,col:Color,travel:=.05,sway:=0.,seed_:=-1.)->int:
+func streak(kind:int,a:Vector3,b:Vector3,width:float,life:float,col:Color,travel:=.05,sway:=0.,seed_:=-1.,slot:=-1)->int:
 	var d:=b-a
 	if d.length()<.05:return -1
 	var s:=d.cross(Y).normalized() if absf(d.normalized().y)<.98 else X
 	var xf:=Transform3D(Basis(d,Vector3(width,sway,travel),s),a)
 	var params:=Color(clock,life,kind,seed_ if seed_>=0. else rng.randf())
-	var slot:=streaks.put(xf,col,params,beam_line if kind==RAY else -1)
-	if kind==RAY:beam_line=slot
-	elif slot==beam_line:beam_line=-1
-	return slot
+	var index:=streaks.put(xf,col,params,slot)
+	if kind==RAY:beam_line=index
+	return index
 
 func spray(kind:int,at:Vector3,n:Vector3,count:int,speed:float,spread:float,size:float,life:float,col:Color,gravity:=9.,drag:=1.6):
 	var up:Vector3=c.p.up_direction if is_instance_valid(c.p) else Y
@@ -356,6 +375,13 @@ func flare(id:int,at:Vector3,scale_:=1.):
 	var w:float=clampf(s.kick[3],.15,1.4)
 	lamp(at,D.hue(id),(.76+2.65*w)*scale_,2.7+2.65*w,.05+.05*w)
 
+## A single ring drawn in muzzle space. The sights stay clear as the coils close.
+func induction(xf:Transform3D,view:bool,ads:float,amount:float):
+	var size:=lerpf(.205,.115,amount)*lerpf(1.,.42,ads) if view else .34
+	var at:=xf.origin+xf.basis.x.normalized()*.04
+	var pool:=near if view else sprites
+	pool.put(Transform3D(Basis.from_scale(Vector3(size,size,1.)),at),ink(C.RAIL,2.4),Color(clock,1.,INDUCTION,amount),0)
+
 # ------------------------------------------------------------------ along the path
 func trace(id:int,a:Vector3,b:Vector3,shot:=0):
 	var L:=a.distance_to(b)
@@ -367,8 +393,10 @@ func trace(id:int,a:Vector3,b:Vector3,shot:=0):
 			streak(SLUG,a,b,.052,travel*1.5+.06,ink(id,3.6),travel)
 			streak(LINE,a,b,.012,.092,ink(id,1.6),travel*.6)
 			var d:=(b-a)/L
-			for i in mini(12,int(L*1.3)):
-				sparks.put(Transform3D(Basis(_ball()*.35+d*.6,Vector3(.010,1.1,1.6),c.p.up_direction),a+d*(L*(i+rng.randf())/12.)),ink(id,2.8),Color(clock+travel*i/12.,.55,EMBER,rng.randf()))
+			var count:=mini(12,int(L*1.3))
+			for i in count:
+				var u:=(i+rng.randf())/count
+				sparks.put(Transform3D(Basis(_ball()*.35+d*.6,Vector3(.010,1.1,1.6),c.p.up_direction),a+d*(L*u)),ink(id,2.8),Color(clock+travel*u,.55,EMBER,rng.randf()))
 		D.ION:
 			streak(LINE,a,b,.017,.15,ink(id,2.6),travel*.5)
 			streak(HELIX,a,b,.0060,.24,ink(id,1.8),travel*.5,.022,0.)
@@ -381,12 +409,12 @@ func trace(id:int,a:Vector3,b:Vector3,shot:=0):
 		D.GALE:
 			var hot_:=shot%4==0
 			streak(SLUG,a,b,.030 if hot_ else .016,travel*1.4+.03,tone(Color("ffd27a"),Color("ff8a2c"),3.6) if hot_ else ink(id,2.6),travel)
-		D.MAGMA:streak(PELLET,a,b,.024,travel*2.2+.05,ink(id,3.2),travel*1.8)
+		D.MAGMA:streak(PELLET,a,b,.007,travel*2.2+.05,ink(id,2.2),travel*1.8)
 		D.VOID:
 			streak(VEIL,a,b,.055,1.05,ink(id,2.4),travel*.4,.16)
 			streak(LINE,a,b,.024,.16,ink(id,3.8),travel*.3)
 		D.RAIL:
-			streak(RAILRAY,a,b,.115,.55,ink(id,3.8),.001)
+			streak(RAILRAY,a,b,.080,.48,ink(id,3.2),.001)
 			streak(HELIX,a,b,.013,.95,ink(id,2.6),.001,.13,0.)
 			streak(HELIX,a,b,.013,.95,tone(D.hue(id,"deep"),D.hue(id),2.6),.001,.13,.5)
 			var d:=(b-a)/L
@@ -423,9 +451,10 @@ func bolt(id:int,pts:Array):
 		sprite(ARCS,b,maxf(.18,.32-.04*i),.15,ink(id,2.65))
 		lamp(b,D.hue(id),2.1,3.7,.12)
 
-## The Helion's beam is one long-lived ribbon that is moved every frame.
+## One core and one winding filament, irrespective of the rendering rate.
 func ray(id:int,a:Vector3,b:Vector3,strength:float):
-	streak(RAY,a,b,.026+.018*strength,.036,ink(id,2.+1.25*strength),.001,0.,0.)
+	streak(RAY,a,b,.026+.018*strength,1.,ink(id,2.1+1.2*strength),.001,0.,strength,0)
+	streak(HELIX,a,b,.002+.002*strength,1.,ink(id,1.4+strength),.001,.039+.026*strength,fposmod(-clock*2.,1.),1)
 
 # ------------------------------------------------------------------ where it lands
 const DUST:={"metal":Color(.34,.36,.39),"stone":Color(.50,.48,.45),"green":Color(.30,.38,.20),"sand":Color(.58,.46,.32),"snow":Color(.82,.88,.94),"body":Color(.40,.42,.45),"shield":Color(.4,.7,.9),"glass":Color(.6,.7,.75)}
@@ -503,7 +532,7 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 			spray(SPARK,at,n,5,8.,.7,.009,.28,tone(Color("ffe0a0"),Color("ff8a2c"),3.2))
 			if mark:decal(HOLE,at,n,.058,8.,ink(id,1.))
 		D.MAGMA:
-			sprite(FLAME,p+n*.05,.24*power,.26,col)
+			sprite(FLAME,p+n*.05,(.22 if shot==0 else .14)*power,.26,col)
 			spray(EMBER,at,n,5,3.,.9,.016,.75,col,7.,1.2)
 			spray(SPARK,at,n,4,6.,.9,.011,.36,col)
 			if mark:decal(MOLTEN,at,n,.105,10.,ink(id,1.1))
@@ -518,7 +547,7 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 			sprite(ARCS,p,.62*power,.26,col)
 			sheet(SURGE,at,n,.83*power,.29,ink(id,2.2))
 			spray(SPARK,at,n,30,14.,.85,.016,.62,col,7.,1.1)
-			lamp(p,D.hue(id),7.,7.,.24)
+			lamp(p,D.hue(id),4.2,6.,.20)
 			if mark:decal(MOLTEN,at,n,.17,14.,ink(id,1.5))
 		D.ARC:
 			spray(SPARK,at,n,8,5.5,.95,.010,.32,col,3.,2.)
@@ -567,14 +596,14 @@ func crit(id:int,at:Vector3):
 
 func shield_hit(at:Vector3,broken:bool):
 	var col:=tone(Color("7fe4ff"),Color("2a6cff"),3.2)
-	sprite(SHARDS,at,.62 if broken else .26,.26 if broken else .14,col)
+	sprite(SHARDS,at,.55 if broken else .21,.24 if broken else .10,col)
 	if broken:
-		sprite(RING,at,.95,.30,col)
-		spray(SPLINTER,at,Y,26,5.5,1.2,.026,.8,col,5.,1.4)
-		lamp(at,Color("7fe4ff"),4.,5.,.2)
+		sprite(RING,at,.83,.27,col)
+		spray(SPLINTER,at,c.p.up_direction,20,5.5,1.2,.022,.7,col,5.,1.4)
+		lamp(at,Color("7fe4ff"),2.4,4.,.16)
 
 # ------------------------------------------------------------------ bodies
-func touch(a:Node3D,id:int,at:Vector3,shielded:=false,down:=false):
+func touch(a:Actor,id:int,at:Vector3,shielded:bool,down:bool,hurt:bool):
 	if not struck.has(a):
 		var m:=ShaderMaterial.new()
 		m.shader=load("res://shaders/arsenal_struck.gdshader")
@@ -585,11 +614,22 @@ func touch(a:Node3D,id:int,at:Vector3,shielded:=false,down:=false):
 				list.append(g)
 		struck[a]={"mat":m,"list":list,"flash":0.,"shield":0.,"fall":0.}
 	var h:Dictionary=struck[a]
-	h.mat.set_shader_parameter("tint",D.hue(id).srgb_to_linear())
+	# Keep the pulse on the moving suit. Ejected sparks retain their world velocity.
+	h.bone=a.J.chest
+	for bone in [a.J.head,a.J.hips,a.J.kn_l,a.J.kn_r]:
+		if bone.global_position.distance_squared_to(at)<h.bone.global_position.distance_squared_to(at):h.bone=bone
+	h.offset=h.bone.to_local(at)
+	h.mat.set_shader_parameter("tint",D.hue(id))
 	h.mat.set_shader_parameter("point",at)
-	if shielded:h.shield=1.
-	else:h.flash=1.
-	if down:h.fall=1.
+	if shielded:
+		h.shield=1.
+		h.mat.set_shader_parameter("shield",1.)
+	if hurt:
+		h.flash=.53 if id==C.BEAM else 1.
+		h.mat.set_shader_parameter("flash",h.flash)
+	if down:
+		h.fall=1.
+		h.mat.set_shader_parameter("fall",1.)
 
 ## A last flourish in the weapon's own style when a target goes down.
 func finish(id:int,at:Vector3,feet:Vector3,up:Vector3):
@@ -811,8 +851,32 @@ func slice(id:int,at:Vector3,n:Vector3,along:Vector3,what:String,heavy:=1.):
 	_impact_fan(at,n,int(14*heavy),6.7,col,fx!=D.CRIMSON)
 	lamp(at,D.hue(id),1.4*heavy,3.2,.095)
 	if what in ["body","shield"]:return
-	decal(SCORE,at,n,.34*heavy,9.,ink(id,1.2),_plane(n).get_rotation_quaternion().inverse().get_euler().z+turn)
+	# Orient the cut along the swing projected onto the surface, even on a tilted deck.
+	var local:=_plane(n).transposed()*along
+	var angle:=atan2(local.y,local.x) if Vector2(local.x,local.y).length_squared()>.001 else 0.
+	decal(SCORE,at,n,.34*heavy,9.,ink(id,1.2),fposmod(angle,TAU))
 	spray(SPARK,at,n,8,7.5,.9,.009,.36,tone(Color("ffe2a8"),Color("ff8a2c"),3.2))
+
+## Each charge band encircles a different section of the head. The exhaust
+## follows the four physical ports during the acceleration phase of the blow.
+func maul(rig,level:int,drive:float):
+	var xf:Transform3D=rig.global_transform
+	var nozzle:Vector3=xf*rig.mark("jets")
+	var face:Vector3=xf*rig.mark("tip")
+	var axis:=face.direction_to(nozzle)
+	for i in level:
+		var center:=face.lerp(nozzle,.27+.22*i)
+		var size:=.24+.035*i
+		var phase:=clock*(2.4+i*.8)*(-1. if i==1 else 1.)
+		var plane:=_plane(axis,phase).scaled_local(Vector3(size,size,1.))
+		sprites.put(Transform3D(plane,center),ink(C.HAMMER,2.6),Color(clock,-1.,COIL,float(i)),i)
+	if drive<=0.:return
+	var side:Vector3=axis.cross(c.p.cam.global_basis.z)
+	if side.length_squared()<.001:return
+	side=side.normalized()
+	var length:=.12+.39*drive
+	var frame:=Basis(side*.13,axis*length,side.cross(axis))
+	sprites.put(Transform3D(frame,nozzle+axis*length*.67),ink(C.HAMMER,2.7),Color(clock,-1.,EXHAUST,drive),3)
 
 ## A charge gathering at a point: motes fall inwards, faster as it fills.
 func gather(id:int,at:Vector3,dt:float,amount:float):
@@ -832,12 +896,13 @@ func flourish(id:int,at:Vector3,scale_:=1.):
 	lamp(at,D.hue(id),3.*scale_,4.,.18)
 
 func parry(id:int,at:Vector3):
-	var col:=tone(Color("fff6e0"),D.hue(id),4.4)
-	sprite(CROSS,at,1.05,.20,col,0.)
-	sprite(RING,at,.75,.28,ink(id,3.2))
-	sprite(SUN,at,.55,.12,col)
-	spray(SPARK,at,-c.p.cam.global_basis.z*-1.,26,9.,1.1,.014,.55,tone(Color("ffe6b0"),Color("ff8a2c"),3.8),9.,1.2)
-	lamp(at,Color("ffe9c4"),7.,6.,.22)
+	var gold:=tone(Color("ffdb79"),Color("ff790c"),3.4)
+	sprite(DEFLECT,at,.91,.36,gold,.105)
+	sprite(CROSS,at,.62,.115,tone(Color("fff6e0"),D.hue(id),3.2),.105)
+	for side in [-1.,1.]:
+		var away:Vector3=c.p.cam.global_basis*Vector3(.84*side,.48*side,.18)
+		spray(SPARK,at,away,12,8.5,.43,.013,.51,gold,8.,1.4)
+	lamp(at,Color("ffe9c4"),4.2,4.,.15)
 
 ## A phial going off inside the wound.
 func phial(id:int,at:Vector3,radius:float):
@@ -995,7 +1060,24 @@ func lob(id:int,at:Vector3,vel:Vector3,done:Callable):
 	m.scale=Vector3.ONE*2.
 	add_child(m)
 	m.global_position=at
-	charges.append({"node":m,"v":vel,"t":0.,"id":id,"done":done,"last":at,"trail":0.})
+	charges.append({"node":m,"v":vel,"t":0.,"id":id,"done":done,"last":Vector3.INF,"trail":1.25})
+
+## Space the wake by distance, leaving the first metre clear of the lens.
+## The last segment ends on the surface even when a frame spans the collision.
+func _charge_trail(q:Dictionary,from:Vector3,to:Vector3,up:Vector3,landed:bool):
+	var distance:=from.distance_to(to)
+	var dir:=from.direction_to(to)
+	while q.trail<=distance:
+		var at:Vector3=from+dir*q.trail
+		if q.last.is_finite():streak(LINE,q.last,at,.044,.18,ink(q.id,2.1),.004)
+		sparks.put(Transform3D(Basis(_ball()*.4,Vector3(.030,.6,1.4),up),at),ink(q.id,3.2),Color(clock,.60,EMBER,rng.randf()))
+		sprite(BLOOM,at,.30,.07,ink(q.id,1.8))
+		sprite(STAR,at,.16,.05,ink(q.id,3.2))
+		puff(at,_ball()*.12,.040,.22,.30,.7,Color(.30,.28,.26,.12))
+		q.last=at
+		q.trail+=.72
+	q.trail-=distance
+	if landed and q.last.is_finite():streak(LINE,q.last,to,.044,.18,ink(q.id,2.1),.004)
 
 func _charges(dt:float):
 	if charges.is_empty() or not is_instance_valid(c.p):return
@@ -1007,20 +1089,13 @@ func _charges(dt:float):
 		var from:Vector3=q.node.global_position
 		var to:Vector3=from+q.v*dt
 		var hit:Dictionary=c.ray(from,to,[c.p.get_rid()])
-		q.trail+=dt
-		if q.trail>.022 and q.t<.05:q.last=from       # nothing hangs in front of the lens
-		elif q.trail>.022:
-			q.trail=0.
-			sparks.put(Transform3D(Basis(_ball()*.4,Vector3(.030,.6,1.4),up),from),ink(q.id,3.2),Color(clock,.60,EMBER,rng.randf()))
-			sprite(BLOOM,to,.34,.07,ink(q.id,2.2))
-			sprite(STAR,to,.20,.05,ink(q.id,3.6))
-			puff(from,_ball()*.12,.040,.22,.30,.7,Color(.30,.28,.26,.12))
-			streak(LINE,q.last,from,.060,.22,ink(q.id,2.4),.004)
-			q.last=from
-		if hit or q.t>4.:
+		var landed:bool=not hit.is_empty() or q.t>4.
+		var end:Vector3=hit.get("position",to)
+		_charge_trail(q,from,end,up,landed)
+		if landed:
 			q.node.queue_free()
 			charges.remove_at(i)
-			q.done.call(hit.get("position",to),hit.get("normal",up),hit)
+			q.done.call(end,hit.get("normal",up),hit)
 			continue
 		q.node.global_position=to
 		q.node.global_basis=(Basis(Quaternion(X,q.v.normalized()))*Basis(X,q.t*14.)).scaled_local(Vector3.ONE*2.)

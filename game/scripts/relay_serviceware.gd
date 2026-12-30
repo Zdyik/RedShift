@@ -30,6 +30,8 @@ func build(parent:Node3D,stock:Array):
 	for k in 7:
 		var p:=Vector3(1.7,0,-11.+k*3.4)
 		finish.paint(INK,.31,.6,0.,32)
+		_contact(contact,p,Vector2(.606,.606),.184,.69,1.)
+		finish.rod(p-Y*.002,p+Y*.013,.291,.297,32)
 		finish.turned(p,[Vector2(.292,.003),Vector2(.309,.014),Vector2(.309,.033),
 			Vector2(.294,.046),Vector2(.168,.063),Vector2(.093,.098),Vector2(.076,.137),
 			Vector2(.061,.188),Vector2(.059,.533),Vector2(.081,.59),Vector2(.126,.622),
@@ -114,12 +116,12 @@ func build(parent:Node3D,stock:Array):
 			Color("ffcc98"),1.25,3.1,53.,.045,Color("9f552a"),1.45,X)
 	_stemware(room,goblets)
 	var tables:=[]
+	var booth:=preload("res://scripts/relay_booth_work.gd").new()
 	f=F.new()
 	for x in [10.,19.]:
 		for z in [-16.,10.]:
 			var o:=Vector3(x,.823,z)
-			finish.paint(WOOD.lightened(.14),.42,.0,0.,23)
-			finish.bevel(o-Y*.035,Vector3(2.385,.071,2.385))
+			booth.top(o)
 			finish.paint(METAL,.23,.64,0.,32)
 			finish.bevel(o-Y*.068,Vector3(2.397,.02,2.397))
 			finish.rod(o+Y*2.501,o+Y*6.09,.019,-1.,8)
@@ -133,10 +135,21 @@ func build(parent:Node3D,stock:Array):
 			for h in [3.63,5.56,6.552]:
 				var sleeve:=Vector3(x,h,z)
 				finish.rod(sleeve-Y*.096,sleeve+Y*.075,.096,.078,12)
-			finish.bevel(Vector3(x,.053,z),Vector3(.438,.106,.438))
+			# A compressed shoe, fixing screws and socket bridge the pedestal
+			# to the decking. The brass lip clears the floor by 6 mm.
+			finish.bevel(Vector3(x,.056,z),Vector3(.438,.10,.438),Basis.IDENTITY,.006)
+			finish.paint(INK,.81,.07,0.,32)
+			finish.bevel(Vector3(x,.004,z),Vector3(.431,.016,.431),Basis.IDENTITY,.003)
+			for side_x:float in [-.191,.191]:
+				for side_z:float in [-.191,.191]:
+					var lug:=Vector3(x+side_x,.105,z+side_z)
+					finish.paint(INK,.53,.44,0.,32)
+					finish.rod(lug,lug+Y*.003,.014,-1.,12)
+					finish.paint(METAL,.34,.74,0.,32)
+					finish.rod(lug+Y*.002,lug+Y*.007,.010,.009,6)
 			finish.paint(WOOD,.467,0.,0.,23)
 			finish.bevel(o-Y*.125,Vector3(2.286,.11,2.286))
-			_contact(contact,o,Vector2(.426,.426),.354,.74)
+			_contact(contact,o,Vector2(.436,.436),.268,.81,.047)
 			_contact(contact,o,Vector2(1.63,1.54),.636,.22)
 			f.paint(GOLD,.29,.14,2.67)
 			f.rod(o+Y*2.349,o+Y*2.37,.443,-1.,24)
@@ -162,12 +175,7 @@ func build(parent:Node3D,stock:Array):
 				for j in 3:
 					var seat:=Vector3(x+(j-1)*.793,.472,z+side*1.695)
 					Furniture.pad(finish,seat,Vector3(.79,.093,.536),Basis.IDENTITY,Color("692e27"),.048)
-				for i in 9:
-					var a:=o+Vector3((i-4)*.26,-.034,side*1.942)
-					f.paint(Color("642c23"),.59)
-					f.ball(a,Vector3(.143,.268,.083),10,6)
-					f.paint(METAL,.38,.55)
-					f.ball(a-Z*side*.083,Vector3.ONE*.012,6,4)
+				booth.back(finish,o,side)
 				var place:=o+Vector3(.44*side,0,.758*side)
 				loose.append([Cargo.TEA,place])
 				loose.append([Cargo.PLATE if side>0. else Cargo.MEAL,place-X*.51*side])
@@ -178,14 +186,14 @@ func build(parent:Node3D,stock:Array):
 			parent._omni(room.position+o+Y*.62,Color("ffb66a"),.18,2.52).light_specular=0.
 			Task.mount(room,null,o+Vector3(-.414,2.306,-.13),o+Vector3(.1,0,.23),
 				Color("ffd39b"),2.25,4.25,37.,.125,Color("914521"),1.58)
+	booth.place(room)
 	finish.place(room,"Joinery",skin,94.,true)
 	contact.place(room,"BoothShadows",Mats.sm("relay_room_contact"),42.)
 	Cargo.display(room,loose)
 	f.place(room,"NightService",W.lit(tables),53.,true)
 
 func _contact(f:F,p:Vector3,size:Vector2,soft:float,opacity:float,roundness:=.21):
-	f.paint(Color(0.,0.,0.,opacity),soft,roundness)
-	f.panel(Vector3(p.x,.009,p.z),size+Vector2.ONE*(2.*soft),Basis(X,-PI*.5))
+	f.support_patch(Vector3(p.x,.009,p.z),size,Basis(X,-PI*.5),soft,opacity,roundness,WOOD)
 
 func _tap_bank(f:F,o:Vector3):
 	f.paint(INK,.48,.15,0.,32)
@@ -199,19 +207,38 @@ func _tap_bank(f:F,o:Vector3):
 	for j in 3:
 		var p:=o+Vector3(0,.373,(j-1)*.223)
 		f.paint(METAL,.29,.71,0.,32)
-		f.rod(p,p+X*.166,.032,-1.,9)
-		f.rod(p+X*.16,p+Vector3(.204,-.078,0),.024,.017,9)
-		f.rod(p+X*.109,p+Vector3(.089,.141,0),.012,-1.,7)
+		# The tube leaves the valve tangent to a 49 mm mandrel bend.
+		# Its open lip and recessed bore face the drip tray below.
+		f.rod(p,p+X*.139,.032,-1.,16)
+		f.rod(p+X*.135,p+X*.155,.032,.019,16)
+		f.ring(p+Vector3(.155,-.049,0),Z,.049,.019,12,16,PI,1.5*PI)
+		var lip:=p+Vector3(.204,-.078,0)
+		f.turned(lip,[Vector2(.017,.0),Vector2(.019,.003),Vector2(.019,.029)],16)
+		f.ring(lip+Y*.001,Y,.015,.0025,16,6)
+		f.paint(INK,.68,.13,0.,32)
+		f.rod(lip+Y*.002,lip+Y*.008,.014,-1.,16)
+		f.paint(METAL,.29,.71,0.,32)
+		f.rod(p+X*.109,p+Vector3(.089,.12,0),.012,-1.,12)
 		f.paint([Color("72291d"),Color("154f49"),LABEL][j],.32,.08,0.,23)
-		f.rod(p+Vector3(.089,.115,0),p+Vector3(.061,.236,0),.019,.033,10)
+		f.turned(p+Vector3(.089,.115,0),[Vector2(.012,0),Vector2(.021,.006),
+			Vector2(.021,.013),Vector2(.017,.026),Vector2(.019,.051),
+			Vector2(.031,.088),Vector2(.033,.103),Vector2(.03,.114),
+			Vector2(.021,.121),Vector2(0,.124)],18,Basis(Z,.223))
 
 func _saucers(f:F,o:Vector3,count:int):
 	for i in count:
 		var p:=o+Y*(i*.019)
 		f.paint(LABEL,.287,.014)
-		f.rod(p,p+Y*.029,.078,.144,22)
+		# Recessed foot and a glazed well, with the next foot seated on
+		# its 19 mm shelf. The rolled rim stays clear of the plate above.
+		f.turned(p,[Vector2(0,.006),Vector2(.053,.006),Vector2(.057,.001),
+			Vector2(.061,0),Vector2(.064,.002),Vector2(.066,.009),
+			Vector2(.086,.011),Vector2(.103,.015),Vector2(.135,.024),
+			Vector2(.143,.026),Vector2(.144,.029),Vector2(.141,.032),
+			Vector2(.132,.032),Vector2(.102,.023),Vector2(.082,.019),
+			Vector2(.055,.019),Vector2(0,.019)],48)
 		f.paint(METAL,.373,.518,0.,32)
-		f.ring(p+Y*.028,Y,.143,.002,22,4)
+		f.ring(p+Y*.03,Y,.143,.0016,48,6)
 
 func _stemware(room:Node3D,spots:Array):
 	# One spun bowl, with an inner wall visible from the player's eye level.

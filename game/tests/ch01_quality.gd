@@ -108,7 +108,7 @@ func verify(q: int):
 	for drops: GPUParticles3D in get_nodes_in_group(&"relay_runoff"):
 		check(drops.visible==(q==2) and drops.emitting==(q==2), "eave drip tier")
 	check(ch.station.detail == [.45,.75,1.][q] and ch.station.city.terrace_sun.shadow_enabled == (q>0), "station")
-	for group in [&"relay_high_fog",&"relay_medium_fog",&"relay_turf"]:
+	for group in [&"relay_high_fog",&"relay_medium_fog"]:
 		var nodes:=get_nodes_in_group(group)
 		check(not nodes.is_empty(),str(group))
 		for obj in nodes: check(obj.visible == (q >= (2 if group==&"relay_high_fog" else 1)),str(group))
@@ -170,6 +170,26 @@ func verify_streets(cam: Camera3D, initial: int):
 			elif bay.mirror:
 				check(bay.effect.planar==null and bay.mirror.render_target_update_mode==SubViewport.UPDATE_DISABLED, "street mirror asleep")
 			print("STREET ",level," q=",q," lamps=",rig.active.size())
+	# Turf now streams in near the eye. Check both batches at the orchard,
+	# then leave the deck and verify they are actually released.
+	cam.global_transform = station.global_transform * district.frame(3,10.,413.).translated_local(Vector3(0,1.76,0))
+	for q in [2,0,1,2]:
+		if game.quality != q: game._set_quality(q)
+		for j in 12: await RenderingServer.frame_post_draw
+		var turf := get_nodes_in_group(&"relay_turf")
+		var sward := 0
+		var tips := 0
+		for node in turf:
+			var upper := node.name.begins_with("LawnTips")
+			if upper: tips+=1
+			else: sward+=1
+			check(node.visible == (q >= (2 if upper else 1)), "streamed grass quality")
+		check(sward>0 and tips>0, "both grass layers stream in at the orchard")
+	# A sealed hangar hides the whole terrace and suspends its grid. Move
+	# beyond the park while still on this deck to exercise actual eviction.
+	cam.global_transform = station.global_transform * district.frame(3,10.,1003.).translated_local(Vector3(0,1.76,0))
+	for i in 12: await RenderingServer.frame_post_draw
+	check(city.terrace.is_visible_in_tree() and get_nodes_in_group(&"relay_turf").is_empty(), "grass cells released outside the orchard")
 	cam.global_transform=frame
 	for i in 12: await RenderingServer.frame_post_draw
 	check(rig.active.is_empty() and bay.effect.context_id==0, "no street lamps or reflection history in berth")

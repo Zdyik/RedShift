@@ -38,17 +38,23 @@ static func _hardware(piece: MeshInstance3D) -> void:
 				"rough": roughness, "wear": .25, "dust": .18})
 		piece.set_surface_override_material(i, _hardware_materials[key])
 
+const MODEL := "res://assets/models/kestrel_refit.glb"
+const FRAME := "res://assets/models/kestrel_frame.glb"
+static var _meshes := {}
+
+# The pad clamps need only the first kit. Load the additional ship frame on demand.
 static func parts(with_frame := true) -> Dictionary:
-	var meshes := {}
-	var paths := ["res://assets/models/kestrel_refit.glb"]
-	if with_frame: paths.append("res://assets/models/kestrel_frame.glb")
-	for path: String in paths:
+	for path: String in ([MODEL, FRAME] if with_frame else [MODEL]):
+		if _meshes.has(path): continue
 		var scene: PackedScene = load(path)
 		var kit := scene.instantiate()
+		var pieces := {}
 		for n: MeshInstance3D in kit.find_children("*","MeshInstance3D",true,false):
-			meshes[String(n.name)] = n.mesh
+			pieces[String(n.name)] = n.mesh
 		kit.free()
-	return meshes
+		_meshes[path] = pieces
+	if with_frame: return _meshes[MODEL].merged(_meshes[FRAME],true)
+	return _meshes[MODEL]
 
 static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") -> void:
 	const KEYS := ["R7_Pearl","R7_Window","R7_Titanium","R7_Indigo","R7_Graphite",

@@ -68,6 +68,8 @@ func _boat_light(hour: int) -> void:
 	_boat_finish.set_shader_parameter("lamplight",world.district.LAMP_LEVELS[hour])
 
 func reset() -> void:
+	if mode == "boat" and world.photo:
+		world.ground.water.mesh.material.set_shader_parameter("vessel",Vector4.ZERO)
 	mode = "foot"
 	hint = ""
 	speed = 0.0
@@ -353,6 +355,10 @@ func display(dt: float) -> void:
 			distance = 10.8
 			focus.y += .25
 			effects.wake(boat_pose,_drive,_age)
+			if world.photo:
+				var bow := -turn.z*_drive
+				var p: Vector2 = world.at()
+				world.ground.water.mesh.material.set_shader_parameter("vessel",Vector4(p.x,p.y,bow.x,bow.z))
 		"sword":
 			rider = Transform3D(turn,feet+UP*(.08+.075*sin(_age*3.1)))
 			effects.flight(rider,speed,_age,dt)

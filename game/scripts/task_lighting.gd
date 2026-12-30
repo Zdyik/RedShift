@@ -57,7 +57,6 @@ var active:Array[Fixture]=[]
 var previous:={}
 var last_eye:=Vector3.INF
 var last_quality:=-1
-var last_mode:=-1
 var delay:=0.
 
 func _choose(ch,cam:Camera3D,budget:int):
@@ -138,17 +137,14 @@ func tick_scene(ch:Node,cam:Camera3D,delta:float,q:int,mode:=0,items:ShaderMater
 		delay=.081
 		_choose(ch,cam,budget)
 	var used:=0
-	var changed:=cut or mode!=last_mode
 	# Retire a displaced light before lending its slot to the next.
 	for i in range(active.size()-1,-1,-1):
 		var light:=active[i]
 		if not is_instance_valid(light):
 			active.remove_at(i)
-			changed=true
 			continue
 		if light.desired<=0.:
 			light.blend=0. if cut else move_toward(light.blend,0.,delta*9.)
-			changed=true
 			if light.blend==0.:
 				light.visible=false
 				light.shadow_enabled=false
@@ -160,10 +156,8 @@ func tick_scene(ch:Node,cam:Camera3D,delta:float,q:int,mode:=0,items:ShaderMater
 			if used>=budget:continue
 			light.visible=true
 			used+=1
-			changed=true
 		if light.desired>0. and light.blend!=light.desired:
 			light.blend=light.desired if cut else move_toward(light.blend,light.desired,delta*8.)
-			changed=true
 		if not light.shadow_enabled or last_quality!=q:
 			light.shadow_enabled=true
 			light.light_cull_mask=light.shadow_caster_mask
@@ -175,9 +169,8 @@ func tick_scene(ch:Node,cam:Camera3D,delta:float,q:int,mode:=0,items:ShaderMater
 		if light.light_energy!=energy:light.light_energy=energy
 		var hue:=light.tint if setting==0 else (Color("ffb980") if setting==1 else Color("ff3020"))
 		if light.light_color!=hue:light.light_color=hue
-		# The ship can turn under an active key. Its deck normal must
-		# rotate with it, including during docking.
-		if light.cabin:changed=true
-	if changed:_apply()
+	# The station can rotate too. A stationary observer can change a
+	# fixture's tint, output or reflector. Compare the four actual packets
+	# each frame and let _apply skip unchanged GPU uploads.
+	if not active.is_empty() or not previous.is_empty():_apply()
 	last_quality=q
-	last_mode=mode

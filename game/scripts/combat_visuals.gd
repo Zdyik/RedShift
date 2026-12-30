@@ -21,9 +21,11 @@ func setup(system):
 	add_child(body)
 	body.setup(system)
 
-func _exit_tree():
-	# The first-person rig lives under a camera that can go away before this does.
-	if is_instance_valid(view) and not view.is_inside_tree():view.free()
+func _notification(what:int):
+	# A parked chapter temporarily leaves the tree. Keep the detached
+	# camera rig and its muzzle pools alive until the chapter is freed.
+	if what==NOTIFICATION_PREDELETE and is_instance_valid(view) and not view.get_parent():
+		view.free()
 
 func rebind():
 	fitted.clear()
@@ -88,7 +90,9 @@ func _layers():
 	view.dress(l)
 
 func suspend():
-	if is_instance_valid(view):view.hide()
+	if is_instance_valid(view):
+		view.park()
+		view.hide()
 	if is_instance_valid(body.rig):body.rig.hide()
 	body.samples.clear()
 	body.ribbon.mesh=null
@@ -110,7 +114,7 @@ func fire(i:int):
 		view.fire(ads)
 		if not scoped():c.fx.muzzle(c.weapon,view.muzzle_near(),true,i,lerpf(1.,.28,ads))
 	elif is_instance_valid(body.rig):c.fx.muzzle(c.weapon,body.muzzle(),false,i)
-	c.fx.flare(c.weapon,muzzle(),lerpf(1.,.30,ads))
+	c.fx.flare(c.weapon,muzzle(),lerpf(.58 if close() else 1.,.20,ads))
 
 func eject(id:int):
 	if id!=c.weapon or not is_instance_valid(c.p):return
@@ -148,7 +152,11 @@ func update_pose(dt:float):
 		view.visible=fp and not scoped()
 		body.rig.visible=not fp
 		if fp:view.update(dt,c.state,p.optic,c.in_sight,c.state.shot<.18 or c.trigger_held)
-		else:body.show_gun(dt,c.state,c.in_sight)
+		else:
+			view.park()
+			body.show_gun(dt,c.state,c.in_sight)
+		if c.weapon==C.RAIL and c.state.charge>0.:
+			c.fx.induction(view.muzzle_near() if fp else body.muzzle(),fp,p.optic,c.state.charge)
 	else:
 		view.hide()
 		body.rig.visible=true

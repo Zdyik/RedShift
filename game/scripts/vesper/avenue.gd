@@ -3,7 +3,7 @@ extends RefCounted
 ## gates. Keep the traffic envelope at 9.38 m clear, including on the bends.
 const Plan = preload("res://scripts/vesper/plan.gd")
 const F = preload("res://scripts/relay_forge.gd")
-const Atlas = preload("res://scripts/vesper/atlas.gd")
+const Type = preload("res://scripts/vesper/typecase.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -16,8 +16,20 @@ const LANTERN := [Color("ff4620"),Color("ff9226"),Color("83ddff"),Color("ff3a93"
 static var finish: ShaderMaterial
 var gates := {}
 var wires := {}
+var feeders := {}
 var vents: ShaderMaterial
 var card := QuadMesh.new()
+
+static func bind_plinth(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("masonry_ao",preload("res://assets/vesper/wear/concrete_layers_02_ao_2k.jpg"))
+	mat.set_shader_parameter("plinth_stone",preload("res://assets/vesper/wear/concrete_layers_02_diff_2k.jpg"))
+	mat.set_shader_parameter("masonry_n",preload("res://assets/vesper/wear/concrete_layers_02_nor_gl_2k.jpg"))
+
+static func bind_wear(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("enamel",preload("res://assets/vesper/wear/rusty_metal_03_diff_2k.jpg"))
+	mat.set_shader_parameter("scale_normal",preload("res://assets/vesper/wear/rusty_metal_03_nor_gl_2k.jpg"))
+	mat.set_shader_parameter("scale_rough",preload("res://assets/vesper/wear/rusty_metal_03_rough_2k.jpg"))
+	mat.set_shader_parameter("scrapes",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 
 func _init() -> void:
 	if not finish:
@@ -25,7 +37,7 @@ func _init() -> void:
 		finish.shader = preload("res://shaders/vesper/foundry.gdshader")
 		finish.set_shader_parameter("brush",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 		finish.set_shader_parameter("micro",preload("res://assets/surfaces/metal_plate_02_nor_gl_1k.jpg"))
-		finish.set_shader_parameter("oxide",preload("res://assets/surfaces/rusty_metal_sheet_diff_1k.jpg"))
+		bind_wear(finish)
 	vents = ShaderMaterial.new()
 	vents.shader = preload("res://shaders/vesper/vapor.gdshader")
 	card.size = Vector2(3.82,3.75)
@@ -46,12 +58,12 @@ func build(b, c: Vector2i, district: int, lod: int) -> void:
 		# crosswalks and the central carriageway pass between the supports.
 		for s: float in [-1.,1.]:
 			b.solid(at+Vector3(s*8.85,6.44,0),Vector3(.85,12.88,1.16))
-			var rot := Vector3(0,0 if s>0 else 180,0)
-			var label := Kit.label(b.root,Plan.NAMES[district].to_upper(),at+Vector3(0,13.76,s*.61),196,WARM,1.18,rot,Atlas.TEXT)
-			label.pixel_size = 8.62 / maxf(1.,Atlas.TEXT.get_string_size(label.text,HORIZONTAL_ALIGNMENT_CENTER,-1,196).x)
-			label.visibility_range_end = 260.
-			var sub := Kit.label(b.root,"N A C R E      /      %02d" % (district+1),at+Vector3(0,12.81,s*.614),114,Plan.INK[district],1.,rot,Atlas.MONO)
-			sub.visibility_range_end = 158.
+			var yaw := 0. if s>0 else PI
+			# Both faces land on the 34 mm steel insert at 580 mm.
+			Type.raised(b.root,Plan.NAMES[district].to_upper(),Type.house(district),
+				at+Vector3(0,13.89,s*.597),yaw,Vector2(8.92,1.17),.092,WARM,.62,true,260.)
+			Type.transfer(b.root,"N A C R E    /    %02d" % (district+1),Type.SERIAL,
+				at+Vector3(0,12.93,s*.597),yaw,5.18,.449,Plan.INK[district],"glass",158.)
 	# Short cable chains between lamp standards stop short of the street.
 	if not Plan.square(c):
 		if not wires.has(district): wires[district] = _festoon(district)
@@ -65,6 +77,19 @@ func build(b, c: Vector2i, district: int, lod: int) -> void:
 				chains.append(Transform3D(axes,dest))
 		if not chains.is_empty():
 			F.many(b.root,"Lanterns",wires[district],finish,chains,[],125.,false,0.,72.)
+		# The two 28 metre bays either side of the service alley are between
+		# lamp posts, away from the festoon chains and below the traffic lane.
+		var runs := []
+		for side in 4:
+			var frame := Basis(Y,side*PI*.5)
+			for along: float in [-38.,38.]:
+				var line := hash(Vector3i(c.x,c.y,side*128+int(along)))
+				if line%5 >= [3,4,1,2,1,4][district] and not (station and side==3 and along<0.): continue
+				runs.append(Transform3D(frame,Plan.CENTRE+frame*Vector3(along,0.,87.)))
+		if not runs.is_empty():
+			var gauge := district%3
+			if not feeders.has(gauge): feeders[gauge] = _line(gauge)
+			F.many(b.root,"Service lines",feeders[gauge],finish,runs,[],88.,false,0.,77.)
 	var vents_at := []
 	for j in 4:
 		var axes := Basis(Y,j*PI*.5)
@@ -72,6 +97,35 @@ func build(b, c: Vector2i, district: int, lod: int) -> void:
 		if station and j==3: x = -64.
 		vents_at.append(Transform3D(axes,Plan.CENTRE+axes*Vector3(x,.08,88.18)))
 	F.many(b.root,"Street vents",card,vents,vents_at,[],52.,false,0.,48.)
+
+func _line(gauge: int) -> Mesh:
+	var f := F.new()
+	var dark := Color("161b24")
+	for s: float in [-1.,1.]:
+		var lug := X*14.*s+Y*5.94
+		f.paint(STEEL,.33,.68)
+		f.bevel(lug,Vector3(.192,.31,.61),Basis.IDENTITY,.022)
+		for i in 3:
+			var centre := lug+Z*((i-1)*.205)
+			f.paint(dark,.61,.18)
+			f.rod(centre,centre+Y*.245,.043,-1.,7)
+			f.paint(BRONZE,.42,.48)
+			for h in [.17,.204]: f.ring(centre+Y*h,Y,.044,.012,8,4)
+	for i in 3:
+		var sag := [.95,1.08,1.51][i] as float
+		var prev := Vector3(-14.,6.155,(i-1)*.205)
+		for j in range(1,17):
+			var t := j/16.
+			var at := Vector3(28.*t-14.,6.155-4.*t*(1.-t)*(sag+.11*gauge),(i-1)*.205)
+			f.paint(dark,.47,.27)
+			f.rod(prev,at,.033 if i==0 else .018,-1.,5,false)
+			if i==0 and j in [3,4,10,13]:
+				f.paint(BODY,.39,.34)
+				f.bevel(at,Vector3(.264,.167,.137),Basis.IDENTITY,.017)
+				f.paint(WARM,.38,.21,.67)
+				f.box(at-Y*.078,Vector3(.19,.025,.066))
+			prev = at
+	return preload("res://scripts/vesper/batch.gd").near_mesh(f)
 
 func _lamp(f: F, pos: Vector3, col: Color, r: float) -> void:
 	f.paint(BRONZE,.3,.6)
@@ -141,6 +195,12 @@ func _arch(id: int) -> Mesh:
 		f.bevel(Y*13.6+Z*.519*face,Vector3(10.57,2.61,.102),Basis.IDENTITY,.041)
 		f.paint(BODY,.37,.34)
 		f.box(Y*13.6+Z*.58*face,Vector3(10.35,2.39,.034))
+		for s: float in [-1.,1.]:
+			f.paint(BRONZE,.31,.69)
+			f.box(Vector3(3.527*s,12.93,.599*face),Vector3(1.63,.033,.016))
+			for h: float in [12.57,14.63]:
+				var bolt := Vector3(4.979*s,h,.589*face)
+				f.rod(bolt,bolt+Z*.034*face,.058,-1.,8)
 		for j in [-1.,1.]:
 			f.paint(tint,.25,.33,2.)
 			f.box(Vector3(0.,13.6+j*1.32,face*.54),Vector3(11.18,.063,.11))

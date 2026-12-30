@@ -11,6 +11,9 @@ const LAMP := Color("ffcc83")
 const STALLS := [[8,30], [9,20], [25,31], [28,23], [19,30], [9,8]]
 
 var gardens := preload("res://scripts/vesper/gardens.gd").new()
+var seats := preload("res://scripts/vesper/public_seat.gd").new()
+const Piazza = preload("res://scripts/vesper/piazza.gd")
+var piazza := Piazza.new()
 var plots := []
 var _type := ShaderMaterial.new()
 var _glass := ShaderMaterial.new()
@@ -18,11 +21,7 @@ var _yaw := 0.
 var _axes := Basis.IDENTITY
 
 func _init() -> void:
-	_type.shader = preload("res://shaders/vesper/shop_sign.gdshader")
-	_type.set_shader_parameter("type_mask", preload("res://assets/vesper/shop_type.png"))
-	_type.set_shader_parameter("posters", preload("res://assets/ui/signs/campaign.png"))
-	_glass.shader = preload("res://shaders/vesper/shop_window.gdshader")
-	_glass.set_shader_parameter("patina", preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
+	preload("res://scripts/vesper/street.gd").setup_materials(_type,_glass)
 
 func _place(x: float, y: float, z: float) -> Vector3:
 	return Plan.CENTRE + Vector3.UP*.12 + _axes * Vector3(x,y,z)
@@ -40,6 +39,7 @@ func build(b, cell: Vector2i, district: int, lod: int) -> void:
 	var code := hash(cell)
 	var tint: Color = Plan.INK[district]
 	var main: bool = cell == Plan.STOPS[district] + Vector2i.UP
+	var beds := []
 	for side in 4:
 		_yaw = side * PI * .5
 		_axes = Basis(Vector3.UP, _yaw)
@@ -51,12 +51,16 @@ func build(b, cell: Vector2i, district: int, lod: int) -> void:
 		if retail:
 			_kiosk(b, x, STALLS[district][side >> 1], trim, lod)
 		elif lod == 0:
-			_bench(b, x, 40., tint)
+			_bench(b, x, 40.)
 		# The larger blocks leave room for a second bank of rain gardens.
 		# One shelter per side faces back toward the central sculpture.
 		if main:
 			_canopy(b,-sign_x*37.,tint,false,lod,64.8)
-		if lod != 0: continue
+		if lod != 0:
+			# Keep the root boxes under the trees after the detail ring unloads.
+			for sx:float in [-1.,1.]:
+				_box(b, sx*37.,.468,68.,12.82,.94,2.94,STEEL)
+			continue
 		# Recessed runners and flush markers pick out the paths in the rain.
 		for sx: float in [-1.,1.]:
 			_box(b, sx * 6.4, .006, 38., .23, .014, 23., DARK)
@@ -67,13 +71,16 @@ func build(b, cell: Vector2i, district: int, lod: int) -> void:
 				_box(b,sx*6.4,.017,offset,.096,.015,3.7,tint,b.glow)
 			var planter := sx*37.
 			_reeds(b,planter,68.,tint)
-			_bench(b,planter,64.8,tint)
+			_bench(b,planter,64.8)
 			if main or sx == sign_x:
-				_pylon(b,planter+sx*8.7,73.,tint,district)
+				_pylon(b,planter+sx*8.7,73.,tint,district,Piazza.fin(code,district,side*3+int(sx>0.)))
 		_reeds(b, -x, 38., tint)
-		_bench(b, -x, 34.8, tint)
-		_pylon(b, -x - sign_x * 8.7, 43., tint, district)
+		if main: beds.append(_place(-x,.948,38.))
+		_bench(b, -x, 34.8)
+		_pylon(b, -x - sign_x * 8.7, 43., tint, district, Piazza.fin(code,district,side*3+2))
+	seats.build(b,tint)
 	gardens.build(b,cell,district,lod,plots)
+	if main and lod==0: piazza.build(b,district,_type,beds,code)
 
 func _canopy(b, x: float, tint: Color, retail: bool, lod: int, z := 40.) -> void:
 	# Two wings drain into the centre gutter. Slim luminous edges face
@@ -122,19 +129,11 @@ func _kiosk(b, x: float, page: int, tint: Color, lod: int) -> void:
 			_box(b,x+dx,2.97,40.+d*1.57,.12,.84,.12,STEEL)
 			_box(b,x+dx,2.68,40.+d*1.57,.4,.63,.4,Color(tint,89./128.),_type)
 
-func _bench(b, x: float, z: float, tint: Color) -> void:
+func _bench(b, x: float, z: float) -> void:
 	# Two back-to-back rows. The lower seat can be stepped onto.
-	_box(b,x,.76,z,7.18,.61,.13,STEEL)
-	_box(b,x,1.08,z,7.24,.065,.18,PEARL)
+	seats.place(b,Transform3D(_axes,_place(x,0.,z)))
 	_solid(b,x,.76,z,7.2,.68,.18)
 	_solid(b,x,.245,z,7.3,.49,1.35)
-	for d: float in [-1.,1.]:
-		_box(b,x+2.86*d,.21,z,.35,.42,1.24,DARK)
-		_box(b,x,.37,z+.61*d,7.13,.042,.055,tint,b.glow)
-		for i in 3:
-			_box(b,x,.447,z+d*(.18+i*.2),7.3,.085,.18,TIMBER)
-		for dx: float in [-2.86,0.,2.86]:
-			_box(b,x+dx*d,.555,z+d*.35,.082,.21,.57,STEEL)
 
 func _reeds(b, x: float, z: float, tint: Color) -> void:
 	# Night-flowering reeds. Individual collars glow just below the tips.
@@ -145,7 +144,7 @@ func _reeds(b, x: float, z: float, tint: Color) -> void:
 	_solid(b,x,.473,z,12.9,.946,3.)
 	plots.append(Transform3D(_axes,_place(x,.95,z)))
 
-func _pylon(b, x: float, z: float, tint: Color, district: int) -> void:
+func _pylon(b, x: float, z: float, tint: Color, district: int, page: int) -> void:
 	# Paired folded light fins flank a suspended municipal display.
 	var height := 6.35 + district * .31
 	_box(b,x,.65,z,1.73,1.3,.97,STEEL)
@@ -153,7 +152,7 @@ func _pylon(b, x: float, z: float, tint: Color, district: int) -> void:
 	_box(b,x,3.08,z,1.39,3.7,.45,DARK)
 	_solid(b,x,.65,z,1.78,1.3,1.02)
 	_solid(b,x,3.1,z,1.47,3.84,.52)
-	_box(b,x,3.13,z,1.34,3.48,.49,Color(tint,(32.5+district)/128.),_type)
+	_box(b,x,3.13,z,1.34,3.48,.49,Color(tint,(32.5+page)/128.),_type)
 	for d: float in [-1.,1.]:
 		var foot := _place(x+d*.79,1.27,z)
 		var tip := _place(x+d*1.25,height+d*.68,z)

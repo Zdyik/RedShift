@@ -83,6 +83,28 @@ const CH_Z0 := 262.0         # first gate (nearest the bay)
 var corr_entry := Vector3(18.0, -140.0, 1700.0)  # start of the inbound approach lane
 var lanes: Array = []        # moving traffic: [node, axis_origin, length, speed, phase]
 
+func apply_detail_batch(mi: MultiMeshInstance3D) -> void:
+	var q := 2 if detail > .9 else (1 if detail > .5 else 0)
+	var batch := mi.multimesh
+	if mi.is_in_group(&"relay_density"):
+		var count := -1
+		if q < 2:
+			if mi.has_meta(&"relay_cutoffs"):
+				count = mi.get_meta(&"relay_cutoffs")[q]
+			else:
+				count = roundi(batch.instance_count * detail)
+		batch.visible_instance_count = count
+	elif mi.is_in_group(&"relay_turf"):
+		mi.visible = q > 0
+		if q == 0: return
+		if mi.name.begins_with("LawnTips"):
+			mi.visible = q == 2
+			return
+		if not _turf_meshes.has(2): _turf_meshes[2] = batch.mesh
+		if not _turf_meshes.has(q):
+			_turf_meshes[q] = preload("res://scripts/relay_garden.gd").tuft(716,.103,1.,.277,445)
+		if batch.mesh != _turf_meshes[q]: batch.mesh = _turf_meshes[q]
+
 func apply_quality(q: int) -> void:
 	detail = [0.45, 0.75, 1.0][q]
 	city.terrace_sun.shadow_enabled = q >= 1
@@ -95,24 +117,9 @@ func apply_quality(q: int) -> void:
 	for lamp: Light3D in get_tree().get_nodes_in_group(&"berth_task_light"):
 		if is_ancestor_of(lamp):
 			lamp.shadow_enabled = q == 2
-	for mi: MultiMeshInstance3D in get_tree().get_nodes_in_group(&"relay_density"):
-		if not is_ancestor_of(mi): continue
-		var batch := mi.multimesh
-		var count := -1
-		if q < 2:
-			if mi.has_meta(&"relay_cutoffs"):
-				count = mi.get_meta(&"relay_cutoffs")[q]
-			else:
-				count = roundi(batch.instance_count * detail)
-		batch.visible_instance_count = count
-	for mi: MultiMeshInstance3D in get_tree().get_nodes_in_group(&"relay_turf"):
-		if not is_ancestor_of(mi): continue
-		if not _turf_meshes.has(2): _turf_meshes[2] = mi.multimesh.mesh
-		mi.visible = q > 0
-		if q == 0: continue
-		if not _turf_meshes.has(q):
-			_turf_meshes[q] = preload("res://scripts/relay_garden.gd").tuft(716,.103,1.,.277,445)
-		if mi.multimesh.mesh != _turf_meshes[q]: mi.multimesh.mesh = _turf_meshes[q]
+	for group in [&"relay_density", &"relay_turf"]:
+		for mi: MultiMeshInstance3D in get_tree().get_nodes_in_group(group):
+			if is_ancestor_of(mi): apply_detail_batch(mi)
 	for v: FogVolume in get_tree().get_nodes_in_group(&"relay_medium_fog"):
 		if is_ancestor_of(v): v.visible = q >= 1
 	for drops: GPUParticles3D in get_tree().get_nodes_in_group(&"relay_runoff"):
@@ -555,7 +562,7 @@ func tick(delta: float) -> void:
 	if not sun_scanned and tt > 0.5: _find_suns()
 	var cam := get_viewport().get_camera_3d()
 	if cam and city:
-		var eye := to_local(cam.global_position)
+		var eye := to_local(cam.get_meta(&"lift_arrival",cam.global_position))
 		# Both street decks are enclosed behind the front and back bulkheads.
 		city.visible = eye.z > RING_CZ - 970.0 and eye.z < maxf(RingCity.TZ1, RingCity.LZ1) + 40.
 		var zone := (city as RingCity).zone_of(eye)
@@ -737,6 +744,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	var dk := Node3D.new(); dk.name = "Dock3"; add_child(dk)
 	hangar = dk
 	var FLOOR := Mats.sm("relay_deck", {"origin": Vector3(0, HALL_Y0 - WALL_T * 0.5, (HALL_Z0 + HALL_Z1) * 0.5), "rough": 0.42, "grime": 0.55, "groove": 1.6})
+	FLOOR.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(FLOOR)
 	var LINER := Mats.sm("hull", {"base_col": Color(0.3, 0.31, 0.33), "alt_col": Color(0.28, 0.29, 0.31), "scale": 0.1, "grime": 0.35, "wear": 0.3, "metal": 0.6, "rough": 0.44, "macro_var": 0.10, "lights": 0.006, "light_col": Color(0.7, 0.85, 1.0), "emit_e": 5.0, "world_space": true, "groove": 1.8})
 	var CYAN := Mats.std(Color(0.1, 0.3, 0.4), 0.3, 0.0, Color(0.35, 0.85, 1.0), 3.2)
@@ -749,25 +757,27 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	var hy := (HALL_Y0 + HALL_Y1) * 0.5; var hz := (HALL_Z0 + HALL_Z1) * 0.5
 	var L := HALL_Z1 - HALL_Z0; var Hh := HALL_Y1 - HALL_Y0; var W := HALL_X * 2.0
 	# ---- hall shell: plated outside (H), lined inside; floor and walls are solid
-	Kit.solid(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), FLOOR, Vector3(0, HALL_Y0 - WALL_T * 0.5, hz), Vector3.ZERO, 0.5)
-	Kit.solid(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), H, Vector3(0, HALL_Y1 + WALL_T * 0.5, hz), Vector3.ZERO, 0.5)
+	var shell := preload("res://scripts/relay_occlusion.gd").new()
+	shell.wall(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), FLOOR, Vector3(0, HALL_Y0 - WALL_T * 0.5, hz), 0.5)
+	shell.wall(dk, Vector3(W + 2 * WALL_T, WALL_T, L + 2 * WALL_T), H, Vector3(0, HALL_Y1 + WALL_T * 0.5, hz), 0.5)
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(WALL_T, Hh, L), H, Vector3(s * (HALL_X + WALL_T * 0.5), hy, hz), Vector3.ZERO, 0.5)
+		shell.wall(dk, Vector3(WALL_T, Hh, L), H, Vector3(s * (HALL_X + WALL_T * 0.5), hy, hz), 0.5)
 		Kit.box(dk, Vector3(0.6, Hh, L), LINER, Vector3(s * (HALL_X - 0.3), hy, hz), Vector3.ZERO, 0.05)
 	# back wall: pieces around the concourse doorway (floor level) and the control gallery window band
 	for pc in _wall_pieces():
 		var ps: Vector3 = pc[1]; var pp: Vector3 = pc[0]
-		Kit.solid(dk, Vector3(ps.x, ps.y, WALL_T), H, Vector3(pp.x, pp.y, HALL_Z0 - WALL_T * 0.5), Vector3.ZERO, 0.3)
+		shell.wall(dk, Vector3(ps.x, ps.y, WALL_T), H, Vector3(pp.x, pp.y, HALL_Z0 - WALL_T * 0.5), 0.3)
 		Kit.box(dk, Vector3(ps.x, ps.y, 0.6), LINER, Vector3(pp.x, pp.y, HALL_Z0 + 0.3), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(W, 0.6, L), D, Vector3(0, HALL_Y1 - 0.3, hz), Vector3.ZERO, 0.05)
 	var fz := HALL_Z1 + WALL_T * 0.5
 	var w2 := HALL_X - TUN_HX
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(w2, Hh, WALL_T), H, Vector3(s * (TUN_HX + w2 * 0.5), hy, fz), Vector3.ZERO, 0.5)
+		shell.wall(dk, Vector3(w2, Hh, WALL_T), H, Vector3(s * (TUN_HX + w2 * 0.5), hy, fz), 0.5)
 		Kit.box(dk, Vector3(w2, Hh, 0.6), LINER, Vector3(s * (TUN_HX + w2 * 0.5), hy, HALL_Z1 - 0.3), Vector3.ZERO, 0.05)
 	var top_h := HALL_Y1 - (TUN_CY + TUN_HY); var bot_h := (TUN_CY - TUN_HY) - HALL_Y0
-	Kit.solid(dk, Vector3(TUN_HX * 2, top_h, WALL_T), H, Vector3(0, HALL_Y1 - top_h * 0.5, fz), Vector3.ZERO, 0.5)
-	Kit.solid(dk, Vector3(TUN_HX * 2, bot_h, WALL_T), H, Vector3(0, HALL_Y0 + bot_h * 0.5, fz), Vector3.ZERO, 0.5)
+	shell.wall(dk, Vector3(TUN_HX * 2, top_h, WALL_T), H, Vector3(0, HALL_Y1 - top_h * 0.5, fz), 0.5)
+	shell.wall(dk, Vector3(TUN_HX * 2, bot_h, WALL_T), H, Vector3(0, HALL_Y0 + bot_h * 0.5, fz), 0.5)
+	shell.install(dk)
 	# lit lip around the tunnel opening on the hall side
 	for e in [[Vector3(TUN_HX * 2 + 4, 1.4, 1.0), Vector3(0, TUN_CY + TUN_HY + 0.7, HALL_Z1 - 0.8)], [Vector3(TUN_HX * 2 + 4, 1.4, 1.0), Vector3(0, TUN_CY - TUN_HY - 0.7, HALL_Z1 - 0.8)],
 			[Vector3(1.4, TUN_HY * 2, 1.0), Vector3(-TUN_HX - 0.7, TUN_CY, HALL_Z1 - 0.8)], [Vector3(1.4, TUN_HY * 2, 1.0), Vector3(TUN_HX + 0.7, TUN_CY, HALL_Z1 - 0.8)]]:
@@ -834,14 +844,15 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for k in 21:
 		Kit.box(dk, Vector3(1.0, GAL_WIN.y + 1.0, 0.8), D, Vector3(-GAL_WIN.x + k * GAL_WIN.x / 10.0, GAL_Y + GAL_WIN.y * 0.5, HALL_Z0 + 0.4), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(GAL_WIN.x * 2 + 12.0, 1.0, 5.0), H, Vector3(0, GAL_Y - 0.5, HALL_Z0 + 2.5), Vector3.ZERO, 0.1)
-	Kit.label(dk, "BAY 3 · DOCK CONTROL", Vector3(0, GAL_Y + GAL_WIN.y + 6.0, HALL_Z0 + 7.1), 1400, Color(0.85, 0.9, 1.0), 2.0)
+	Kit.label(dk, "BAY 3 · DOCK CONTROL", Vector3(0, GAL_Y + GAL_WIN.y + 6.0, HALL_Z0 + 7.039), 1570, Color(0.85, 0.9, 1.0), 1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 	# concourse doorway: heavy frame with lit edges, sign above
 	for e in [[Vector3(2.0, DOOR_H + 2.0, 2.0), Vector3(-DOOR_HW - 1.0, HALL_Y0 + DOOR_H * 0.5 + 1.0, HALL_Z0 + 1.0)], [Vector3(2.0, DOOR_H + 2.0, 2.0), Vector3(DOOR_HW + 1.0, HALL_Y0 + DOOR_H * 0.5 + 1.0, HALL_Z0 + 1.0)],
 			[Vector3(DOOR_HW * 2 + 4.0, 2.0, 2.0), Vector3(0, HALL_Y0 + DOOR_H + 1.0, HALL_Z0 + 1.0)]]:
 		Kit.box(dk, e[0], D, e[1], Vector3.ZERO, 0.2)
 	for s in [-1.0, 1.0]:
 		Kit.box(dk, Vector3(0.3, DOOR_H, 0.3), WARM, Vector3(s * (DOOR_HW + 0.2), HALL_Y0 + DOOR_H * 0.5, HALL_Z0 + 2.05), Vector3.ZERO, 0.02, false)
-	Kit.label(dk, "CONCOURSE  ·  CUSTOMS  ·  CANTINA  ·  LIFTS", Vector3(0, HALL_Y0 + DOOR_H + 5.35, HALL_Z0 + 7.5), 700, Color(1.0, 0.85, 0.6), 2.0)
+	# RelayOutfit adds a deep pressure-lock fascia ahead of the wall.
+	Kit.label(dk, "CONCOURSE  ·  CUSTOMS  ·  CANTINA  ·  LIFTS", Vector3(0, HALL_Y0 + DOOR_H + 5.39, HALL_Z0 + 7.464), 681, Color(1.0, 0.85, 0.6), 1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 	# Recessed wayfinding panels sit between columns. Reserve amber for Bay 3.
 	var boards := ["HIGH COUNCIL RELAY", "WELCOME TO BAY 3", "KEEP RIGHT · INBOUND"]
 	for i in 3:
@@ -851,7 +862,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 			var pos := Vector3(s * (HALL_X - 1.4), HALL_Y0 + 65.0, bz)
 			Kit.box(dk, Vector3(0.65, 9.0, 33.0), D, pos, Vector3.ZERO, 0.16)
 			Kit.box(dk, Vector3(0.16, 0.26, 30.0), AMB if i == 1 else CYAN, pos + Vector3(-s * 0.36, -3.7, 0), Vector3.ZERO, 0.04, false)
-			Kit.label(dk, boards[i], pos + Vector3(-s * 0.5, 0, 0), 606, bc, 1.4, Vector3(0, -90.0 * s, 0))
+			Kit.label(dk, boards[i], pos + Vector3(-s * .334, 0, 0), 688, bc, 1., Vector3(0, -90.0 * s, 0),Kit.Type.DIN,"glass")
 	# the travelling cranes are in relay_service.gd; two draws kept so the parked traffic stays where it was
 	for draw in 2: rng.randf_range(99.0, 115.0)
 	# ---- floor: lanes, pads
@@ -1251,6 +1262,7 @@ func _berth_edges(p: Node3D, frame: Material) -> void:
 func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng: RandomNumberGenerator) -> void:
 	var p := Node3D.new(); p.position = c; dk.add_child(p)
 	var plate := Mats.sm("relay_deck", {"origin": c + Vector3(0, -0.1, 0), "pad": 1.0, "rough": 0.40, "grime": 0.5, "groove": 2.0})
+	plate.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(plate)
 	var centre := Vector3(0,-.1,0)
 	if ours:
@@ -1302,7 +1314,7 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 	if not ours:
 		var num := Kit.label(p, label, Vector3(0, 0.05, 0), 2600, Color(0.95, 0.8, 0.3), 0.0, Vector3(-90, 0, 0))
 		num.modulate.a = 0.7
-	var hl := Kit.label(p, label, Vector3(0, 42, 0), 3390, Color(0.4, 0.84, 1.0) if not ours else Color(1.0, 0.72, 0.3), 1.15)
+	var hl := Kit.label(p, label, Vector3(0, 42, 0), 3390, Color(0.4, 0.84, 1.0) if not ours else Color(1.0, 0.72, 0.3), 1.15,Vector3.ZERO,null,"marker")
 	if ours: pad_number = hl
 	hl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; hl.outline_size = 0; hl.no_depth_test = false
 	hl.modulate.a=.78 if ours else .24
@@ -1366,13 +1378,15 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 func _tunnel(dk: Node3D, H: Material, D: Material, LINER: Material, CYAN: Material, AMB: Material) -> void:
 	var tz := (HALL_Z1 + PORTAL_Z) * 0.5; var tl := PORTAL_Z - HALL_Z1
 	var ox := TUN_HX + WALL_T; var oy := TUN_HY + WALL_T
-	Kit.solid(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY - TUN_HY - WALL_T * 0.5, tz), Vector3.ZERO, 0.4)
-	Kit.solid(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY + TUN_HY + WALL_T * 0.5, tz), Vector3.ZERO, 0.4)
+	var shell := preload("res://scripts/relay_occlusion.gd").new()
+	shell.wall(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY - TUN_HY - WALL_T * 0.5, tz), 0.4)
+	shell.wall(dk, Vector3(ox * 2, WALL_T, tl), H, Vector3(0, TUN_CY + TUN_HY + WALL_T * 0.5, tz), 0.4)
 	for s in [-1.0, 1.0]:
-		Kit.solid(dk, Vector3(WALL_T, TUN_HY * 2, tl), H, Vector3(s * (TUN_HX + WALL_T * 0.5), TUN_CY, tz), Vector3.ZERO, 0.4)
+		shell.wall(dk, Vector3(WALL_T, TUN_HY * 2, tl), H, Vector3(s * (TUN_HX + WALL_T * 0.5), TUN_CY, tz), 0.4)
 		Kit.box(dk, Vector3(0.5, TUN_HY * 2, tl), LINER, Vector3(s * (TUN_HX - 0.25), TUN_CY, tz), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(TUN_HX * 2, 0.5, tl), LINER, Vector3(0, TUN_CY + TUN_HY - 0.25, tz), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(TUN_HX * 2, 0.5, tl), D, Vector3(0, TUN_CY - TUN_HY + 0.25, tz), Vector3.ZERO, 0.05)
+	shell.install(dk)
 	# light frames every 12 m: a structural rib with a lit inner edge; they chase inward (tick)
 	var n := int(tl / 12.0)
 	for i in n:

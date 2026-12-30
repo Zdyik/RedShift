@@ -3,6 +3,7 @@ extends RefCounted
 ## Kitbash generators: placement helpers, ships, stations, towers, props, the first-person rifle.
 
 static var _unit: ArrayMesh
+const Type = preload("res://scripts/surface_type.gd")
 
 # ------------------------------------------------------------------ placement helpers
 static func mi(parent: Node, mesh: Mesh, mat: Material, pos := Vector3.ZERO, rot := Vector3.ZERO, scl := Vector3.ONE, shadow := true) -> MeshInstance3D:
@@ -108,11 +109,23 @@ static func spot(parent: Node, pos: Vector3, look: Vector3, col: Color, energy :
 	if (look - pos).length() > 0.01: l.look_at_from_position(pos, look, Vector3.UP if absf((look - pos).normalized().y) < 0.98 else Vector3.FORWARD)
 	return l
 
-static func label(parent: Node, text: String, pos: Vector3, size := 64, col := Color.WHITE, emit := 1.0, rot := Vector3.ZERO, font: Font = null) -> Label3D:
-	var l := Label3D.new(); l.text = text; l.position = pos; l.rotation_degrees = rot; l.font_size = size
-	l.modulate = col * emit; l.outline_size = 0; l.shaded = false; l.double_sided = false
-	l.pixel_size = 0.004
-	if font: l.font = font
+static func label(parent: Node, text: String, pos: Vector3, size := 64, col := Color.WHITE, emit := 1.0, rot := Vector3.ZERO, font: Font = null, finish := "paint") -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.position = pos
+	l.rotation_degrees = rot
+	# A hangar identifier used to allocate a 9000 px font atlas for one
+	# word. Keep its physical size without rasterising at building scale.
+	l.font_size = mini(size,224)
+	l.pixel_size = .004 * float(size) / float(l.font_size)
+	l.double_sided = false
+	l.outline_size = 0
+	l.font = font if font else Type.DIN
+	if finish == "marker":
+		l.modulate = col * emit
+	else:
+		l.modulate = Color(col * clampf(emit,1.,1.08),col.a)
+		Type.apply(l,finish)
 	parent.add_child(l)
 	return l
 
@@ -315,9 +328,7 @@ static func courier(seed := 3, interior := "simple") -> Node3D:
 	return s
 
 static func label_hull(parent: Node, t: String, pos: Vector3, side: float) -> void:
-	var l := Label3D.new(); l.text = t; l.font_size = 260; l.pixel_size = 0.004; l.position = pos
-	l.rotation_degrees = Vector3(0, 90 * side, 0); l.modulate = Color(0.12, 0.12, 0.13); l.shaded = true; l.double_sided = false
-	parent.add_child(l)
+	label(parent,t,pos,260,Color(0.12,0.12,0.13),1.,Vector3(0,90*side,0),Type.DIN)
 
 ## Small interceptor/fighter, ~14 m.
 static func fighter(friendly := true, seed := 1) -> Node3D:

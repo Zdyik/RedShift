@@ -33,7 +33,15 @@ func set_photo(enabled: bool) -> void:
 	_street.set_photo(enabled)
 
 func _place(kind: String, x: float, z: float, angle := 0.0, size := U) -> void:
-	_emit.call(kind, _style, _frame * Vector3(x, 0, z), _frame.basis.get_euler().y + angle, size)
+	var site := _frame * Vector3(x,0,z)
+	var style := _style
+	if _photo and kind in ["shop","house"]:
+		# Neighbours share a building tradition, with more variety between
+		# separate trades. Only the mesh key changes, never the collider kind.
+		var pitch := 22. if kind=="shop" else 51.
+		var lot := Vector2i((Vector2(site.x,site.z)/pitch).floor())
+		style += 3*posmod(hash(lot),3)
+	_emit.call(kind, style, site, _frame.basis.get_euler().y + angle, size)
 
 func _tree(kind: String, x: float, z: float, height := 1.0) -> void:
 	_place(kind, x, z, _rng.randf() * TAU, U * height * _rng.randf_range(0.81, 1.24))
@@ -49,7 +57,7 @@ func city(style: int, put: Callable) -> void:
 	_place("s_plaza", 0, 0, 0, Vector3(72, 1, 72))
 	for side in 4:
 		_orient(0, 0, side * EAST)
-		_perimeter()
+		_perimeter(side)
 		_avenue(side)
 		_place("s_urn", 12, 12, 0, U * 1.85)
 		_place("pagoda" if style == 0 else ("pavilion" if style == 1 else "tower"),
@@ -98,14 +106,15 @@ func city(style: int, put: Callable) -> void:
 	_emit = Callable()
 
 func _raised(kind: String, x: float, h: float, z: float, angle := 0.0, size := U) -> void:
-	_emit.call(kind, _style, _frame * Vector3(x, h, z), angle, size)
+	var variant := roundi(h/.23)%3 if _photo and kind=="s_terrace" else _style
+	_emit.call(kind, variant, _frame * Vector3(x, h, z), angle, size)
 
 func _audience_court() -> void:
 	_place("s_plaza", 0, 0, 0, Vector3(151, 1, 72))
 	# Nine walkable pale granite steps lift the central hall above the two
 	# flanking galleries. The urns mark the centre aisle and stair landing.
 	for level in 9:
-		_raised("s_terrace", 0, level * .23, -12, 0, Vector3(64 - level, .23, 44 - level))
+		_raised("s_terrace", 0, level * .23, -12, PI if _photo and level%2 else 0., Vector3(64 - level, .23, 44 - level))
 	_raised("hall", 0, 2.07, -14, 0, Vector3(1.94, 2.45, 1.66))
 	_place("arch", 0, 30, 0, U * 1.47)
 	for s: int in [-1,1]:
@@ -182,7 +191,7 @@ func _zone(side: int, i: int, j: int) -> int:
 			[0, 0, 0, 1, 2, 2, 3, 4]][_style]
 	return options[_rng.randi_range(0, options.size() - 1)]
 
-func _perimeter() -> void:
+func _perimeter(side: int) -> void:
 	_place("gate", 0, GATE)
 	_place("tower", GATE, GATE, 0, U * 1.36)
 	for s: int in [-1, 1]:
@@ -214,7 +223,12 @@ func _perimeter() -> void:
 		_tree("rock", s * 15, 485, 1.15)
 		_place("s_pond" if _style < 2 else "s_field", s * 20, 506)
 		for i in 4:
-			_place("s_rail", s * 9.2, 491 + 8 * i, EAST)
+			# At the south tablet (z=516) the old handrail continued through
+			# the last character and its collider. Terminate it at the plinth.
+			if s<0 and i==3 and side==0:
+				_place("s_rail",s*9.2,513.255,EAST,Vector3(4.51/8.,1.,1.))
+			else:
+				_place("s_rail", s * 9.2, 491 + 8 * i, EAST)
 			_place("s_lamp", s * 8.6, 487 + 8 * i, -s * EAST)
 			_place("s_leaves", s * (5.9 + .42 * cos(i)), 489 + 7.8 * i, i * .92)
 		for i in 3:
@@ -234,9 +248,11 @@ func _avenue(side: int) -> void:
 		for i in 26:
 			var z := float(45 + i * 15)
 			var front := -s * EAST
+			if _photo and i>0 and i%2==0:
+				_place("s_drain",s*5.76,z+2.64+.24*sin(i+side),0. if s<0 else PI)
 			var stagger := sin(i*2.48+s*3.8+side*4.+_style) if _photo else 0.
-			z += .92*stagger
-			front += .043*stagger
+			z += .53*stagger
+			front += .028*stagger
 			var activity := (i + side + s + 2) % 7
 			if i in [6, 15, 22]:
 				_place("pavilion", s * 21, z, front)
@@ -244,8 +260,10 @@ func _avenue(side: int) -> void:
 				_place("s_cart", s * 10.7, z + 4, _rng.randf_range(-0.27, 0.27))
 			else:
 				var shop := activity != 2
+				# At the narrowest pairing leave a gap between projecting roofs.
+				var width := (.91-.04*stagger) if _photo and shop else 1.05-.084*stagger
 				_place("shop" if shop else "house", s * (_rng.randf_range(20.7, 22.3)+.81*stagger), z,
-						front, Vector3(1.05-.084*stagger, _rng.randf_range(0.94, 1.18)+.105*stagger, 1.05))
+						front, Vector3(width, _rng.randf_range(0.94, 1.18)+.105*stagger, 1.05))
 				if i == 25:
 					_place("s_urn", s * 13, z + 4)
 				elif activity in [0, 1, 4, 5]:

@@ -13,8 +13,7 @@ var close_count := PackedInt32Array([0,0,0])
 var far_count := PackedInt32Array([0,0,0])
 var jets := 0
 
-func _init(make_group: Callable, signal_material: ShaderMaterial) -> void:
-	var cars := Models.new()
+func _init(make_group: Callable, signal_material: ShaderMaterial, cars := Models.new()) -> void:
 	var glass := ShaderMaterial.new()
 	glass.shader = preload("res://shaders/vesper/transit_glass.gdshader")
 	for kind: int in TYPES:

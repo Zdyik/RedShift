@@ -1,7 +1,13 @@
 extends SceneTree
 ## With a rendering device, archive unmodified frames outside res://.
 const Atlas = preload("res://worlds/brumere/atlas.gd")
-const DIR := "res://../qa/evidence/brumere/"
+const ARCHIVE := "res://../qa/evidence/brumere/"
+var audit_forms := "form" in OS.get_cmdline_user_args()
+var output_dir := ARCHIVE + ("form/after/" if audit_forms else
+	("craft/" if "craft" in OS.get_cmdline_user_args() else
+	("streetlife/" if "streetlife" in OS.get_cmdline_user_args() else
+	("camera/" if "camera" in OS.get_cmdline_user_args() else ""))))
+var depth := preload("brumere_depth.gd").new() if audit_forms else null
 var world
 var lens := Camera3D.new()
 
@@ -9,7 +15,7 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_dir))
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	lens.far = 4500.
 	lens.near = .12
@@ -82,13 +88,30 @@ func photo(label: String, eye: Vector3, focus: Vector3, fov: float) -> void:
 	lens.look_at(pin+focus)
 	lens.fov = fov
 	lens.current = true
-	await grab(label)
+	await grab(label,eye.distance_to(focus))
 
-func grab(label: String) -> void:
-	for i in 12: await RenderingServer.frame_post_draw
+func grab(label: String, target_m := 0.) -> void:
+	var measure := audit_forms and target_m>0.
+	if measure and not lens.compositor:
+		lens.compositor = Compositor.new()
+		lens.compositor.compositor_effects = [depth]
+	for i in 12:
+		if measure and i==11:
+			depth.result = null
+			depth.clip = Vector2(lens.near,lens.far)
+		await RenderingServer.frame_post_draw
 	save_frame(label)
+	if measure:
+		var path := ProjectSettings.globalize_path(ARCHIVE+"form/depth/")
+		DirAccess.make_dir_recursive_absolute(path)
+		if not depth.result or depth.result.save_png(path+label+".png")!=OK:
+			printerr("Missing depth ",label)
+			quit(1)
+			return
+		var info := FileAccess.open(path+label+".json",FileAccess.WRITE)
+		info.store_string(JSON.stringify({"target_m":target_m,"fov":lens.fov,"site":world.stop,"unit_m":.25}))
 
 func save_frame(label: String) -> void:
-	var err := root.get_texture().get_image().save_png(ProjectSettings.globalize_path(DIR+label+".png"))
+	var err := root.get_texture().get_image().save_png(ProjectSettings.globalize_path(output_dir+label+".png"))
 	print(label," ",error_string(err)," draws ",int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 		" tris ",int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))

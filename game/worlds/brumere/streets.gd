@@ -19,23 +19,56 @@ const STONE := Color("9f9078")
 const AMBER := Color("ffb25e")
 const CAP := Color("74685d")
 const WARM := Color("81462e")
+const X := Vector3.RIGHT
+const Y := Vector3.UP
+const Z := Vector3.BACK
+# Ground shops always use the original frontage. The upper storeys are on
+# their own module, sent to the wall material in the low bits of COLOR.a.
+const BAY := [3.25,2.73,3.68,4.15,2.96,3.42,4.61,3.93]
+const PITCHES := [[1,4,5,2],[2,3,6,7],[3,7,2,5],[1,4,1,0],[5,3,0,7]]
+const ROOFLINES := [[8,11,9,8,12],[13,13,10,8,11],[14,8,14,9,11],[11,9,11,12,9],[10,11,10,8,12]]
+var gardens := preload("woodland.gd").new()
 var _fronts := ShaderMaterial.new()
-var _face := SystemFont.new()
+var _masonry := ShaderMaterial.new()
+var _slabs := {}
+var _signwriting := ShaderMaterial.new()
 var _fumes := ShaderMaterial.new()
 var _card := QuadMesh.new()
 var shops := preload("shopfronts.gd").new()
 
 func _init() -> void:
 	_fronts.shader = preload("facade.gdshader")
+	_fronts.set_shader_parameter("parlours",preload("res://assets/patina/brume_0.png"))
+	_fronts.set_shader_parameter("limewash",preload("res://assets/finishes/brume_0.png"))
+	_fronts.set_shader_parameter("freestone",preload("res://assets/finishes/brume_1.png"))
 	_fumes.shader = preload("chimney.gdshader")
 	_fronts.set_shader_parameter("grime",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
-	_face.font_names = PackedStringArray(["Georgia","Times New Roman","Liberation Serif","Serif"])
-	_face.font_weight = 700
+	_fronts.set_shader_parameter("brick",preload("res://assets/botanical/red_brick_03_diff_1k.jpg"))
+	_fronts.set_shader_parameter("brick_n",preload("res://assets/surfaces/red_brick_03_nor_gl_1k.jpg"))
+	_fronts.set_shader_parameter("brick_r",preload("res://assets/surfaces/red_brick_03_rough_1k.jpg"))
+	_fronts.set_shader_parameter("ashlar",preload("res://assets/botanical/sandstone_blocks_05_diff_1k.jpg"))
+	_fronts.set_shader_parameter("ashlar_n",preload("res://assets/surfaces/sandstone_blocks_05_nor_gl_1k.jpg"))
+	_fronts.set_shader_parameter("ashlar_r",preload("res://assets/surfaces/sandstone_blocks_05_rough_1k.jpg"))
+	_masonry.shader = preload("masonry.gdshader")
+	for texture_name in ["ashlar","ashlar_n","ashlar_r","grime","freestone"]:
+		_masonry.set_shader_parameter(texture_name,_fronts.get_shader_parameter(texture_name))
+	_masonry.set_shader_parameter("silt",preload("wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
+	_masonry.set_shader_parameter("worn_n",preload("res://assets/surfaces/concrete_nor_gl_1k.jpg"))
+	_signwriting.shader = preload("signwriting.gdshader")
+	_signwriting.set_shader_parameter("sign_a",preload("prints/sign_a.png"))
+	_signwriting.set_shader_parameter("sign_b",preload("prints/sign_b.png"))
+	_signwriting.set_shader_parameter("sign_c",preload("prints/sign_c.png"))
+	_signwriting.set_shader_parameter("sign_d",preload("prints/sign_d.png"))
+	_signwriting.set_shader_parameter("fibres",preload("res://assets/surfaces/wood_cabinet_worn_long_nor_gl_1k.jpg"))
+	_signwriting.set_shader_parameter("varnish",preload("res://assets/surfaces/wood_cabinet_worn_long_rough_1k.jpg"))
 
 func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 	b.palette["facade"] = _fronts
+	b.palette["masonry"] = _masonry
 	b.palette["smoke"] = _fumes
 	b.palette.meshes["plume"] = _card
+	b.palette["signwriting"] = _signwriting
+	b.palette.meshes["fascia"] = _card
 	var key := hash(Vector3i(cell.x,city+361,cell.y))
 	var rail := cell.y == 0
 	var fringe := cell.length() > 12.
@@ -45,7 +78,7 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 	var shed := cell.length() > 2. and (key%7 == 0 or (style == 1 and key%3 == 0))
 	var lane := 1.5 + float((key>>4)%6)*.46
 	var shift := float((key>>8)%9) - 4.
-	if lod < 2: _pavement(b,rail,lod)
+	var lots := PackedVector4Array()
 	for row in 2:
 		var south := 1. if row else -1.
 		var wide := shed or (row == 0 and (key>>16)%5 == 0)
@@ -60,6 +93,7 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 			var w := edge - lane - shift*east if not wide else edge*2.
 			var depth := back-inner
 			var at := Vector3((edge-w*.5)*east,0,south*(back-depth*.5))
+			if lod==0: lots.append(Vector4(at.x,at.z,w*.5,depth*.5))
 			var floors := 3 + (lot>>13)%4 + (2 if cell.length() < 4. else 0)
 			if fringe: floors -= 1
 			if wide: floors = 3 + (lot>>17)%3
@@ -73,7 +107,12 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 				if not rail and cell in [Vector2i(3,-2),Vector2i(-4,2),Vector2i(1,5)]:
 					accent = 5
 			_house(b,at,w,depth,east,south,floors*4.,style,city,lot,accent,wide,lod)
+	if lod < 2: _pavement(b,rail,lod,lots)
 	if yard: _court(b,style,lod)
+	if cell.y != 0 and cell.length()<8. and lod<=2:
+		_crossing(b,city,cell,key,lod)
+		if lod==0 and hash(cell)%2 and cell not in [Vector2i(-1,1),Vector2i(0,1)]:
+			_insulators(b)
 	if lod >= 2: return
 	if not yard and not rail and (style == 1 or key%7 == 3): _mains(b,lod)
 	if lod == 0:
@@ -87,36 +126,77 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 		if not rail: _lamp(b,Vector3(x,0,0),lod)
 		_lamp(b,Vector3(0,0,x),lod)
 
-func _pavement(b: Batch, rail: bool, lod: int) -> void:
+func _pavement(b: Batch, rail: bool, lod: int, lots: PackedVector4Array) -> void:
+	# The two possible slab layouts share their buffers across all blocks.
+	# Per-block shader parameters use the actual lots, including long sheds,
+	# empty yards and the service lanes. No screen-projected dark overlays.
+	if lod==0:
+		if not _slabs.has(rail):
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.use_custom_data = true
+			mm.mesh = b.palette.meshes.box
+			mm.instance_count = 2 if rail else 1
+			_slabs[rail] = mm
+			for row in mm.instance_count:
+				var offset := Vector3(0,-.04,(-22.+row*44.) if rail else 0.)
+				var scale := Vector3(68.,.32,24. if rail else 68.)
+				mm.set_instance_transform(row,Transform3D(Basis.from_scale(scale),offset))
+				mm.set_instance_color(row,Color("81776b").srgb_to_linear())
+				mm.set_instance_custom_data(row,Color(offset.z,0.,0.,0.))
+		var slab := MultiMeshInstance3D.new()
+		slab.multimesh = _slabs[rail]
+		slab.position = b.shift
+		slab.material_override = b.palette.flags
+		for i in lots.size(): slab.set_instance_shader_parameter("lot_%d"%i,lots[i])
+		b.root.add_child(slab)
 	for lane in (2 if rail else 1):
 		var at := Vector3(0,-.04,(-22.+lane*44.) if rail else 0.)
 		var length := 24. if rail else 68.
 		var size := Vector3(68.,.32,length)
-		b.box(at,size,Color("81776b"),"stone")
+		if lod!=0: b.box(at,size,Color("81776b"),"flags")
 		b.solid(at,size)
 		for s: float in [-1.,1.]:
-			b.box(at+Vector3(s*33.8,.065,0),Vector3(.38,.22,length-.8),CAP,"stone")
-			b.box(at+Vector3(0,.065,s*(length*.5-.2)),Vector3(67.99,.22,.4),CAP,"stone")
+			# The kerb must cover the vertical end of the footway slab.
+			# Its return is proud by 6 mm so the faces never coincide.
+			_mason(b,at+Vector3(s*33.808,.065,0),Vector3(.396,.22,length-.8),CAP)
+			_mason(b,at+Vector3(0,.065,s*(length*.5-.197)),Vector3(68.012,.22,.406),CAP)
 			if lod == 0:
 				for x: float in [-32.,32.]:
 					var p := at+Vector3(x,0,s*(length*.5-.46))
 					b.part("cylinder",p+Vector3.UP*.62,Vector3(.22,.98,.22),IRON,"iron")
+					# Seat the post on an iron socket, not on the raised lip.
+					# The socket intersects the kerb as on a drilled joint.
+					b.part("rolled",p+Y*.187,Vector3(.308,.071,.308),IRON,"iron")
+					b.part("rolled",p+Y*.243,Vector3(.252,.057,.252),IRON,"iron")
 					b.part("cylinder",p+Vector3.UP*1.04,Vector3(.25,.09,.25),BRASS,"brass")
 					b.part("sphere",p+Vector3.UP*1.14,Vector3(.24,.22,.24),IRON,"iron")
 					b.solid(p+Vector3.UP*.62,Vector3(.22,1.,.22))
+
+# The opaque colour's spare channel carries the centre height above the
+# road. It is a local datum, independent of rail grade or world rebasing.
+func _mason(b: Batch, at: Vector3, size: Vector3, tint: Color, yaw := 0.) -> void:
+	b.part("formed",at,size,Color(tint,at.y),"masonry",Basis(Y,yaw))
 
 func _house(b: Batch, at: Vector3, w: float, d: float, east: float, south: float,
 		h: float, style: int, city: int, seed: int, accent: int, wide: bool, lod: int) -> void:
 	var tint: Color = FACADES[style][(seed>>17)%4]
 	var roof: Color = ROOF[city if seed%2 else style]
 	var dye: Color = PAINT[city if seed%3 else (seed>>6)%5]
+	var pitch: int = PITCHES[style][(seed>>9)%4]
+	var form: int = ROOFLINES[style][(seed>>5)%5]
+	if wide: form = 13 if style==1 else (14 if style==2 else 11)
 	var ridge := 2.9+float((seed>>11)%7)*.76
+	if form==13: ridge = 2.45+float((seed>>16)%4)*.3
+	elif form>=11: ridge = minf(ridge,5.)+(1.7 if style==3 else 0.)
 	var peak := at+Vector3.UP*h
 	var size := Vector3(w,h,d)
-	b.box(at+Vector3.UP*h*.5,size,Color(tint,style/16.),"facade")
+	b.box(at+Vector3.UP*h*.5,size,Color(tint,(style*16+pitch)/256.),"facade")
 	b.solid(at+Vector3.UP*h*.5,size)
-	b.box(peak+Vector3.UP*(ridge*.5),Vector3(w+.44,ridge,d+.44),
-		Color(roof,(10. if wide or seed%7 == 1 else (9. if style == 3 else 8.))/16.),"facade")
+	_roof(b,peak,w,d,south,ridge,form,roof,seed,lod)
+	if not wide and (seed>>7)%5<2:
+		_corner(b,peak+Vector3((w*.5-2.24)*east,0,(d*.5-2.24)*south),style,seed,ridge,lod)
 	if accent >= 0: _skyline(b,peak,accent,seed,lod)
 	if lod > 2: return
 	b.box(peak,Vector3(w+.68,.39,d+.68),STONE,"stone")
@@ -128,47 +208,253 @@ func _house(b: Batch, at: Vector3, w: float, d: float, east: float, south: float
 		b.box(stack+Vector3.UP*ht,Vector3(1.76,.35,1.53),CAP,"stone")
 		if lod < 2:
 			if seed%4 == 0 and side > 0.: _smoke(b,stack+Vector3.UP*(ht+1.),seed,10.)
-			for j: float in [-.44,0.,.44]:
-				b.part("cylinder",stack+Vector3(j,ht+.5,0),Vector3(.34,.7,.34),WARM,"brick")
-				b.part("cylinder",stack+Vector3(j,ht+.88,0),Vector3(.41,.16,.41),IRON,"iron")
+			if lod==0 and not b.palette.meshes.has("flue"):
+				b.palette.meshes.flue = _clay_pot()
+			# Adjacent flues were relined at different dates. A new pot
+			# stands proud of the older pair, with a short common crown.
+			var flange := stack+Y*ht
+			if lod==0:
+				b.box(flange-Y*.28,Vector3(1.63,.18,1.44),tint,"brick")
+				b.box(flange+Y*.174,Vector3(1.46,.13,1.14),Color("534b43"),"stone")
+			for j in 3:
+				var remade := j==(seed>>8)%5
+				var pot := flange+X*(j-1)*.443+Y*.213
+				var height := .99 if remade else .74
+				var clay := Color("98634c") if remade else Color("613a2c")
+				if lod==0:
+					b.part("flue",pot,Vector3(1,height,1),clay,"base")
+				else:
+					b.part("shaft",pot+Y*(height*.46),Vector3(.34,height,.34),clay,"brick")
 	if lod == 2: return
 	b.box(peak-Vector3.UP*.41,Vector3(w+.34,.18,d+.34),CAP,"stone")
 	b.box(peak+Vector3.UP*.18,Vector3(w+.8,.11,d+.8),IRON,"iron")
-	b.box(at+Vector3.UP*.27,Vector3(w+.26,.46,d+.26),CAP,"stone")
+	_mason(b,at+Vector3.UP*.27,Vector3(w+.26,.46,d+.26),CAP)
+	if lod==0:
+		# Run the rolled gutter under the eaves and carry the rainwater
+		# to the hoppers on both corners. Keep the street footprint clear.
+		for s: float in [-1.,1.]:
+			var lip := peak+Z*(.41+d*.5)*s+Y*.063
+			b.rod(lip-X*(w*.5+.41),lip+X*(w*.5+.41),.108,IRON,"iron")
+			lip = peak+X*(.41+w*.5)*s+Y*.063
+			b.rod(lip-Z*(d*.5+.41),lip+Z*(d*.5+.41),.108,IRON,"iron")
 	for side: float in [-1.,1.]:
 		var f := Vector3.BACK*south if side > 0. else Vector3.RIGHT*east
 		var length := w if side > 0. else d
 		var run := d if side > 0. else w
-		_front(b,at+f*run*.5,f,length,h,dye,seed+(0 if side > 0. else 7),lod)
+		_front(b,at+f*run*.5,f,length,h,dye,seed+(0 if side > 0. else 7),lod,pitch,form)
 		if wide:
-			_front(b,at-f*run*.5,-f,length,h,dye,seed+(4 if side > 0. else 9),lod)
+			_front(b,at-f*run*.5,-f,length,h,dye,seed+(4 if side > 0. else 9),lod,pitch,form)
 	for sx: float in [-1.,1.]:
 		for sz: float in [-1.,1.]:
 			var post := at+Vector3((w*.5-.11)*sx,0,(d*.5-.11)*sz)
-			b.box(post+Vector3.UP*2.05,Vector3(.56,3.88,.56),STONE,"stone")
+			_mason(b,post+Vector3.UP*2.05,Vector3(.56,3.88,.56),STONE)
 			if lod == 0:
-				var pipe := post+Vector3(.23*sx,0,.23*sz)
-				b.rod(pipe+Vector3.UP*.28,pipe+Vector3.UP*h,.103,WARM,"brass")
+				var out := Vector3(sx,0,sz)
+				var pipe := post+out*.354
+				var hopper := peak+Vector3((w*.5+.41)*sx,0,(d*.5+.41)*sz)
+				var knee := pipe+Y*(h-.68)
+				b.rod(pipe+Y*.337,knee,.089,IRON,"iron")
+				b.rod(knee-Y*.043,hopper-Y*.219,.093,IRON,"iron")
+				b.part("cone",hopper-Y*.199,Vector3(.452,.56,.452),WARM,"brass",Basis(X,PI))
+				b.part("shaft",hopper+Y*.058,Vector3(.492,.081,.492),IRON,"iron")
+				b.rod(pipe+Y*.376,pipe+Y*.211+out*.139,.096,IRON,"iron")
 				for y in range(1,int(h),4):
-					b.part("cylinder",pipe+Vector3.UP*y,Vector3(.28,.21,.28),BRASS,"brass")
+					b.part("shaft",pipe+Y*y,Vector3(.231,.13,.231),WARM,"brass")
+					b.beam(pipe+Y*y,pipe+Y*y-out*.32,.066,.112,IRON,"iron")
+
+# The roof bays are part of the same multimesh as the walls. A steep roof
+# therefore survives the street LOD transitions without a mesh per gable.
+func _roof(b: Batch,p: Vector3,w: float,d: float,south: float,rise: float,
+		form: int,roof: Color,seed: int,lod: int) -> void:
+	if form<11:
+		b.box(p+Y*rise*.5,Vector3(w+.44,rise,d+.44),Color(roof,form/16.),"facade")
+		# Fold lead over each hip where the two cut slate fields meet.
+		# Use the exact ridge inset from the facade vertex shader.
+		if lod==0:
+			var slope := 1.14 if form==9 else .63
+			var dx := .14 if form==10 else minf((w+.44)*.42,rise*slope)
+			var dz := (d+.44)*.48 if form==10 else minf((d+.44)*.42,rise*slope)
+			for sx: float in [-1.,1.]:
+				for sz: float in [-1.,1.]:
+					var eave := p+Vector3((w*.5+.22)*sx,0.,(d*.5+.22)*sz)
+					b.beam(eave,eave+Vector3(-sx*dx,rise,-sz*dz),.173,.119,Color("515456"),"iron")
+		return
+	var turned := form==12
+	var width := (d if turned else w)+.44
+	var depth := (w if turned else d)+.44
+	var x := -Z if turned else X
+	var f := X if turned else Z
+	var yaw := PI*.5 if turned else 0.
+	var bays := maxi(2,roundi(width/float(7+(seed>>11)%5)))
+	var bay := width/bays
+	for i in bays:
+		var base := p+x*(i-(bays-1)*.5)*bay
+		var height := rise
+		if form!=13 and bays>2 and i==(seed>>8)%bays: height *= 1.29
+		var ridge := base+Y*height
+		var cap := ridge+x*(bay*.32 if form==13 else 0.)
+		b.box(base+Y*height*.5,Vector3(bay,height,depth),Color(roof,form/16.),"facade",yaw)
+		if lod>1: continue
+		b.box(cap,Vector3(.28,.16,depth+.28),IRON,"iron",yaw)
+		for s: float in [-1.,1.]:
+			var edge := f*s*(depth*.5+.048)
+			var apex := cap+edge
+			# Lead bargeboards, the valley gutter and roof ventilation.
+			b.beam(base+edge-x*bay*.5,apex,.19,.26,CAP,"stone")
+			b.beam(base+edge+x*bay*.5,apex,.19,.26,CAP,"stone")
+			if lod>0 or form==13: continue
+			var vent := base+edge+Y*height*.35
+			b.rod(vent-f*.102,vent+f*.102,.658,CAP,"stone")
+			b.rod(vent-f*.128,vent+f*.128,.504,IRON,"iron")
+			for k in range(-2,3):
+				var louvre := vent+f*.152*s+Y*k*.17
+				b.box(louvre,Vector3(.92-.074*k*k,.06,.085),CAP,"wood",yaw)
+		if form==14 and lod==0:
+			for j in 5:
+				var line := f*(j-2)*depth*.19
+				for s: float in [-1.,1.]:
+					b.beam(base+line+x*(bay*.5*s),cap+line,.091,.117,BRASS,"brass")
+		if form==11 and lod==0 and (seed+i)%3==0:
+			var spar := cap+f*south*depth*.48
+			b.rod(spar,spar+Y*2.4,.042,BRASS,"brass")
+			b.rod(spar+Y*1.72-x*.53,spar+Y*1.72+x*.53,.041,BRASS,"brass")
+			b.part("stud",spar+Y*2.31,Vector3.ONE*.177,AMBER,"brass")
+
+# Recessed corner pavilions; their consoles are above the shops. The crowning
+# structures are local to a lot, never free-standing obstacles in the lane.
+func _corner(b: Batch,p: Vector3,style: int,seed: int,ridge: float,lod: int) -> void:
+	var high := ridge+float(2+(seed>>4)%6)
+	var rise := 2.9+float((seed>>13)%4)*.72
+	var top := p+Y*high
+	var ink: Color = FACADES[style][seed%4]
+	b.box(p+Y*(high*.5-1.92),Vector3(5.92,high+3.84,5.92),Color(ink,(style*16+9)/256.),"facade")
+	b.box(top,Vector3(6.46,.55,6.46),CAP,"stone")
+	if style in [1,4]:
+		b.box(top+Y*rise*.35,Vector3(6.4,rise*.7,6.4),Color(ROOF[style],11./16.),"facade")
+		if lod<2:
+			var girder := top+Y*.14
+			b.box(girder,Vector3(6.7,.21,6.7),IRON,"iron")
+			for s: float in [-1.,1.]:
+				b.box(girder+Z*3.14*s-Y*2.,Vector3(6.2,.22,.35),IRON,"iron")
+				b.box(girder+X*3.14*s-Y*2.,Vector3(.35,.22,6.2),IRON,"iron")
+		return
+	if style==3: rise *= 2.54
+	if style==2:
+		b.part("sphere",top,Vector3(6.2,rise*2.,6.2),ROOF[style],"brass")
+	else:
+		b.part("cone",top+Y*rise*.5,Vector3(8.15,rise,8.15),ROOF[style],"slate")
+	if lod>1: return
+	var finial := top+Y*rise
+	b.rod(finial,finial+Y*2.52,.059,BRASS,"brass")
+	b.part("stud",finial+Y*.52,Vector3.ONE*.53,BRASS,"brass")
+	b.box(p-Y*3.84,Vector3(6.34,.41,6.34),STONE,"stone")
+	for j in 4:
+		var v := Vector3(2.94,0.,2.94).rotated(Y,j*PI*.5)
+		b.box(top+v-Y*(high*.5+1.9),Vector3(.36,high+3.84,.36),STONE,"stone")
+		if style==3:
+			b.part("cone",top+v+Y*1.76,Vector3(.92,3.52,.92),ROOF[style],"slate")
+		elif style==0:
+			b.rod(top+v*.962,finial,.062,BRASS,"brass")
+
+# Mount the north-side pair from notices.gd on the two adjoining walls.
+func _insulators(b: Batch) -> void:
+	for s: float in [-1.,1.]:
+		var foot := Vector3(40.+8.*s,9.08,-24.)
+		b.box(foot,Vector3(.14,.15,1.39),IRON,"iron")
+		b.beam(foot,foot+X*s*3.74-Y*1.14,.103,.124,IRON,"iron")
+		for w: float in [-.46,.46]:
+			var neck := foot+Z*w+Y*.119
+			b.part("cylinder",neck,Vector3(.136,.28,.136),STONE,"ceramic")
+			for h: float in [-.052,.074]:
+				b.part("cylinder",neck+Y*h,Vector3(.195,.043,.195),STONE,"ceramic")
+
+# Each overpass belongs to its western block. Both north lots always have a
+# street-facing building within the inner eight rings. Avoid the rail row.
+func _crossing(b: Batch,city: int,cell: Vector2i,key: int,lod: int) -> void:
+	var central := cell==Vector2i(0,-1) or cell==Vector2i(-1,-1)
+	if not central and key%13!=2: return
+	if cell in [Vector2i(-1,1),Vector2i(0,1)]: return
+	var high := 8.06+float((key>>8)%4)*.64
+	var deck := Vector3(40.,high,-20.)
+	var roof := deck+Y*3.43
+	var works := city==1 or city==4
+	var strut: Color = PAINT[city]
+	b.box(deck,Vector3(24.,.42,3.63),IRON,"iron")
+	if not works:
+		b.box(deck+Y*1.72,Vector3(23.9,3.5,3.),
+			Color(FACADES[city][2],(16*city+9)/256.),"facade")
+		if city==2:
+			b.box(roof+Y*.92,Vector3(3.57,1.84,24.),Color(ROOF[city],14./16.),"facade",PI*.5)
+		else:
+			b.box(roof+Y*.92,Vector3(24.,1.84,3.57),Color(ROOF[city],10./16.),"facade")
+	else:
+		for s: float in [-1.,1.]:
+			var line := deck+Z*s*.75+Y*.84
+			b.rod(line-X*12.,line+X*12.,.48,WARM,"brass")
+	if lod==2: return
+	for s: float in [-1.,1.]:
+		var foot := deck+Z*s*1.66
+		var cap := roof+Z*s*1.66
+		b.box(cap,Vector3(24.,.31,.28),strut,"iron")
+		b.box(foot-Y*.27,Vector3(24.,.19,.29),BRASS,"brass")
+		for i in range(-4,5):
+			var v := foot+X*(i*2.46)
+			b.box(v+Y*1.72,Vector3(.22,3.52,.21),strut,"iron")
+			if i<4 and works:
+				b.beam(v+Y*.18,v+Y*3.31+X*2.46,.159,.16,IRON,"iron")
+			if lod!=0: continue
+			b.box(v+Y*.34,Vector3(.38,.29,.28),BRASS,"brass")
+			if i%2==1: _lantern(b,v-Y*.65,.79)
+		for k: float in [-1.,1.]:
+			b.beam(foot+X*11.56*k-Y*2.14,foot+X*6.59*k,.23,.29,strut,"iron")
+			if not works or lod>0: continue
+			for i in 4:
+				var collar := deck+Z*s*.75+Y*.84+X*k*(1.52+i*3.)
+				b.rod(collar-X*.091,collar+X*.091,.574,IRON,"iron")
+	if works:
+		for i in range(-4,5):
+			b.box(roof+X*i*2.46,Vector3(.26,.23,3.4),strut,"iron")
+		if city==4:
+			# Open trolley rail, counterweight and a parked chain hoist.
+			b.box(roof-Y*.26,Vector3(24.,.41,.257),IRON,"iron")
+			var hoist := roof+X*5.14-Y*.59
+			b.box(hoist,Vector3(1.88,.63,1.31),WARM,"iron")
+			b.beam(hoist,hoist+Z*3.84,.168,.27,IRON,"iron")
+			b.beam(hoist-X*2.53+Y*.56,hoist+Z*3.57,.129,.17,IRON,"iron")
+			var pulley := hoist+Z*3.58
+			b.rod(pulley-X*.11,pulley+X*.11,.306,BRASS,"brass")
+			b.rod(pulley+Z*.28,pulley+Z*.28-Y*2.11,.031,IRON,"iron")
+			b.part("torus",pulley+Z*.28-Y*2.23,Vector3.ONE*.396,BRASS,"brass",Basis(X,PI*.5))
+	elif city==2:
+		b.box(roof+Y*1.84,Vector3(24.,.157,.143),BRASS,"brass")
+		for i in range(-4,5):
+			for s: float in [-1.,1.]:
+				b.beam(roof+X*i*2.46+Z*s*1.78,roof+X*i*2.46+Y*1.84,.072,.103,BRASS,"brass")
+	elif city==3:
+		for s: float in [-1.,1.]:
+			b.part("cone",roof+X*s*8.4+Y*3.52,Vector3(4.25,7.03,4.25),ROOF[city],"slate")
 
 func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
-		paint: Color, seed: int, lod: int) -> void:
+		paint: Color, seed: int, lod: int, pitch: int, form: int) -> void:
 	var x := Vector3(f.z,0,-f.x)
 	var yaw := atan2(f.x,f.z)
 	var n := roundi(length/3.25)
 	var bay := length/n
+	var count := maxi(2,roundi(length/BAY[pitch]))
+	var module := length/count
 	var entry := floori(n*.5)
 	var door := p+x*((entry+.5)*bay-length*.5)
 	var canopy := seed%3 == 0
-	var oriel := n >= 6 and seed%5 < 2 and h > 9.
+	var oriel := count >= 5 and seed%5 < 2 and h > 9.
+	var centre := floori(count*.5)
+	var oriel_offset := centre*module-length*.5
 	if oriel:
 		# Paired upper bays project over a carved first-floor bracket.
-		var core := p+x*(entry*bay-length*.5)+f*.44
+		var core := p+x*oriel_offset+f*.44
 		var top := core+Vector3.UP*h
-		var span := bay*2.02
+		var span := module*2.02
 		var stone := Color("8e7c66") if seed%2 == 0 else Color("624c41")
-		b.box(core+Vector3.UP*(2.+.5*h),Vector3(span,h-4.,1.41),Color(stone,2./16.),"facade",yaw)
+		b.box(core+Vector3.UP*(2.+.5*h),Vector3(span,h-4.,1.41),Color(stone,(40.+pitch)/256.),"facade",yaw)
 		b.box(top,Vector3(span+.41,.49,1.92),CAP,"stone",yaw)
 		b.box(top+Vector3.UP*1.07,Vector3(span+.45,2.14,2.09),Color(IRON,8./16.),"facade",yaw)
 		for y in range(4,int(h),4):
@@ -180,12 +466,12 @@ func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
 				var tip := core+x*(s*span*.49)+Vector3.UP*3.77
 				b.box(tip,Vector3(.35,.33,1.49),CAP,"stone",yaw)
 				b.beam(tip+f*.69,tip-f*.16-Vector3.UP*.7,.15,.15,BRASS,"brass")
-	b.box(p+Vector3.UP*3.53+f*.14,Vector3(length-.46,.76,.32),paint,"wood",yaw)
+	b.box(p+Vector3.UP*3.53+f*.14,Vector3(length-.46,.76,.32),paint,"sash",yaw)
 	b.box(p+Vector3.UP*3.96+f*.28,Vector3(length,.15,.68),IRON,"iron",yaw)
-	b.box(door+Vector3.UP*1.64+f*.12,Vector3(bay*.81,3.15,.25),paint,"wood",yaw)
-	for i in range(0,n,2):
-		if oriel and i in [entry-1,entry]: continue
-		var pos := p+x*((i+.5)*bay-length*.5)
+	b.box(door+Vector3.UP*1.64+f*.12,Vector3(bay*.81,3.15,.25),paint,"sash",yaw)
+	for i in range((seed>>8)%2,count,2+(seed>>14)%2):
+		if form>=11 or (oriel and i in [centre-1,centre]): continue
+		var pos := p+x*((i+.5)*module-length*.5)
 		b.box(pos+Vector3.UP*(h+.88),Vector3(1.96,1.62,1.87),CAP,"stone",yaw)
 		b.box(pos+Vector3.UP*(h+.94)+f*.96,Vector3(1.37,1.25,.09),IRON,"glass",yaw)
 		b.box(pos+Vector3.UP*(h+1.76),Vector3(2.21,.22,2.2),IRON,"slate",yaw)
@@ -193,16 +479,9 @@ func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
 			b.box(pos+Vector3.UP*(h+.94)+f*1.02,Vector3(.091,1.26,.066),STONE,"stone",yaw)
 			b.box(pos+Vector3.UP*(h+.95)+f*1.02,Vector3(1.37,.08,.067),STONE,"stone",yaw)
 	if canopy:
-		var awning := p+f*1.12+Vector3.UP*2.84
-		var segments := n*4 if lod == 0 else 1
-		var step := (length-.9)/segments
-		for i in segments:
-			var cloth := paint if i%2 == 0 else Color("8a7863")
-			var pos := awning+x*((i+.5-segments*.5)*step)
-			b.part("box",pos,Vector3(step,.086,1.97),cloth,"cloth",Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,.32))
-			b.box(pos+f*.927-Vector3.UP*.414,Vector3(step,.22,.078),cloth,"cloth",yaw)
+		_awning(b,p,x,f,length,paint,seed,n,lod,yaw)
 	if lod != 0: return
-	shops.install(b,door,x,f,bay,seed)
+	shops.install(b,door,x,f,bay,seed,n-entry>1)
 	for s: float in [-1.,1.]:
 		b.box(p+Vector3.UP*(3.53+.307*s)+f*.31,Vector3(length-.59,.048,.053),BRASS,"brass",yaw)
 		b.box(door+x*(s*bay*.43)+Vector3.UP*1.65+f*.16,Vector3(.24,3.08,.36),STONE,"stone",yaw)
@@ -212,58 +491,219 @@ func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
 		b.box(leaf+Vector3.UP*2.08+f*.294,Vector3(bay*.316,.052,.043),BRASS,"brass",yaw)
 		for y: float in [.42,1.03]:
 			b.box(leaf+Vector3.UP*y+f*.28,Vector3(bay*.316,.061,.061),CAP,"wood",yaw)
-	var label := Label3D.new()
-	label.text = SHOPS[seed%SHOPS.size()]
-	label.font = _face
-	label.font_size = 80
-	label.pixel_size = .007
-	label.outline_size = 2
-	label.rotation.y = yaw
-	label.position = (p+x*(entry*bay-length*.5) if oriel else p)+b.shift+f*.35+Vector3.UP*3.53
-	label.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-	label.modulate = Color("ffe19a")
-	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	b.root.add_child(label)
-	if seed%4 != 0:
+	# A shallow timber fascia with an illustrated face, fitted between the
+	# brass rails. Keep the same tenant as the stock and projecting sign.
+	var fascia := (p+x*oriel_offset if oriel else door)+Y*3.53
+	var width := minf(4.48,module*1.96-.42) if oriel else 4.48
+	var height := width*.125
+	var board := Basis(x,Y,f)
+	var design := (seed%SHOPS.size()+.5)/16.
+	var offset := float((seed>>5)&255)/255.
+	b.box(fascia+f*.327,Vector3(width+.018,height+.012,.066),paint,"sash",yaw)
+	b.part("fascia",fascia+f*.364,Vector3(width,height,1.),Color(offset,1.,1.,design),"signwriting",board)
+	for sx: float in [-1.,1.]:
+		for sy: float in [-1.,1.]:
+			var bolt := fascia+x*sx*(width*.5-.049)+Y*sy*(height*.5-.048)+f*.364
+			b.part("stud",bolt,Vector3(.036,.036,.014),BRASS,"brass",board)
+	if (seed>>7)%4 != 0:
 		# Enamel double-sided trade sign suspended from the first floor.
 		var hook := p+Vector3.UP*5.67+x*(length*.5-.71)
 		b.rod(hook,hook+f*2.42,.06,IRON,"iron")
 		b.rod(hook+Vector3.UP*.87,hook+f*1.86,.045,IRON,"iron")
 		for off: float in [1.,2.]:
 			b.rod(hook+f*off,hook+f*off-Vector3.UP*.81,.027,BRASS,"brass")
-		var sign_at := hook+f*1.5-Vector3.UP*1.05
-		b.rod(sign_at-x*.07,sign_at+x*.07,.78,BRASS,"brass")
-		b.rod(sign_at-x*.08,sign_at+x*.08,.71,paint,"iron")
-		b.rod(sign_at-x*.11,sign_at+x*.11,.18,BRASS,"brass")
-		b.part("torus",sign_at,Vector3(1.03,2.44,1.03),BRASS,"brass",Basis(Vector3.UP,yaw)*Basis(Vector3.BACK,PI*.5))
-		for j in 8:
-			var tick := f*cos(j*PI*.25)+Vector3.UP*sin(j*PI*.25)
-			b.rod(sign_at+tick*.21,sign_at+tick*.59,.096,BRASS,"brass")
+		_hanging_sign(b,hook+f*1.5-Y*1.05,x,f,seed,paint,yaw)
 	for i in n:
 		var pos := p+x*((i+.5)*bay-length*.5)
 		var post := pos-x*bay*.5
+		# Raised sash, sill and staff beads, measured from the same datum as
+		# the window shader. The entrance and fitted trade display are solid.
+		if i != entry and i != entry-1:
+			var r := bay*.382
+			b.box(pos+Vector3.UP*.47+f*.1,Vector3(2.*r+.23,.126,.31),paint,"sash",yaw)
+			b.box(pos+Vector3.UP*.538+f*.118,Vector3(2.*r+.276,.029,.29),BRASS,"brass",yaw)
+			b.box(pos+Vector3.UP*2.48+f*.052,Vector3(2.*r,.102,.128),paint,"sash",yaw)
+			b.box(pos+Vector3.UP*1.805+f*.036,Vector3(.073,2.58,.102),paint,"sash",yaw)
+			for s: float in [-1.,1.]:
+				b.box(pos+Vector3.UP*1.809+f*.057+x*s*r,Vector3(.13,2.67,.166),paint,"sash",yaw)
+				b.box(pos+Vector3.UP*1.803+f*.042+x*s*r*.53,Vector3(.043,2.583,.061),paint,"sash",yaw)
 		if i > 0:
-			b.box(post+Vector3.UP*1.75+f*.09,Vector3(.23,3.,.32),paint,"wood",yaw)
+			b.box(post+Vector3.UP*1.75+f*.09,Vector3(.23,3.,.32),paint,"sash",yaw)
+			# A stone shoe fills the gap under the timber, including the
+			# portion of each post that projects beyond the plinth.
+			_mason(b,post+Y*.226+f*.157,Vector3(.306,.23,.265),CAP,yaw)
 			for y: float in [.54,2.99]:
 				b.box(post+Vector3.UP*y+f*.15,Vector3(.41,.17,.45),BRASS,"brass",yaw)
 			if i%2 == 1 and not canopy:
 				b.rod(post+Vector3.UP*2.91,post+Vector3.UP*2.91+f*.73,.047,IRON,"iron")
 				_lantern(b,post+Vector3.UP*2.55+f*.67,.66)
-		if oriel and i in [entry-1,entry]: continue
+	# Upper floors need not line up with the individually leased shops.
+	for i in count:
+		if oriel and i in [centre-1,centre]: continue
+		var pos := p+x*((i+.5)*module-length*.5)
 		for y in range(4,int(h),4):
 			var support := pos+Vector3.UP*y
-			b.box(support+Vector3.UP*.71+f*.13,Vector3(bay*.62,.15,.4),STONE,"stone",yaw)
+			b.box(support+Vector3.UP*.71+f*.13,Vector3(module*.62,.15,.4),STONE,"stone",yaw)
 			if (seed+i)%3 == 1 and y == 4:
 				var rail := support+f*.93
-				b.box(support+Vector3.UP*.52+f*.44,Vector3(bay*.84,.18,1.06),CAP,"stone",yaw)
-				b.box(rail+Vector3.UP*1.42,Vector3(bay*.85,.066,.081),BRASS,"brass",yaw)
+				b.box(support+Vector3.UP*.52+f*.44,Vector3(module*.84,.18,1.06),CAP,"stone",yaw)
+				b.box(rail+Vector3.UP*1.42,Vector3(module*.85,.066,.081),BRASS,"brass",yaw)
 				for j in 11:
-					b.box(rail+Vector3.UP*.96+x*bay*.081*(j-5),Vector3(.047,.92,.05),IRON,"iron",yaw)
+					b.box(rail+Vector3.UP*.96+x*module*.081*(j-5),Vector3(.047,.92,.05),IRON,"iron",yaw)
 				for s: float in [-1.,1.]:
-					b.box(support+x*(bay*.409*s)+Vector3.UP*1.42+f*.47,Vector3(.064,.07,.98),IRON,"iron",yaw)
+					b.box(support+x*(module*.409*s)+Vector3.UP*1.42+f*.47,Vector3(.064,.07,.98),IRON,"iron",yaw)
 			if (seed+i)%3 == 0:
-				b.box(support+Vector3.UP*3.53+f*.085,Vector3(bay*.63,.18,.32),CAP,"stone",yaw)
+				b.box(support+Vector3.UP*3.53+f*.085,Vector3(module*.63,.18,.32),CAP,"stone",yaw)
 		b.box(pos+Vector3.UP*(h-.33)+f*.19,Vector3(.36,.55,.43),STONE,"stone",yaw)
+
+func _hanging_sign(b: Batch,p: Vector3,x: Vector3,f: Vector3,seed: int,paint: Color,yaw: float) -> void:
+	var trade: int = shops.TRADES[seed%SHOPS.size()]
+	var gilding := Color("c4a064")
+	var bone := Color("decaa2")
+	match trade:
+		shops.CLOCKS:
+			b.rod(p-x*.071,p+x*.071,.687,BRASS,"brass")
+			b.rod(p-x*.082,p+x*.082,.606,bone,"ceramic")
+			for i in 12:
+				var tick := (f*sin(i*PI/6.)+Y*cos(i*PI/6.))*.526
+				b.rod(p+tick-x*.089,p+tick+x*.089,.032 if i%3 else .048,IRON,"enamel")
+			for s: float in [-1.,1.]:
+				var pin := p+x*s*.095
+				b.rod(pin,pin+f*.29+Y*.324,.022,IRON,"iron")
+				b.rod(pin,pin-f*.248+Y*.157,.034,IRON,"iron")
+			b.rod(p-x*.115,p+x*.115,.071,BRASS,"brass")
+		shops.IRONWARE:
+			b.rod(p-x*.071,p+x*.071,.744,BRASS,"brass")
+			b.rod(p-x*.082,p+x*.082,.68,paint,"enamel")
+			b.rod(p-x*.112,p+x*.112,.13,BRASS,"brass")
+			b.part("torus",p,Vector3(1.02,2.12,1.02),gilding,"brass",Basis(Y,yaw)*Basis(Z,PI*.5))
+			for j in 8:
+				var spoke := f*cos(j*PI*.25)+Y*sin(j*PI*.25)
+				b.rod(p+spoke*.13,p+spoke*.578,.052,gilding,"brass")
+		shops.CHINA:
+			b.box(p,Vector3(.076,.94,1.56),BRASS,"brass",yaw)
+			b.box(p,Vector3(.087,.85,1.47),paint,"enamel",yaw)
+			b.part("torus",p+f*.339,Vector3(.29,1.24,.29),bone,"ceramic",Basis(Y,yaw)*Basis(Z,PI*.5))
+			b.part("sphere",p-Y*.027,Vector3(.176,.42,.655),bone,"ceramic")
+			b.box(p+Y*.157,Vector3(.17,.097,.676),bone,"ceramic",yaw)
+			b.box(p-Y*.234,Vector3(.175,.051,.911),gilding,"brass",yaw)
+		shops.DISPENSARY:
+			b.box(p+Y*.31,Vector3(.112,.084,1.32),BRASS,"brass",yaw)
+			b.box(p,Vector3(.191,1.32,.437),BRASS,"brass",yaw)
+			b.box(p,Vector3(.191,.437,1.32),BRASS,"brass",yaw)
+			b.box(p,Vector3(.217,1.21,.327),Color("235a4d"),"enamel",yaw)
+			b.box(p,Vector3(.219,.327,1.21),Color("235a4d"),"enamel",yaw)
+		shops.BOOKS:
+			for s: float in [-1.,1.]:
+				var cover := Basis(Y,yaw)*Basis(X,-.23*s)
+				b.part("box",p+f*s*.367,Vector3(.159,.98,.766),Color("582f25"),"leather",cover)
+				b.part("box",p+f*s*.348,Vector3(.193,.858,.683),bone,"paper",cover)
+				for j in 4:
+					b.part("box",p+f*s*.348+Y*(.224-.117*j),Vector3(.207,.03,.45),BRASS,"brass",cover)
+		shops.POST:
+			b.box(p,Vector3(.117,.96,1.63),BRASS,"brass",yaw)
+			b.box(p,Vector3(.128,.83,1.51),bone,"paper",yaw)
+			for s: float in [-1.,1.]:
+				for end: float in [-1.,1.]:
+					var face := p+x*.076*s
+					b.rod(face+Y*.41+f*.75*end,face-Y*.11,.023,BRASS,"brass")
+			b.rod(p-Y*.107-x*.099,p-Y*.107+x*.099,.111,Color("802627"),"wax")
+
+# Build one reusable strip of sewn canvas, or a turned terracotta pot with
+# a rolled lip and a soot-black bore. The two profiles share indexed quads.
+func _profile_mesh(profile: PackedVector2Array, tint: PackedFloat32Array, clay: bool) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var shades := PackedColorArray()
+	var indices := PackedInt32Array()
+	var cloth_uv := PackedVector2Array()
+	# Measured along the fabric from the roller to the piping, reserving
+	# the last 15 percent of the print for the vertical valance.
+	var warp := [0.,.222,.481,.745,.84,.887,.984,1.]
+	var segments := 10 if clay else 3
+	var stride := segments+1
+	var last := profile.size()-1
+	for face in (1 if clay else 2):
+		for i in profile.size():
+			var point := profile[i]
+			var slope := (profile[mini(i+1,last)]-profile[maxi(0,i-1)]).normalized()
+			for j in stride:
+				var u := float(j)/segments
+				var a := u*TAU
+				var radial := X*cos(a)+Z*sin(a)
+				var shade := tint[i]
+				if clay:
+					verts.append(radial*point.x+Y*point.y)
+					norms.append(radial*slope.y-Y*slope.x)
+				else:
+					# Seams are held in tension, with the centre of each
+					# stripe dropping a little as it clears the roller.
+					var fold := sin(u*PI)
+					var drop := .017 if i<last-1 else .079
+					cloth_uv.append(Vector2(u,warp[i]))
+					verts.append(Vector3(u-.5,point.y-drop*fold,point.x))
+					var normal := Vector3(.069*cos(u*PI),slope.x,-slope.y).normalized()
+					norms.append(normal if face==0 else -normal)
+					shade *= .89+.11*fold
+				shades.append(Color(shade,shade,shade))
+				if i==0 or j==0: continue
+				var end := verts.size()-1
+				var k := end-stride-1
+				if face==0: indices.append_array([k,k+1,end,k,end,end-1])
+				else: indices.append_array([k,end,k+1,k,end-1,end])
+	var data := []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = verts
+	data[Mesh.ARRAY_COLOR] = shades
+	data[Mesh.ARRAY_NORMAL] = norms
+	data[Mesh.ARRAY_INDEX] = indices
+	if not clay: data[Mesh.ARRAY_TEX_UV] = cloth_uv
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	return mesh
+
+func _clay_pot() -> ArrayMesh:
+	return _profile_mesh([Vector2(.2,0.),Vector2(.2,.14),Vector2(.154,.21),
+		Vector2(.144,.781),Vector2(.19,.836),Vector2(.19,.945),Vector2(.174,1.),
+		Vector2(.119,.986),Vector2(.113,.81),Vector2(.101,.018)],
+		[.51,.85,.74,.69,.38,.36,.3,.13,.017,.013],true)
+
+func _awning(b: Batch,p: Vector3,x: Vector3,f: Vector3,length: float,paint: Color,
+		seed: int,n: int,lod: int,yaw: float) -> void:
+	var y := Vector3.UP
+	var span := length-.9
+	var strips := n*4 if lod == 0 else 1
+	var step := span/strips
+	var bolt := seed&7
+	var end := p+f*2.04+y*2.54
+	if lod==0 and not b.palette.meshes.has("canvas"):
+		var waxed := ShaderMaterial.new()
+		waxed.shader = preload("awning.gdshader")
+		waxed.set_shader_parameter("oilcloth",preload("res://assets/patina/brume_3.png"))
+		waxed.set_shader_parameter("heavy",preload("prints/br_drapery.png"))
+		waxed.set_shader_parameter("fine",preload("prints/br_canvas.png"))
+		waxed.set_shader_parameter("thread",preload("res://assets/surfaces/rough_linen_nor_gl_1k.jpg"))
+		b.palette.oilcloth = waxed
+		b.palette.meshes.canvas = _profile_mesh([Vector2(.117,3.164),Vector2(.584,2.893),
+			Vector2(1.171,2.657),Vector2(1.806,2.563),Vector2(2.038,2.553),
+			Vector2(2.09,2.502),Vector2(2.097,2.371),Vector2(2.089,2.347)],
+			[.36,.87,1.,.97,.79,.63,.77,.41],false)
+	var basis := Basis(y,yaw)
+	for i in strips:
+		var dx := (i+.5-strips*.5)*step
+		var at := p+x*dx
+		if lod == 0:
+			b.part("canvas",at,Vector3(step,1.,1.),Color(1.,1.,1.,(bolt*8+i%8)/64.),"oilcloth",basis)
+		else:
+			b.part("box",at+f*1.096+y*2.844,Vector3(step,.07,2.),paint,"cloth",basis*Basis(Vector3.RIGHT,.311))
+	if lod != 0: return
+	b.rod(end-x*span*.5-y*.037,end+x*span*.5-y*.037,.031,IRON,"iron")
+	for i in n+1:
+		var at := p+x*(i*span/n-span*.5)
+		b.rod(at+y*2.35,at+y*2.4+f*.22,.044,IRON,"iron")
+		b.rod(at+y*2.4+f*.22,at+y*2.506+f*2.04,.022,IRON,"iron")
+		b.rod(at+y*2.92+f*.14,at+y*2.44+f*.97,.017,BRASS,"brass")
+		b.part("stud",at+y*2.506+f*2.04,Vector3.ONE*.112,BRASS,"brass")
 
 func _lantern(b: Batch, p: Vector3, s: float) -> void:
 	b.part("sphere",p,Vector3(.55,.85,.55)*s,AMBER,"glow")
@@ -279,6 +719,15 @@ func _lamp(b: Batch, at: Vector3, lod: int) -> void:
 	b.solid(at+Vector3.UP*2.,Vector3(.34,4.,.34))
 	if lod == 0:
 		shops.lamp(b,at)
+		# Four bosses cast into the sloping foot ring. Locate the nuts
+		# halfway between its twelve radial ribs and sink the washers into
+		# the skirt so they sit flush at both sides of the taper.
+		for index in 4:
+			var yaw := PI/12.+index*PI*.5
+			var bolt := at+Z.rotated(Y,yaw)*.249
+			b.part("rolled",bolt+Y*.201,Vector3(.059,.05,.059),IRON,"iron")
+			b.part("shaft",bolt+Y*.237,Vector3(.041,.024,.041),Color("62503d"),"iron",Basis(Y,yaw+index*.37))
+			b.part("cylinder",bolt+Y*.252,Vector3(.022,.008,.022),IRON,"iron")
 		for y: float in [.23,1.36,1.56,4.38,4.62]:
 			var d := .44 if y < 1.6 else .28
 			b.part("cylinder",at+Vector3.UP*y,Vector3(d,.125,d),BRASS,"brass")
@@ -286,9 +735,10 @@ func _lamp(b: Batch, at: Vector3, lod: int) -> void:
 		var glow := OmniLight3D.new()
 		glow.position = b.shift+at+Vector3.UP*4.72
 		glow.omni_range = 9.6
-		glow.light_color = Color("ffb263")
-		glow.light_energy = 8.4
-		glow.light_volumetric_fog_energy = 2.1
+		var tone := float(hash(at+b.shift)%71)/71.
+		glow.light_color = Color("ffb265").lerp(Color("ffcf95"),tone)
+		glow.light_energy = 7.22+tone*2.1
+		glow.light_volumetric_fog_energy = 1.34
 		glow.distance_fade_enabled = true
 		glow.distance_fade_begin = 62.
 		glow.distance_fade_length = 39.
@@ -420,18 +870,29 @@ func _court(b: Batch, style: int, lod: int) -> void:
 			Basis(Vector3.RIGHT,i*.91+.26)*Basis(Vector3.FORWARD,i*.81))
 	for j in range(1,4):
 		b.part("cylinder",p+Vector3.UP*j,Vector3(2.64,.28,2.64),BRASS,"brass")
+	# Reuse the countryside's leaf silhouettes. Both LODs may be alive at
+	# once, so keep distinct mesh keys even though they share one atlas.
+	var crown := "willow" if style in [2,4] else ("pine" if style==3 else "maple")
+	var tree_key := "garden_%s_%d"%[crown,lod]
+	var bed_key := "hedge_%d"%lod
+	b.palette.meshes[tree_key] = gardens.mesh(crown,style,lod+1)
+	b.palette.meshes[bed_key] = gardens.mesh("shrub",1,lod)
+	b.palette.garden = gardens.materials
 	for s: float in [-1.,1.]:
 		for k: float in [-1.,1.]:
 			var bed := p+Vector3(17.*s,0,k*6.4)
-			b.box(bed+Vector3.UP*.48,Vector3(16.,.8,3.7),CAP,"stone")
-			b.solid(bed+Vector3.UP*.57,Vector3(16.,1.,3.7))
-			for i in 5:
-				var root := bed+Vector3((i-2)*3.,0,0)
-				b.part("sphere",root+Vector3.UP*1.34,Vector3(3.48,1.89,3.34),Color("425536"))
-				if i%2: continue
-				b.part("cylinder",root+Vector3.UP*2.,Vector3(.31,4.,.31),Color("5e4436"),"wood")
-				b.part("sphere",root+Vector3.UP*4.77,Vector3(3.72,4.84,3.72),Color("52633b"))
-				b.solid(root+Vector3.UP*2.,Vector3(.43,4.,.43))
+			b.box(bed+Y*.48,Vector3(16.,.8,3.7),CAP,"stone")
+			b.box(bed+Y*.879,Vector3(15.72,.071,3.51),Color("3d3428"),"base")
+			b.solid(bed+Y*.57,Vector3(16.,1.,3.7))
+			for i in 3:
+				var root := bed+X*(i-1)*6.
+				var a := i*2.93+s*4.125+k*2.
+				b.part(tree_key,root+Y*.91,Vector3.ONE*(.81+.126*cos(a)),Color.WHITE,"garden",Basis(Y,a))
+				b.solid(root+Y*2.,Vector3(.43,4.,.43))
+			for i in 25:
+				var a := i*2.4+s*6.78+k
+				var q := bed+Vector3((i-12)*.592,.923,sin(a)*.751)
+				b.part(bed_key,q,Vector3.ONE*(1.19+.33*cos(a)),Color.WHITE,"garden",Basis(Y,a))
 
 func _wagon(b: Batch, p: Vector3, tint: Color) -> void:
 	# Station dray with iron wheels, open rails and coopered cargo.

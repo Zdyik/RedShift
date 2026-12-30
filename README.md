@@ -21,15 +21,22 @@ godot --headless --path game --import
 godot --path game
 ```
 
-### Chapter 1 startup cache
+### Chapter 1 startup
 
-After the first successful load, the game stores static station and cabin meshes, their levels of detail and a warmup record for each graphics preset in `user://ch01_cache`. Allow roughly 250 MiB for this folder. On Windows it lives under `%APPDATA%\Godot\app_userdata\REDSHIFT CH01`.
+The title screen starts loading the ship, station and Bay 03 equipment in the background. **Begin Journey** shows the current stage while the city is built. The progress bar reaches 100% after the opening view has rendered. The opening sequence and flight controls start after the cover clears.
 
-On subsequent launches the game skips the extra shader samples when the record matches the renderer, device, driver and shader inputs and Godot's shader and pipeline caches are present. The loading screen still covers live scene setup. Invalid mesh entries rebuild individually. To reset the game-managed cache, close the game and remove only `ch01_cache`. Godot manages its own shader and pipeline files separately.
+Godot manages the graphics pipeline cache. REDSHIFT keeps a warmup record for each graphics preset and reusable static station meshes in `user://ch01_cache`. Missing or damaged mesh entries rebuild automatically. Materials, collisions, crew and mission state are created for each visit.
 
 ## Explore the three planets
 
-The three surface scenes share the same Godot project. **F5** and `Run_Game.bat` still start Chapter 1. To visit a planet, use its Windows launcher or open its scene in Godot and press **F6**.
+Choose **Free flight** on the title screen or press **P** during Chapter 1 when you have control. The pause menu and the concourse planet projection also offer **Flight plan**. In the chart, use the mouse, arrows or **1–3** for a world and **4** or **R** for the relay. **Enter** sets a course. **Esc** cancels the edit. On the ground, **P** then **X** clears a planned departure.
+
+1. On a planet, follow the distance marker back to the boarding point. Look for the **07 Skyport** lightbox in Vesper, the wooden courier sign under the red lantern by Jinglan’s south gate, or the **Kestrel Air Express** luggage trolley on Belford Square. Approach on foot within 8 m and press **F**. If you already plotted a course, the ship launches. Otherwise choose a destination and press **Enter** to launch or **Esc** to go back to walking. The same controls work at the station pilot seat. When the story requires departure, the seat continues the mission unless you plot a side trip with **P** first.
+2. In flight, steer with the mouse or arrow keys. **W / S** raise and lower thrust, **A / D** roll, **V** switches cameras. Align the nose with the amber marker to within 4.5 degrees. Reach 320 m/s along the route and hold **Space** for 2.2 seconds while aligned. Release to bleed off charge.
+3. After breakout, tap **F** once to request docking. Kestrel turns toward the gate, brakes and waits for clearance if needed. An overshoot is recoverable. Press **F** again during assisted approach to resume manual flight. To fly the approach yourself, get within 2.2 km at 180 m/s or less, align within 10 degrees and press **F**. Final descent is automatic.
+4. From any surface, plot the relay and fly the return leg. If you left the hangar on a Chapter 1 excursion, Kestrel docks again at Bay 3. The session keeps your player, inventory and objectives in memory until the game closes. A trip begun in free flight during a mission returns to that flight. The story jump still uses the original controls when no optional course is set.
+
+The following standalone entry points remain available for testing.
 
 | Planet | Windows launcher | Godot scene |
 | --- | --- | --- |
@@ -37,9 +44,15 @@ The three surface scenes share the same Godot project. **F5** and `Run_Game.bat`
 | [Jinglan](JINGLAN.md) | [Run_Jinglan.bat](Run_Jinglan.bat) | [jinglan.tscn](game/worlds/jing/jinglan.tscn) |
 | [Brumere](BRUMERE.md) | [Run_Brumere.bat](Run_Brumere.bat) | [brumere.tscn](game/worlds/brumere/brumere.tscn) |
 
-On a planet, press **M** for the local map, then **P** to select another world. Choose **1**, **2** or **3** and press **Enter**. Each visit starts at the destination's landing point.
+The [natural environment guide](WORLD_NATURE.md) covers all four maps, including the [local capture comparison](全地图自然对照.html) and how to reproduce the views.
+
+You can also plan from anywhere on the surface with **P** or **M** → **P**. The local marker points back to the boarding point even if you clear your course. Dismount or leave interiors before boarding.
 
 [Jinglan's experimental lighting version](JINGLAN_PHOTO.md) has a [separate launcher](Run_Jinglan_Photo.bat) and [scene](game/worlds/jing/jinglan_photo.tscn). The screenshots and comparison pages under `qa/` are local review files and are excluded from Git.
+
+## In-world lettering
+
+The [material and type review](WORLD_TYPE.md) covers the ship, the station and all three planets. The [interactive comparison](tools/world_type.html) uses locally captured frames from `qa/evidence`. Typeface sources and their licenses are listed [alongside the font files](game/assets/fonts/world/SOURCES.md).
 
 ## Playing with sound
 
@@ -73,7 +86,7 @@ On ships 1–4 the cockpit hologram mirrors the motion of the fitted ship. The f
 
 ## Living Station
 
-- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect your ship. Repeat the key to reset. **V** switches cameras. Follow the line to Bay 03 and press **F** to request docking. **LOCK** confirms that the autopilot has taken over.
+- In the pilot seat, press **1** to enlarge the relay hologram or **2** to inspect your ship. Repeat the key to reset. **V** switches cameras. The forward glass tracks the bay entrance. **F** requests docking and toggles manual flight until the guidance rings lock on. Once the channel is locked, hold **Space** for 0.8 seconds to cut to the final gear descent. Touchdown and clamping still run. The central display shows speed, bank and thrust.
 - On ships 1–4 press **T** in free flight to switch between cruise and combat. Watch the nacelles in rear view or on the right-hand projection. The combat profile raises two empty equipment mounts and trades top speed for a faster roll and tighter turns. Press **T** again during a shift to reverse it. Docking and charging for a jump retract the mounts automatically.
 - The center horizon follows pitch and bank. The blue scale tracks speed and the amber scale tracks thrust. The left display shows range and heading, then switches to cruise charge on departure. The right display tracks the vector drives and hull integrity. If damaged, cut thrust and hold **R** until the scan turns blue again.
 - Fly past the new traffic lanes to Bay 03. Keep right on approach. The pressure lock leads to the hangar with moving cranes, freight equipment and service arms.
@@ -114,6 +127,8 @@ Each residential deck combines ten room functions with two furnishing variants. 
 ## Collection update
 
 The inventory holds 129 different types across 9 gear modules, 25 provisions, 32 components, 16 readable archives, 26 trade objects and 21 weapons and pieces of armour. A new Chapter 1 session starts with 34 types, including a pilot watch, a letter, a bottle of night roast, a relay and glass fibre. Look for different goods in workshops, clinics, homes and street stalls. The rooms restock only when you restart the chapter.
+
+Closed, unlocked shop windows can catch a round. A pistol has a 35% chance to break fresh glass outright. Otherwise the hit leaves a chipped depression, a wider cone on the opposite face and a persistent web of cracks. Some chips peel off and bounce on the local deck. The remaining pieces tilt away from the laminate and shift the image behind them as you move. A second round within 27 cm of the first impact breaks the pane. More distant impacts can leave a second web, and a third solid hit releases the remaining sheet. The frame, handle and pressure hull stay intact.
 
 - Press **C** near a loose item with empty hands. Use **X** to inspect the next item, **E** to collect or **Q** to take it in hand. **Esc** or the right mouse button returns to play.
 - In the pack, **Space** opens a larger 3D inspection view. Drag to rotate, scroll to zoom, then use **A** and **D** to move between models. The dimensions come from the actual mesh.
@@ -160,7 +175,7 @@ On foot in Chapter 1, press **K** or open **I** and choose **8 · Arsenal**. Twe
 
 Drawing a weapon brings up its own instrument in the lower right. Vesper indexes a six-chamber cylinder, Bore fills its tube one shell at a time, and Gale spins three barrels. Helion shows cooling fins and a heat warning. Melee instruments show the current technique, including Eclipse's five phials and Anvil's three charge rings. Hold **Tab** to see objectives and their world marker while armed. Holster with **H** to restore the local radar.
 
-Every firearm shows its rounds on the weapon itself. The count changes when the magazine seats, not when the reload ends. Each weapon has its own muzzle light, tracer, impact, mark on the wall and finisher. Numbers, a hit marker and a flash across the target confirm a hit. Gold means critical, ice blue means the shield took it and red means down.
+Every firearm shows its rounds on the weapon itself. The count changes as the magazine seats. Each weapon has its own muzzle light, tracer, impact, mark on the wall and finisher. Numbers, a hit marker and a flash across the target confirm a hit. Gold means critical, ice blue means the shield took it and red means down.
 
 The ship's armory table replenishes ammunition once the captain's terminal has released the seal. The medical scanner restores health. You can also recover slowly after six seconds without damage. When buying back equipment at a trade counter, use the Arsenal tab to select a missing item.
 
@@ -190,7 +205,7 @@ Open **N** on foot, tap **W** twice from the first place, then **Enter**. Visit 
 
 ## Personal terminal
 
-Press **J** on foot in Chapter 1 to open the terminal. **Tab** or the two headings switch pages. **J**, **Esc**, a right click or the upper-right cross returns to play.
+Press **J** on foot in Chapter 1 to open the terminal. When the seat prompt is visible, **J** sits or stands and **Shift+J** opens the terminal. **Tab** or the two headings switch pages. **J**, **Esc**, a right click or the upper-right cross returns to play.
 
 - **Route** shows the current objective. Press **E** or click **Track route** to light the path along the Kestrel's aisle, stairs and ramp. On the station a short indicator points toward the next waypoint. A destination picked in the **N** directory takes priority. Use the same control to stop tracking.
 - **Cargo** starts on the nearby item in focus. Use **A / D**, the arrow keys or the on-screen arrows to browse nearby objects and pack contents. Drag the model to rotate it and scroll over it to zoom. **E** takes a reachable item. While the terminal stays open you can put it back on a clear surface with **E**. **I** opens the full backpack.
@@ -380,9 +395,15 @@ After leaving Bay 03, hold **Space** for two seconds to engage auto-cruise. Walk
 
 Select a planet with the mouse or **Tab**, zoom in with the wheel or **+**, then press **F** to mark it. Drag with the left button to orbit or the right button to pan. **R** restores the system overview. **L** opens the captain's flight log. Closing the log starts the emergency sequence. Exiting the map before reading the log leaves the terminal available.
 
-**Star Map** on the title screen opens the survey independently. Once the tutorial is complete, **M** reopens the map during free movement. Markers are for reference only. The three planets are visual previews. The story cuts out during the descent to Nereid.
+**Star Map** on the title screen opens the survey independently. Once the tutorial is complete, **M** reopens the map during free movement. Markers are for reference only. Press **P** on the free survey for the separate list of playable destinations. The story survey keeps its original navigation targets. The story cuts out during the descent to Nereid.
 
 For a quick review, start Godot with `--path game -- launch=0` and choose **Begin Journey** to start at the outbound launch. Omit the launch argument for the full station visit.
+
+## Breakable props on the station
+
+At an accessible shop on the M2 deck, aim at the glass in a sliding window. The pane can shatter while its frame stays solid. Check the noodle shop for a clear shot. Exterior pressure windows are protected. Damage remains when you leave the block and return during the same chapter.
+
+Pick up a fragile item with **Q**, or use **I**, select a drink or ceramic item and press **Q** to hold it. With a fragile item in hand and no weapon drawn, **left click** throws it. **G** sets the item down gently and **E** stows it. You can also fire at exposed breakable stock and placed items.
 
 ## Light and surface update
 
@@ -439,8 +460,8 @@ Run these commands from the repository root with Godot 4.8 on PATH. The first co
 ```text
 godot --headless --path game --import
 godot --headless --path game --script res://tests/ch01_cache.gd
-godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2
-godot --path game --windowed --resolution 1600x900 --audio-driver Dummy --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2 expect_cache=warm
+godot --path game --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2 idle=1.5
+godot --path game --script res://tests/ch01_startup.gd -- test=flight ch=0 q=2 idle=1.5 expect_cache=warm
 godot --headless --path game --max-fps 60 --script res://tests/ch01_sound.gd -- test=sound ch=0 manual_dialog=1
 godot --headless --path game --fixed-fps 60 --script res://tests/player_tp.gd
 godot --headless --path game --fixed-fps 60 --script res://tests/player_safety.gd

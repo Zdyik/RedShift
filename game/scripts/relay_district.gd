@@ -26,6 +26,12 @@ const WHITE_ := Color(1.,.93,.84)
 const STEEL := Color(.36,.38,.41)
 const DARK := Color(.10,.11,.13)
 const CELLS := Vector2(4,8)
+const SHOP_PHOTOS := {
+	"street_orbit":preload("res://assets/ui/prints/street_orbit.png"),
+	"street_market":preload("res://assets/ui/prints/street_market.png"),
+	"street_provisions":preload("res://assets/ui/prints/street_provisions.png"),
+	"street_shops":preload("res://assets/ui/prints/street_shops.png")
+}
 enum {NOODLE, ARCADE, CLINIC, STACK, PARTS, SEEDS, WASH, VELVET, FISH, FRUIT, CLOTH, SALVAGE, CROSS, SIDE_A, SIDE_B, MAP, CLOUD, RINSE, BOWLS, POURED, OXYGEN, OUTBOUND, COLA, HOTCOLD, WET, CLEAR, TODAY, RACER, LOST, GAP, CISTERN}
 # What stands where: metres from the lift, station z of the front, yaw.
 const PLAN := {
@@ -81,12 +87,22 @@ func build(architecture, canyon: Node3D, detail_ := 1., loading = null):
 	_steam()
 
 static func art_mat(lamps: Array, more := {}) -> ShaderMaterial:
-	return Works.lit(lamps,{"art":load("res://assets/ui/signs/sheet_market.png"),"air":1.,"wear":.35}.merged(more))
+	var settings:=SHOP_PHOTOS.merged({"art":load("res://assets/ui/signs/sheet_market.png"),"photo_signs":true,"air":1.,"wear":.35})
+	return Works.lit(lamps,settings.merged(more))
 
 # ------------------------------------------------------------------ kit of parts
 static func sign_(f: Forge, cell: int, at: Vector3, size: Vector2, turn := Basis.IDENTITY, glow := 1.3):
 	f.paint(DARK,.45,.5)
-	f.box(at-turn.z*.07,Vector3(size.x+.14,size.y+.14,.12),turn)
+	f.box(at-turn.z*.065,Vector3(size.x+.14,size.y+.14,.13),turn)
+	_sign_face(f,cell,at,size,turn,glow)
+
+static func _sign_face(f: Forge, cell: int, at: Vector3, size: Vector2, turn: Basis, glow: float):
+	# Metal returns seat the diffuser inside the case on both platform faces.
+	if size.x>1. and size.y>.53:
+		f.paint(STEEL,.32,.58)
+		for side:float in [-1.,1.]:
+			f.box(at+turn*Vector3(0,side*(size.y*.5+.031),.009),Vector3(size.x+.12,.046,.025),turn)
+			f.box(at+turn*Vector3(side*(size.x*.5+.031),0,.009),Vector3(.046,size.y+.016,.025),turn)
 	f.paint(Color.WHITE,.3,0.,glow,Forge.ART)
 	f.panel(at+turn.z*.002,size,turn,cell,CELLS)
 
@@ -94,8 +110,12 @@ static func blade_sign(f: Forge, cell: int, at: Vector3, size: Vector2, glow := 
 	# hangs out over the walk and reads from both ways
 	f.paint(STEEL,.4,.6)
 	for y in [-.35,.35]: f.rod(at+Vector3(0,size.y*y,-size.x*.5-.5),at+Vector3(0,size.y*y,-size.x*.5+.1),.03,.03,6)
-	sign_(f,cell,at+Vector3(.075,0,0),size,Basis(Vector3.UP,PI*.5),glow)
-	sign_(f,cell,at-Vector3(.075,0,0),size,Basis(Vector3.UP,-PI*.5),glow)
+	# One shared case between the two diffusers. Two 130 mm backs in a
+	# 150 mm shell used to overlap along both end caps and the whole rim.
+	f.paint(DARK,.45,.5)
+	f.box(at,Vector3(size.x+.14,size.y+.14,.15),Basis(Vector3.UP,PI*.5))
+	for side: float in [-1.,1.]:
+		_sign_face(f,cell,at+Vector3(.075*side,0,0),size,Basis(Vector3.UP,side*PI*.5),glow)
 
 static func shell(f: Forge, w: float, d: float, h: float, wall: Color, deck := Color(.22,.21,.20)):
 	f.paint(deck,.45,.1)
@@ -1049,7 +1069,7 @@ func _shops(loading = null):
 			for s in got[4]: steam.append([f*Transform3D(Basis.IDENTITY,s),1.])
 		for j in 4:
 			got[1].append([Vector3(-6.6+j*4.4,2.376,-1.787),2.53,Fittings.BULBS[j],2.01])
-		var stall_mat:=art_mat(got[1],{"print_sheet":preload("res://assets/ui/street_goods.png"),"street_stock":true})
+		var stall_mat:=art_mat(got[1],{"print_sheet":preload("res://assets/ui/prints/market.png"),"street_stock":true})
 		Forge.many(root,kind.capitalize(),got[0],stall_mat,at,[],620.,true,0.,68.,&"street_reflector")
 		if loading: await loading.step()
 		var tools:=Forge.new(loading,"exchange_fittings_v1")
@@ -1098,13 +1118,16 @@ func _evening_market(loading = null):
 			[Vector3(.84,1.54,.60),2.86,Color("ffdfae"),2.26] ]
 	for i in 3:
 		var lit:=art_mat(lights,{"wear":.22,"grime":.23,"display_case":i,
-				"shop_print":preload("res://assets/ui/shop_transfer.png")})
+				"shop_print":preload("res://assets/ui/prints/counter.png")})
 		if loading: await loading.step()
 		var f:=Forge.new(loading,"night_window_%d"%i)
 		if not f.is_cached():
 			NightRow.window(f,i)
 			sign_(f,[BOWLS,HOTCOLD,POURED][i],Vector3(.94,2.39,.265),Vector2(1.03,.515),Basis.IDENTITY,1.05)
-		Forge.many(root,"NightWindow%d"%i,f.mesh(),lit,batches[i],[],170.,true,0.,24.,&"street_reflector")
+		var fabrics:=[]
+		for j in batches[i].size():
+			fabrics.append(Color((j%4)/3.,0.,0.,0.))
+		Forge.many(root,"NightWindow%d"%i,f.mesh(),lit,batches[i],fabrics,170.,true,0.,24.,&"street_reflector")
 		for pose:Transform3D in batches[i]:
 			# A warm downlight under the eave grazing the merchandise.
 			# The lacquered backing is the main secondary reflector.
@@ -1134,7 +1157,8 @@ func _roof_frame(f: Forge, front: Transform3D, width: float, angle: float) -> Tr
 	f.paint(Color(.38,.405,.426),.37,.64)
 	for side in [-1.,1.]:
 		f.box(face+Vector3(0,side*(height*.5+.085),-.04),Vector3(width+.38,.114,.19))
-		f.box(face+Vector3(side*(width*.5+.087),0,-.04),Vector3(.115,height+.34,.19))
+		# End the side rails at the inside edge of the top and bottom bars.
+		f.box(face+Vector3(side*(width*.5+.087),0,-.04),Vector3(.115,height+.056,.19))
 		var x:float=side*width*.298
 		f.bevel(Vector3(x,3.91,-.25),Vector3(.85,.25,.79))
 		f.bevel(Vector3(x,3.91,-2.22),Vector3(.85,.25,.79))
@@ -1285,7 +1309,8 @@ func _market_fronts(loading = null):
 			if kind == "noodle": noodle_fronts.append(f.at)
 			f.paint(Color(.21,.24,.27),.35,.55)
 			f.box(Vector3(0,3.56,lip*.5-.12),Vector3(w,.18,lip+.3),Basis(Vector3.RIGHT,.12))
-			f.box(Vector3(0,3.36,lip),Vector3(w,.30,.19))
+			# A folded end cap sits outside the sloping roof's side face.
+			f.box(Vector3(0,3.36,lip),Vector3(w+.04,.30,.19))
 			for j in 5:
 				var x := (w-.48)*(j*.25-.5)
 				f.rod(Vector3(x,3.79,-.07),Vector3(x,3.43,lip),.062,.062,6,false)
@@ -1395,7 +1420,7 @@ func _small():
 		var stood := []
 		for i in at.size(): stood.append(at[i]*Transform3D(Basis(Vector3.UP,i*1.9).scaled(Vector3.ONE*(1.02+.12*sin(i*2.))),Vector3(0,.55,0)))
 		Forge.many(root,"BenchTrunks",tree[0],Mats.sm("relay_prop",{"wear":0.,"grime":.8,"air":1.}),stood,[],260.)
-		Forge.many(root,"BenchLeaves",tree[1],Mats.sm("relay_leaf",{"fill":Color(.13,.12,.24)}),stood,[],260.)
+		Forge.many(root,"BenchLeaves",tree[1],Garden.Canopy.material({"fill":Color(.13,.12,.24)}),stood,[],260.)
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(2,2)
 	Forge.many(root,"StreetContacts",plane,Mats.sm("relay_street_contact"),contacts,outlines)
@@ -1649,7 +1674,7 @@ func _cliff_work():
 		Forge.many(root,"Cliff"+kind.capitalize().replace(" ",""),got[0],art_mat(got[1]),at[kind],[],560.)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(21.8,11.8)
-	Forge.many(root,"MediaWalls",quad,Mats.sm("relay_media",{"art":load("res://assets/ui/signs/sheet_market.png")}),quads,custom,1200.)
+	Forge.many(root,"MediaWalls",quad,Mats.sm("relay_media",SHOP_PHOTOS),quads,custom,1200.)
 
 func _haze(at: Transform3D, size: Vector3, density: float, tint: Color):
 	# A pocket of damp air that the lamps inside it light up. Needs the volumetric fog of Medium and High.

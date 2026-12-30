@@ -32,7 +32,7 @@ func _frame(parent,title:String,point:Vector3) -> Node3D:
 	return n
 
 func _sign(n:Node3D,t:String,p:Vector3,height:float,c:Color,limit:=120.,rot:=Vector3.ZERO):
-	var l:=Kit.label(n,t,p,96,c,1.32,rot,Ui.head)
+	var l:=Kit.label(n,t,p,96,c,1.,rot,Kit.Type.DIN,"paint" if height>1. else "glass")
 	l.pixel_size=height/96.
 	l.visibility_range_end=limit
 	l.visibility_range_end_margin=limit*.1
@@ -97,7 +97,7 @@ func _dock(parent):
 			f.box(Vector3(s*22.,.54+j*.51,7.05),Vector3(4.9,.24,.67),Basis(X,.35))
 		f.paint(OCHRE,.44,.2)
 		f.box(Vector3(s*22.,9.,7.),Vector3(5.25,6.33,.4))
-		_sign(n,"03",Vector3(s*22.,9.,7.25),3.56,BONE,350.)
+		_sign(n,"03",Vector3(s*22.,9.,7.21),3.56,BONE,350.)
 		f.paint(BLUE,.3,.14,2.)
 		f.box(Vector3(s*21.95,12.7,7.07),Vector3(5.3,.24,.3))
 		f.paint(TRIM,.35,.5)
@@ -297,8 +297,8 @@ func _scanners(parent):
 	for i in 3:
 		var x:=float(i-1)*12.
 		spots.append(Transform3D(Basis.IDENTITY,X*x))
-		_sign(n,"0%d   /   CLEARANCE"%(i+1),Vector3(x,4.62,1.15),.318,GREEN)
-		_sign(n,"BAY  03",Vector3(x,4.62,-1.15),.36,GOLD,115.,Vector3(0,180,0))
+		_sign(n,"0%d   /   CLEARANCE"%(i+1),Vector3(x,4.62,1.139),.318,GREEN)
+		_sign(n,"BAY  03",Vector3(x,4.62,-1.139),.36,GOLD,115.,Vector3(0,180,0))
 		for s in [-1.,1.]: Kit.col_box(n,Vector3(.79,3.7,2.17),Vector3(x+s*2.4,1.85,.05))
 	F.many(n,"BioScanners",f.mesh(),W.lit([[Vector3(0,3.,3.2),6.,BLUE,1.5]]),spots,[],130.,true)
 	f=F.new()
@@ -327,7 +327,7 @@ func _atrium(parent):
 		f.box(Vector3(0,.55,4.12),Vector3(4.4,.7,.16))
 		f.paint(BLUE,.3,.2,2.)
 		f.box(Vector3(0,.12,4.09),Vector3(7.93,.056,.055))
-		_sign(n,"HIGH   COUNCIL    /    RELAY   03",f.at*Vector3(0,.55,4.22),.224,BONE,55.,Vector3(0,j*90.,0))
+		_sign(n,"HIGH   COUNCIL    /    RELAY   03",f.at*Vector3(0,.55,4.204),.224,BONE,55.,Vector3(0,j*90.,0))
 		# The four interaction points in BayOps share this tactile control row.
 		f.at=f.at*Transform3D(Basis(X,-.346),Vector3(0,1.003,4.151))
 		f.paint(DARK,.49,.34)
@@ -412,7 +412,7 @@ func _terminal(parent):
 	_rib(f,3.,4.64,.93,5.85,.068,.088,.15)
 	f.paint(DARK,.38,.53)
 	f.box(Vector3(0,7.86,1.03),Vector3(31.,2.45,2.))
-	_sign(n,"RING TRANSFER      /      GALLERY     +     MARKET     +     TERRACE",Vector3(0,7.83,2.06),.84,BONE,126.)
+	_sign(n,"RING TRANSFER      /      GALLERY     +     MARKET     +     TERRACE",Vector3(0,7.83,2.037),.84,BONE,126.)
 	for s in [-1.,1.]:
 		Kit.col_box(n,Vector3(1.35,4.23,5.72),Vector3(s*3.41,2.11,2.89))
 		f.paint(GRAY,.35,.4)
@@ -425,7 +425,7 @@ func _terminal(parent):
 		var lines:=["UPLINK    /    RING EXPRESS","D1       DOCK CONTROL","M2       TRADE CANYON","R3–6    RESIDENCES"] if s>0 else ["D0    /    CONCOURSE","01      ARRIVALS","02      THE LAST LIGHT","03      RELAY MARKET"]
 		for i in 4:
 			var y:=5.29-i*1.19
-			_sign(n,lines[i],Vector3(s*9.,y,1.775),.53 if i==0 else .52,GOLD if i==0 else BONE)
+			_sign(n,lines[i],Vector3(s*9.,y,1.739),.53 if i==0 else .52,GOLD if i==0 else BONE)
 			f.paint(GRAY,.3,.2)
 			f.box(Vector3(9.*s,y-.55,1.77),Vector3(8.37,.036,.022))
 			if i:

@@ -2,7 +2,9 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/relay_quartz.gdshaderinc"
+#include "res://shaders/relay_quarry.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_sweepings.gdshaderinc"
 uniform sampler2D concrete_floor_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D concrete_floor_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D concrete_floor_r : repeat_enable, filter_linear_mipmap;
@@ -17,6 +19,11 @@ void fragment(){
 	float metal=(1.-smoothstep(.012,.022+width,abs(line-.15)))*.048/(.048+width);
 	vec3 shade=mix(vec3(.092,.108,.121),vec3(.143,.147,.149),smoothstep(.14,.16+width,line));
 	Mineral m=stone_face(p,slab,shade,.51);
+	vec2 grain_offset=hash22(floor(p/slab)+27.81);
+	vec4 rock=quarry_cut(6.+floor(3.*grain_offset.y),p*.39+grain_offset,width*.39);
+	m.base*=1.+.61*rock.rgb;
+	m.relief+=.00093*rock.a;
+	m.polish-=.141*rock.a;
 	vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
 	float fres=arch_fresnel(dot(NORMAL,VIEW));
 	// The public square is bush-hammered stone with burnished pedestrian
@@ -34,8 +41,6 @@ void fragment(){
 
 	// A single quarry scan is cut into different pieces per slab. Keep
 	// the gradients continuous, including across cuts and material IDs.
-	vec2 cut=floor(p/slab);
-	vec2 grain_offset=hash22(cut+27.81);
 	vec2 scan_uv=p*.31;
 	vec2 du=dFdx(scan_uv),dv=dFdy(scan_uv);
 	if(pos.z>692.)scan_uv+=grain_offset;
@@ -43,6 +48,8 @@ void fragment(){
 	float variation=textureGrad(concrete_floor_d,scan_uv,du,dv).g-0.244;
 	ALBEDO*=1.+response*clamp(variation*3.7,-.57,.56);
 	float relief=m.relief;
+	vec2 mineral_xy=textureGrad(concrete_floor_n,scan_uv,du,dv).rg;
+	Sweepings debris=sweepings(p,grain_offset,width);
 	// Grime follows the drainage strips and collects under the planter
 	// plinths. Use the same arc coordinate as the street furniture so it
 	// does not slide as the station moves.
@@ -95,6 +102,30 @@ void fragment(){
 		float mulch=(1.-smoothstep(.12,.64+variation,abs(bed-.18)))*fade;
 		ALBEDO*=1.-vec3(.418,.484,.526)*mulch;
 		ROUGHNESS-=.125*mulch;
+		// Leaf fragments catch under the benches and wash into cracks.
+		// Concentrate granular dirt beside (not on) the drainage strip.
+		float grain=debris.stone;
+		float eddy=smoothstep(.21,.69,wear*1.58+.22*grain+.19*variation);
+		float trap=max(max(contact,mulch),max(runoff,.62*dust));
+		float fines=trap*(.38+.62*eddy)*patina;
+		float leaf=clamp(.09+1.34*fines+.64*mulch,0.,1.)*debris.leaf*patina;
+		float trapped=max(leaf,.64*fines);
+		ALBEDO*=1.-vec3(.35,.43,.53)*fines*(.91-.91*grain);
+		ALBEDO=mix(ALBEDO,debris.colour,leaf);
+		ROUGHNESS=mix(ROUGHNESS,debris.roughness,trapped*.8);
+		mineral_xy=mix(mineral_xy,debris.normal_xy,trapped);
+		relief+=.0012*leaf-.0009*fines;
+		// A chipped corner leaves an irregular fracture across a single slab.
+		// Follow the sawn edge inwards. The other end dies in the bed joint.
+		vec2 side=fract(p/slab);
+		vec2 corner=mix(side,1.-side,step(vec2(.5),grain_offset))*slab;
+		float crack=corner.y+corner.x*(.38+.91*grain_offset.x)-.22-.65*grain_offset.y;
+		crack+=.17*variation+.011*grain+.079*(traffic-.5);
+		float fissure=(1.-smoothstep(.002,.009+.67*width,abs(crack)))*
+			.012/(.012+width)*step(.58,fract(grain_offset.y*4.94))*patina;
+		ALBEDO*=1.-.81*fissure;
+		relief-=.0036*fissure;
+		ROUGHNESS+=.13*fissure;
 		// On the central facet the arcade piers and the two raised
 		// planters project into the square from the frontage at z=1208.
 		if(abs(p.x)<41. && abs(pos.z-1205.)<5.){
@@ -125,6 +156,6 @@ void fragment(){
 		EMISSION*=ao;
 	}
 	NORMAL=bump_dd(VERTEX,NORMAL,relief,1.);
-	NORMAL=relief_normal(VERTEX,NORMAL,p*.31,textureGrad(concrete_floor_n,scan_uv,du,dv).rg,response*.598);
+	NORMAL=relief_normal(VERTEX,NORMAL,p*.31,mineral_xy,response*.598);
 	ROUGHNESS=filtered_roughness(clamp(ROUGHNESS-runoff*.084,.19,.95),NORMAL);
 }

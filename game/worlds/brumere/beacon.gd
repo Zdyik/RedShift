@@ -2,6 +2,7 @@ extends RefCounted
 ## Saltwater Bay. Pier chainage runs south from the end of the coast road.
 ## Deck heights are independent of the triangulated beach and moving surf.
 const Batch = preload("batch.gd")
+const Type = preload("rail_type.gd")
 const Instruments = preload("instruments.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
@@ -75,6 +76,13 @@ func _deck() -> void:
 		batch.solid(middle,Vector3(11.,.47,102.))
 		batch.solid(quay,Vector3(32.,.92,36.))
 	if detail < 2:
+		if not batch.palette.has("quay"):
+			var boards := ShaderMaterial.new()
+			boards.shader = preload("quay.gdshader")
+			boards.set_shader_parameter("worn",preload("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
+			boards.set_shader_parameter("slope",preload("res://worlds/jing/materials/weathered_planks_nor_gl_2k.jpg"))
+			boards.set_shader_parameter("gloss",preload("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
+			batch.palette.quay = boards
 		# Stagger the plank ends over the stringers. Only the underlying
 		# continuous slab collides so a shoe never snags on an expansion joint.
 		for i in 300:
@@ -82,7 +90,7 @@ func _deck() -> void:
 			var cut := 1.36 if i%2 else -1.36
 			var tone := WOOD.lerp(STONE,(hash(i)%27)*.018)
 			for s: float in BOTH:
-				batch.box(Vector3((s*5.5+cut)*.5,DECK-.055,z),Vector3(5.492-s*cut,.11,.332),tone,"wood")
+				batch.box(Vector3((s*5.5+cut)*.5,DECK-.055,z),Vector3(5.492-s*cut,.11,.332),tone,"quay")
 		for s: float in BOTH:
 			batch.box(Vector3(s*5.41,3.907,43.),Vector3(.25,.48,102.),IRON,"iron")
 			batch.box(Vector3(s*.73,DECK+.014,43.),Vector3(.076,.047,101.9),GILT,"brass")
@@ -92,21 +100,115 @@ func _deck() -> void:
 	else:
 		batch.box(middle+Y*.178,Vector3(11.,.11,102.),WOOD,"wood")
 	if detail > 2: return
+	if detail==0 and not batch.palette.has("tide_iron"):
+		var material := ShaderMaterial.new()
+		material.shader = preload("tide_iron.gdshader")
+		material.set_shader_parameter("scale_map",preload("wear/rusty_metal_06_diff_1k.jpg"))
+		material.set_shader_parameter("pits",preload("wear/rusty_metal_06_nor_gl_1k.jpg"))
+		material.set_shader_parameter("salt_map",preload("wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
+		batch.palette.tide_iron = material
+		batch.palette.meshes.trestle_shoes = _pile_shoes()
+		batch.palette.meshes.trestle_bolt = _tie_bolt()
 	for i in 17:
 		var z := i*8.
 		var half := 4.64 if z < 94. else 14.8
 		batch.box(Vector3(0,3.48,z),Vector3(2.*half+.91,.49,.49),IRON,"iron")
 		for s: float in BOTH:
 			var post := Vector3(half*s,0,z)
-			_drum(post-Y*8.2,.85,23.78,INK)
+			if detail==0:
+				batch.part("pipe",post-Y*8.2,Vector3(.85,23.78,.85),Color("485151"),"tide_iron")
+			else:
+				_drum(post-Y*8.2,.85,23.78,INK)
 			if detail == 0: batch.solid(post-Y*8.2,Vector3(.81,23.78,.81))
 			if detail >= 2: continue
 			_drum(post+Y*3.,1.19,.59,IRON)
-			_drum(post+Y*.43,1.04,.22,OXIDE,"brass")
+			_drum(post+Y*.43,1.04,.22,OXIDE,"iron")
+			var joints: Batch
+			if detail==0:
+				joints = batch.detail(post+Y*1.71-Z*2.3,34.)
+				joints.part("trestle_shoes",post,Vector3.ONE,Color.WHITE,"iron",Basis(Y,PI if s<0 else 0.))
 			if i == 0 or i == 12: continue
+			# Opposite cheeks of the same pin. Two 190 mm webs leave
+			# room for the spacer between them instead of intersecting.
+			var mid := post-Z*4.+Y*1.715
 			for a: float in BOTH:
-				batch.beam(post-Z*4.+Z*4.*a+Y*3.13,post-Z*4.-Z*4.*a-Y*.43,.22,.16,OXIDE,"iron")
-			batch.beam(post-Y*.37,post-X*3.4*s+Y*3.48,.33,.26,IRON,"iron")
+				var dir := Z*3.555+Y*1.285*a
+				var axis := dir.normalized()
+				var frame := Basis(X,axis,X.cross(axis))
+				var centre := mid+X*(.106*a*s)
+				batch.part("box",centre,Vector3(.19,2.*dir.length(),.173),
+					Color("96543b"),"tide_iron" if detail==0 else "iron",frame)
+				if detail==0:
+					# Strap two spliced sections of each folded member.
+					for end: float in BOTH:
+						var strap := centre+dir*end*.541
+						joints.part("formed",strap,Vector3(.211,.345,.197),Color("5e5447"),"iron",frame)
+						for d: float in BOTH:
+							joints.part("shaft",strap+axis*.103*d,Vector3(.062,.249,.062),PALE,"iron",Basis(Z,PI*.5))
+			var root := post+Y*.43-X*s*.43
+			var head := post-X*3.4*s+Y*3.37
+			var v := (head-root).normalized()
+			var rail := Basis(Z,v,Z.cross(v))
+			batch.part("box",(root+head)*.5,Vector3(.33,root.distance_to(head),.26),
+				Color("525851"),"tide_iron" if detail==0 else "iron",rail)
+			if detail==0:
+				joints.part("trestle_bolt",mid,Vector3.ONE,Color.WHITE,"iron")
+				var clamp := (root+head)*.5
+				joints.part("formed",clamp,Vector3(.372,.472,.294),Color("6c4935"),"iron",rail)
+				for d: float in BOTH:
+					joints.part("shaft",clamp+v*d*.141,Vector3(.085,.433,.085),PALE,"iron",Basis(X,PI*.5))
+				joints.part("formed",head-Y*.098,Vector3(.612,.133,.574),Color("68554a"),"iron")
+
+func _pile_shoes() -> ArrayMesh:
+	# One indexed casting shared by every iron pile. The lower knee faces
+	# the centre of the pier. Corroded straps sit proud of the column.
+	var f := preload("res://scripts/relay_forge.gd").new()
+	for h: float in [.43,3.]:
+		var collar := Y*h
+		var r := .52 if h<1. else .595
+		var height := .126 if h<1. else .252
+		f.paint(Color("69523f").srgb_to_linear())
+		for d: float in BOTH:
+			f.rod(collar+Y*(height-.022)*d,collar+Y*(height+.019)*d,r+.019,r+.019,24)
+		for i in 10:
+			var n := X.rotated(Y,i*TAU/10.)
+			if absf(n.z)>.9: continue
+			f.paint(Color("aa9780").srgb_to_linear())
+			f.rod(collar+n*(r-.013),collar+n*(r+.042),.041,.037,6)
+		for d: float in BOTH:
+			# Side clevis plates grip the incoming diagonal above the water.
+			var pivot := collar+Z*.566*d
+			for t: float in BOTH:
+				f.paint(Color("67594a").srgb_to_linear())
+				f.bevel(pivot+X*.238*t-Z*.047*d,Vector3(.069,.323,.372),Basis.IDENTITY,.02)
+				f.paint(Color("b09365").srgb_to_linear())
+				f.rod(pivot+X*.268*t,pivot+X*.303*t,.091,.091,12)
+				f.paint(Color("8e8674").srgb_to_linear())
+				f.rod(pivot+X*.299*t,pivot+X*.36*t,.062,.06,6)
+			f.paint(Color("333736").srgb_to_linear())
+			f.rod(pivot-X*.343,pivot+X*.343,.046,.046,10)
+	f.paint(Color("5e5045").srgb_to_linear())
+	for d: float in BOTH:
+		var pivot := Vector3(-.572,.558,d*.201)
+		f.bevel(pivot,Vector3(.428,.354,.068),Basis(Z,-.71),.024)
+	f.paint(Color("9b8765").srgb_to_linear())
+	f.rod(Vector3(-.572,.558,-.276),Vector3(-.572,.558,.276),.068,.068,6)
+	return f.mesh()
+
+func _tie_bolt() -> ArrayMesh:
+	var f := preload("res://scripts/relay_forge.gd").new()
+	f.paint(Color("654333").srgb_to_linear())
+	f.rod(-X*.018,X*.018,.116,.116,16)
+	for t: float in BOTH:
+		f.paint(Color("6c6252").srgb_to_linear())
+		f.bevel(X*.219*t,Vector3(.048,.293,.328),Basis(X,PI*.25),.015)
+		f.paint(Color("ad8c5a").srgb_to_linear())
+		f.rod(X*.24*t,X*.266*t,.12,.12,16)
+		f.paint(Color("9d9584").srgb_to_linear())
+		f.rod(X*.264*t,X*.333*t,.079,.072,6)
+	f.paint(Color("353938").srgb_to_linear())
+	f.rod(-X*.357,X*.357,.038,.038,10)
+	return f.mesh()
 
 func _rail(p: Vector3, axis: Vector3, length: float) -> void:
 	var q := p+axis*length
@@ -136,6 +238,7 @@ func _rail(p: Vector3, axis: Vector3, length: float) -> void:
 				batch.part("box",ring+dir*.479,Vector3(.178,.128,.15),PALE,"base",Basis(X,j*PI*.5+.71))
 
 func _lantern(p: Vector3, s: float) -> void:
+	if detail==0: batch.footprint(p,.99,.99,.64,1.,0.,Vector2(.42,.42))
 	_drum(p+Y*.43,.42,.86,INK)
 	_drum(p+Y*2.27,.166,4.46,IRON)
 	if detail == 0: batch.solid(p+Y*2.25,Vector3(.36,4.5,.36))
@@ -204,7 +307,7 @@ func _cargo(p: Vector3) -> void:
 		b.box(tag+Y*.104+inward*.007,Vector3(.003,.007,.392),RED,"enamel")
 		var shipment: String = ["CAPEHAVEN", "BELFORD", "VERDANT"][j]
 		var docket := "%s\nLOT %03d  •  IX\n%d LB" % [shipment,421+absi(roundi(p.z))+j,72+19*j]
-		Instruments.print_mark(b,tag+inward*.011,inward,Y,docket,.367,.068,INK,false)
+		Instruments.print_mark(b,tag+inward*.0058,inward,Y,docket,.367,.068,INK,false)
 		for side: float in BOTH:
 			var stud := tag+Z*side*.183-Y*.112
 			b.rod(stud,stud+inward*.018,.011,IRON,"iron")
@@ -230,7 +333,11 @@ func _cargo(p: Vector3) -> void:
 		chest = top-Z*1.465
 	_coil(b,p+inward*1.253+Z*.185)
 	_manifest(b,desk,inward)
-	_trunk(b,chest,inward)
+	if p.x>0.:
+		var lid := preload("goods.gd").place(b,"chest",chest,1.04,-PI*.5)
+		preload("goods.gd").parcels(b,lid,-1.42)
+	else:
+		_trunk(b,chest,inward)
 
 func _cask(b: Batch, p: Vector3) -> void:
 	# One shared, bowed oak shell with a ring of staves and a recessed lid.
@@ -292,8 +399,8 @@ func _manifest(b: Batch, p: Vector3, toward: Vector3) -> void:
 		var heading := "SALTWATER  IX" if left else "CUSTOMS  •  07"
 		var lines := "SHIP       BERTH\nKESTREL      04\nWREN         07\nHALCYON      02\nPETREL       12\nMERIDIAN     06\nSABLE        09\nMAUDE        01\nVALIANT      10\nREDWING      08"
 		if not left: lines = "CARGO        LB\nTOOL STEEL   72\nLAMP OIL     91\nBRASS WIRE  110\nSPICE        22\nOAK BEAMS   310\nPINE TAR     50\nFLAX         28\nCOTTON       41\nINDIGO       17"
-		Instruments.print_mark(b,page+Y*.085-toward*.196,Y,-toward,heading,.29,.04,RED)
-		Instruments.print_mark(b,page+Y*.085+toward*.022,Y,-toward,lines,.293,.035,INK,false)
+		Instruments.print_mark(b,page+Y*.08272-toward*.196,Y,-toward,heading,.29,.04,RED)
+		Instruments.print_mark(b,page+Y*.08272+toward*.022,Y,-toward,lines,.293,.035,INK,false)
 		for j in range(1,6):
 			b.box(page+Y*.0836+toward*(j*.07-.153),Vector3(.001,.001,.295),Color("bd9f82"),"paper")
 		b.box(page+Y*.084-toward*.165,Vector3(.004,.002,.31),RED,"paper")
@@ -474,20 +581,9 @@ func _entry() -> void:
 		batch.box(board,Vector3(4.362,.622,.139),INK,"iron")
 		for h: float in [-.29,.29]:
 			batch.box(board+Y*h-Z*.084,Vector3(4.413,.036,.041),GILT,"brass")
-		var letters := Label3D.new()
-		var font := SystemFont.new()
-		font.font_names = PackedStringArray(["Georgia","Times New Roman","Liberation Serif"])
-		font.font_weight = 700
-		letters.font = font
-		letters.font_size = 88
-		letters.pixel_size = .0038
-		letters.text = "SALTWATER   •   IX"
-		letters.position = board-Z*.087+batch.shift
-		letters.rotation.y = PI
-		letters.modulate = Color("f7cc8a")
-		letters.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-		letters.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		batch.root.add_child(letters)
+		var face := Basis(Y,PI)
+		Type.border(batch,board-Z*.0695,face,4.362,.622)
+		Type.cast(batch,board-Z*.0695,face,"SALTWATER   •   IX",Type.ROMAN,3.77,.296,.027)
 	for i in 13:
 		var q := Z.rotated(Y,i*PI/7.)
 		var p := FOOT+q*6.917

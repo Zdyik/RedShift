@@ -6,9 +6,11 @@ shader_type spatial;
 #include "res://shaders/relay_quartz.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
-uniform sampler2D concrete_floor_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D concrete_floor_n : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D concrete_floor_r : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/relay_sweepings.gdshaderinc"
+uniform sampler2D asphalt_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D asphalt_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D asphalt_01_r : repeat_enable, filter_linear_mipmap;
 uniform float axis_y = 3760.;
 uniform vec3 energy : source_color = vec3(.10,.56,1.);
 varying vec3 p;
@@ -42,14 +44,17 @@ void fragment(){
 	float grit=(vnoise2(deck*12.7)-.5)*close;
 	float wear=vnoise2(deck*vec2(.52,2.3));
 	vec2 wet=street_water(deck,pixel)*top;
-	// Ground mineral finish on the ceramic. Derivatives come from
+	// Reuse the aggregate scan for chips and fines. Gradients come from
 	// the continuous chart, never from a jump between adjacent slabs.
-	vec2 scan_uv=deck*.627+vec2(.034*wear,.021*wet.x);
+	// The wet boundary is not a texture coordinate. Keep the grit fixed
+	// when a sub-pixel pore blends into the distant water layer.
+	vec2 scan_uv=deck*.395+vec2(.059*wear,.024*wear);
+	Sweepings debris=sweepings(deck,fract(tone*vec2(7.47,24.86)),pixel);
 	vec2 uv=scan_uv+fract(vec2(11.41,6.71)*tone);
 	vec2 dx=dFdx(scan_uv),dy=dFdy(scan_uv);
-	float variation=textureGrad(concrete_floor_d,uv,dx,dy).g-.2399;
-	float micro_r=textureGrad(concrete_floor_r,uv,dx,dy).r-.834;
-	float aggregate=clamp(variation*6.8+micro_r*8.3,-1.,1.);
+	float variation=textureGrad(asphalt_01_d,uv,dx,dy).g-.0804;
+	float micro_r=textureGrad(asphalt_01_r,uv,dx,dy).r-.7704;
+	float aggregate=clamp(variation*24.+micro_r*16.,-1.,1.);
 	float broken_edge=smoothstep(.12,.49,grit+.28*aggregate+.23*(wear-.5));
 	float corner=1.-smoothstep(.0,.095,min(ah.x,abs(ah.x-dot(ah,vec2(.5,.866)))));
 	// Erode selected lips a few centimetres around vulnerable corners.
@@ -67,6 +72,22 @@ void fragment(){
 	c=mix(c,c*vec3(1.09,.88,.72),grout*(.45+.3*tone));
 	c=mix(c,vec3(.052,.038,.027),fines*.68);
 	c+=vec3(.068,.057,.044)*chip;
+	// Fracture lines run between two edges near a battered corner.
+	// Local coordinates fold only once per paver, changing the side and
+	// direction of the break without repeating the same crack on all six.
+	vec2 block_side=h*mix(vec2(-1.),vec2(1.),step(vec2(.5),fract(tone*vec2(13.2,41.9))));
+	float fracture=block_side.y+.65*block_side.x-.34-.172*tone;
+	fracture+=.042*(wear-.5)+.011*grit+.006*debris.stone;
+	float damaged_slab=step(.58,fract(tone*11.57))*(1.-plaza)*close;
+	float split=(1.-smoothstep(.001,.004+w,abs(fracture)))*damaged_slab*.009/(.009+w);
+	float lip=(1.-smoothstep(.004,.017+w,abs(fracture)))*damaged_slab;
+	float wash=(1.-smoothstep(.008,.127,damaged))*smoothstep(.17,.67,wear+.25*grit);
+	float debris_bed=clamp(.19+.69*wash+.37*lip+.26*fines,0.,1.)*detail*(1.-plaza);
+	float husk=debris.leaf*min(1.,1.28*debris_bed)*(1.-joint);
+	c*=1.+debris.stone*(.23+.73*debris_bed)*detail;
+	c*=1.-vec3(.28,.35,.44)*wash*detail;
+	c=mix(c,debris.colour,husk);
+	c*=1.-.76*split-.17*lip;
 
 	// The carts in RingCity leave pairs of narrow, broken tracks, 62 cm apart.
 	float tracks=0.;
@@ -81,6 +102,7 @@ void fragment(){
 	// The crowns of the porous tiles show through the shallower film.
 	float water=wet.y*(1.-.82*porous*(1.-wet.y)*detail);
 	float damp=max(wet.x,max(.91*bevel,.76*fines)*(1.-plaza));
+	damp=max(damp,lip*.83);
 	float tideline=4.*water*(1.-water)*detail;
 	c*=1.-tideline*(.12+.22*porous);
 	// Deposits settle where the film recedes. Break up the drying front
@@ -183,10 +205,19 @@ void fragment(){
 		c+=vec3(.12,.084,.03)*studs;
 		paint=max(white,warning);
 	}
-	float relief=grit*.0017-grout*.0064-bevel*.0054+paint*.0014;
+	float relief=grit*.0028-grout*.0052-bevel*.0044+paint*.0014;
 	relief+=.0009*aggregate*close-.004*chip-.0016*fines-.0021*silt;
+	relief+=.0018*husk-.0032*split-.0019*lip;
 	// The worn field is smoother than the chipped ceramic at its edges.
 	float dry_rough=.502+.206*porous+.055*grit-.105*tracks;
+	// Rubber aggregate on the pedestrian apron. Stop at the steel
+	// drains and the road. The existing water layer flattens relief.
+	if(az>47.8 && az<89. && detail>0.){
+		float apron=smoothstep(48.,48.8,az)*(1.-smoothstep(85.,88.,az))*detail*top;
+		float exposed=(1.-paint)*(1.-conduit)*(1.-husk)*(1.-grout)*(1.-.76*water);
+		vec3 granules=mill_cut(deck*.75,fract(tone*vec2(3.832,9.17)));
+		relief+=.00098*mill_finish(granules,.57*apron*exposed,c,dry_rough);
+	}
 	// Only the outer plaza needs the multi-octave quartz shader. Leave
 	// derivative room before the blend starts at 87 m.
 	if(az>86.){
@@ -225,11 +256,15 @@ void fragment(){
 	rough+=grout_wear;
 	AO=clamp(AO-.21*fines*(1.-water)-.11*salts,.18,1.);
 	AO_LIGHT_AFFECT=.43;
-	ALBEDO=c*(1.+response*(1.-.45*water)*clamp(variation*3.45,-.36,.38));
+	ALBEDO=c*(1.+response*(1.-.45*water)*clamp(variation*9.15,-.36,.38));
 	response*=(1.-water)*(1.-.33*paint);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(concrete_floor_n,uv,dx,dy).rg,response*(1.14-.49*damp));
-	// Centre the scan on its measured mean and limit the microfacet spread.
-	ROUGHNESS=filtered_roughness(clamp(rough+response*clamp(2.87*micro_r,-.077,.091),.134,.94),NORMAL);
+	vec2 grain_xy=textureGrad(asphalt_01_n,uv,dx,dy).rg;
+	float grit_mix=max(husk,.66*debris_bed);
+	grain_xy=mix(grain_xy,debris.normal_xy,grit_mix);
+	rough+=response*grit_mix*clamp((debris.roughness-.875)*6.,-.126,.126);
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,grain_xy,response*(1.14-.49*damp));
+	// The middle 90% of this scan's roughness occupies just .761-.780.
+	ROUGHNESS=filtered_roughness(clamp(rough+response*clamp(6.45*micro_r,-.092,.097),.134,.94),NORMAL);
 
 	// Offscreen buildings reflected by the water come from the existing
 	// district capture. Rotate into the local horizon as the deck curves.

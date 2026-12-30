@@ -8,9 +8,10 @@ const SHADERS := [
 	"ch01_orbit", "planet_atmo", "ship", "hull", "glass_oneway", "kestrel_finish",
 	"relay_shell", "relay_port", "relay_arc", "relay_radiator", "relay_windows",
 	"relay_fleet", "relay_prop", "relay_deck", "relay_glazing", "relay_matte",
-	"solid", "interior", "lamp", "display", "lcd", "screen", "canopy_glass", "plume", "flight_projection"
+	"relay_clad", "interior", "relay_joinery", "relay_cycleway", "lcd", "screen", "canopy_glass", "plume", "flight_projection",
+	"solid", "lamp", "display", "mfd_globe"
 ]
-const MODELS := [
+const RESOURCES := [
 	"res://assets/models/station_ring.glb",
 	"res://assets/models/vessel.glb",
 	"res://assets/models/kestrel_refit.glb",
@@ -67,7 +68,7 @@ func _prepare() -> void:
 	await RenderingServer.frame_post_draw
 	await get_tree().process_frame
 	cache.configure(Kits.MODELS)
-	await _stage(MODELS + Kits.MODELS)
+	await _stage(RESOURCES + Kits.MODELS)
 	prepared = true
 
 func _stage(models: Array) -> void:

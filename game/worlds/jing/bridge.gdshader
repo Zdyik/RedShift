@@ -1,12 +1,18 @@
 shader_type spatial;
 render_mode cull_disabled;
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/workshop.gdshaderinc"
+#include "res://worlds/jing/quarry.gdshaderinc"
 
 varying flat int finish;
 uniform bool photo = false;
 uniform float lamplight = 0.;
 uniform sampler2D stone : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D blocks : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D block_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D lantern_sheet : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+varying flat float wedge_half;
 varying vec3 paint;
 varying vec3 local;
 varying vec3 axis;
@@ -16,6 +22,7 @@ void vertex() {
 	paint = pow(COLOR.rgb,vec3(2.2));
 	local = VERTEX;
 	axis = NORMAL;
+	wedge_half = abs(UV.x);
 }
 
 float band(float d, float span, float pixel) {
@@ -47,6 +54,13 @@ void fragment() {
 			float shade = hash12(floor(cell));
 			c *= .82 + .32*shade - .45*seam;
 			relief -= seam*.014;
+			if (photo) {
+				// Warm foot-worn paving above. The lime deposits, ferric
+				// staining and moss belong to the courses above the river.
+				float bed = (finish==0 ? 0. : 3.)+floor(shade*3.);
+				vec2 cut = fract(cell)*size*.93+vec2(shade,hash12(floor(cell)+5.6))*2.9;
+				quarry_cut(bed,cut,pixel*.93,.82*fine,c,rough,relief);
+			}
 			if (finish == 0) {
 				// Twin stone borders with a repeating incised thunder pattern.
 				float x = abs(local.x);
@@ -76,19 +90,114 @@ void fragment() {
 	} else {
 		c *= .78+.29*grain;
 	}
-	NORMAL = bump_dd(VERTEX,NORMAL,relief,fine);
+	float cavity = 0.;
+	vec3 chisel = vec3(0.);
 	if (photo) {
 		if (finish <= 4) {
 			vec2 chart = p*.223;
 			vec3 aggregate = texture(stone,chart).rgb;
 			float patina = smoothstep(.27,.82,cloud*.57+vnoise2(p*.155)*.43);
-			c *= (.31+2.48*aggregate)*(.57+.59*patina);
-			c = mix(c,vec3(.027,.041,.02),.54*(1.-smoothstep(-3.9,-2.65,local.y+.69*cloud)));
+			float streak = fbm2(vec2(local.z*3.7,local.y*.42)+cloud*.38,3);
+			float height = local.y+4.+.45*(cloud-.5)+.17*(grain-.5);
+			float damp = 1.-smoothstep(.07,.94,height-.72*(streak-.34));
+			float bloom = 1.-smoothstep(.04,.36,abs(height-.57-.42*(streak-.5)));
+			c *= (.28+2.33*aggregate)*(.51+.62*patina);
+			c *= 1.-.35*damp-.18*smoothstep(.55,.84,streak);
+			c = mix(c,vec3(.032,.048,.019),damp*(.31+.43*streak));
+			c += vec3(.026,.022,.019)*bloom;
+			rough = mix(rough,.34,damp);
 			vec2 pores = texture(stone_normal,chart).rg*2.-1.;
-			NORMAL = normalize(NORMAL+vec3(pores*.49,0.));
+			float near = 1.-smoothstep(26.,106.,-VERTEX.z);
+			if (finish>=2) {
+				// Voussoirs, pale turned marble and coping each have a
+				// different quarry. The chart continues across the stone.
+				float bed = finish==2 ? 8. : (finish==3 ? 6. : 7.);
+				vec2 cut = vec2(p.x+.138*p.y,p.y-.179*p.x)*.91;
+				quarry_cut(bed,cut,pixel*.95,.87*near,c,rough,relief);
+			}
+			float pier = min(abs(abs(local.z)-13.5),abs(abs(local.z)-35.5));
+			float dx = abs(local.x)-6.5;
+			float ledge = -2.79-.17*max(0.,dx)/2.34;
+			float root = band(abs(local.y-ledge),.012,.21)*band(pier,1.25,.32);
+			float scour = band(abs(height),.038,.21)*(.46+.54*streak);
+			if (finish==1 && near>0.) {
+				// The old courses are discontinuous where the cutwater
+				// enters the spandrel. Follow the actual masonry footprint.
+				float heel = max(pier-.58,max(-2.68-local.y,local.y+.55));
+				float lip = max(pier-.76,abs(local.y+.63)-.14);
+				float socket = band(min(heel,lip),.008,.158)*band(abs(dx),.008,.045);
+				float seam = max(socket,root);
+				cavity = max(cavity,seam*.49*near);
+				float lime = band(abs(height-.39-.3*(streak-.49)),.007,.1)*grain;
+				vec2 uv_b = vec2(p.x,-p.y)*vec2(.215,.23);
+				vec3 b = texture(blocks,uv_b).rgb;
+				vec2 cut = texture(block_n,uv_b).xy*2.-1.;
+				float bank = near*max(root,smoothstep(.0,1.3,-local.y-1.3));
+				float coarse = dot(b,vec3(.24,.69,.07));
+				c *= 1.+bank*clamp((coarse-.17)*1.8,-.34,.42);
+				c = mix(c,vec3(.052,.077,.028)*(.29+coarse*2.6),
+					near*clamp(root*.5+scour*.38,0.,.67)*smoothstep(.21,.63,cloud));
+				c += vec3(.11,.088,.063)*lime*near;
+				pores += vec2(cut.x,-cut.y)*bank*.59;
+				float leach = smoothstep(.49,.74,streak+.15*grain)*smoothstep(.31,.78,patina);
+				c *= mix(vec3(1.),vec3(.53,.57,.46),near*leach*(.42+.52*root));
+				rough = mix(rough,.47,near*leach);
+				relief += .0041*coarse*bank-.006*seam*near;
+			}
+			if (wedge_half>.001) {
+				float joint = min(wedge_half-abs(UV.x),min(UV.y,.55-UV.y));
+				float recess = max(.002,joint+.019*(grain-.59)+.009*(cloud-.56));
+				float grout = band(recess,.006,.006+pixel*.59)*fine;
+				float edge = band(recess,.014,.038+pixel)*near;
+				float run = edge*(.29+.69*streak);
+				relief -= .017*grout+.008*edge*edge;
+				c = mix(c,vec3(.056,.049,.033)*(.65+cloud),grout*.89);
+				c *= 1.-.31*run+.085*edge*(1.-grout);
+				cavity = max(cavity,.38*edge);
+				rough = mix(rough,.86,run);
+			}
+			if (finish==4 || finish==3) {
+				float foot = band(abs(local.y+2.58),.01,.19);
+				float cap = band(abs(local.y+.77),.002,.16);
+				float fillet = band(abs(pier-.42),.011,.074);
+				float shaft = band(pier,.53,.052)*band(abs(local.y+1.645),.93,.068);
+				cavity = max(cavity,max(max(cap,foot),fillet)*shaft*near*.39);
+				c *= 1.-.19*fillet*shaft*near;
+			}
+			rough = mix(rough,.19,scour*.77);
+			// Follow the stone chart in view space. The former XY addition
+			// locked pore highlights to the camera.
+			vec3 qx = cross(dFdy(VERTEX),NORMAL), qy = cross(NORMAL,dFdx(VERTEX));
+			vec3 u = qx*dFdx(chart.x)+qy*dFdy(chart.x);
+			vec3 v = qx*dFdx(chart.y)+qy*dFdy(chart.y);
+			chisel = (u*pores.x-v*pores.y)*inversesqrt(max(max(dot(u,u),dot(v,v)),1.e-18));
+		} else if (finish==5) {
+			vec2 fibre = abs(local.x)>6.02 && abs(local.x)<6.38 ? p.yx : p;
+			fir_cut(fibre,.91,c,rough,relief);
+		} else if (finish==6 || finish==7) {
+			float polish = .16+.37*smoothstep(.39,.98,axis.y);
+			bronze_skin(p*1.37,polish,.97,c,rough,metal,relief);
+		} else if (finish==8) {
+			// Each painted paper wraps once. The two banks use different
+			// arrangements and the collars shade both ends of the lantern.
+			float design = mod(floor(local.z/24.)+step(0.,local.x),3.);
+			vec2 uv = vec2(.004+UV.x*.992,(design+.009+(1.-UV.y)*.982)/3.);
+			vec3 paper = texture(lantern_sheet,uv).rgb;
+			float cuff = smoothstep(.0,.11,min(UV.y,1.-UV.y));
+			float hoop = .5+.5*cos(UV.y*TAU*17.);
+			float ribs = .5+.5*cos(UV.x*TAU*12.);
+			float skin = (1.-.19*hoop*fine-.124*ribs*fine)*(.57+.43*cuff);
+			c = paper*skin;
+			glow = (c+vec3(.031,.004,.001))*(1.45+1.83*max(.0,dot(NORMAL,VIEW)));
+			rough = .72+.13*hoop;
+			relief = .00121*hoop+.00162*ribs;
+			cavity = .43*(1.-cuff);
 		}
 		glow *= lamplight;
 	}
+	NORMAL = normalize(bump_dd(VERTEX,NORMAL,relief,fine)+chisel*.55);
+	AO = 1.-cavity;
+	AO_LIGHT_AFFECT = .34;
 	ALBEDO = c;
 	METALLIC = metal;
 	ROUGHNESS = rough;

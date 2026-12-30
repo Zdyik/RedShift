@@ -4,12 +4,17 @@ render_mode cull_disabled, diffuse_lambert_wrap;
 #include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D moss : source_color, repeat_enable, filter_linear_mipmap;
 uniform bool photo = false;
+uniform float colony_reach = 57.;
 uniform sampler2D fern : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D fern_a : filter_linear_mipmap, repeat_disable;
 uniform sampler2D fern_n : hint_normal, filter_linear_mipmap, repeat_disable;
 uniform sampler2D broad : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D broad_a : filter_linear_mipmap, repeat_disable;
 uniform sampler2D broad_n : hint_normal, filter_linear_mipmap, repeat_disable;
+uniform sampler2D twig : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D twig_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D twig_n : hint_normal, filter_linear_mipmap, repeat_disable;
+uniform sampler2D twig_arm : filter_linear_mipmap, repeat_disable;
 varying flat int finish;
 varying vec3 dye;
 varying vec3 local;
@@ -19,9 +24,22 @@ varying flat float seed;
 void vertex() {
 	finish = int(COLOR.a*255.+.5);
 	local = VERTEX;
-	seed = INSTANCE_CUSTOM.a;
+	bool companion = INSTANCE_CUSTOM.a<-.5;
+	bool underwood = INSTANCE_CUSTOM.a< -2.5;
+	seed = underwood ? -3.-INSTANCE_CUSTOM.a : (companion ? -1.-INSTANCE_CUSTOM.a : INSTANCE_CUSTOM.a);
 	float age = fract(seed*11.3);
 	vec3 tint = mix(vec3(.72,.86,1.03), vec3(1.16,1.04,.71),age);
+	if (photo && (finish==0 || finish==2 || finish>=9)) {
+		// The stand shares a moisture regime. The younger, outer leaves
+		// still vary within it without alternating blue and yellow stalks.
+		float dry = smoothstep(.18,.92,seed*.69+age*.31);
+		tint = mix(vec3(.79,.94,.91),vec3(1.15,.93,.73),dry);
+		tint *= .82+.23*age;
+	}
+	if (photo && underwood) {
+		// Colonies share a local cool-to-dry tint across stems and leaves.
+		tint *= INSTANCE_CUSTOM.rgb;
+	}
 	if (finish == 1 || finish == 5) tint = pow(INSTANCE_CUSTOM.rgb,vec3(2.2));
 	dye = pow(COLOR.rgb,vec3(2.2))*tint;
 	// Blow in atlas-aligned bands. Their periods divide a 512 m rebase.
@@ -31,9 +49,30 @@ void vertex() {
 	if (finish==8) {
 		VERTEX += vec3(sin(TIME*.9+12.*local.y),.74*wave,cos(TIME+local.x*7.))*.144;
 	} else if (finish != 3) {
+		if (finish==12 || companion) {
+			// Shadow passes see the light's view. Use the player's camera
+			// so that a companion shrub never sheds its shadow early.
+			float d = distance(MODEL_MATRIX[3].xyz,MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+			float fade = finish==12 ? smoothstep(31.+seed*6.,48.+seed*4.,d)
+				: smoothstep(39.+seed*7.,54.+seed*6.,d);
+			if (underwood) {
+				// Keep each whole mesh, its stem and its shadow coincident.
+				float height = length(MODEL_MATRIX[1].xyz);
+				float stop = colony_reach*clamp(.49+.46*height+seed*.082,.48,1.);
+				fade = smoothstep(stop*.64,stop,d);
+			}
+			VERTEX = mix(VERTEX,vec3(0.,-.12,0.),fade);
+		}
 		float reach = max(VERTEX.y,0.);
 		vec2 movement = vec2(1.,.58)*wave*pulse*reach*reach*.12;
-		VERTEX.xz += vec2(dot(movement,MODEL_MATRIX[0].xz),dot(movement,MODEL_MATRIX[2].xz));
+		if (photo) {
+			// Convert the same gust to the clump's frame without squaring
+			// instance scale on the tallest reeds. Roots remain fixed.
+			vec3 wind = vec3(movement.x,0.,movement.y)*.69;
+			VERTEX.xz += vec2(dot(wind,normalize(MODEL_MATRIX[0].xyz)),dot(wind,normalize(MODEL_MATRIX[2].xyz)));
+		} else {
+			VERTEX.xz += vec2(dot(movement,MODEL_MATRIX[0].xz),dot(movement,MODEL_MATRIX[2].xz));
+		}
 		if (finish==4 || finish==5) VERTEX.y += .009*wave;
 	}
 	hemisphere = MODELVIEW_NORMAL_MATRIX*NORMAL;
@@ -46,7 +85,23 @@ void fragment() {
 	float transmission = .35;
 	float rough = .69;
 	float close = 1.-smoothstep(9.,42.,length(VERTEX));
-	if (finish >= 9) {
+	if (finish==12) {
+		float fold = exp(-abs(UV.x)*9.);
+		c *= .78+.24*UV.y+.12*fold+.12*seed;
+		transmission = .37;
+		rough = .71;
+	} else if (finish == 13) {
+		float mask = texture(twig_a,UV,-.28).r;
+		if (mask<mix(.305,.48,close)) discard;
+		vec3 scan = texture(twig,UV).rgb;
+		vec2 pores = texture(twig_n,UV).rg;
+		vec2 response = texture(twig_arm,UV).rg;
+		float luma = dot(scan,vec3(.26,.65,.09));
+		c = mix(scan,vec3(luma),.135)*(.27+1.42*c)*(.68+.44*response.x);
+		n = relief_normal(VERTEX,n,UV,pores,.68*close);
+		rough = filtered_roughness(.43+.27*response.y,n);
+		transmission = .53;
+	} else if (finish >= 9) {
 		bool frond = finish == 9;
 		float mask = frond ? texture(fern_a,UV,-.32).r : texture(broad_a,UV,-.34).r;
 		if (mask < mix(.32,.49,close)) discard;
@@ -60,10 +115,26 @@ void fragment() {
 		} else {
 			c = c*mix(scan,vec3(luma),.19)*1.41+scan*.13;
 			transmission = frond?.55:.39;
+			if (finish==14) {
+				c *= vec3(.83,1.27,.99);
+				transmission = .66;
+			}
 			rough = frond?.54:.46;
 		}
 		n = relief_normal(VERTEX,n,UV,slope,.71*close);
 		rough = filtered_roughness(rough,n);
+	} else if (photo && finish==1) {
+		float r = length(UV);
+		c *= .69+.28*r+.044*close*cos(49.*r+seed*11.);
+		c = mix(vec3(.43,.209,.046),c,smoothstep(.06,.23,r));
+		transmission = .32;
+		rough = .66;
+	} else if (photo && finish==2) {
+		// The glumes are geometry. Light passes through the fine awns
+		// without a second bright silhouette over the shaded side.
+		c *= .72+.22*UV.y+.13*seed;
+		transmission = .27;
+		rough = .84;
 	} else if (finish==1) {
 		// Thin silk-like lobes, radial brushwork and a pollen centre.
 		float r = length(UV);
@@ -112,6 +183,15 @@ void fragment() {
 		} else if (finish==8) {
 			light *= 3.3;
 		}
+		if (photo && finish!=8) {
+			// Blue orchids and the rims of the small woodland fungi.
+			// Leave the moving fireflies at their original intensity.
+			float edge = clamp(length(UV),0.,1.);
+			c = mix(vec3(.051,.116,.145),c,.21+.54*edge);
+			light *= .29;
+			transmission = .36+.49*edge;
+			if (finish==6) c *= .83+.17*cos(UV.x*36.+UV.y*6.);
+		}
 		emission = c*light;
 		rough = .38;
 	} else {
@@ -120,9 +200,11 @@ void fragment() {
 	}
 	if (photo && finish<9 && finish!=3) {
 		c = mix(c,vec3(dot(c,vec3(.27,.66,.07))),.21)*.79;
+		if (finish==1) c *= .67+.25*seed;
 		emission *= finish<6 ? 0. : .26;
 	}
-	AO = photo ? mix(.52,1.,smoothstep(-.04,.32,local.y)) : 1.;
+	AO = photo ? mix(.33,1.,smoothstep(-.04,.31,local.y)) : 1.;
+	if (photo) AO_LIGHT_AFFECT = .38;
 	NORMAL = n;
 	ALBEDO = c;
 	SPECULAR = .19;

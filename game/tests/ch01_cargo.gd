@@ -3,7 +3,7 @@ const C=preload("res://scripts/cargo_list.gd")
 var bag
 
 func snap(id:String):
-	if not render:return
+	if not render or "no_capture=1" in OS.get_cmdline_user_args():return
 	for i in 9:await RenderingServer.frame_post_draw
 	var path:=ProjectSettings.globalize_path("res://../qa/evidence/cargo/"+id+".jpg")
 	check(root.get_texture().get_image().save_jpg(path,.96)==OK,"Image "+id)
@@ -121,7 +121,13 @@ func exercise():
 		check(bag.target.token!=a,"Cycle selection")
 		var id:int=bag.target.id
 		var token:String=bag.target.token
+		# The dummy renderer returns constant black with alpha 1 for
+		# MultiMesh reads. Verify the GPU buffer only with a real device.
+		var contact:MultiMesh=bag.target.get("contact_mm") if RenderingServer.get_rendering_device() else null
+		var index:int=bag.target.get("contact_index",-1)
+		if contact:check(contact.get_instance_custom_data(index).a>0.,"Visible contact before pickup")
 		await key(KEY_Q)
+		if contact:check(contact.get_instance_custom_data(index).a==0.,"No contact after pickup")
 		check(bag.consumed.has(token) and bag.hand==id and is_instance_valid(bag.held),"Hold actual object")
 		check(bag.weight()==hold+C.weight(id),"Weight added once")
 		await create_timer(.28).timeout

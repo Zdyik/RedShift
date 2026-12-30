@@ -2,6 +2,10 @@
 // worn edges, grime in the low spots, uneven gloss. Also the working parts: lamps, screens, goods, art,
 // cranes and fans, so none of them needs a script. Kinds match the enum in relay_forge.gd.
 uniform sampler2D art : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#ifdef STATION_FITTINGS
+#include "res://shaders/relay_street_print.gdshaderinc"
+uniform bool photo_signs=false;
+#endif
 uniform float wear = .6;
 uniform float retract = 0.;
 uniform float grime = .5;
@@ -131,7 +135,21 @@ Finish prop_finish(vec2 uv, vec2 half_, float ndv, vec3 tint, float tinted){
 		f.rough=mix(.78,h>.66?.21:(h>.42?.35:.69),item);
 		f.metal=item*step(.42,h)*(1.-step(.66,h))*.78;
 	}
-	else if(k==13){ vec4 t=texture(art,uv); f.glow=t.rgb*glow; c=t.rgb*.10; f.rough=.62; f.metal=0.; f.ao=1.; }
+	else if(k==13){
+		vec3 image_rgb;
+#ifdef STATION_FITTINGS
+		vec2 cell_uv=uv*vec2(4.,8.);
+		int photo_id=photo_signs?street_tile(int(floor(cell_uv.y))*4+int(floor(cell_uv.x))):-1;
+		if(photo_id>=0){
+			image_rgb=street_picture(photo_id,fract(cell_uv),dFdx(cell_uv),dFdy(cell_uv));
+		}else{
+			image_rgb=texture(art,uv).rgb;
+		}
+#else
+		image_rgb=texture(art,uv).rgb;
+#endif
+		f.glow=image_rgb*glow; c=image_rgb*.10; f.rough=.62; f.metal=0.; f.ao=1.;
+	}
 	else if(k==30){
 		// A window with rounded corners and somebody's evening behind it: lamp, curtain, a head now and then.
 		vec2 r=abs(uv)-half_+.26*size*2.;

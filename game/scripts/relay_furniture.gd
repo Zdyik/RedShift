@@ -47,16 +47,54 @@ static func pad(f:F,p:Vector3,size:Vector3,turn:Basis,tint:Color,corner:float,fi
 
 # Shadow plate, two turned bosses, projecting supports and a clear finger gap.
 static func pull(f:F,p:Vector3,span:float,metal:Color,axis:=Basis.IDENTITY):
-	f.paint(GRAPHITE,.47,.28,0.,32)
-	f.bevel(p+axis.z*.002,Vector3(span+.023,.048,.006),axis,.001)
+	f.paint(GRAPHITE,.55,.26,0.,32)
+	f.soft_box(p+axis.z*.002,Vector3(span+.038,.048,.006),.0023,axis)
+	var grip:=p+axis.z*.045
+	var cap:=span*.5-.027
 	for s in [-1.,1.]:
 		var base:Vector3=p+axis.x*s*(span*.5-.015)
+		var along:Vector3=axis.x*s
+		# A countersunk fastener beyond each mounting foot. Turn the slots
+		# independently so neighbouring backplates are not exact clones.
+		var screw:Vector3=p+along*(span*.5+.011)+axis.z*.005
+		var tilt:=fposmod(p.x*27.36+p.z*19.74+p.y*5.12+float(s)*1.726,PI)
+		f.paint(GRAPHITE,.53,.42,0.,32)
+		f.rod(screw,screw+axis.z*.0007,.00498,.0045,12,false)
+		f.paint(metal.darkened(.18),.29,.82,0.,32)
+		f.rod(screw+axis.z*.00065,screw+axis.z*.00148,.00439,.00408,12)
+		f.paint(Color("271e1a"),.64,.23,0.,32)
+		f.box(screw+axis.z*.00154,Vector3(.0067,.00087,.00024),axis*Basis(Z,tilt))
+		f.paint(metal.darkened(.47),.46,.65,0.,32)
+		f.rod(base+axis.z*.005,base+axis.z*.007,.020,.019,20,false)
 		f.paint(metal,.32,.72,0.,32)
-		f.rod(base+axis.z*.004,base+axis.z*.012,.018,.014,10)
-		f.rod(base+axis.z*.011,base+axis.z*.045,.009,.008,8,false)
-	f.rod(p+axis.z*.045-axis.x*span*.5,p+axis.z*.045+axis.x*span*.5,.01,-1.,10)
-	f.paint(LEATHER,.54,.05,0.,32)
-	f.rod(p+axis.z*.045-axis.x*(span*.5-.028),p+axis.z*.045+axis.x*(span*.5-.028),.012,-1.,10)
+		f.rod(base+axis.z*.007,base+axis.z*.013,.018,.012,20)
+		f.rod(base+axis.z*.013,base+axis.z*.043,.01,.008,16,false)
+		# Stepped ferrules crimp the wrap. The screw sits at the end of the bar.
+		f.rod(grip+along*(cap-.002),grip+along*(cap+.004),.0135,.013,20)
+		var end:Vector3=grip+along*(span*.5-.002)
+		f.rod(end-along*.023,end,.0105,-1.,20,false)
+		f.rod(end,end+along*.002,.0105,.008,20)
+		f.paint(GRAPHITE,.48,.57,0.,32)
+		f.rod(end+along*.0021,end+along*.0026,.004,-1.,6)
+		# Allow for the leather's largest bulge and close the inner shoulder.
+		f.rod(grip+along*(cap-.004),grip+along*(cap-.0017),.0132,-1.,20)
+	# One grip surface. The leather grain, seam and polished high spots
+	# follow the rod UVs, never the direction of the wall behind it.
+	f.paint(LEATHER,.54,.05,0.,7)
+	var first:=f._pos.size()
+	const SEG:=20
+	var shape:=[Vector2(-1.,.0119),Vector2(-.82,.0126),Vector2(-.32,.0114),
+		Vector2(.17,.0109),Vector2(.73,.0123),Vector2(1.,.0119)]
+	for j in shape.size():
+		var section:Vector2=shape[j]
+		for i in SEG+1:
+			var a:=TAU*i/SEG
+			var n:=axis.y*cos(a)+axis.z*sin(a)
+			var radius:=section.y+.00018*sin(a*3.+section.x*9.+p.x*11.)
+			f._v(grip+axis.x*section.x*cap+n*radius,n,Vector2(a*.012,section.x*cap),Vector2(1e3,cap))
+			if j>0 and i>0:
+				var k:=first+(j-1)*(SEG+1)+i-1
+				f._idx.append_array(PackedInt32Array([k,k+SEG+1,k+1,k+1,k+SEG+1,k+SEG+2]))
 
 # Same display rails in the shops and flats. The diagonal brackets are below
 # the open shelves and the tiny inventory cards sit on the outward-facing lip.

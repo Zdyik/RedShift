@@ -2,6 +2,7 @@
 shader_type spatial;
 render_mode blend_mix, cull_disabled, depth_draw_never;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+uniform sampler2D scorch : filter_linear_mipmap, repeat_disable;
 varying flat vec4 info;
 varying flat vec4 tint;
 varying float age;
@@ -116,8 +117,8 @@ void fragment() {
 		base = mix(base, vec3(.42, .43, .44), lip * .55);
 		lit = clamp(1. - abs(r - R) / .13, 0., 1.) * warm + core * warm * .5;
 	} else if (kind == 1) {                     // blast scorch
-		float ray = vnoise2(vec2(th * 6. + s * 30., 2.)) * .55 + vnoise2(vec2(th * 17. + s * 11., 5.)) * .45;
-		a = smoothstep(1., .15, r / (.40 + .60 * ray)) * .88;
+		float ray = texture(scorch, UV).a;
+		a = max(ray * .92, exp(-r * r * 6.) * .68);
 		lit = smoothstep(.55, .0, r) * warm * vnoise2(p * 9. + s * 9.) * 1.5;
 	} else if (kind == 2) {                     // blade score
 		float w = .075 * (1. - p.x * p.x) + edge * .01;
@@ -135,8 +136,11 @@ void fragment() {
 		float grit = vnoise2(p * 13. + s * 7.);
 		float dent = 1. - smoothstep(.12, .42, r + edge * .21 + (grit - .5) * .24);
 		crack *= (1. - smoothstep(.86, .99, r)) * (.53 + .47 * grit);
-		a = max(crack, max(dent * .77, exp(-r * r * 6.) * .29));
-		lit = max(crack, dent * grit * .28) * exp(-age * 1.8) * 1.1;
+		float front = ease_out(min(age * 4.8, 1.)) * 1.08;
+		float crushed = texture(scorch, UV).a;
+		a = max(crack, max(dent * .68, crushed * .81)) * (1. - smoothstep(front, front + .10, r));
+		float heat = exp(-max(0., front - r) * 5.) + .53 * exp(-age * 2.4);
+		lit = max(crack, crushed * .36) * heat * exp(-age * .87);
 	} else if (kind == 4) {                     // molten splash
 		float n = vnoise2(p * 3.4 + s * 40.) * .6 + vnoise2(p * 8. + s * 17.) * .4;
 		float blob = smoothstep(.02, .12, .62 - r + (n - .5) * .85);

@@ -4,6 +4,8 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/relay_quartz.gdshaderinc"
+#include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/relay_quarry.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D concrete_floor_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D concrete_floor_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -12,6 +14,7 @@ uniform sampler2D concrete_floor_r : repeat_enable, filter_linear_mipmap;
 uniform sampler2D wood_table_001_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D wood_table_001_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D wood_table_001_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D resilient_floor : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform bool upper=false;
 varying vec3 local;
 void vertex(){local=VERTEX;}
@@ -39,6 +42,10 @@ void fragment(){
 	c=slab.base;
 	float h=slab.relief;
 	float r=slab.polish+.068*near_*(scuff-.5);
+	vec4 rock=quarry_cut(3.+floor(3.*seed),p*.411+hash22(floor(grid)),px*.411);
+	c*=1.+.67*rock.rgb;
+	h+=.00046*rock.a;
+	r-=.138*rock.a;
 	float m=0.;
 	float polish=1.;
 	float brass=0.;
@@ -162,7 +169,16 @@ void fragment(){
 			c*=.36+.64*smoothstep(.0,.53,bar);
 		}
 	}
-	c=mix(c,vec3(.019,.026,.034),clamp(ink,0.,1.));
+	// The dark rubber safety strips are cut from mineral-filled stock.
+	// Use each slab's local crop so seams stay under the brass dividers.
+	vec2 paving_cut=hash22(floor(grid)+.52);
+	vec2 rubber_uv=.59*fract(grid)+.38*paving_cut+.015;
+	vec3 chips=textureGrad(resilient_floor,rubber_uv,dFdx(grid)*.59,dFdy(grid)*.59).rgb;
+	float grip=clamp(ink,0.,1.);
+	float speck=clamp(dot(chips,vec3(.24,.69,.07))/.058-1.,-.55,1.8)*near_;
+	c=mix(c,vec3(.019,.026,.034)*(1.+.78*speck),grip);
+	r=mix(r,.665-.104*speck,grip);
+	h+=grip*speck*.00031;
 	c*=1.-.41*seam;
 	AO=(1.-.57*seam*(1.-clamp(brass,0.,1.)))*(1.-.94*occlusion);
 	AO_LIGHT_AFFECT=.56+.38*occlusion;
@@ -178,10 +194,13 @@ void fragment(){
 
 	vec2 scan_uv=p*.245;
 	float response=(1.-timber)*(1.-trim)*polish*(1.-smoothstep(.026,.16,length(fwidth(scan_uv))));
-	float variation=texture(concrete_floor_d,scan_uv).g-0.244;
+	response*=1.-grip;
+	vec2 dx=dFdx(scan_uv),dy=dFdy(scan_uv);
+	vec2 sheet=scan_uv+paving_cut;
+	float variation=textureGrad(concrete_floor_d,sheet,dx,dy).g-0.244;
 	ALBEDO*=1.+response*clamp(variation*3.4,-.57,.56);
-	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,texture(concrete_floor_n,scan_uv).rg,response*.31);
-	float micro_r=texture(concrete_floor_r,scan_uv).r-0.834;
+	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,textureGrad(concrete_floor_n,sheet,dx,dy).rg,response*.31);
+	float micro_r=textureGrad(concrete_floor_r,sheet,dx,dy).r-0.834;
 	if (timber>.5) {
 		NORMAL=relief_normal(VERTEX,NORMAL,wood_uv,veneer,(1.-pile)*near_*(1.-trim)*.59);
 	}

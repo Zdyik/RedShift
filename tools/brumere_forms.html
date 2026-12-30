@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brumere · 色块与直边复核</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111616;color:#f0ebdb;font:14px/1.55 system-ui,'Microsoft YaHei',sans-serif;--muted:#a3b1ae;--gold:#e3c083;--rule:#33403f}
+main{width:min(96%,1850px);margin:20px auto}header,nav,footer,.row{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}h1{font-size:18px;font-weight:500;margin:0 auto 0 0}h1 b{font:600 24px Georgia;letter-spacing:4px;color:var(--gold);margin-right:16px}
+a,summary{color:var(--gold)}header{padding-bottom:14px;border-bottom:1px solid var(--rule)}small,footer,.mute{font-size:13px;color:var(--muted)}nav{padding:14px 0}
+select,button{font:inherit;border:1px solid #46524f;background:#1b2322;color:#e2e6dd;padding:7px 11px;border-radius:4px;cursor:pointer}button[aria-pressed=true]{background:var(--gold);color:#17201c;border-color:var(--gold)}select:hover,button:hover{border-color:var(--gold)}
+.space{margin-right:auto}#choose{min-width:220px}article{display:grid;grid-template-columns:minmax(0,1fr) 309px;gap:18px;align-items:start}
+figure{margin:0;aspect-ratio:16/9;background:#090a0b;overflow:hidden;position:relative;isolation:isolate;--cut:45%;--point:50% 50%}
+figure div,figure input,figure img,figure svg{position:absolute;inset:0;width:100%;height:100%}
+#prior{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+figure img{object-fit:fill}figure svg{pointer-events:none;overflow:hidden}figure.zoom .pane{transform:scale(2.6);transform-origin:var(--point)}
+figure input{cursor:ew-resize;z-index:5;opacity:0;margin:0;touch-action:pan-y}figure:focus-within{outline:2px solid var(--gold)}
+figure span{position:absolute;top:12px;left:12px;font-size:13px;padding:4px 10px;background:#0a0e0cea;border:1px solid #ffffff30;border-radius:2px}#newTag{left:auto;right:12px}
+#divider{left:var(--cut);background:#ffe9c4;width:2px}#divider:after{content:'↔';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:20px;padding:0 7px;background:#ffe9c4;color:#161810;border-radius:40%}
+figure.clean .overlay,[hidden]{display:none!important}
+aside{border-left:1px solid var(--rule);padding-left:17px}h2{font-size:16px;margin:0;font-weight:600}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px;margin:9px 0}th,td{text-align:right;border-bottom:1px solid var(--rule);padding:6px 0}th:first-child,td:first-child{text-align:left;color:#c7ceca}th{color:var(--muted);font-weight:400}
+.down{color:#88d4b3}.up{color:#ffb392}#issues{max-height:218px;overflow:auto;margin-top:6px}#issues button{display:block;width:100%;text-align:left;font-size:13px;background:transparent;border:0;padding:5px 1px}#issues button:hover{background:#293332}
+i{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 6px 0 0}.legend{padding:12px 0 8px;color:#b5c4bf}.legend label{white-space:nowrap}footer{border-top:1px solid var(--rule);padding:12px 0;margin-top:10px}#overview{font-variant-numeric:tabular-nums;padding-top:13px}#overview b{font-weight:600;color:#fff0cf}
+details{max-width:1100px;color:#c5ccc6}summary{cursor:pointer}#issueTab button{font-size:12px;padding:3px 9px}#issueTab{justify-content:space-between;margin-top:15px}
+@media(max-width:1050px){article{grid-template-columns:auto}aside{border-left:0;border-top:1px solid var(--rule);padding:12px 0;display:grid;grid-template-columns:1fr 1fr;gap:14px}#issueTab{margin-top:0}}
+@media(max-width:670px){header small{display:none}h1 b{font-size:18px}h1{font-size:15px}nav{gap:6px}main{width:94%;margin:12px auto}button,select{font-size:13px;padding:6px}#choose{min-width:0;max-width:70vw}aside{display:block}figure span{top:4px;left:4px;font-size:11px;padding:2px 6px}#newTag{right:4px}}
+</style>
+<main>
+<header><h1><b>BRUMERE</b> 色块与直边复核</h1><small>GODOT 4.8　/　FORWARD+　/　1600 × 900</small><a href="measurements.csv">逐镜数据</a><a href="report.json">检测坐标</a></header>
+<div id="overview" class="row"></div>
+<nav><select aria-label="排序" id="order"><option value="list">重点机位优先</option><option value="flat">剩余色块面积</option><option value="length">剩余长边总长</option><option value="+flat">色块增量</option><option value="+length">长边增量</option></select>
+<button id="prev" aria-label="上个机位">←</button><select id="choose" aria-label="选择机位"></select><button id="next" aria-label="下个机位">→</button><small class="space" id="number"></small>
+<button id="left">改前</button><button id="split">左右对照</button><button id="right">改后</button><button id="marks" aria-pressed="true">检测标记</button><button id="zoom" aria-pressed="false">放大 2.6×</button></nav>
+<article>
+<section>
+<figure id="view">
+<div class="pane"><img id="b" alt="改后实机"><img id="bm" class="overlay" alt=""><svg class="overlay" id="bl"></svg></div>
+<div id="prior"><div class="pane"><img id="a" alt="改前实机"><img id="am" class="overlay" alt=""><svg class="overlay" id="al"></svg></div></div>
+<span id="oldTag">改前</span><span id="newTag">改后</span><div id="divider"></div>
+<input type="range" id="range" min="0" max="100" step=".1" value="45" aria-label="拖动对比">
+</figure>
+<div class="row legend"><label><i style="background:#ff5236"></i>成片近色</label><label><i style="background:#ad8fff"></i>暗部近色</label><label><i style="background:#ffde59"></i>长直边</label><label><i style="background:#7edfea"></i>优先复核直边</label><span id="bound" class="space"></span><a id="old" target="_blank">改前原图</a><a id="new" target="_blank">改后原图</a><a id="depth" target="_blank">深度</a></div>
+<div class="mute" id="note"></div>
+</section>
+<aside><div><h2 id="title"></h2><table><thead><tr><th>同机位</th><th>改前</th><th>改后</th></tr></thead><tbody id="stats"></tbody></table>
+<small id="denom"></small></div>
+<div><div id="issueTab" class="row"><h2>点击定位</h2><div><button id="oldList">改前</button> <button id="newList">改后</button></div></div>
+<div id="issues"></div></div></aside>
+</article>
+<footer><span class="space" id="caption"></span><span>拖动分隔线比较，按 ← → 切换机位。放大后移动鼠标浏览。</span></footer>
+<details><summary>查看阈值、排除项与局限</summary>
+<p>以 1600 × 900 为基准。两版使用改后机位的同一深度范围。灰暗覆盖的部分在统计范围之外。亮度 L* 低于 3 或高于 96 的像素不参与色块判断。3 至 8 的暗部单列并计入总量。分母为范围内全部像素。</p>
+<p>在 CIELAB 中用 11 和 27 像素窗口筛掉有纹理的区域，排除连续渐变，再以区域中位色限制色差 ΔE76 ≤ 4。连通区域面积至少 2,800 像素，内部能容纳直径 24 像素的圆。面积达到 8,400 像素单列。</p>
+<p>直边长度至少 192 像素，横跨边界的色差在至少 72% 的采样点达到 6。80% 的边缘峰值偏移不超过 1.25 像素。至少一侧平滑比例达到 60%，或整段达到 480 像素。双侧平滑、贴着大片平色、存在邻近平行段或达到 480 像素的线优先检查。</p>
+<p>这些测量用来定位候选区域。铁轨、文字、机械配合面和水面反光仍需人工判断。透明玻璃、车流、蒸汽、动画和景深会影响两版对应位置。深度图保存不透明表面的相机轴向距离，每级 0.25 米，最远 63.75 米。</p>
+<p id="skip"></p></details>
+</main>
+<script>
+const report=/*AUDIT_DATA*/null;
+const names={"bench_end":"扶手与修补片","rail":"货厢板缝","file":"票柜拉手","lever_base":"道岔基座","platen":"压票机","brass":"黄铜铃","sill":"柜台前沿","axle":"轮毂与轮辐","skin":"炉门与焊道","rim":"信箱口与门锁","bench":"站外长椅","badge":"驾驶盘","lever":"联锁杆","tea_rim":"茶杯口沿","flank":"行李车侧面","driver_wide":"皮座与仪表","booking_wide":"售票柜台","tea_wide":"翠庭茶室","cases_wide":"旅行箱","post_wide":"岬港柜台","pressure_wide":"炉前管路","driver":"蒸汽车驾驶台","booking":"售票窗","tea":"翠庭茶室","cases":"站台行李","post":"岬港邮局","pressure":"烬堡压力表","boiler":"蒸汽车锅炉","cargo":"行李货车","apothecary":"药房","pendulum":"钟表店","teashop":"陶瓷茶具","telegraph":"邮政电报","ironmonger":"五金店","books":"书刊","postbox":"邮筒","evening_paper":"晚报","hardware":"门窗铜件","gasworks":"煤气灯检修盖","drain":"排水箅","walk_0":"雾铎连廊","walk_1":"烬堡桁架","walk_2":"翠庭玻璃顶","walk_3":"星冕钟廊","walk_4":"岬港管廊","houses_0":"雾铎街屋","houses_1":"烬堡街屋","houses_2":"翠庭街屋","houses_3":"星冕街屋","houses_4":"岬港街屋","roofs":"屋顶起伏","paving":"广场铺装","arrival":"站前广场","cab":"载客车","tower":"钟楼","crossroad":"路口","plaza":"广场侧面","city":"城区俯瞰","bill":"旧海报","avenue":"大街","street_1":"烟雾街道","arrival_1":"烬堡","landmark_1":"铸造厂","street_2":"林荫街道","arrival_2":"翠庭","landmark_2":"玻璃温室","street_3":"高地街道","arrival_3":"星冕","landmark_3":"观星台","street_4":"港区街道","arrival_4":"岬港","landmark_4":"系泊塔","express":"蒸汽列车","footplate":"机车","viaduct":"鸦河高架","gorge":"河谷","platform":"站台","arrival_6":"北线道岔","switchboard":"信号楼","wild_6":"道岔俯瞰","arrival_7":"赤松岭","wild_7":"松林俯瞰","arrival_8":"盐湾","inlet":"栈桥","ledger":"货运账簿","hawser":"缆绳","tideline":"桥桩水面","beacon":"灯塔","wild_8":"潮汐海岸","waiting":"站前客车","clock":"钟楼表盘","regulator":"驾驶台刻度","press":"压票机","corner":"广场一角","station":"广场全景","approach":"进站路","midstreet":"雾铎街口","ironworks":"候车站台","sleepers":"枕木与扣件","quayside":"栈桥尽头","timber":"旧船板","parcels":"站前手推车","baggage":"防风灯和包裹","forecourt":"车站前庭","display":"茶铺侧窗","glazier":"右侧副柜","ironwork":"燃气井盖","cobbles":"车辙积水","dockside":"盐湾货栈","seat_11":"长椅·11米","seat_14":"长椅·14米","seat_17":"长椅·17米","approach_low":"街道低画质","approach_medium":"街道中画质","regulator_low":"驾驶台低画质","regulator_medium":"驾驶台中画质"};
+const first='clock bench_end rim footplate evening_paper hardware file sill skin axle tideline apothecary books telegraph pendulum brass bench glazier press'.split(' ');
+const tips={clock:'对照表盘两侧尖塔、拱肩与檐口。天空和远处雾层在深度范围之外。',rim:'比较门帘下沿、压花木芯和投信槽，留意门扇与锁边的必要直线。',bench_end:'观察座板长纹、靠背顶沿弧线与局部修补。',sill:'比较护条接头、柜前饰板与承托。台面仍需保留平整的书写区域。',footplate:'查看车架长边的搭接片、侧面检修盖与管路。列车按相同里程布置。',tideline:'重点看桥墩与交叉斜撑的连接。海面随时间变化，水面上的同色区仅供复核。',file:'看抽屉隔板交界处的止挡和铜片。抽屉行列按统一规格保留。',brass:'看铃后方行李箱上的束带、行李签与边缘五金。',evening_paper:'检查椅背轮廓与前景石板。路面水迹和远处雾会随时间变化。'};
+const el=id=>document.getElementById(id),fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2});
+let rows=[],now,group='after',zoom=false,locked=false,marked=true;
+const fields=[['flat','近色像素'],['share','范围占比'],['dark','其中暗部'],['largest','最大色块'],['patches','色块数'],['large','其中大块'],['lines','长边段数'],['length','总长度 px'],['longest','最长边 px'],['priority','优先复核边']];
+const summary=report.summary;
+el('overview').innerHTML='<b>'+report.shots.length+' 组成对画面</b>　近色占比 <b>'+summary.before.share+'% → '+summary.after.share+'%</b>　长边总长 <b>'+fmt(summary.before.length)+' → '+fmt(summary.after.length)+' px</b>';
+el('skip').textContent=['interface','distant'].map((type,i)=>(i?'近景覆盖不足 3.5% 的远景为 ':'不参与统计的界面或默认视角为 ')+report.skipped.filter(x=>x.skip===type).map(x=>x.name).join('、')).join('。')+'。';
+function pressed(id,on){el(id).setAttribute('aria-pressed',String(on))}
+function cut(v){
+ el('range').value=v;el('view').style.setProperty('--cut',v+'%');
+ el('newTag').hidden=v>92;el('oldTag').hidden=v<8;el('divider').hidden=v==0||v==100;
+ pressed('left',v==100);pressed('right',v==0);pressed('split',v>0&&v<100);
+}
+function zoomAt(x,y,enabled,pin=false){
+ zoom=enabled;locked=pin;el('view').style.setProperty('--point',x+'% '+y+'%');
+ el('view').classList.toggle('zoom',zoom);pressed('zoom',zoom);el('zoom').textContent=zoom?'回到全图':'放大 2.6×';
+}
+function toggle(on){marked=on;pressed('marks',on);el('view').classList.toggle('clean',!on)}
+function areas(key){
+ group=key;pressed('oldList',key==='before');pressed('newList',key==='after');
+ let list=el('issues');list.replaceChildren();
+ const hit=(title,x,y,color)=>{
+  let btn=document.createElement('button');
+  btn.innerHTML='<i style="background:'+color+'"></i>'+title+'  <small>('+x+', '+y+')</small>';
+  btn.onclick=()=>{cut(key==='before'?100:0);zoomAt(x/now.size[0]*100,y/now.size[1]*100,true,true);toggle(true)};
+  list.append(btn);
+ };
+ for(const a of now[key].areas)hit(fmt(a.pixels)+' 像素',...a.center,a.zone==='dark'?'#ad8fff':'#ff5236');
+ for(const l of now[key].edges.filter(l=>l.suspect)){
+  let [x,y,u,v]=l.xy;
+  hit(fmt(l.length)+' px',Math.round((x+u)/2),Math.round((y+v)/2),l.priority?'#7edfea':'#ffde59');
+ }
+ if(!list.children.length)list.textContent='当前范围内没有达到阈值的区域。';
+ list.scrollTop=0;
+}
+function show(){
+ const i=el('choose').selectedIndex;now=rows[i];const k=now.name;
+ zoomAt(50,50,false);el('title').textContent=(names[k]||k)+' · '+k;
+ el('number').textContent=(i+1)+' / '+rows.length;
+ for(const [a,version,path,link] of [['a','before',report.before,'old'],['b','after','after','new']]){
+  el(a).src=el(link).href=path+'/'+k+'.png';
+  el(a+'m').src='masks/'+k+'_'+version+'.png';
+  let svg=el(a+'l');svg.setAttribute('viewBox','0 0 '+now.size.join(' '));
+  svg.innerHTML=now[version].edges.filter(x=>x.suspect).map(l=>{
+   let [x,y,u,v]=l.xy;return '<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+(l.priority?'#7edfea':'#ffde59')+'" stroke-width="3" stroke-linecap="round"/>';
+  }).join('');
+ }
+ el('depth').href='depth/'+k+'.png';
+ el('stats').innerHTML=fields.map(([f,name])=>{
+  const a=now.before.stats[f],b=now.after.stats[f],unit=f==='share'?'%':'';
+  return '<tr><td>'+name+'</td><td>'+fmt(a)+unit+'</td><td class="'+(b<a?'down':b>a?'up':'')+'">'+fmt(b)+unit+'</td></tr>';
+ }).join('');
+ el('denom').textContent='共同范围内共 '+fmt(now.after.stats.visible)+' 像素。';
+ el('bound').textContent='统计距离 ≤ '+fmt(now.limit)+' m';
+ el('note').textContent=tips[k]||'颜色标记表示复核候选。按「检测标记」可切回未覆盖的实机画面。';
+ el('caption').textContent='本轮共检查 '+(report.shots.length+report.skipped.length)+' 个画面，排除 '+report.skipped.length+' 个界面及远景。';
+ areas(group);if(location.hash.slice(1)!==k)location.replace('#'+k);
+}
+function order(init=false){
+ const mode=el('order').value;rows=report.shots.slice();
+ const score=x=>mode==='list'?(first.includes(x.name)?100-first.indexOf(x.name):0):
+   mode.startsWith('+')?x.after.stats[mode.slice(1)]-x.before.stats[mode.slice(1)]:x.after.stats[mode];
+ rows.sort((a,b)=>score(b)-score(a));
+ el('choose').replaceChildren(...rows.map(x=>new Option((names[x.name]||'机位')+' · '+x.name,x.name)));
+ el('choose').selectedIndex=init?Math.max(0,rows.findIndex(x=>x.name===location.hash.slice(1))):0;show();
+}
+function step(d){el('choose').selectedIndex=(el('choose').selectedIndex+d+rows.length)%rows.length;show()}
+el('view').onpointermove=e=>{if(zoom&&!locked){const b=el('view').getBoundingClientRect();zoomAt((e.clientX-b.left)*100/b.width,(e.clientY-b.top)*100/b.height,true)}};
+el('oldList').onclick=()=>areas('before');el('newList').onclick=()=>areas('after');
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+el('choose').onchange=show;el('order').onchange=()=>order(false);
+el('range').oninput=e=>cut(+e.target.value);el('left').onclick=()=>cut(100);el('right').onclick=()=>cut(0);el('split').onclick=()=>cut(50);
+el('zoom').onclick=()=>zoomAt(50,50,!zoom);el('marks').onclick=()=>toggle(!marked);
+window.onkeydown=e=>{if(!['INPUT','SELECT'].includes(e.target.tagName)){if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)}};
+order(true);cut(45);
+</script></html>

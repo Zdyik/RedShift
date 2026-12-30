@@ -11,8 +11,10 @@ const BRICK := Color("865443")
 const STONE := Color("998371")
 const BEAM := Color("354449")
 var atlas: Atlas
+var track := preload("permanent_way.gd").new()
 
 func build(b: Batch, key: Vector2i, lod: int) -> void:
+	track.install(b.palette)
 	var pts := atlas.routes[key.x]
 	var base: Vector2 = atlas.blocks[key]
 	for j in range(key.y,mini(key.y+Atlas.SEGMENTS,pts.size()-1)):
@@ -36,28 +38,46 @@ func build(b: Batch, key: Vector2i, lod: int) -> void:
 		var height := y-atlas.sample(at).x
 		var raised := height>.52
 		var span := width+.14
-		b.part("box",p-axes.y*.217,Vector3(span,.49,8.52),ASH,"ballast",axes)
+		# The ballast colour alpha carries the first sleeper-table address.
+		var first := hash(Vector2i(key.x,j)) & 255
+		b.part("box",p-axes.y*.217,Vector3(span,.49,8.52),Color(ASH,first/255.),"ballast",axes)
 		b.solid_basis(p-axes.y*.24,Vector3(span,.63,11.62 if raised else 8.51),axes)
 		if raised:
 			_bridge(b,p,axes,width,height,lod,j,base)
 		if lod>=3: continue
+		# Cull small ballast, bolt heads and chairs by panel. The running
+		# rail and sleepers keep their full range in the 128 m batch.
+		var chips: Batch
+		if lod==0 and RenderingServer.get_rendering_device():
+			chips = b.detail(p,29.+width*.5)
+		var fixings: Batch = chips if chips else b
 		for lane: float in [-2.4,2.4]:
 			var middle := p+side*lane
 			for z: float in [-.77,.77]:
 				var rail := middle + side*z
-				b.part("box",rail+axes.y*.183,Vector3(span,.11,.086),STEEL,"iron",axes)
 				if lod==0:
-					b.part("box",rail+axes.y*.143,Vector3(span,.045,.15),IRON,"iron",axes)
-					b.part("box",rail+axes.y*.231,Vector3(span,.018,.091),Color("c3b799"),"brass",axes)
+					# A joint straddles the expansion gap and its bolts bear
+					# on the web. Keep the running face at the original 240 mm.
+					b.part("rail_section",rail,Vector3(width-.003,1.,1.),Color.WHITE,"rail_section",axes)
+					fixings.part("rail_joint",rail-tangent*(width*.5),Vector3.ONE,Color.WHITE,"rail_joint",axes)
+				else:
+					b.part("box",rail+axes.y*.183,Vector3(span,.11,.086),STEEL,"iron",axes)
 			if lod>1: continue
 			var count := roundi(width/.76)
 			for i in count:
-				var c := middle+tangent*width*((i+.5)/count-.5)
-				var shade := Color("5b4132").lightened(.04*((i+j)%3))
-				b.part("box",c+axes.y*.078,Vector3(.225,.106,2.76),shade,"wood",axes)
+				var tie: Vector4 = track.layout[(first+i+(149 if lane>0. else 0))%256]
+				var c := middle+tangent*(width*((i+.5)/count-.5)+tie.x)
+				var shade := Color("49362b").lerp(Color("806751"),tie.w)
+				var wood := c+side*tie.y
 				if lod==0:
-					for z: float in [-.89,.89]:
-						b.part("box",c+side*z+axes.y*.143,Vector3(.115,.055,.11),STEEL,"iron",axes)
+					# The rail seats stay in gauge when the timber shifts under them.
+					shade.a = .5+tie.y/.072
+					b.part("rail_tie",wood,Vector3(tie.z/track.TIE_WIDTH,1.,1.),shade,"rail_tie",axes)
+					if chips: chips.part("rail_grit",wood,Vector3.ONE,Color.WHITE,"rail_grit",axes)
+					for z: float in [-.77,.77]:
+						fixings.part("rail_chair",c+side*z,Vector3.ONE,Color.WHITE,"rail_chair",axes)
+				else:
+					b.part("box",wood+axes.y*.078,Vector3(tie.z,.106,2.76),shade,"wood",axes)
 		var interval := 5 if key.x<=2 else 3
 		if lod<=1 and not station and j%interval==0 and not _junction(at):
 			_signal(b,p,axes,j,lod)

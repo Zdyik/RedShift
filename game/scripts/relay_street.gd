@@ -916,10 +916,13 @@ func _rain(city:RingCity):
 	var cover:=ImageTexture.create_from_image(roof_map)
 	roof_map=null
 	city.M["deckway"].set_shader_parameter("street_canopy",cover)
+	var aggregate:=preload("res://assets/surfaces/worn_asphalt_disp_1k.jpg")
+	city.M["deckway"].set_shader_parameter("pool_relief",aggregate)
 	var mirror:=Mats.shader("res://shaders/relay_mirror.gdshader")
 	for child in host.get_children():
 		if child is MeshInstance3D and child.material_override is ShaderMaterial and child.material_override.shader==mirror:
 			child.material_override.set_shader_parameter("street_canopy",cover)
+			child.material_override.set_shader_parameter("pool_relief",aggregate)
 	rain = Node3D.new()
 	rain.name = "ScrubRain"
 	host.add_child(rain)

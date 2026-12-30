@@ -25,6 +25,10 @@ var offset := Vector2.ZERO
 var pointer := Vector2.ZERO
 var last_plan := Vector2.INF
 var arriving := true
+# Only the first port arrival is covered by the approach overlay. Keep
+# ordinary route planning and explicit camera placement synchronous.
+signal arrival_step
+var _planning := false
 var overhead := false
 var distance := 184.0
 var angle := 0.48
@@ -83,6 +87,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("city="): arrival = clampi(arg.trim_prefix("city=").to_int()-1, 0, 2)
 	visit(Atlas.CITIES[arrival])
+	add_child(preload("res://scripts/surface_port.gd").new(preload("boarding.gd")))
 
 func _exit_tree() -> void:
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -143,6 +148,7 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	arriving = true
 	skylife.set_kite(false)
 	mounts.reset()
+	ground.pressure.lift()
 	hero.hide()
 	active_site = key
 	overhead = false
@@ -182,17 +188,24 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	add_child(walker)
 	walker.cam.current = true
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_plan(target)
+	if get_tree().root.get_meta("planet_entry",-1)==1:
+		_planning = true
+		await arrival_step
+		await _plan(target,arrival_step)
+		_planning = false
+	else:
+		_plan(target)
 	remain = _pending_arrival()
 
 func _pending_arrival() -> int:
 	return ground.pending.size() + district.pending.size() + overlay.relief_pending()
 
-func _plan(p: Vector2) -> void:
+func _plan(p: Vector2, resume := Signal()) -> void:
 	last_plan = p
 	ground.plan(p)
 	district.plan(p)
-	realm.refresh(p)
+	if not resume.is_null(): await resume
+	await realm.refresh(p,resume)
 	mist.plan(p,self)
 
 func _advance(budget: int) -> void:
@@ -201,6 +214,7 @@ func _advance(budget: int) -> void:
 		if not ground.pending.is_empty(): ground.advance()
 		elif not district.pending.is_empty(): district.advance()
 		elif arriving and overlay.relief_pending() > 0: overlay.advance_relief()
+		elif district.ridgeline and not district.ridgeline.pending.is_empty(): district.ridgeline.advance()
 		else: break
 	if arriving:
 		var todo := _pending_arrival()
@@ -230,6 +244,11 @@ func _physics_process(dt: float) -> void:
 	if p.distance_squared_to(last_plan) > 24 * 24:
 		_plan(p)
 		_update_region()
+	if photo and not paused_play():
+		var on_foot := mounts.mode=="foot" and walker.mantle_t<0.
+		var planted := on_foot and walker.is_on_floor() and not walker.air
+		ground.pressure.advance(dt,ground,p,walker.position.y,planted,
+			walker.velocity.y if on_foot else 0.,walker.actor.rotation.y)
 
 func _update_region() -> void:
 	var p := at()
@@ -263,7 +282,10 @@ func _landmark() -> String:
 	return ""
 
 func _process(dt: float) -> void:
-	_advance(38500 if arriving else (11500 if mounts.speed > 16. else 4200))
+	if _planning:
+		arrival_step.emit()
+		return
+	_advance(10500 if arriving else (11500 if mounts.speed > 16. else 4200))
 	if arriving: return
 	if paused_play(): dt = 0.
 	mounts.display(dt)
@@ -311,7 +333,8 @@ func _toggle_map() -> void:
 func _input(e: InputEvent) -> void:
 	if arriving: return
 	if e is InputEventKey and e.pressed and not e.echo:
-		if overlay.show_map and e.keycode == KEY_P:
+		if e.keycode == KEY_P:
+			if not overlay.show_map: _toggle_map()
 			overlay.add_child(preload("res://scripts/planet_routes.gd").new())
 			return
 		match e.keycode:
@@ -381,6 +404,8 @@ func _input(e: InputEvent) -> void:
 			if e.button_index == MOUSE_BUTTON_WHEEL_DOWN: skylife.reel(-1.)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and walker and not arriving:
+	# Automated captures and travel tests manage their own cameras. A
+	# focus change must not reactivate the walker in the middle of a shot.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not headless and walker and not arriving:
 		free_pointer = true
 		_controls()

@@ -2,6 +2,8 @@ extends Node3D
 ## The sword sanctuary occupies the ravine east of Yanhuiguan. Coordinates
 ## are in metres from its city datum, including all paths and collision.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Geology = preload("geology.gd")
+const Outcrop = preload("outcrop_mesh.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -16,6 +18,8 @@ const SLATE := Color("73716a")
 const ROCK := 6
 const SILK := 7
 const IVY := 8
+const WOOD := 9
+const PILE := 10
 const HEIGHTS := [0.,.31,.43,.499,.52,.565,.644,.67,.714,.743,.755,.818,.844,.869,.912,.932,.958,.981,1.]
 var _geo := Forge.new()
 var _collision := PackedVector3Array()
@@ -23,6 +27,10 @@ var _rng := RandomNumberGenerator.new()
 var _district: Node3D
 var _batches := {}
 var _finish := ShaderMaterial.new()
+var _photo := false
+var _joints := FastNoiseLite.new()
+var _outcrop := Outcrop.new()
+var _strata: ShaderMaterial
 
 func build(world: Node3D) -> void:
 	_district = world.district
@@ -31,6 +39,19 @@ func build(world: Node3D) -> void:
 	_finish.set_shader_parameter("cliff",preload("materials/mossy_rock_diff_1k.jpg"))
 	_finish.set_shader_parameter("relief",preload("materials/mossy_rock_nor_gl_1k.jpg"))
 	_finish.set_shader_parameter("grain",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
+	_photo = world.photo
+	if _photo:
+		_strata = Outcrop.finish()
+		_joints.seed = 18235
+		_joints.frequency = .096
+		_joints.fractal_octaves = 3
+		_finish.set_shader_parameter("photo",true)
+		Geology.mineral_maps(_finish)
+		_finish.set_shader_parameter("planks",preload("materials/weathered_planks_diff_2k.jpg"))
+		_finish.set_shader_parameter("peeling",preload("materials/wear/wood_peeling_paint_weathered_mask_1k.jpg"))
+		_finish.set_shader_parameter("silk",preload("materials/artisan/silk.png"))
+		_finish.set_shader_parameter("vine",preload("materials/forest/tree_small_02_leaves_diff_1k.jpg"))
+		_finish.set_shader_parameter("vine_a",preload("materials/forest/tree_small_02_leaves_alpha_1k.jpg"))
 	# Narrow outcrops rising from the floor of the ravine.
 	for item: Vector4 in [
 		Vector4(623,121,287,23),Vector4(586,74,327,16),Vector4(649,61,371,17),
@@ -49,12 +70,14 @@ func build(world: Node3D) -> void:
 			var rock := p+X.rotated(Y,angle)*item.w*_rng.randf_range(.57,1.18)
 			rock.y -= _rng.randf_range(12.,p.y*.7)
 			_peak(rock,item.w*_rng.randf_range(.22,.52),.18)
+		if _photo: _emit_wall()
 	_peak(Vector3(714,70.8,450),24,.92)
 	_peak(Vector3(714,82.7,241),48,.81)
 	_peak(Vector3(825,109,244),31,.82)
 	_peak(Vector3(823,128.9,161),24,.78)
 	_peak(Vector3(825,108,190),17,.87)
 	_peak(Vector3(631,31.2,455),15,.83)
+	if _photo: _emit_wall()
 	_flush()
 	_approach()
 	_sanctuary()
@@ -69,14 +92,27 @@ func build(world: Node3D) -> void:
 	_flush()
 	for mesh in _batches:
 		var spots: Array = _batches[mesh]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = spots.size()
-		for i in spots.size(): mm.set_instance_transform(i,spots[i])
-		var visual := MultiMeshInstance3D.new()
-		visual.multimesh = mm
-		add_child(visual)
+		if not _photo:
+			_instances(mesh,spots)
+			continue
+		# A wall can contain dozens of pines, from eye level to the far ridge.
+		# Give small groups their own bounds so nearby trees keep their needles.
+		if mesh.resource_name.begins_with("pine_"):
+			_wall_pines(mesh,spots)
+			continue
+		var scans: Dictionary = _district.geology.meshes
+		if mesh not in [scans.boulder_01,scans.jl_face,scans.jl_cliff]:
+			_instances(mesh,spots)
+			continue
+		# Lod and shadow culling operate on the entire MultiMesh. Keep a
+		# nearby landing from pulling all the far pillars into its LOD.
+		var groups := {}
+		for pose: Transform3D in spots:
+			var key := Vector2i(floori(pose.origin.x/112.),floori(pose.origin.z/112.))
+			if not groups.has(key): groups[key] = []
+			groups[key].append(pose)
+		for group in groups.values():
+			_instances(mesh,group,.16 if mesh==scans.jl_cliff else .092,true)
 	_batches.clear()
 	var shape := ConcavePolygonShape3D.new()
 	shape.backface_collision = true
@@ -87,6 +123,61 @@ func build(world: Node3D) -> void:
 	body.add_child(cs)
 	add_child(body)
 	_collision.clear()
+
+func _emit_wall() -> void:
+	# Cull each freestanding spire with its own buttresses. All three
+	# topologies share a vertex stream and the same displacement mask.
+	var draw := MeshInstance3D.new()
+	draw.name = "Strata%d"%get_child_count()
+	draw.mesh = _outcrop.mesh(_strata)
+	draw.lod_bias = .47
+	draw.extra_cull_margin = 1.
+	add_child(draw)
+	_outcrop = Outcrop.new()
+
+func _wall_pines(middle: Mesh,spots: Array) -> void:
+	var groups := {}
+	for pose: Transform3D in spots:
+		var key := Vector3i((pose.origin/43.).floor())
+		if not groups.has(key): groups[key]=[]
+		groups[key].append(pose)
+	var age := int(middle.resource_name.get_slice("_",1))
+	var fine: Mesh = _district.garden.mesh("pine",age,0)
+	var far: Mesh = _district.garden.mesh("pine",age,2)
+	for group in groups.values():
+		var bounds: AABB = group[0]*fine.get_aabb()
+		for pose: Transform3D in group: bounds=bounds.merge(pose*fine.get_aabb())
+		# Godot measures all visibility distances from the AABB centre.
+		# Keep exactly the same centre and cut planes for the three tiers.
+		var cut := 52.+minf(29.,bounds.size.length()*.42)
+		var i := 0
+		for tree: Mesh in [fine,middle,far]:
+			var draw := _instances(tree,group)
+			draw.custom_aabb=bounds.grow(1.4)
+			draw.visibility_range_begin=[0.,cut,213.][i]
+			draw.visibility_range_end=[cut,213.,0.][i]
+			draw.visibility_range_begin_margin=0.
+			draw.visibility_range_end_margin=0.
+			i+=1
+
+func _instances(mesh: Mesh,spots: Array,bias := 1.,stratified := false) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = stratified
+	mm.mesh = mesh
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		mm.set_instance_transform(i,spots[i])
+		if stratified:
+			var q: Vector3 = spots[i].origin
+			mm.set_instance_custom_data(i,Color(q.x,q.y,q.z))
+	var visual := MultiMeshInstance3D.new()
+	visual.multimesh = mm
+	visual.lod_bias = bias
+	if stratified and mesh==_district.geology.meshes.boulder_01:
+		visual.material_override = _district.geology.crag_finish
+	add_child(visual)
+	return visual
 
 func _flush() -> void:
 	var m := ArrayMesh.new()
@@ -109,7 +200,8 @@ func _flush() -> void:
 func _place(kind: String,p: Vector3,s := 1.,yaw := 0.) -> void:
 	var mesh: Mesh
 	if kind in ["pine","maple","rock","shrub"]:
-		mesh = _district.garden.mesh(kind,2,1)
+		var age := posmod(hash(Vector3i(p)),3) if _photo and kind=="pine" else 2
+		mesh = _district.garden.mesh(kind,age,0 if _photo and kind=="shrub" else 1)
 	elif kind.begins_with("s_"):
 		mesh = _district.settlements.mesh(kind,2,0)
 	else:
@@ -160,7 +252,7 @@ func _peak(p: Vector3,r: float,cap: float,pavilion := false) -> void:
 	rand.seed = hash(p)
 	var shelf := cap>.7
 	var spur := cap<.2
-	var count := 11 if spur else 29
+	var count := (17 if spur else 53) if _photo else (11 if spur else 29)
 	var base_angle := rand.randf()*TAU
 	var lean := X.rotated(Y,base_angle)*r*rand.randf_range(.17,.63)
 	var warp := rand.randf_range(0.,TAU)
@@ -168,21 +260,46 @@ func _peak(p: Vector3,r: float,cap: float,pavilion := false) -> void:
 	var color := Color("586469").lerp(Color("968578"),rand.randf())
 	var radial := PackedVector3Array()
 	var crests := PackedFloat32Array()
+	var joints := PackedFloat32Array()
 	for j in count:
-		var angle := j*TAU/count
+		var angle := (j+(.24*sin(j*4.3+warp) if _photo else 0.))*TAU/count
 		var radius := (.94+.085*sin(angle*5.+warp)+.125*cos(3.*angle+warp))
-		if j%4==1: radius *= rand.randf_range(.63,.86)
+		if _photo:
+			# Steep joint sets break up the outline for the whole height of
+			# a buttress. Some slots die out before reaching the shoulder.
+			var fault := absf(sin(angle*4.+warp+sin(angle*3.)*.68))
+			var slot := 1.-smoothstep(.04,.39,fault)
+			radius *= 1.-slot*.17+.081*cos(angle*9.+warp)
+			joints.append(slot)
+		elif j%4==1:
+			radius *= rand.randf_range(.63,.86)
 		var axis := Vector3(cos(angle),0,-sin(angle)*(1. if shelf else stretch))
 		radial.append(axis.rotated(Y,base_angle)*r*radius*rand.randf_range(.89,1.1))
 		crests.append(rand.randf_range(.56,1.1)*(.42+.29*sin(3.*angle+warp)+.27*cos(angle)))
 	var last := PackedVector3Array()
-	for i in HEIGHTS.size():
+	var skin: Array[PackedVector3Array] = []
+	var previous_bed := PackedVector3Array()
+	# Slip a resistant ledge and its recessed underside into the exposed
+	# upper walls. Leave the deck anchors and bridge clearances unchanged.
+	var bands: Array[float] = []
+	var tiers := PackedInt32Array()
+	for k in HEIGHTS.size():
+		var t: float = HEIGHTS[k]
+		if _photo and not spur and k>2 and t-HEIGHTS[k-1]>.036:
+			bands.append(lerpf(HEIGHTS[k-1],t,.36))
+			bands.append(lerpf(HEIGHTS[k-1],t,.51))
+			tiers.append(-2)
+			tiers.append(-1)
+		bands.append(t)
+		tiers.append(k)
+	for i in bands.size():
 		if spur and i%2==1 and i<14: continue
 		var row := PackedVector3Array()
-		var t: float = HEIGHTS[i]
+		var t := bands[i]
+		var tier := tiers[i]
 		var crown := smoothstep(.81,1.,t)
 		var bulk := 1.47-.79*smoothstep(.08,.93,t)+.084*sin(warp+t*(13.+warp*2.))
-		if i in [4,7,10,13,16]: bulk += .047+.049*cos(i+warp)
+		if not _photo and tier in [4,7,10,13,16]: bulk += .047+.049*cos(tier+warp)
 		var extent := lerpf(bulk,cap,crown)
 		var center := Vector3(p.x,lerpf(-56.,p.y,t),p.z)+lean*sin(PI*t)
 		if not shelf: center += lean.cross(Y)*sin(t*9.+warp)*.29*(1.-crown)
@@ -190,26 +307,79 @@ func _peak(p: Vector3,r: float,cap: float,pavilion := false) -> void:
 			var axis := radial[j]
 			var q := center+axis*extent*(1.+.042*cos(t*23.+j)+.077*sin(t*13.+j*.57+warp))
 			q.y += (2.1*sin(j*1.23+warp)+rand.randf_range(-.56,.56))*(1.-crown)
+			if _photo:
+				# Flute the upright column, then fracture it along the strike
+				# shared with the mineral seams in the rock shader.
+				var flute := _joints.get_noise_3d(q.x,q.y*.16,q.z)
+				var along := q.y+.08*q.x-.112*q.z+flute*2.8
+				var bed := _joints.get_noise_3d(q.x*.32,along*.88,q.z*.35)
+				var lip := smoothstep(-.32,.31,bed+flute*.23)
+				var cut := 1.-smoothstep(.01,.19,absf(bed+.13))
+				var shift := flute*.24 + .13*(lip-.5) - .077*cut
+				shift += joints[j]*.12*maxf(.0,-bed+.32)
+				if tier<0: shift += lip*(-.068 if tier==-2 else .044)
+				q += axis*shift*(1.-crown)
+				q.y += (1.-crown)*(1.87*flute+1.36*bed-.08*axis.x+.112*axis.z)
 			if not shelf: q.y -= crests[j]*r*crown*(.46 if pavilion else .87)
 			q.y = minf(q.y,_clearance(q))
 			row.append(q)
+		if _photo: skin.append(row)
+		if _photo and not shelf and not spur and tier in [4,7,10,13]:
+			if center.y>7. and not previous_bed.is_empty():
+				# Fit both ends of a scan to successive beds on this face.
+				# The same radial joint can move several metres between them.
+				var bounds: AABB = _district.geology.meshes.jl_cliff.get_aabb()
+				for strip in 2:
+					var slot := posmod(int(p.x)*3+int(p.z)+tier*5+strip*23,count)
+					var out := radial[slot].normalized()
+					var tip := row[slot]
+					var toe := previous_bed[slot]
+					if _clearance(tip)!=INF or _clearance(tip+out*9.)!=INF: continue
+					if _clearance(toe)!=INF or _clearance(toe+out*9.)!=INF: continue
+					var blade := tip-toe
+					if blade.y<6. or blade.normalized().y<.74: continue
+					var width := minf(blade.length()*.57,clampf(extent*r*.46,4.2,9.1))
+					var strike := blade.normalized()
+					var side := out.cross(strike).normalized()
+					var face := Basis(strike,side,strike.cross(side))
+					# Expose an irregular sliver, not the long flat back of
+					# the scan. Bed A and B can straddle a recessed fold.
+					var slab := face.scaled_local(Vector3(blade.length()*.78,width,width*.59)/bounds.size)
+					var offset := tip.lerp(toe,.5)-out*(width*.342+.31)-slab*bounds.get_center()
+					_layer("jl_cliff",Transform3D(slab,offset))
+			previous_bed = row
 		if i>0:
 			for j in count:
 				var k := (j+1)%count
-				var tone := color.darkened(.03+.08*float(j%4==1)+.125*(1.-t))
-				_geo.paint(tone,.86,0.,0.,ROCK)
 				var a := last[j]
 				var b := last[k]
 				var c := row[k]
 				var d := row[j]
-				var normal := (c-a).cross(d-b).normalized()
-				var idx := _geo._pos.size()
-				for v: Vector3 in [a,b,c,d]:
-					var slope := Vector3(v.x-center.x,0.,v.z-center.z).normalized()
-					_geo._v(v,normal.lerp(slope,.26).normalized(),Vector2(maxf(0.,p.y-v.y),t),Vector2.ONE)
-				_geo._idx.append_array(PackedInt32Array([idx,idx+2,idx+1,idx,idx+3,idx+2]))
+				if not _photo or tier==HEIGHTS.size()-1:
+					var recess := joints[j] if _photo else float(j%4==1)
+					var tone := color.darkened(.03+.08*recess+.125*(1.-t))
+					_geo.paint(tone,.86,0.,0.,ROCK)
+				if not _photo:
+					var normal := (c-a).cross(d-b).normalized()
+					var idx := _geo._pos.size()
+					for v: Vector3 in [a,b,c,d]:
+						var slope := Vector3(v.x-center.x,0.,v.z-center.z).normalized()
+						var axis := normal.lerp(slope,.26).normalized()
+						_geo._v(v,axis,Vector2(maxf(0.,p.y-v.y),t),Vector2.ONE)
+					_geo._idx.append_array(PackedInt32Array([idx,idx+2,idx+1,idx,idx+3,idx+2]))
 				_solid(a,b,c,d)
-				if i==HEIGHTS.size()-1:
+				if _photo and not spur and tier in [7,10,13,16] and (j*7+tier*3+int(p.x))%31==4 and d.y>9. and _clearance(d)==INF:
+					var out := radial[j].normalized()
+					var crag := Basis(Y.cross(out),Y,out)*Basis(Z,.23*sin(warp+j))
+					var width := clampf(r*(.157+.068*cos(warp+tier)),2.2,5.8)
+					# Use the actual scan bounds. Its source pivot sits near
+					# the foot and the raw asset spans several metres.
+					var bounds: AABB = _district.geology.meshes.jl_face.get_aabb()
+					var block := crag.scaled_local(Vector3(width*1.06,width*(1.26+.35*sin(j)),width*.86)/bounds.size)
+					var pivot := d-block*bounds.get_center()-out*(width*.19)-Y*width*.16
+					if _clearance(pivot+out*width)==INF:
+						_layer("jl_face",Transform3D(block,pivot))
+				if tier==HEIGHTS.size()-1:
 					var inner1 := p+(radial[j].normalized()*5.85 if pavilion else Vector3.ZERO)
 					var inner2 := p+(radial[k].normalized()*5.85 if pavilion else Vector3.ZERO)
 					_face(d,c,inner2,inner1)
@@ -217,19 +387,35 @@ func _peak(p: Vector3,r: float,cap: float,pavilion := false) -> void:
 					if pavilion:
 						_face(inner1,inner2,p,p)
 						_collision.append_array(PackedVector3Array([d,inner1,inner2,inner1,p,inner2]))
-				if i in [7,10,13,16,18] and d.y>1. and _clearance(d)==INF:
-					var top := i==18
+				if tier in [7,10,13,16,18] and d.y>1. and _clearance(d)==INF:
+					var top := tier==18
 					if top and shelf: continue
 					var chance := .29 if top and not spur else (.028 if spur else .081)
 					if rand.randf()<chance:
 						_ledge(d,radial[j].normalized(),rand,not spur,top)
 		last = row
+	if _photo:
+		_outcrop.loft(skin,1 if spur else (2 if shelf else 4),4.6 if spur else (2.9 if shelf else 1.63),false,_clearance)
+
+func _layer(id: String,pose: Transform3D) -> void:
+	var mesh: Mesh = _district.geology.meshes[id]
+	if not _batches.has(mesh): _batches[mesh] = []
+	_batches[mesh].append(pose)
 
 func _ledge(p: Vector3,out: Vector3,rand: RandomNumberGenerator,large: bool,top: bool) -> void:
 	var side := out.cross(Y)
 	var s := rand.randf_range(.82,1.5) if large else rand.randf_range(.35,.74)
 	var anchor := p-out*.45
-	_place("rock",anchor-Y*2.81*s,s,rand.randf()*TAU)
+	var angle := rand.randf()*TAU
+	if _photo:
+		var slab: Mesh = _district.geology.meshes[_district.geology.ROCK]
+		var size := Vector3(3.94+.54*sin(angle),2.84+.71*cos(angle),3.15)*s
+		var turn := Basis(Y,angle)*Basis(Z,.18*sin(angle))
+		var frame := turn.scaled_local(size/slab.get_aabb().size)
+		var centroid := anchor-out*.48*s-Y*size.y*.39-frame*slab.get_aabb().get_center()
+		_layer(_district.geology.ROCK,Transform3D(frame,centroid))
+	else:
+		_place("rock",anchor-Y*2.81*s,s,angle)
 	_place("shrub",anchor-Y*.19,s*1.81,rand.randf()*TAU)
 	if rand.randf()<(.47 if top else .28):
 		_place("pine",anchor-Y*.28,s*rand.randf_range(.6,1.36),rand.randf()*TAU)
@@ -239,17 +425,21 @@ func _ledge(p: Vector3,out: Vector3,rand: RandomNumberGenerator,large: bool,top:
 		var length := rand.randf_range(3.,13.)*s
 		var col := Color("294532").lerp(Color("6a802e"),rand.randf())
 		var tip := a+out*rand.randf_range(1.2,2.11)-Y*length
-		_geo.paint(col,.85,0.,0.,IVY)
-		for i in 5:
-			var t := i*.2
-			var b := a.lerp(tip,1./(5.-i))+side*rand.randf_range(-.36,.36)
-			if i==0: b+=out*1.63
-			var k := _geo._pos.size()
-			for sign_x: float in [-1.,1.]:
-				_geo._v(a+side*sign_x*(1.08-t)*.76,out,Vector2(sign_x,t),Vector2.ONE)
-				_geo._v(b+side*sign_x*(.88-t)*.76,out,Vector2(sign_x,t+.2),Vector2.ONE)
-			_geo._idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
-			a = b
+		_runner(a,tip,side,out,rand,col,.57 if _photo else .76)
+
+func _runner(a: Vector3,tip: Vector3,side: Vector3,out: Vector3,rand: RandomNumberGenerator,
+		col: Color,width: float) -> void:
+	_geo.paint(col,.85,0.,0.,IVY)
+	for i in 5:
+		var t := i*.2
+		var b := a.lerp(tip,1./(5.-i))+side*rand.randf_range(-.36,.36)
+		if i==0: b+=out*width*2.14
+		var k := _geo._pos.size()
+		for sign_x: float in [-1.,1.]:
+			_geo._v(a+side*sign_x*(1.08-t)*width,out,Vector2(sign_x,t),Vector2.ONE)
+			_geo._v(b+side*sign_x*(.88-t)*width,out,Vector2(sign_x,t+.2),Vector2.ONE)
+		_geo._idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+		a = b
 
 func _deck(p: Vector3,w: float,d: float) -> void:
 	var size := Vector3(w,1.36,d)
@@ -286,6 +476,7 @@ func _walk(a: Vector3,b: Vector3,w: float,sag: float) -> void:
 	# suspension ropes and their hangers follow different parabolas.
 	var n := ceili(a.distance_to(b)/4.6)
 	var x := (b-a).cross(Y).normalized()
+	var last_tie := Vector3.INF
 	for i in n:
 		var t := i/float(n)
 		var u := (i+1.)/n
@@ -297,13 +488,17 @@ func _walk(a: Vector3,b: Vector3,w: float,sag: float) -> void:
 		var span := p.distance_to(q)
 		_solid(p-r,p+r,q+r,q-r)
 		for j in 10:
-			_geo.paint(Color("916046").darkened(_rng.randf()*.29))
+			_geo.paint(Color("916046").darkened(_rng.randf()*.29),.77,0.,0.,WOOD)
 			_geo.box(p.lerp(q,(j+.5)/10.)-Y*.129,Vector3(w+.14,.238,span*.099),frame)
+		if _photo and sag==0. and p.x<800. and i%4==1:
+			var tie := _trestle(p,r,dir,span*1.57)
+			if last_tie.is_finite() and tie.is_finite(): _stay(last_tie,tie,r)
+			last_tie = tie
 		for side: float in [-1.,1.]:
 			var v := p+r*side
 			var end := q+r*side
 			_solid(v,end,end+Y*1.16,v+Y*1.16)
-			_geo.paint(BEAM)
+			_geo.paint(BEAM,.79,0.,0.,WOOD)
 			_geo.rod(v-Y*.34,end-Y*.34,.21)
 			_geo.rod(v-Y*.47,v+Y*1.36,.118)
 			if sag>0:
@@ -325,15 +520,93 @@ func _walk(a: Vector3,b: Vector3,w: float,sag: float) -> void:
 				if p.x>800:
 					_geo.rod(v-Y*.4,v+X*18.-Y*12.,.29,.46)
 					_geo.rod(v-Y*.75,v+X*18.-Y*.75,.27)
-				else:
+				elif not _photo:
 					_geo.rod(v-Y*.4,Vector3(v.x,-15.,v.z),.206,.34)
-				_geo.rod(v-Y*6.,end-Y*.4,.159)
+				if p.x>800. or not _photo:
+					_geo.rod(v-Y*6.,end-Y*.4,.159)
 			_geo.paint(ROPE)
 			_geo.rod(v+Y*1.19,end+Y*1.19,.073)
 			_geo.paint(RED)
 			_geo.rod(v+Y*.92,v+Y*1.26,.14)
 			_geo.paint(GOLD,.33,.64)
 			_geo.rod(v+Y*1.26,v+Y*1.43,.145,.058)
+
+# Pairs of splayed piers under each fourth span. The uphill approach has no
+# fixed floor level. Sample the atlas rather than a transient distant LOD.
+func _trestle(p: Vector3,r: Vector3,dir: Vector3,reach: float) -> Vector3:
+	var site: Dictionary = _district.atlas.sites[Geology.Atlas.CITIES[2]]
+	var datum: float = _district.atlas.site_y(site)
+	var top := p-Y*.73
+	var low := top.y
+	var feet := PackedVector3Array()
+	for side: float in [-1.,1.]:
+		var foot := top+r*side*1.58
+		foot.y = _district.atlas.sample(site.pos+Vector2(foot.x,foot.z)).x-datum
+		feet.append(foot)
+		low = minf(low,foot.y)
+	if top.y-low<2.7: return Vector3.INF
+	_geo.paint(BEAM,.82,0.,0.,PILE)
+	_geo.rod(top-r*1.23,top+r*1.23,.31)
+	var tiers := maxi(1,ceili((top.y-low)/12.4))
+	var rand := RandomNumberGenerator.new()
+	rand.seed = hash(p)
+	for i in 2:
+		var post := top+r*(i*2.-1.)
+		var foot := feet[i]
+		var other := top-(post-top)
+		_geo.paint(SLATE,.86,0.,0.,ROCK)
+		_geo.rod(foot-Y*2.4,foot+Y*1.37,1.32,.85,8)
+		_geo.rod(foot+Y*1.12,foot+Y*1.43,.98,.84,8)
+		_geo.paint(BEAM,.82,0.,0.,PILE)
+		_geo.rod(foot+Y,post,.61,.39,11)
+		_geo.rod(post-Y*minf(6.2,(top.y-foot.y)*.63),post+dir*reach+Y*.25,.219)
+		if top.y-foot.y>8.:
+			_geo.rod(post-Y*7.,post-dir*reach+Y*.25,.21)
+		for j in tiers:
+			var s := float(j)/tiers
+			var t := float(j+1)/tiers
+			var brace := post.lerp(foot+Y,s)
+			if i==j%2: _geo.rod(brace,other.lerp(feet[1-i]+Y,t),.214)
+			if i==0 and j>0:
+				_geo.rod(brace+r*.32,other.lerp(feet[1]+Y,s)-r*.32,.257)
+			var axis := (post-foot).normalized()
+			_lashing(brace-axis*.41,axis,.403+.225*s)
+			if j>0 and rand.randf()<.72:
+				var outward := r.normalized()*(i*2.-1.)
+				for vine in rand.randi_range(5,10):
+					var a := brace+outward*.49+X*rand.randfn(0.,.31)
+					var b := a+outward*.52-Y*rand.randf_range(2.2,7.9)
+					var hue := Color("46552e").lerp(Color("87914a"),rand.randf())
+					_runner(a,b,X,outward,rand,hue,rand.randf_range(.23,.56))
+			_geo.paint(BEAM,.82,0.,0.,PILE)
+	return top.lerp((feet[0]+feet[1])*.5+Y,.68)
+
+func _lashing(p: Vector3,axis: Vector3,radius: float) -> void:
+	_geo.paint(IRON,.73,.17)
+	_geo.rod(p-axis*.24,p+axis*.24,radius+.031)
+	_geo.paint(ROPE,.87)
+	for i in 4: _geo.ring(p+axis*(i-1.5)*.112,axis,radius+.044,.055,12,4)
+
+func _stay(a: Vector3,b: Vector3,r: Vector3) -> void:
+	var rand := RandomNumberGenerator.new()
+	rand.seed = hash(a)
+	for side: float in [-1.,1.]:
+		var sag := rand.randf_range(1.41,2.86)
+		var start := a+r*side*1.39
+		var end := b+r*side*1.39
+		var p := start
+		for j in 12:
+			var t := (j+1)/12.
+			var q := start.lerp(end,t)-Y*4.*t*(1.-t)*sag
+			_geo.paint(Color("876541"),.89)
+			_geo.rod(p,q,.088,.084,7,false)
+			if rand.randf()<.29:
+				var out := r.normalized()*side
+				var tint := Color("475632").lerp(Color("78893b"),rand.randf())
+				for shoot in rand.randi_range(2,5):
+					var u := p.lerp(q,rand.randf())
+					_runner(u,u-Y*rand.randf_range(1.18,5.26),X,out,rand,tint,rand.randf_range(.14,.35))
+			p = q
 
 func _sanctuary() -> void:
 	_deck(Vector3(714,84,241),73,82)

@@ -37,22 +37,36 @@ nav button[aria-pressed=true]{border-color:var(--brass);box-shadow:0 0 0 1px var
 nav label{cursor:pointer;position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#101819dc);padding:.8em .2em .2em;color:white;font-size:13px;line-height:1.3}
 footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;color:var(--mist);font-size:13px;margin-top:12px}
 @media(max-width:850px),(max-height:590px){.stage{max-width:100%}.caption{flex-wrap:wrap;gap:9px}.caption p{order:3;flex-basis:100%}header{gap:12px}.controls,.controls select{font-size:13px}.controls select{padding:6px}h1{font-size:23px}figure span{top:6px;padding:1px 5px;font-size:11px}#ll{left:6px}#lr{right:6px}footer{gap:6px}}
-#details{margin:52px auto 0;border-top:1px solid #405355;padding:24px 0}
-#details header{min-height:0;padding:0 0 20px}#details p{color:var(--mist);margin:4px 0}
-#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:22px 16px}
-#gallery a{display:block;text-decoration:none;color:var(--paper)}
-#gallery img{width:100%;aspect-ratio:16/9;display:block;background:var(--frame);margin-bottom:6px}
-#gallery a:hover,#jump{color:var(--brass)}#jump{font-size:14px;padding:0 8px}
+#walk,#details{margin:52px auto 0;border-top:1px solid #405355;padding:24px 0}
+#walk header,#details header{min-height:0;padding:0 0 20px}#walk p,#details p{color:var(--mist);margin:4px 0}
+#heat,#newshots{color:var(--brass);font-size:14px;padding:0 8px}
+#tour a{display:block;text-decoration:none;color:var(--paper)}
+#tour a:hover{color:var(--brass)}
+#tour small{display:block;color:var(--mist);font-size:13px}
+#artisan{margin-bottom:36px}#artisan a{font-size:15px;color:var(--paper);text-decoration:none}#artisan a:hover{color:var(--brass)}#artisan,#tour,#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:22px 16px}
+
+#artisan img,#tour img,#gallery img{width:100%;aspect-ratio:16/9;display:block;background:var(--frame);margin-bottom:6px}
+#gallery button:hover,#jump{color:var(--brass)}#jump{font-size:14px;padding:0 8px}
 @media(max-width:520px){.controls{flex-wrap:wrap}#details{margin-top:24px}#jump{padding:0}}
+#audit{font-size:14px;color:var(--brass);padding:0 8px}
+#checks{margin-top:40px;padding-top:24px;border-top:1px solid #405355}
+#checks header p{color:var(--mist);margin:.5em 0}
+#checks button[data-shot]{width:100%;display:grid;align-items:baseline;grid-template-columns:2.6em minmax(11em,.58fr) 1.3fr 1fr;gap:12px;text-align:left;border-top:1px solid #334546;padding:15px 8px;line-height:1.65}
+#checks button[data-shot]:hover,#gallery button:hover{background:var(--frame)}
+#checks b,#checks em{font-weight:400;font-style:normal;color:var(--brass)}
+#checks strong{color:var(--paper);font-weight:500}#checks small{font-size:13px;display:block;color:#bed0cd}
+#checks em{font-size:13px;margin-right:.6em}#gallery button{display:block;text-align:left;padding:0 0 7px;color:var(--paper)}
+#gallery button[aria-pressed=true] img{outline:2px solid var(--brass)}
+@media(max-width:940px){#checks button[data-shot]{grid-template-columns:2em 1fr;gap:6px}#checks button[data-shot] span{grid-column:2}.controls{flex-wrap:wrap}.stage{max-width:100%}}
 </style>
 <main>
 <header>
 <h1>镜岚 · 同机位对照</h1>
 <div class="controls">
-<button id="jump">近景图集 ↓</button>
-<select id="a" aria-label="左侧版本"><option value="first">上轮写实版</option><option value="base">最初版本</option><option value="light">初版光照</option><option value="photo">本轮写实版</option></select>
+<a href="../../../镜岚山野对照.html">第八轮 · 山野光影 ↗</a><a href="../jing_audit/index.html" id="heat" target="_blank" rel="noopener">色块与长边检测 ↗</a><button id="newshots">新贴图特写 ↓</button><button id="audit">差距清单 ↓</button><button id="jump">近景图集 ↓</button>
+<select id="a" aria-label="左侧版本"><option value="v6">第六轮 · 上轮</option><option value="v5">第五轮</option><option value="v4">第四轮</option><option value="v3">第三轮</option><option value="v2">第二轮写实版</option><option value="first">首轮写实版</option><option value="base">最初版本</option><option value="light">初版光照</option><option value="photo">第七轮 · 当前</option></select>
 <button id="swap" title="左右交换" aria-label="左右交换">⇄</button>
-<select id="b" aria-label="右侧版本"><option value="photo">本轮写实版</option><option value="first">上轮写实版</option><option value="light">初版光照</option><option value="base">最初版本</option></select>
+<select id="b" aria-label="右侧版本"><option value="photo">第七轮 · 当前</option><option value="v6">第六轮 · 上轮</option><option value="v5">第五轮</option><option value="v4">第四轮</option><option value="v3">第三轮</option><option value="v2">第二轮写实版</option><option value="first">首轮写实版</option><option value="light">初版光照</option><option value="base">最初版本</option></select>
 </div>
 </header>
 <div class="stage">
@@ -68,47 +82,96 @@ footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;color:
 <nav aria-label="选择机位"></nav>
 <footer><span>拖动分界线，或用方向键微调。人物仍为占位，飞鸟与水波的瞬间位置可能不同。</span>
 <span><a id="xl" target="_blank">左侧原图</a>　<a id="xr" target="_blank">右侧原图</a></span></footer>
+<section id="walk" aria-label="工艺特写">
+<header><div><h2>第七轮 · 九处新机位</h2><p>新增机位只有本轮实机图。点击任一画面可打开原图。</p></div></header>
+<div id="artisan">
+<a href="wharf_sign_photo.png" target="_blank" rel="noopener"><img src="wharf_sign_photo.png" loading="lazy" alt="水市 · 旧漆茶行竖招">水市 · 旧漆茶行竖招 ↗</a>
+<a href="tea_slips_photo.png" target="_blank" rel="noopener"><img src="tea_slips_photo.png" loading="lazy" alt="松风茶舍 · 茶罐纸签">松风茶舍 · 茶罐纸签 ↗</a>
+<a href="stamps_photo.png" target="_blank" rel="noopener"><img src="stamps_photo.png" loading="lazy" alt="茶案 · 七枚酥饼">茶案 · 七枚酥饼 ↗</a>
+<a href="pennant_photo.png" target="_blank" rel="noopener"><img src="pennant_photo.png" loading="lazy" alt="水市 · 莲纹织幡">水市 · 莲纹织幡 ↗</a>
+<a href="tea_sign_photo.png" target="_blank" rel="noopener"><img src="tea_sign_photo.png" loading="lazy" alt="旧道 · 木质茶招">旧道 · 木质茶招 ↗</a>
+<a href="awning_photo.png" target="_blank" rel="noopener"><img src="awning_photo.png" loading="lazy" alt="街摊 · 染布与垂片">街摊 · 染布与垂片 ↗</a>
+<a href="bulk_photo.png" target="_blank" rel="noopener"><img src="bulk_photo.png" loading="lazy" alt="水市 · 四筐干货">水市 · 四筐干货 ↗</a>
+<a href="kite_wing_photo.png" target="_blank" rel="noopener"><img src="kite_wing_photo.png" loading="lazy" alt="绛京 · 燕鸢">绛京 · 燕鸢 ↗</a>
+<a href="kite_mask_photo.png" target="_blank" rel="noopener"><img src="kite_mask_photo.png" loading="lazy" alt="绛京 · 龙头纸鸢">绛京 · 龙头纸鸢 ↗</a>
+</div>
+<header><div><h2>器物与工艺 · 局部特写</h2><p>点击特写进入同机位对照，上方可切换检测图</p></div><button id="return">返回对照 ↑</button></header>
+<div id="tour"></div>
+</section>
+<section id="checks">
+<header><div><h2>印染与彩绘 · 逐项对照</h2><p>点击任一行回到同机位对照。右栏记录画面中仍能看出的问题。</p></div><button id="top">返回对照 ↑</button></header>
+<div id="issues"></div>
+</section>
 <section id="details" aria-label="本轮近景图集">
-<header><div><h2>近景 · 本轮实机</h2><p>Godot 4.8　/　1600 × 900　/　点击画面查看原图</p></div><button id="back">返回对照 ↑</button></header>
+<header><div><h2>近景与沿途风物 · 前后对照</h2><p>Godot 4.8　/　1600 × 900　/　点击画面进入滑动对比</p></div><button id="back">返回对照 ↑</button></header>
 <div id="gallery"></div>
 </section>
 </main>
 <script>
 const shots=[
-["quay","青窑埠","看近处缆绳、船篷和水线间的反光。远处白墙与深瓦沿着岸线展开。"],
-["wharf","水市栈道","顺着木板看进檐下。铺面换了新的门窗和货摊，日光在栈道上投下了更长的影子。"],
-["river","五孔桥","对照桥洞内的暗部和水面。水线附近有湿痕，远岸的山体与树冠也换了轮廓。"],
-["gate","绛京南门","从重檐下的斗拱看到拱门两侧的石基。近景图集里还能看到水关与边关的门楼。"],
-["street","绛京长街","看左侧门槛、檐下的阴影和石板之间的色差。远处的灯笼和商铺仍有重复。"],
-["tower","太虚宫","从空中看悬山的岩块、下方的街坊与谷地。光轮和云瀑保留了仙门的辨识度。"],
+["quay","青窑埠","看桥边的水色与岸上倒影。近景图集可查看茶舍与步道。"],
+["wharf","水市栈道","从前景往远处看栈道板边、起伏与缝隙。工艺特写里有近距离的补板和旧钉。"],
+["river","五孔桥","对照桥洞内的暗部和水面。水线、远岸和树冠沿用上轮设置。"],
+["gate","绛京南门","比较门匾、梁枋彩绘和两层灯纸。近景图集里还能看到水关与边关的门楼。"],
+["street","绛京长街","从画面左下角沿排水沟望向街心，观察石槽的边沿、阴影和湿痕。"],
+["tower","太虚宫","观察远处檐口和崖体。地形材质也有同期调整。"],
 ["dusk","绛京晚照","比较逆光下的高光过渡和背阴屋顶，沿屋脊观察山谷里的暮色。"],
-["night","夜间灯市","沿长街看灯下亮斑和两侧的窗纸。近处摊位有独立的灯光，图集里可以对照同一套茶具的昼夜变化。"],
+["night","夜间灯市","顺着地面的灯笼倒影寻找凹下的排水沟。原有灯光与时间设定保持不变。"],
 ["mist","晨雾悬山","留意雾中塔檐的层次和后山的轮廓。晨雾的浓度随位置与高度变化。"],
-["cliff","问剑崖","看峭壁的岩层和背阴坡面的植被，再沿索桥望向祭台。巨剑仍采用风格化造型。"],
-["hills","山谷远眺","山脊与谷地沿不同走向延伸。山脚和缓坡有碎石与泥土交错的过渡。"],
-["rice","金穗梯田","看沿山势蜿蜒的田埂、稻田颜色与林缘。规则的田块边缘仍然比较明显。"]
+["cliff","问剑崖","观察两侧岩柱受光面的凹口与挑岩。岩壁细节可在近景图集里查看。"],
+["hills","山谷远眺","远景用于检查山腰与谷地的过渡，林下及地表也有同期调整。"],
+["rice","金穗梯田","比较前景的蓄水田、错开的田埂和右侧的林带。远山下仍有明显的等高线。"]
 ];
 const details=[
  ["teahouse","青窑埠 · 日间茶摊"],["tea_late","青窑埠 · 灯下茶烟"],["porcelain","窑铺 · 青瓷与叠盏"],
  ["fish","鱼市 · 砧板和鲜鱼"],["mooring","栈桥 · 泊船处"],["boat","乌篷船 · 灯笼与系缆"],
- ["tiled_eave","绛京 · 檐口与斗拱"],["shop","云锦庄 · 铜环与门槛"],["steps","山门 · 石阶和柱础"],
+ ["tiled_eave","绛京 · 檐口与斗拱"],["shop","绛京 · 铜环与门槛"],["steps","山门 · 石阶和柱础"],
  ["bordergate","雁回关 · 军镇方关"],["watergate","澄江府 · 暮色水关"],["storefront","长街 · 灯下铺面"],
- ["track","南郊 · 车辙与浅水"],["stump","林下 · 残桩和枯叶"],["boulder","山径 · 风化岩块"],
+ ["track","南郊 · 车辙与浅水"],["stump","林下 · 湿泥与枯叶"],["boulder","山径 · 风化岩块"],
  ["canopy","城外 · 枝梢与树影"],["roots","林下 · 盘根"],["wish","千愿古树 · 愿牌与苔色"]
 ];
+details.push(...[["teahall","茶舍首层","临窗茶席与药柜式茶架"],["tea_inside","夜间茶席","灯下的壶嘴、杯沿和蒸汽"],["entrance","码头入口","由新饰布檐下入内"],["wake","五孔桥东","乌篷船加速两秒后的尾波"],["spring","太虚宫泉眼","石槽旁的蕨丛与湿岩"],["brook","云瀑崖口","水流越过岩台开始分股"],["harvest","金穗梯田","从成熟稻穗间眺望谷底"],["grove","绛京南郊","老树之间的幼树"],["fern","低处树根","蕨叶、树皮与泥地"],["gutter","长街沟渠","石篦、湿痕和沟边落叶"],["needle","问剑崖石柱","索链下的外挑岩层"],["ravine","雁回关峡口","从峰林之间回望城墙"]]);
+const checks=[["tea_table","茶案与茶签","杯碟与茶罐主要靠色块、笔划区分。","沿壶腹看燕梅图，再看四套杯面和后方八款纸签。","高","杯碟釉光会遮住部分淡墨。"],["entrance","松风茶舍","帘面主要靠直线和色带装饰。","沿四片下垂的幔布看完整的仙鹤云纹，门楣改用旧漆金字。","高","分片之间留有透光缝，风会改变缝宽。"],["shop","翰墨居","店名是独立的字体，和木牌表面分离。","比较匾上的描金、竹枝和旧漆，留意上沿的自然阴影。","高","同城可选横匾为八款，远处店面可能重用。"],["tiled_eave","城楼梁枋","梁上重复的卷线和大块纯色灯纸显眼。","看梁上成组彩绘、不同的透光灯纸与幡面刺绣。","高","长梁上的纹样仍有循环。"],["kiln","窑铺","瓶腹上的几何笔触和分色边界明显。","近看山水、莲叶、锦鲤和燕梅，查看瓶颈和腹面转折。","高","高瓶肩部有轻微拉伸。"],["teahouse","临街食摊","茶点顶面和侧面颜色过于一致。","观察手压花纹、焦边、芝麻和起酥的层次。","中","小于一像素的酥屑在远处会合并。"],["lantern","檐下灯笼","相邻的灯笼主要靠同一种红色纸面发光。","灯光透过带画的纸面，近看花枝、竹骨和纸纤维。","中","雾光会使部分细笔变淡。"],["fish","鱼市","鳞片大小与行距过于统一。","看鱼的背腹渐变、淡色侧线和潮湿反射。","中","鱼头、尾和眼仍以简化模型为主。"],["boat","船篷与船灯","篾席上纵横交织的线条间距相同。","近看分裁苇篾的纹理和船尾灯纸。","中","不同船的乌篷仍取自同一张底图。"]];
+const tour=[["knocker","翰墨居 · 门钹","铜环、铸座与漆面上的敲击痕迹"],["threshold","翰墨居 · 门槛","脚步磨出的露木和石基缺口"],["lantern","翰墨居 · 檐灯","花枝灯纸和竹叶金字匾"],["tea_table","松风茶舍 · 茶案","壶身燕梅、杯碟、茶罐与酥饼"],["kiln","青窑埠 · 窑铺","细看青花釉色、圈足和拉坯后的轮廓"],["landing","山门 · 踏步","同一层的沉降、拼缝和补石"],["censer","山门 · 铜炉","烟熏、锈色和沿炉腹一周的莲瓣纹"],["planks","水市 · 栈板","补板、木销与板缝的深浅"]];
+const extraTips={
+ shop:'看两扇门板的拼缝、铜环下方的撞痕和门槛中间的露木。工艺特写可看门钹和环座的原图。',
+ teahouse:"看桌上青花壶、糕点的焦边和天光下的茶盏。",
+ tea_late:"观察茶盏口沿和木桌在灯下的反光。",
+ porcelain:"看瓶口的不对称、釉面、手绘纹饰和背后的灰泥。",
+ fish:"看水迹在木案上的变化和背光处的鱼身。案上的物品位置保持一致。",
+ mooring:"注意近处木板的接缝和水中柱脚的倒影。",
+ boat:"观察船篷暗面、绳圈的受光和靠近船身的水面。近看绞盘木轴与船篷。",
+ tiled_eave:"观察重檐下的梁枋、瓦当和窗纸。前后机位保持一致。",
+ steps:"比较逐块铺出的台阶和香炉的铜色。人物仍为占位模型。",
+ bordergate:"比较军镇城关后的山脊与屋檐轮廓。",
+ watergate:"对照黄昏时的树冠、灯笼和石路反光。",
+ track:"比较车辙两侧的林下草木。车道本身沿用之前的模型。",
+ stump:"保留原机位。更新地形后，画面中的树桩被林下裸地取代。",
+ boulder:"留意岩面阴影与地表的接缝，比较近旁草木的高度。",
+ roots:"看根颈和土地的接触面。此处查看背阴处的地衣和木纹。",
+ wish:"观察树根与林下的透光变化。愿牌和发光的灵草保留原来的设定。"
+};
+const all=shots.concat(details,tour);
 const $=s=>document.querySelector(s),a=$('#a'),b=$('#b'),nav=$('nav');
 let current=0;
 function select(n){
- current=(n+shots.length)%shots.length;
- const [id,name,tip]=shots[current];
- $('h2').textContent=name; $('.caption p').textContent=tip; $('#count').textContent=(current+1)+' / '+shots.length;
+ current=(n+all.length)%all.length;
+ const [id,name,originalTip]=all[current];
+ const close=current>=shots.length;
+ const late=current>=shots.length+18;
+ const craft=current>=shots.length+details.length;
+ const issue=checks.find(row=>row[0]===id);
+ const tip=issue ? issue[3]+' '+issue[5] : originalTip || extraTips[id] || '';
+ $('#heat').href='../jing_audit/index.html#'+id;
+ for(const sel of [a,b])for(const opt of sel.options)opt.disabled=craft?!['v5','v6','photo'].includes(opt.value):late?!['v4','v5','v6','photo'].includes(opt.value):close&&!['v2','v3','v4','v5','v6','photo'].includes(opt.value);
+ if(close&&(a.selectedOptions[0].disabled||b.selectedOptions[0].disabled)){a.value='v6';b.value='photo'}
+ $('h2').textContent=name; $('.caption p').textContent=tip; $('#count').textContent=(current+1)+' / '+all.length;
  for(const [sel,img,title,link] of [[a,'#left','#ll','#xl'],[b,'#right','#lr','#xr']]){
   const frame=$(img);
   function show(mode,label){
    const file=id+'_'+mode+'.png';
    frame.onerror=()=>{
-    if(mode==='first' && (sel===a?b:a).value!=='base'){show('base','最初版本（缺上轮存档）');return}
-    frame.onerror=null; $(title).textContent='缺少截图'; frame.alt='请按 JINGLAN_PHOTO.md 生成本机截图'; $(link).removeAttribute('href');
+    frame.onerror=null; $(title).textContent='缺少截图'; frame.alt='请按 JINGLAN_ARTISAN.md 生成本机截图'; $(link).removeAttribute('href');
    };
    frame.src=file; $(link).href=file; $(title).textContent=label;
    frame.alt=name+' · '+label;
@@ -117,7 +180,8 @@ function select(n){
  }
  [...nav.children].forEach((el,i)=>el.setAttribute('aria-pressed',i===current?'true':'false'));
  const tile=nav.children[current];
- nav.scrollLeft=tile.offsetLeft-nav.offsetLeft-(nav.clientWidth-tile.clientWidth)/2;
+ [...$('#gallery').children].forEach((el,i)=>el.setAttribute('aria-pressed',i+shots.length===current?'true':'false'));
+ if(tile)nav.scrollLeft=tile.offsetLeft-nav.offsetLeft-(nav.clientWidth-tile.clientWidth)/2;
 }
 shots.forEach(([id,name],i)=>{
  const tile=document.createElement('button'),im=new Image(),title=document.createElement('label');
@@ -126,14 +190,34 @@ shots.forEach(([id,name],i)=>{
 $('#next').onclick=()=>select(current+1);$('#prev').onclick=()=>select(current-1);
 $('input').oninput=e=>{const v=e.target.value;$('figure').style.setProperty('--at',v+'%');$('#ll').hidden=v<15;$('#lr').hidden=v>85};
 $('#swap').onclick=()=>{[a.value,b.value]=[b.value,a.value];select(current)};
-for (const sel of [a,b]) sel.onchange=()=>{if(a.value===b.value)(sel===a?b:a).value=sel.value==='photo'?'base':'photo';select(current)};
-details.forEach(([id,name])=>{
- const link=document.createElement('a'),im=new Image();
- link.href=id+'_photo.png';link.target='_blank';link.rel='noopener';
- im.alt=name;im.loading='lazy';im.src=link.href;link.append(im,name);$('#gallery').append(link);
+for (const sel of [a,b]) sel.onchange=()=>{if(a.value===b.value)(sel===a?b:a).value=sel.value==='photo'?'v6':'photo';select(current)};
+function compare(n){
+ a.value="v6";b.value="photo";
+ const slider=$('input');slider.value=46;slider.oninput({target:slider});
+ select(n);window.scrollTo(0,0);slider.focus({preventScroll:true});
+}
+details.forEach(([id,name],i)=>{
+ const link=document.createElement('button'),im=new Image();
+ im.alt='';im.loading='lazy';im.src=id+'_photo.png';link.append(im,name);
+ link.onclick=()=>compare(i+shots.length);$('#gallery').append(link);
 });
+checks.forEach(([id,name,before,work,impact,remaining],i)=>{
+ const row=document.createElement('button');row.dataset.shot=id;
+ row.innerHTML='<b>'+String(i+1).padStart(2,'0')+'</b><strong>'+name+' ↗<small>'+before+'</small></strong><span>'+work+'</span><span><em>仍待改进</em>'+remaining+'</span>';
+ row.onclick=()=>compare(all.findIndex(s=>s[0]===id));$('#issues').append(row);
+});
+tour.forEach(([id,title,note],i)=>{
+ const link=document.createElement('a'),im=new Image(),info=document.createElement('small');
+ const file=id+'_photo.png';
+ link.href='#';link.onclick=e=>{e.preventDefault();compare(shots.length+details.length+i)};
+ im.alt=title;im.loading='lazy';im.src=file;info.textContent=note;
+ link.append(im,title+' ↑',info);$('#tour').append(link);
+});
+$('#newshots').onclick=()=>$('#walk').scrollIntoView();
+$('#return').onclick=()=>window.scrollTo(0,0);
+$('#audit').onclick=()=>$('#checks').scrollIntoView();
 $('#jump').onclick=()=>$('#details').scrollIntoView();
-$('#back').onclick=()=>window.scrollTo(0,0);
-select(0);
+$('#top').onclick=$('#back').onclick=()=>window.scrollTo(0,0);
+select(all.findIndex(r=>r[0]==='tea_table'));
 </script>
 </html>

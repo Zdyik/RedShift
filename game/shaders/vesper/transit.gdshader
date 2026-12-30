@@ -3,6 +3,7 @@ shader_type spatial;
 #include "res://shaders/vesper/transit_coat.gdshaderinc"
 uniform sampler2D patina : filter_linear_mipmap, repeat_enable;
 uniform sampler2D brushing : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D roof_ink : filter_linear_mipmap_anisotropic, repeat_disable;
 
 // Vehicle paint is stored in sRGB. The forge packs roughness, metal,
 // emission / 12 and the surface family into one additional vertex channel.
@@ -130,15 +131,15 @@ void fragment() {
 	CLEARCOAT = .41*metal;
 	CLEARCOAT_ROUGHNESS = .14;
 	if (family == 3) {
-		// Roof light, 3 x 5 glyphs read from the bottom row up.
-		vec2 letter = (UV / UV2 * 0.5 + 0.5) * vec2(16.0, 7.0);
-		int column = int(letter.x) % 4;
-		int bits = letter.x < 4.0 ? 0x7492 : (letter.x < 8.0 ? 0x2bed : (letter.x < 12.0 ? 0x5aad : 0x7497));
-		int bit = max(0, (int(letter.y) - 1) * 3 + 2 - column);
-		if (letter.y >= 1.0 && letter.y < 6.0 && column < 3 && ((bits >> bit) & 1) != 0) {
-			ALBEDO = vec3(0.019, 0.014, 0.01);
-			glow *= 0.018;
-		}
+		vec2 page = UV/UV2*vec2(.5,-.5)+.5;
+		float wear = texture(patina,local.xy*vec2(4.,1.3)+carriage).r;
+		float loss = smoothstep(.41,.87,1.-wear)*fine;
+		float mask = texture(roof_ink,page).a*(1.-loss*.21);
+		float fresnel = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),2.);
+		ALBEDO = mix(ALBEDO*.43,vec3(.016,.012,.01),mask);
+		ROUGHNESS = .271+loss*.3+fine*grain*.16;
+		CLEARCOAT = .37;
+		glow *= (1.-mask*.978)*(1.-.42*bevel-.14*loss)*(1.-.53*fresnel);
 	}
 	if (family == 12) {
 		// Flush induction pad. A dark, soft footprint anchors the idle taxi.

@@ -7,14 +7,18 @@ uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_m
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
 instance uniform bool occupied=false;
 instance uniform vec4 fleet_paint : source_color = vec4(1.,1.,1.,0.);
-instance uniform float axle=0.;
+// Axle spin, steering, body pitch and roll (radians).
+instance uniform vec4 wheel_pose=vec4(0.);
 instance uniform float fan_rate=0.;
 instance uniform int design=0;
+// Front left/right and rear left/right deflections in metres.
+instance uniform vec4 tyre_load=vec4(0.);
 varying vec3 loc;
 varying vec3 body_axis;
 varying vec3 pigment;
 varying vec3 coat;
 varying flat int part;
+varying float tyre_contact;
 
 mat2 spin(float a){
 	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
@@ -24,18 +28,68 @@ void vertex(){
 	loc=VERTEX;
 	body_axis=NORMAL;
 	part=int(CUSTOM0.w*32.+.5);
+	tyre_contact=0.;
 	if(abs(UV2.x-96.)<.1){
 		float station=loc.z<0.?-1.362:1.382;
-		if(UV2.y<96.5){
-			vec2 center=vec2(-.48,station);
-			mat2 turn=spin(-axle);
-			VERTEX.yz=center+turn*(VERTEX.yz-center);
-			NORMAL.yz=turn*NORMAL.yz;
-		}else{
+		if(abs(UV2.y-97.)<.5){
 			vec2 center=vec2(sign(loc.x)*1.025,station);
 			mat2 turn=spin(sign(loc.x*loc.z)*TIME*fan_rate);
 			VERTEX.xz=center+turn*(VERTEX.xz-center);
 			NORMAL.xz=turn*NORMAL.xz;
+		}else{
+			vec2 pair=station<0.?tyre_load.xy:tyre_load.zw;
+			float drop=loc.x<0.?pair.x:pair.y;
+			if(UV2.y<96.5){
+				vec2 center=vec2(-.48,station);
+				mat2 turn=spin(-wheel_pose.x);
+				vec2 p=turn*(VERTEX.yz-center);
+				NORMAL.yz=turn*NORMAL.yz;
+				// Evaluate load AFTER rotation. The material follows the wheel,
+				// but the footprint stays directly under the spindle.
+				if(part==10 && p.x<-.195 && drop>0.){
+					float radius=length(p);
+					float rim=design==9?.318:((design==5 || design==8)?.262:.299);
+					float lateral=abs(loc.x)-.967;
+					float bead=smoothstep(rim+.006,rim+.052,radius);
+					float shoulder=bead*smoothstep(.048,.122,abs(lateral))*(1.-smoothstep(.385,.422,radius));
+					float flank=sign(loc.x*lateral);
+					float bend=smoothstep(.195,.364,-p.x);
+					float bulge=drop*shoulder*.66;
+					VERTEX.x+=flank*bulge*bend;
+					float u=clamp((-p.x-.195)/.169,0.,1.);
+					NORMAL.y+=flank*NORMAL.x*bulge*35.5*u*(1.-u);
+					// Rounded transition into a flat contact patch, including
+					// the individual utility lugs. Keep normals off the rim.
+					float floor_y=-.421+drop;
+					float gap=p.x-floor_y;
+					float edge=max(.011-abs(gap),0.);
+					p.x=max(p.x,floor_y)+edge*edge/.044;
+					float press=(1.-smoothstep(-.011,.011,gap))*smoothstep(.392,.418,radius);
+					NORMAL=normalize(mix(NORMAL,vec3(0.,-1.,0.),press*.98));
+					tyre_contact=(1.-smoothstep(.0,.074,p.x-floor_y))*min(1.,drop*80.);
+				}
+				VERTEX.yz=center+p;
+			}
+			// Knuckle and brake caliper steer with the hub, but never spin.
+			// Inner wheel takes the tighter arc (half-track / wheelbase).
+			if(station<0. && wheel_pose.y!=0.){
+				float side=sign(loc.x);
+				float angle=wheel_pose.y/(1.+side*.3524*wheel_pose.y);
+				mat2 steer=spin(-angle);
+				vec2 pivot=vec2(side*.967,station);
+				VERTEX.xz=pivot+steer*(VERTEX.xz-pivot);
+				NORMAL.xz=steer*NORMAL.xz;
+			}
+			VERTEX.y+=dot(tyre_load,vec4(.25))-drop;
+			// Undo the sprung body's YXZ attitude in reverse order.
+			if(wheel_pose.z!=0. || wheel_pose.w!=0.){
+				mat2 pitch=spin(-wheel_pose.z);
+				mat2 roll=spin(-wheel_pose.w);
+				VERTEX.yz=pitch*VERTEX.yz;
+				NORMAL.yz=pitch*NORMAL.yz;
+				VERTEX.xy=roll*VERTEX.xy;
+				NORMAL.xy=roll*NORMAL.xy;
+			}
 		}
 	}
 	if(occupied)VERTEX.y+=.112*smoothstep(.22,.54,loc.y);
@@ -104,12 +158,30 @@ void fragment(){
 			float flake=fract(52.982*fract(dot(floor(chart*811.),vec2(.06711,.00583))));
 			relief+=(flake-.5)*.054*grain_px;
 			lacquer*=1.+(flake-.5)*.13*grain_px;
-		}else if(part==10){
-			float tyre=abs(UV.y);
-			float t=(fract((UV.x+.41*tyre)*22.)-.5)/22.;
-			float block=coach_line(t,.0038,px)*(1.-smoothstep(.092,.137,tyre));
-			seam=max(block,coach_line(abs(tyre-.048)-.028,.0048,px));
-			relief+=.069*grain;
+		}else if(part==10 && resolve>0.){
+			// A continuous, unspun cylindrical chart also covers the separate
+			// tread lugs and bead rings. Use integer pitches around the seam.
+			vec2 hub=loc.yz-vec2(-.48,z<0.?-1.362:1.382);
+			float radius=length(hub);
+			float phase=atan(hub.y,hub.x)*.159154943;
+			float width=abs(x-.967);
+			bool utility=design==5 || design==8;
+			float count=utility?32.:(design==9?68.:56.);
+			float pitch=2.645/count;
+			float tread=smoothstep(.388,.413,radius);
+			float run=phase*count+(width-.106)*(utility?.66:.38)/pitch;
+			float slot=(fract(run)-.5)*pitch;
+			float block=coach_line(slot,utility?.006:.0039,px)*smoothstep(.012,.023,width);
+			float sipe=coach_line(abs(slot)-pitch*.26,.00135,px)*smoothstep(.03,.067,width);
+			float groove=coach_line(abs(width-.047)-.024,utility?.006:.0045,px);
+			seam=max(max(block,.62*sipe),groove)*tread;
+			float ribs=coach_line(abs(radius-.379)-.006,.0016,px);
+			float ribs_fine=coach_line((fract(phase*192.+radius*13.)-.5)*.012,.00145,px);
+			ridge=max(ribs,ribs_fine*.49*smoothstep(.358,.369,radius))*(1.-tread);
+			float dust=clamp(.51+tooth*1.7-grain*.41,.0,1.);
+			lacquer*=1.+resolve*(ridge*.32+dust*(.32+.42*tread));
+			relief+=resolve*(.094*grain-.089*tread-.055*ridge);
+			lacquer*=1.-.26*tyre_contact;
 		}else if(part==12){
 			vec2 hub=loc.yz-vec2(-.48,z<0.?-1.362:1.382);
 			float r=length(hub);
@@ -138,8 +210,8 @@ void fragment(){
 	CLEARCOAT_ROUGHNESS=.121+relief*.28;
 	SPECULAR=.436;
 	vec3 sheen=enamel?mix(vec3(.102)+lacquer*.189,vec3(.837),f):vec3((.017+.236*f+.208*coat.y)*(.47+coat.y));
-	EMISSION=lacquer*(.074+coat.z*8.)+env*sheen*(1.-.944*seam)*(1.-.78*dirt);
-	AO=1.-.64*seam;
+	EMISSION=(lacquer*(.074+coat.z*8.)+env*sheen*(1.-.944*seam)*(1.-.78*dirt))*(1.-.64*tyre_contact);
+	AO=(1.-.64*seam)*(1.-.57*tyre_contact);
 	if(occupied && (y>.525 || (x>.725 && abs(z)<1.46 && y<.165))){
 		ALBEDO=vec3(.009,.012,.016);
 		EMISSION=vec3(.007,.009,.012);
