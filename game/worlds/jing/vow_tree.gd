@@ -245,7 +245,17 @@ func _blossoms(p: Vector3, size: float) -> void:
 			crown.paint(LEAF[mini(3,(k+1)/2)],.76,0.,.15+h*.32,5)
 			crown.ball(q,Vector3(.35,length*.14,.34)*(1.-h*.65),5,3)
 
+func _bind_wish(start: int, p: Vector3, end: Vector3) -> void:
+	# The whole piece hangs from a single hook. Carry the centre of the
+	# plaque as well, so tassels bend only below its last brass bead.
+	var hook := Vector2(p.x+128.,p.z+128.)
+	var drop := Vector2(p.y,end.y)
+	for i in range(start,crown._pos.size()):
+		crown._uv2[i]=hook
+		crown._uv[i]=drop
+
 func _wish(p: Vector3, az: Basis) -> void:
+	var first := crown._pos.size()
 	var end := p-Y*rng.randf_range(.85,4.3)
 	if photo:
 		# Clear the elevated roots below the lowest set of plaques.
@@ -270,6 +280,7 @@ func _wish(p: Vector3, az: Basis) -> void:
 		for j in 7:
 			var o := az.x*(j-3)*.008
 			crown.rod(end-Y*.29+o*.52,end-Y*(.49+.044*cos(j))+o*1.56,.006,.003,4)
+		_bind_wish(first,p,end)
 		return
 	crown.paint(Color("b22028"),.58)
 	crown.rod(p,end,.022,.022,4)
@@ -288,6 +299,7 @@ func _wish(p: Vector3, az: Basis) -> void:
 			var t := az*Basis(Z,.09*s+.14*sin(i*.71))
 			crown.box(base-t.y*.17,Vector3(.078,.351,.021),t)
 			base -= t.y*.34
+	_bind_wish(first,p,end)
 
 func _build() -> void:
 	rng.seed = 84623

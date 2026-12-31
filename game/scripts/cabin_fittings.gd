@@ -29,7 +29,7 @@ const BRASS:=Color("b38249")
 # coordinate frame starts on the wall at the top of the shelf.
 static func _shelf(f:F,w:float):
 	f.paint(WALNUT,.53,0.,0.,F.TIMBER)
-	f.bevel(Vector3(0,-.024,.162),Vector3(w,.048,.328),Basis.IDENTITY,.009)
+	f.board(Vector3(0,-.024,.162),Vector3(w,.048,.328),Basis.IDENTITY,.009,.46)
 	f.paint(SHELL,.42,.38)
 	f.bevel(Vector3(0,.036,.014),Vector3(w,.169,.037))
 	f.bevel(Vector3(0,-.043,.28),Vector3(w*.81,.043,.056))
@@ -131,7 +131,7 @@ static func _mug(f:F,p:Vector3,tint:Color):
 	f.paint(STEEL,.25,.76)
 	f.rod(p+Y*.109,p+Y*.115,.0575,-1.,20,false)
 	f.paint(Color("63371e"),.2)
-	f.rod(p+Y*.084,p+Y*.087,.051,-1.,20)
+	f.drink(p+Y*.087,.0506,20)
 	f.paint(Color("bd8b5e"),.43)
 	f.ring(p+Y*.087,Y,.045,.002,20,4,.069,4.96)
 
@@ -317,7 +317,7 @@ static func _mess(root:Node3D,bake=null):
 			f.rod(Vector3(s*.136,.166,z),Vector3(s*.264,.238,z),.021,-1.,8)
 			f.rod(Vector3(s*.136,.474,z),Vector3(s*.553,.72,z),.037,-1.,8)
 	f.paint(Color("845d43"),.51,0.,0.,F.TIMBER)
-	for j in 4:f.bevel(Vector3(0,.813,(j-1.5)*.998),Vector3(1.383,.029,.993),Basis.IDENTITY,.006)
+	for j in 4:f.board(Vector3(0,.813,(j-1.5)*.998),Vector3(1.383,.029,.993),Basis.IDENTITY,.006,.54)
 	# Two places in use. The plate bases and weighted mugs rest on the
 	# linen. A broad folded edge leaves room for the cutlery.
 	for s in [-1.,1.]:
@@ -819,7 +819,7 @@ static func _captain(root:Node3D):
 	_pinboard(f,Transform3D(facing,Vector3(5.22,5.607,-14.719)),[42,28,26])
 	f.at=Transform3D(facing,Vector3(4.75,4.8,-16.))
 	f.paint(Color("935e42"),.5,0.,0.,F.TIMBER)
-	f.bevel(Vector3.ZERO,Vector3(1.637,.053,.743))
+	f.board(Vector3.ZERO,Vector3(1.637,.053,.743),Basis.IDENTITY,.008,.49)
 	_desk_objects(f)
 	f.paint(SHELL,.49,.31)
 	for i in 3:

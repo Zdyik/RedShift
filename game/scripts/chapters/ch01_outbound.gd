@@ -32,7 +32,7 @@ var next_tone := 0.0
 var next_line := 0
 var entry_started := false
 var cut_side := 1.
-var archive_strips: StandardMaterial3D
+var archive_strips: ShaderMaterial
 var next_step := 8.
 
 func begin(chapter) -> void:
@@ -158,8 +158,8 @@ func _bridge() -> void:
 	game.take_mouse()
 
 func _furnish() -> void:
-	var cyan := Mats.std(Color(.04,.23,.34),.4,0.,Ui.DATA,2.0)
-	var amber := Mats.std(Color(.37,.17,.08),.4,0.,Ui.ACC,2.1)
+	var cyan := Mats.fixture(Color(.04,.23,.34),.4,0.,Ui.DATA,2.0)
+	var amber := Mats.fixture(Color(.37,.17,.08),.4,0.,Ui.ACC,2.1)
 	for i in 7:
 		Kit.box(vessel,Vector3(.12,.012,.45),cyan,Vector3(-.94,4.018,-25.+i),Vector3.ZERO,0.,false).layers = 4
 	# The original NAV stencil is above the doorway. Attach a lit header to the frame.
@@ -187,7 +187,7 @@ func _furnish() -> void:
 
 func _archive_wall(dark: Material, amber: Material) -> void:
 	var metal := Mats.solid(Color(.17,.21,.24),.43,.48)
-	archive_strips = Mats.std(Color(.08,.13,.18),.38,0.,Ui.DATA,1.15)
+	archive_strips = Mats.fixture(Color(.08,.13,.18),.38,0.,Ui.DATA,1.15)
 	# Shallow data banks along the rear bulkhead, clear of the desk and doorway.
 	for column in 5:
 		var z := -18.92+1.22*(column-2)
@@ -254,7 +254,7 @@ func _closed(stage: int, read_log: bool) -> void:
 	hud.prompt_txt = ""
 	hud.hint_t = 0.
 	hologram.visible = false
-	archive_strips.emission = Ui.WARN
+	archive_strips.set_shader_parameter("source",Ui.WARN)
 	# A little spill from the console keeps the captain readable between flashes.
 	var spill := OmniLight3D.new()
 	spill.light_color = Color(.4,.66,.92)

@@ -55,7 +55,7 @@ func arc(pt:Vector3)->float:
 func base_at(point:Vector3)->Transform3D:
 	return Q.frame(deck,arc(point),point.z)
 
-func _batch_for(v:Car)->Dictionary:
+func _batch_for(v:Car,slots:=1)->Dictionary:
 	var key:=Vector2i(v.kind,v.paint_id)
 	if not batches.has(key):
 		var mm:=MultiMesh.new()
@@ -68,9 +68,9 @@ func _batch_for(v:Car)->Dictionary:
 		node.material_override=models.material
 		node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
-		batches[key]={"mm":mm,"count":0,"capacity":0}
+		batches[key]={"mm":mm,"count":0,"capacity":0,"poses":{},"order":PackedInt64Array(),"turns":{}}
 	var b:Dictionary=batches[key]
-	b.capacity+=1
+	b.capacity+=slots
 	if b.capacity>b.mm.instance_count:
 		b.mm.instance_count*=2
 		b.mm.visible_instance_count=0
@@ -79,6 +79,8 @@ func _batch_for(v:Car)->Dictionary:
 var _lanes: Array = []
 var _next_lane := 0
 var _observer := 0.
+var _air_frustum:Array[Plane]=[]
+var _air_reach:=0.
 
 func _populate(pos:Vector3):
 	var lanes:=[]
@@ -114,7 +116,7 @@ func _add_lane(line:Array,step:int,observer:float):
 	for j in n:
 		var k:int=[4,8,5,9][(j+step)%4] if line[4]==0 else [0,1,6,3,7,2][(j+step)%6]
 		var car:=spawn(k,deck)
-		car.batch=_batch_for(car)
+		car.batch=_batch_for(car,3 if deck>=2 and line[4]==2 else 1)
 		traffic.append(car)
 		lane_cars[line[0]].append(car)
 		car.lane=data
@@ -153,6 +155,10 @@ func _deck_change(value:int,pos:Vector3):
 	for b in batches.values():
 		b.mm.visible_instance_count=0
 		b.capacity=0
+		b.count=0
+		b.order.clear()
+		b.poses.clear()
+		b.turns.clear()
 	for v in visits:_vacate(v)
 	for group in [traffic,visits]:
 		for v in group:
@@ -255,13 +261,30 @@ func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 	else:
 		var low:=clampf(observer-v.lane.size*.5,-extent,extent-v.lane.size)
 		if v.run<low or v.run>low+v.lane.size:
+			var previous:=v.run
 			v.run=low+fposmod(v.run-low,v.lane.size)
+			# When the physics car wraps, its previous visible position may
+			# still be occupied by the adjacent copy of this express lane.
+			if group==2:
+				var offset:=roundi((v.run-previous)/v.lane.size)
+				v.batch.turns[v.driver_id]=posmod(v.batch.turns.get(v.driver_id,0)+offset,3)
 			recycle=true
 	if recycle:
 		v.next_stop=v.run+v.facing*53.
 		if group==1:v.next_stop=Q.cab_stop(deck,v.next_stop)
 	var next:=_lane_pose(v)
 	var distance:=next.origin.distance_squared_to(pos)
+	if _air_reach>0. and group==2:
+		# Continue both ends of the express lane with pure render instances.
+		# At wrap the adjacent period already occupies the same transform.
+		# Never add a second collision body, light, passenger or audio cue.
+		for direction:float in [-1.,1.]:
+			var station:float=v.run+direction*v.lane.size
+			if absf(station)>extent or absf(station-observer)>_air_reach:continue
+			var copy:=Q.frame(deck,station,v.lane.z,-v.facing*PI*.5)
+			copy.origin+=copy.basis.y*v.clearance
+			if copy.origin.distance_squared_to(pos)>_air_reach*_air_reach:continue
+			_air_submit(v,copy,int(direction))
 	if not pilot and clock>next_flyby and distance<24.*24. and v.speed>14. and old.origin.distance_squared_to(pos)>distance:
 		next_flyby=clock+4.2
 		shore.game.sfx.play_at("flyby",to_global(next.origin),self,-6.,clampf(v.speed/30.,.87,1.4),48.)
@@ -275,8 +298,9 @@ func _drive_route(v:Car,dt:float,pos:Vector3,observer:float,foot:bool):
 			if v.driver:v.seat(false)
 		v.distant_pose=next
 		if distance<292.*292.:
-			v.batch.mm.set_instance_transform(v.batch.count,next)
-			v.batch.count+=1
+			_submit(v,next,0)
+		elif group==2 and distance<_air_reach*_air_reach:
+			_air_submit(v,next,0)
 		return
 	if not v.visible:
 		v.transform=old
@@ -455,6 +479,43 @@ func _rejoin(v:Car,observer:float):
 	v.timer=0.
 	traffic.append(v)
 
+static func _submit(car:Car,pose:Transform3D,period:int):
+	var batch:=car.batch
+	# Production serials start at 1. Leave slot value 0 free even for a
+	# default-constructed car used by a preview or diagnostic.
+	var slot:=1+car.driver_id*3+posmod(batch.turns.get(car.driver_id,0)+period,3)
+	batch.poses[slot]=pose
+
+func _air_submit(car:Car,pose:Transform3D,period:int):
+	for plane in _air_frustum:
+		if plane.distance_to(pose.origin)>8.:return
+	_submit(car,pose,period)
+
+# Forward+ uses the previous transform at the same instance index. If a
+# car leaves the view, keep every surviving index that still fits the new
+# prefix. Only new arrivals and the clipped tail may fill holes. No hidden
+# instances are sent to the GPU. No new vehicles, lights or physics bodies.
+static func _commit(batch:Dictionary):
+	var poses:Dictionary=batch.poses
+	var mm:MultiMesh=batch.mm
+	var order:PackedInt64Array=batch.order
+	var n:=poses.size()
+	order.resize(n)
+	for i in n:
+		var id:=order[i]
+		if poses.has(id):
+			mm.set_instance_transform(i,poses[id])
+			poses.erase(id)
+		else:order[i]=0
+	var vacant:=0
+	for id in poses:
+		while order[vacant]!=0:vacant+=1
+		order[vacant]=id
+		mm.set_instance_transform(vacant,poses[id])
+	poses.clear()
+	batch.count=n
+	if mm.visible_instance_count!=n:mm.visible_instance_count=n
+
 func flow(dt:float,pos:Vector3,current:int,foot:bool):
 	models.advance()
 	clock+=dt
@@ -462,10 +523,16 @@ func flow(dt:float,pos:Vector3,current:int,foot:bool):
 	if deck<0:return
 	if not _lanes.is_empty() and not _finish_lanes():return
 	var observer:=arc(pos)
-	for b in batches.values():b.count=0
+	_air_reach=0.
+	if deck>=2 and shore.game.quality>0:
+		var lens:=get_viewport().get_camera_3d()
+		if lens:
+			_air_reach=clampf(preload("res://scripts/city_horizon.gd").focal(lens)*.80,490.,710.)
+			_air_frustum.clear()
+			var inv:=global_transform.affine_inverse()
+			for plane in lens.get_frustum():_air_frustum.append(inv*plane)
 	for car in traffic:_drive_route(car,dt,pos,observer,foot)
-	for b in batches.values():
-		if b.mm.visible_instance_count!=b.count:b.mm.visible_instance_count=b.count
+	for b in batches.values():_commit(b)
 	for car in parked:
 		if car.hull.cooldown>0.:car.hull.tick(dt)
 		if car.deck==deck:car.light(clock,false,false,dt)

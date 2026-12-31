@@ -2,7 +2,7 @@ extends RefCounted
 ## Each prototype is a self-contained clump. The leading stems and flowers
 ## keep their positions as the small shoots drop out at medium distance.
 enum { FLOWERS, SILVER, FERN, SHINGLE, PADS, LOTUS, REEDS, MOONCAP, AZALEA, ROSETTE, SEDGE,
-	BRUSH, BRAKE, HERBS }
+	BRUSH, BRAKE, HERBS, NETTLE, DANDELION, OATS, HAIRGRASS, GRAVEL, TAPEGRASS }
 enum { LEAF, BLOOM, PLUME, STONE, LILY, PETAL, LIGHT, CAP, FIREFLY, FROND, BROAD, LITTER, BLADE,
 	TWIG, LEAFLET }
 const Y := Vector3.UP
@@ -15,9 +15,11 @@ const IVORY := Color("ffe6b0")
 const ICE := Color("58efff")
 # Match the spatial culling of the small colonies to their visual range.
 # A host tree occasionally owns plants beyond its district edge.
-const COLONY_REACH := { BRUSH: 51., BRAKE: 33., HERBS: 21. }
+const COLONY_REACH := { BRUSH: 51., BRAKE: 33., HERBS: 21., NETTLE: 31., DANDELION: 19., OATS: 32., HAIRGRASS: 26. }
 var _cache := {}
 var _material := ShaderMaterial.new()
+var shingle := ShaderMaterial.new()
+var lily := ShaderMaterial.new()
 var _near: bool
 var _photo := false
 var _v := PackedVector3Array()
@@ -27,6 +29,8 @@ var _uv := PackedVector2Array()
 var _index := PackedInt32Array()
 
 func _init() -> void:
+	shingle.shader = preload("river_stone.gdshader")
+	lily.shader = preload("lily.gdshader")
 	_material.shader = preload("wilds_surface.gdshader")
 	_material.set_shader_parameter("moss",preload("materials/mossy_rock_diff_1k.jpg"))
 
@@ -48,7 +52,7 @@ func set_photo(enabled: bool) -> void:
 		_material.set_shader_parameter("twig_arm",preload("materials/scans/textures/tree_small_02_leaves_arm_1k.jpg"))
 
 func mesh(kind: int,lod: int) -> Mesh:
-	var id := kind+lod*16
+	var id := kind+lod*32
 	if _cache.has(id): return _cache[id]
 	_near = lod==0
 	match kind:
@@ -70,6 +74,14 @@ func mesh(kind: int,lod: int) -> Mesh:
 		BRUSH: _brush()
 		BRAKE: _brake()
 		HERBS: _herbs()
+		NETTLE: _nettle()
+		DANDELION: _dandelion()
+		OATS, HAIRGRASS: _grass_spikes(kind==HAIRGRASS)
+		GRAVEL:
+			_cobble(0,9,3)
+			_cobble(1,6,2)
+			_cobble(2,5,2)
+		TAPEGRASS: _tapegrass()
 	var buffers := []
 	buffers.resize(Mesh.ARRAY_MAX)
 	buffers[Mesh.ARRAY_VERTEX] = _v
@@ -79,17 +91,26 @@ func mesh(kind: int,lod: int) -> Mesh:
 	buffers[Mesh.ARRAY_INDEX] = _index
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,buffers)
-	if _photo and kind==SHINGLE:
+	if _photo and kind in [SHINGLE,GRAVEL]:
 		# A closed solid can cull its back faces, including in the shadow pass.
-		var rock := ShaderMaterial.new()
-		rock.shader = preload("river_stone.gdshader")
-		rock.set_shader_parameter("stone",preload("materials/mossy_rock_diff_1k.jpg"))
-		rock.set_shader_parameter("pores",preload("materials/mossy_rock_nor_gl_1k.jpg"))
-		rock.set_shader_parameter("grit",preload("materials/mossy_rock_rough_1k.jpg"))
-		result.surface_set_material(0,rock)
+		shingle.set_shader_parameter("stone",preload("materials/mossy_rock_diff_1k.jpg"))
+		shingle.set_shader_parameter("pores",preload("materials/mossy_rock_nor_gl_1k.jpg"))
+		shingle.set_shader_parameter("grit",preload("materials/mossy_rock_rough_1k.jpg"))
+		result.surface_set_material(0,shingle)
+	elif kind in [LOTUS,PADS]:
+		result.surface_set_material(0,lily)
+	elif kind==TAPEGRASS:
+		var ribbon := ShaderMaterial.new()
+		ribbon.shader = preload("tapegrass.gdshader")
+		result.surface_set_material(0,ribbon)
 	elif COLONY_REACH.has(kind):
 		var local := _material.duplicate() as ShaderMaterial
 		local.set_shader_parameter("colony_reach",COLONY_REACH[kind])
+		if kind in [NETTLE,DANDELION]:
+			var scan := "nettle_plant" if kind==NETTLE else "dandelion_01"
+			var channels := {"diff":"broad","alpha":"broad_a","nor_gl":"broad_n"}
+			for channel in channels:
+				local.set_shader_parameter(channels[channel],load("res://worlds/jing/materials/botany/%s_%s_1k.jpg"%[scan,channel]))
 		result.surface_set_material(0,local)
 	else:
 		result.surface_set_material(0,_material)
@@ -286,6 +307,99 @@ func _strap(foot: Vector3,d: Vector3,h: float,reach: float,w: float,roll: float,
 			var n := Y+d*(.63-.25*t)+span*s*.33
 			_point(p+span*w*s*(1.-.46*t),n,tone,kind,Vector2(s,t))
 
+# Geometry follows the petiole-to-tip axis of each source leaf. The centre
+# column is raised and the two halves rotate around the midrib separately.
+func _herb_leaf(base: Vector3,d: Vector3,lift: float,r: float,c: Color,uv_root: Vector2,
+		uv_tip: Vector2,uv_wing: Vector2,phase: float) -> void:
+	var side := Y.cross(d).normalized()
+	for j in 6:
+		var t := j*.2
+		var bow := sin(t*PI)
+		var spine := base+d*t+Y*(lift*bow-.29*lift*t*t)+side*(.23*r*bow*sin(phase))
+		var rim := side.rotated(d.normalized(),(.08+t*.59)*sin(phase*4.1))
+		var n := rim.cross(d).normalized()
+		if n.y<0.: n=-n
+		var tone := c.darkened(.31*(1.-t))
+		for x: float in [-1.,0.,1.]:
+			if j<5 and x<1.: _connect(_v.size(),3)
+			var roll := (.21+.15*cos(t*7.+phase))*r*absf(x)
+			var pos := spine+rim*x*r-n*roll*bow
+			var uv := uv_root.lerp(uv_tip,t)+uv_wing*x
+			_point(pos,n+rim*x*.46+Y*.21+d.normalized()*(t-.5)*.32,tone,BROAD,uv)
+
+func _nettle() -> void:
+	for j in 2:
+		var main := _rad(j*GOLDEN+1.)
+		var base := main*.093-Y*.026
+		var height := .52-.15*j
+		var top := base+main*.12+Y*height
+		var elbow := base.lerp(top,.59)-main*.047
+		_culm(base,elbow,top,.006,Color("727336"))
+		for k in 5:
+			var t := .24+.183*k
+			var joint := base.lerp(elbow,t/.59) if t<=.59 else elbow.lerp(top,(t-.59)/.41)
+			for s in 2:
+				var a := k*1.65+s*PI+j*.83+.23*sin(k+2.*j)
+				var ray := _rad(a)
+				var stem := joint+(ray*.051+Y*.021)*(1.-.6*t)
+				_strip(joint,stem,Y.cross(ray)*.003,Color("647134"))
+				var len := (.194-.09*t)*(.93+.19*sin(a*4.91))
+				var d := ray*len+Y*(t-.59)*len*1.91
+				var hue := Color("607535").lerp(Color("98a355"),t*.58)
+				if (s+k+j)%2==0:
+					_herb_leaf(stem,d,len*.24,len*.56,hue,Vector2(.181,.152),Vector2(.012,.152),Vector2(0.,.094),a)
+				else:
+					_herb_leaf(stem,d,len*.28,len*.55,hue,Vector2(.201,.634),Vector2(.009,.634),Vector2(0.,.083),a)
+
+func _dandelion() -> void:
+	var base := Y*.018
+	for j in 10:
+		var a := GOLDEN*j+.17*sin(j*2.62)
+		var len := .257-.013*j+.034*cos(a)
+		var ray := _rad(a)*len+Y*(.041+.0087*j)
+		var c := Color("667233").lerp(Color("92a857"),j*.083)
+		if j%2==0:
+			_herb_leaf(base,ray,.07,len*.145,c,Vector2(.907,.896),Vector2(.304,.889),Vector2(0.,.104),a)
+		else:
+			_herb_leaf(base,ray,.061,len*.128,c,Vector2(.135,.919),Vector2(.093,.213),Vector2(.074,0.),a)
+	# Real cupped flowerhead with a crown of separate outer ray florets.
+	var top := Vector3(.072,.243,.029)
+	_culm(-Y*.019,Vector3(.058,.129,.012),top,.0041,Color("819039"))
+	for j in 24:
+		var d := _rad(j*GOLDEN)
+		var turn := Y.cross(d)
+		var len := .037+.008*sin(j*3.82)
+		var v := d*len+Y*(.013+.007*cos(j))
+		var k := _v.size()
+		for f: float in [0.,.56,1.]:
+			if f<1.: _connect(_v.size())
+			for s: float in [-1.,1.]:
+				var offset := turn*s*(.001+.004*f)
+				var q := top+v*f+offset-Y*.007*sin(f*PI)
+				var uv := Vector2(.684,.133)+Vector2(q.x-top.x,q.z-top.z)*2.11
+				_point(q,Y+turn*s*.41-d*.34,Color("ffe290"),15,uv)
+
+func _grass_spikes(airy: bool) -> void:
+	var hue := Color("87934b") if airy else Color("aaa25a")
+	for j in 19:
+		var d := _rad(j*GOLDEN+.21*cos(j*4.31))
+		var len := .21+.11*sin(j*4.17)
+		var h := (.26 if airy else .16)+.101*cos(j)
+		var base := d*(.036+.023*sin(j*7.)) - Y*.036
+		_strap(base,d,h,len,.007 if airy else .009,1.12*sin(j),hue.darkened(.17*cos(j*3.41)),BLADE,5)
+		if j>=3: continue
+		var bend := base+Y*(.213+.061*sin(j))+d*.027
+		var top := bend+Y*(.17+.089*cos(j*2.22))+d*.09
+		_culm(base,bend,top,.003,hue)
+		if airy:
+			for i in 3:
+				var side := _rad(2.04*i+j)
+				var tip := top+Y*(.028+.077*i)+side*(.057-.013*i)
+				_strip(top,tip,Y.cross(side)*.0018,hue,PLUME)
+				_panicle(tip,side,.078+.031*cos(i+j),j*6.3+i)
+		else:
+			_panicle(top,d,.158+.037*sin(j*2.),j*5.41)
+
 func _sedge() -> void:
 	for i in 16:
 		var d := _rad(i*GOLDEN+.53*cos(i*3.85))
@@ -293,7 +407,7 @@ func _sedge() -> void:
 		var reach := .24+.154*sin(i*7.13)
 		var h := .45+.125*cos(3.6*i)-.45*reach
 		var c := Color("8d7548") if i%4==1 else Color("4d5e39").lerp(Color("94944f"),.41+.33*sin(i*2.7))
-		_strap(foot,d,h,reach,.009+.004*cos(i*13.),1.24*sin(i*7.55),c,BLADE,3 if i%3==1 else 2)
+		_strap(foot,d,h,reach,.009+.004*cos(i*13.),1.24*sin(i*7.55),c,BLADE,5 if i%3==1 else 4)
 
 # A thin rachis and separate sprays of grain. The seed head is open to
 # the sky between the branchlets rather than a pair of pale crossed cards.
@@ -548,11 +662,17 @@ func _shingle() -> void:
 				if k<n and j<rows: _connect(_v.size(),n+1)
 				_point(p,normal,tint.darkened(.31*(1.-float(j)/rows)),STONE)
 
+func cobble_center(i: int) -> Vector3:
+	return _rad(i*GOLDEN)*(.0 if i==0 else .41+.117*sin(i))
+
+func cobble_radius(i: int) -> float:
+	return .37/(1.+i*.64)
+
 func _cobble(i: int,sides: int,rings: int) -> void:
 	var start := _v.size()
 	var first := _index.size()
-	var base := _rad(i*GOLDEN)*(.0 if i==0 else .41+.117*sin(i))
-	var radius := .37/(1.+i*.64)
+	var base := cobble_center(i)
+	var radius := cobble_radius(i)
 	var size := Vector3(1.,.54+.13*sin(i*3.67+.21),.76+.13*cos(i*4.87+.83))*radius
 	var tint := Color("b59b80").lerp(Color("81919b"),.52+.33*cos(i*2.1))
 	var axis := Basis(Y,1.36*i)
@@ -605,21 +725,49 @@ func _cobble(i: int,sides: int,rings: int) -> void:
 	for j in range(start,top+1):
 		_n[j] = _n[j].normalized()
 
+func _tapegrass() -> void:
+	# A basal rosette of twisted ribbons. The last ring tapers to a
+	# blunt tip and the current bends only the exposed part of the blade.
+	for i in 12:
+		var ray := _rad(i*GOLDEN)
+		var size := .42+.19*cos(i*1.94)
+		var tint := Color("658537").lerp(Color("c4b957"),.41+.39*sin(i*3.21))
+		for j in 6:
+			var t := j*.2
+			var axis := ray*(.018+.22*t*t)+Y*(size*t-.077*t*t*t)
+			var across := _rad(i*GOLDEN+1.35+2.24*t*sin(i+1.))
+			var span := across*(.012-.009*pow(t,6.))
+			if j<5: _connect(_v.size())
+			for sign_: float in [-1.,1.]:
+				_point(axis+span*sign_,Y+ray*t,tint,LEAF,Vector2(sign_,t))
+
 func _lotus(flower: bool) -> void:
 	for i in (5 if _near else 3):
-		var p := _rad(i*GOLDEN)*(.0 if i==0 else .37+.14*sin(i*2.4))
-		p.y = .013+.007*i
+		var p := _rad(i*GOLDEN)*(.0 if i==0 else .49+.072*sin(i*2.4))
+		p.y = .006+.0014*i
 		var k := _v.size()
-		var n := 16 if _near else 8
-		var c := Color("4c8d58").lerp(Color("a9bd4e"),.26+.24*cos(i*3.6))
-		var r := .241+.059*cos(i*4.1)
-		_point(p,Y,c.darkened(.23),LILY)
+		var n := 38 if _near else 12
+		var c := Color("38694f").lerp(Color("8d9d3e"),.29+.27*cos(i*3.6))
+		var r := .217+.045*cos(i*4.1)
+		_point(p,Y,c,LILY)
+		# The two lobes meet just short of the stem. A flat bearing
+		# ring rests on the water, then the exposed lip rolls up.
 		for j in n+1:
-			var d := _rad(i*2.1+j*(TAU-.28)/n)
-			var edge := r*(.98+.071*sin(j*4.13))
-			var q := p+d*edge+Y*(.023+.017*sin(j*2.8))
-			_point(q,Y-.23*d,c,LILY,Vector2(d.x,d.z))
-			if j<n: _index.append_array(PackedInt32Array([k,k+j+1,k+j+2]))
+			var a := i*2.1+j*(TAU-.13)/n
+			var d := _rad(a)
+			var t := minf(j,n-j)*TAU/n
+			var lobe := .73+.27*smoothstep(-.15,.46,t)
+			var span := d*r*lobe*(.966+.064*sin(3.*a+i)+.024*cos(8.*a)+.014*sin(17.*a+i))
+			span.z *= .93
+			var roll := .012*sin(3.*a+i)+.006*cos(7.*a+i)+.005*sin(9.*a)
+			var lift := maxf(-.005,roll)+.008*(1.-lobe)
+			var uv := Vector2(d.x,d.z)
+			var idx := _v.size()
+			_point(p+span*.83+Y*(.24*roll),Y-d*roll*3.,c,LILY,uv*.83)
+			_point(p+span+Y*lift,Y-d*lift*27.,c,LILY,uv)
+			if j<n:
+				_index.append_array(PackedInt32Array([k,idx,idx+2]))
+				_connect(idx)
 	if not flower: return
 	var at := Vector3(.039,.334,.068)
 	_strip(-Y*.27,at,X*.013,MOSS)
@@ -627,9 +775,25 @@ func _lotus(flower: bool) -> void:
 	for i in (23 if _near else 10):
 		var d := _rad(i*GOLDEN)
 		var t := i/(23. if _near else 10.)
-		var tip := d*(.176-.13*t)+Y*(.07+.11*t)
+		var tip := d*(.183-.124*t)+Y*(.04+.119*t+.011*sin(i*1.72))
 		var p := at+Y*(.019*t)
-		_leaf(p,tip,d.cross(Y)*(.078-.042*t),Color.WHITE,PETAL)
+		var side := d.cross(Y)
+		if not _near:
+			_leaf(p,tip,side*(.078-.042*t),Color.WHITE,PETAL)
+			continue
+		# Petals droop below their chord, then cup toward the tip.
+		var axis := (Y*tip.dot(d)-d*tip.y).normalized()
+		for j in 6:
+			var u := 1.-pow(1.-j*.2,1.54)
+			var bow := sin(PI*u)
+			var width := sqrt(maxf(.0004,bow))*(.065-.033*t)
+			var centre := p+tip*u-axis*(.033*bow)
+			var n := axis+tip.normalized()*.58*cos(PI*u)
+			for k in 3:
+				var s := float(k-1)
+				if j<5 and k<2: _connect(_v.size(),3)
+				var vertex := centre+width*(side*s+axis*(.21*s*s))
+				_point(vertex,n-side*(s*.4),Color.WHITE,PETAL,Vector2(s,u))
 	_strip(at,at+Y*.071,X*.029,Color("ffca35"))
 
 func _mooncap() -> void:

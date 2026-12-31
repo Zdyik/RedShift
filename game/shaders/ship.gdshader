@@ -61,11 +61,18 @@ void fragment() {
 	col = mix(col, grime_col, grime * 0.65);
 	// edge wear: paint chipped back to metal along convex edges, broken up by noise
 	float chip_mask = edge * (0.55 + 0.9 * mid) + (fine - 0.5) * 0.25;
+	// Keep the baked curvature mask. The primer survives just beyond
+	// occasional through-paint chips on the exposed stamped lip.
+	float shoulder=smoothstep(.13,.51,edge)*resolved;
+	float scuff=shoulder*smoothstep(.44,.73,mill*.46+fine*.54);
+	chip_mask+=shoulder*(mill-.53)*.28;
 	float wear = smoothstep(0.55, 0.8, chip_mask) * wear_amt * 0.3;
+	float primer=scuff*(1.-wear)*wear_amt;
+	col=mix(col,col*.61+vec3(.072,.047,.032),primer*.54);
 	col = mix(col, chip_col, wear);
 	ALBEDO = col;
 	METALLIC = mix(metallic, 0.85, wear);
-	ROUGHNESS = clamp(mix(roughness, 0.32, wear) + grime * 0.25 + (fine - 0.5) * 0.03 + (mill-.5)*metallic*.05 + (tone - 0.9) * 0.6, 0.05, 1.0);
+	ROUGHNESS = clamp(mix(roughness, 0.32, wear) + grime * 0.25 + primer*.142 + (fine - 0.5) * 0.03 + (mill-.5)*metallic*.05 + (tone - 0.9) * 0.6, 0.05, 1.0);
 	AO = mix(1.0, ao * mix(0.75, 1.0, cav), ao_strength);
 	AO_LIGHT_AFFECT = 0.35;
 	if (cabin_gain > 0.) EMISSION = cabin_bounce(op,on,col)*AO;

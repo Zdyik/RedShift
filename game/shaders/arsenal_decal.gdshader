@@ -84,7 +84,8 @@ void vertex() {
 	info = INSTANCE_CUSTOM;
 	tint = COLOR;
 	age = now - info.x;
-	if (info.z > 5.5) {
+	// Only hammer imprints project onto the depth buffer. The beam pit uses the hit plane.
+	if (info.z > 5.5 && info.z < 8.5) {
 		origin = MODELVIEW_MATRIX[3].xyz;
 		axis_x = MODELVIEW_MATRIX[0].xyz;
 		axis_y = MODELVIEW_MATRIX[1].xyz;
@@ -104,6 +105,7 @@ void fragment() {
 	float warm = exp(-age * (kind == 1 || kind == 4 ? 1.1 : 2.6));
 	float a = 0., lit = 0.;
 	vec3 base = vec3(.018, .019, .021);
+	vec3 tint_heat = vec3(0.);
 	float roughness = .82;
 	SPECULAR = kind==6 || kind==8 ? .14 : .5;
 	float metallic = 0.;
@@ -147,6 +149,17 @@ void fragment() {
 		a = blob * .92;
 		base = mix(vec3(.030, .024, .022), vec3(.10, .085, .08), n);
 		lit = blob * smoothstep(.75, .1, r) * (warm + .25 * exp(-age * .7)) * (.5 + n);
+	} else if (kind == 9) {                        // beam cut in a solid surface
+		float grit=vnoise2(p*12.3+s*5.1);
+		float dist=r+.059*(grit-.5)+.056*edge;
+		float pit=1.-smoothstep(.056,.145,dist);
+		float rim=exp2(-pow(abs(dist-.169)*12.,2.));
+		float slag=texture(scorch,UV).a;
+		float temper=(.4+.6*grit)*exp2(-6.5*r*r);
+		a=max(pit,max(.95*rim,max(.81*slag,.71*temper)));
+		base=mix(vec3(.011,.013,.016),vec3(.183,.133,.094),rim*grit);
+		lit=(pit*3.7+rim*1.43)*exp2(-age*19.);
+		tint_heat=vec3(3.7,1.24,.23)*exp2(-age*5.3)*(rim*.78+temper*.39);
 	} else if (kind == 5) {                     // squares that switch off
 		vec2 c = floor(p * 5.);
 		float h = hash12(c + s * 60.);
@@ -179,6 +192,6 @@ void fragment() {
 	ALBEDO = base;
 	METALLIC = metallic;
 	ROUGHNESS = roughness;
-	EMISSION = tint.rgb * lit * 2.2;
+	EMISSION = tint.rgb * lit * 2.2 + tint_heat;
 	ALPHA = clamp(a * left, 0., 1.);
 }

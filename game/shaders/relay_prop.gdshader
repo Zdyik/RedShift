@@ -1,17 +1,21 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/prop_print.gdshaderinc"
-uniform sampler2D panel_faces : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#include "res://shaders/relay_readout.gdshaderinc"
+#include "res://shaders/relay_diode.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #define STATION_FITTINGS
 #include "res://shaders/relay_prop.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/edge_finish.gdshaderinc"
 #include "res://shaders/relay_sheetmetal.gdshaderinc"
 #include "res://shaders/relay_lightbox.gdshaderinc"
 #include "res://shaders/prop_surfaces.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 #include "res://shaders/prop_bottle.gdshaderinc"
 #include "res://shaders/task_lighting.gdshaderinc"
 #include "res://shaders/relay_suite_light.gdshaderinc"
+#include "res://shaders/strip_return.gdshaderinc"
 #include "res://shaders/room_scatter.gdshaderinc"
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -25,6 +29,7 @@ uniform float air = 0.;                  // 1 on the trade canyon's street
 uniform vec4 lamps[8];                   // the group's own lamps: place in the model, reach in metres
 uniform vec3 lamp_c[8];                  // and colour times strength
 uniform int lamp_n = 0;
+uniform bool annex_panel = false;
 uniform float lamp_soft = .10;           // how quickly a lamp falls off: small for floodlights
 varying vec3 facing;
 varying flat vec4 mine;                  // per instance: tint, and whether to use it
@@ -45,12 +50,18 @@ void fragment(){
 	float px=length(fwidth(at));
 	float fine=1.-smoothstep(.01,.085,px);
 	if(kind==3 && abs(UV2.y-777.)<.1){
-		vec2 q=fract(UV*4.);
-		vec3 face=texture(panel_faces,UV).rgb;
-		float band=abs(q.x-.077-.452*fract(TIME*.29+seed));
-		float beam=(1.-smoothstep(.0,.012+fwidth(q.x),band))*step(.284,q.y)*step(q.y,.784);
-		float line=cos(q.y*741.)*(1.-smoothstep(.001,.007,fwidth(q.y)));
-		f.glow=face*(1.44+.064*line)+vec3(.067,.164,.153)*beam;
+		vec2 q=UV*4.;
+		vec3 face;
+		if(annex_panel){
+			float id=dot(floor(q),vec2(1.,4.));
+			vec2 local_uv=clamp(fract(q),vec2(.005),vec2(.995));
+			vec2 atlas=(vec2(mod(id,2.),floor(id*.5))+local_uv)/vec2(2.,4.);
+			face=textureLod(panel_faces,atlas,0.).rgb;
+			face*=.72+.28*clamp(dot(NORMAL,VIEW),0.,1.);
+		}else{
+			face=relay_readout(floor(q),fract(q),dFdx(q),dFdy(q),clamp(dot(NORMAL,VIEW),0.,1.),seed);
+		}
+		f.glow=face*1.44;
 		f.albedo=vec3(.005,.009,.011)+.048*face;
 		f.rough=.212;
 		f.metal=.058;
@@ -88,20 +99,37 @@ void fragment(){
 		f.glow*=lens.x*(.69+.24*smoothstep(.05,.95,front))*(1.-glass*.47);
 		f.metal=max(lens.y,lens.z)*.64;
 		f.rough=.223+.34*glass+.16*lens.y-.08*lens.z;
-	}else if(kind==1 && size>.035 && max(UV2.x,UV2.y)<500. && max(UV2.x,UV2.y)>.26){
-		// Etched diffuser sits just behind the metal lip of a light strip.
-		float seal=(1.-smoothstep(.006,.014+px*.4,edge))*min(1.,.025/max(px,.001));
-		float scatter=smoothstep(.0,min(size,.14),edge);
-		f.glow*=(.71+.36*scatter)*(1.-seal*.92);
-		f.albedo=mix(f.albedo,vec3(.041,.047,.055),seal);
-		f.rough=.32+.21*seal;
+	}else if((kind==1 || kind==2 || kind==5 || kind==11) && size>.001 && max(UV2.x,UV2.y)<500.){
+		// Keep the existing flash, chase and pulse modulation on emergency
+		// guides. A rod or a turned lens uses a different chart.
+		float ndv=clamp(dot(NORMAL,VIEW),0.,1.);
+		vec2 glass=relay_diffuser(UV,UV2,fwidth(UV),ndv);
+		float narrow=smoothstep(3.,8.,max(UV2.x,UV2.y)/size);
+		f.glow*=glass.x*mix(1.,.56+.44*ndv,narrow);
+		f.albedo*=1.-.53*narrow;
+		f.albedo=mix(f.albedo,vec3(.041,.047,.055),glass.y);
+		f.rough=.32+.21*glass.y;
+	}else if((kind==1 || kind==2 || kind==11) && UV2.x>990.){
+		float mu=clamp(dot(NORMAL,VIEW),0.,1.);
+		float range_px=max(.0001,length(fwidth(UV)));
+		float ripple=.086*cos(UV.x*170.)*(1.-smoothstep(.004,.019,range_px));
+		float ends=smoothstep(-.31*range_px,.012+range_px,UV2.y-abs(UV.y));
+		f.glow*=(.44+.68*mu+ripple)*(.25+.75*ends);
+		f.albedo*=.31;
 	}
 	// Use metre UVs even after rotation. A rod's axial coordinate runs
 	// along V. The scan also has its fibres along V.
 	vec2 chart=UV*.47;
 	vec2 sample_n=vec2(.5);
 	float strength=0.;
-	if(kind==0 && abs(UV2.x-999.)<.1 && UV2.y>987.9 && UV2.y<996.1){
+	bool liquid=(kind==0 || kind==1) && is_drink(UV2);
+	if(liquid){
+		f.albedo=pow(paint_,vec3(2.2));
+		if(int(UV2.x)==972) f.albedo=rosetta(UV,px);
+		vessel_surface(UV,UV2,seed,VERTEX,VIEW,NORMAL,f.albedo,f.rough);
+		f.ao=1.;
+		f.metal=0.;
+	}else if(kind==0 && abs(UV2.x-999.)<.1 && UV2.y>987.9 && UV2.y<996.1){
 		surface_detail(int(UV2.y+.5),UV,px,at,f,chart,sample_n,strength,pressing);
 	}else if(kind==0 && abs(UV2.x+13.)<.01){
 		if(UV2.y>2.5){
@@ -181,7 +209,7 @@ void fragment(){
 		f.metal=.01;
 		f.rough=.113+.074*fine*haze;
 		pressing=.000052*haze*fine;
-		pressed_glass(UV,UV2,px,f.albedo,f.rough,pressing);
+		pressed_glass(UV,UV2,vec2(0.),dot(NORMAL,VIEW),px,f.albedo,f.rough,pressing);
 	}else if(kind==32){
 		vec2 board=UV2.x>UV2.y && UV2.x<500.?UV.yx:UV;
 		// Different cuts from the same stock, continuous along each face.
@@ -248,12 +276,16 @@ void fragment(){
 		}
 	}
 	if(service_kit>0 && (kind==0 || kind==14) && !is_print(UV2) && px<.031){
-		service_finish(f,local,normalize(facing),UV,UV2,px,chart,sample_n,strength,pressing);
+		service_finish(f,local,normalize(facing),UV,UV2,px,chart,sample_n,strength,pressing,mine.a);
 	}
 	if(train_lot>=0. && px<.085){
-		carriage_finish(f,UV,UV2,px,chart,sample_n,strength,pressing);
+		carriage_finish(f,UV,UV2,px,chart,sample_n,strength,pressing,normalize(facing),normalize(VIEW*(mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX))));
 	}
-	float trim=(kind==0 || kind==32 || kind==1 || kind==3 || kind==6) && size>.002 ? fine : 0.;
+	if((kind==0 || kind==32 || kind==14) && !liquid && px<.031 && pay.x<.79){
+		int stock_type=kind==32?CUT_WOOD:(pay.y>.11?CUT_ALLOY:CUT_RESIN);
+		pressing+=edge_finish(at,remain,UV2,px,stock_type,wear,f.albedo,f.rough);
+	}
+	float trim=!liquid && (kind==0 || kind==32 || kind==1 || kind==3 || kind==6) && size>.002 ? fine : 0.;
 	NORMAL=bump_dd(VERTEX,NORMAL,pressing+trim*(brush-.32*bevel*chamfer*chamfer),1.);
 	NORMAL=relief_normal(VERTEX,NORMAL,chart,sample_n,strength);
 	if(display_case>=0){
@@ -268,7 +300,7 @@ void fragment(){
 	AO=f.ao;
 	ROUGHNESS=filtered_roughness(ROUGHNESS,NORMAL);
 	AO_LIGHT_AFFECT=.47;
-	SPECULAR=.45;
+	SPECULAR=liquid ? .36 : .45;
 	// Analytic lighting covers distant props, fading under nearby shadowed lamps.
 	vec3 lit=vec3(0.);
 	vec3 n=normalize(facing);
@@ -277,7 +309,7 @@ void fragment(){
 	// as the lamps. A ceramic lip should catch each light as the eye moves.
 	mat3 to_view=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
 	vec3 eye=normalize(VIEW*to_view);
-	if(lamp_n>0) n=normalize(NORMAL*to_view);
+	if(lamp_n>0 || strip_count>0) n=normalize(NORMAL*to_view);
 	float facing_eye=clamp(dot(eye,n),0.,1.);
 	float refl=pow(1.-facing_eye,5.);
 	vec3 substrate=mix(vec3(.034),ALBEDO,METALLIC);
@@ -324,6 +356,9 @@ void fragment(){
 	// handle the key, leaving just a subdued broad fill from the old lamps.
 	EMISSION=f.glow/(1.+.056*f.glow)+indirect.rgb
 		+(f.albedo*(1.-f.metal*.74)*lit*.69*(1.-.87*indirect.a)+gloss*(1.-.79*indirect.a))*f.ao;
+	if(strip_count>0 && kind!=1 && kind!=2 && kind!=11) {
+		EMISSION+=f.ao*strip_return(local,n,eye,ALBEDO,METALLIC,ROUGHNESS);
+	}
 	if(air>0.){
 		// Weak diffuse return from nearby shop lights. Keep the air tint
 		// independent of this term so black trim and metal retain contrast.

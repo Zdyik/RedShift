@@ -83,6 +83,4 @@ func dress(group: Node3D, scale_m: float, seeds: PackedVector2Array) -> void:
 		draw.name="ShrineGrowth%d"%kind
 		draw.multimesh=mm
 		draw.visibility_range_end=84.
-		if kind not in [Plants.BRUSH,Plants.BRAKE,Plants.SHINGLE]:
-			draw.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		group.add_child(draw)

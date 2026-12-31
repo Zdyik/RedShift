@@ -129,20 +129,26 @@ func _boards(room:Node3D,loading):
 		f.bevel(Vector3(0,2.163,.452),Vector3(12.2,.09,.42),Basis.IDENTITY,.019)
 		f.paint(tint,.38,.03,.94)
 		f.box(Vector3(0,2.119,.543),Vector3(11.87,.019,.057))
-		_type(room,face,"ARRIVALS      /      IN" if inbound else "DEPARTURES      /      OUT",Vector3(-5.61,1.651,.377),.839,INK,Kit.Type.DIN)
-		var lines:Array=["KV 307   SHUTTLE     A1","LT 402   COURIER     A3","RW 125   LINER       B7","TK 082   TANKER      C4"] if inbound else ["KS 440   EXPRESS     B2","HL 711   SHUTTLE     A5","SC 318   MAIL        C2","NW 256   FREIGHT     C8"]
+		_type(room,face,"ARRIVALS" if inbound else "DEPARTURES",Vector3(-5.61,1.651,.377),.839,INK,Kit.Type.DIN)
+		_type(room,face,"GATE",Vector3(3.85,1.651,.377),.66,INK,Kit.Type.DIN)
+		var lines:Array=[
+			["KV 307","SHUTTLE","A1"],["LT 402","COURIER","A3"],
+			["RW 125","LINER","B7"],["TK 082","TANKER","C4"]
+		] if inbound else [
+			["KS 440","EXPRESS","B2"],["HL 711","SHUTTLE","A5"],
+			["SC 318","MAIL","C2"],["NW 256","FREIGHT","C8"]
+		]
 		for k in 4:
 			var y:float=.699-k*.77
 			f.paint(FRAME,.42,.32)
 			f.box(Vector3(0,y-.373,.339),Vector3(11.856,.024,.022))
 			f.paint(tint,.35,.12,1.67)
 			f.box(Vector3(-5.852,y,.363),Vector3(.084,.45,.028))
-			_type(room,face,lines[k],Vector3(-5.58,y,.327),.695,PAPER,Kit.Type.DATA)
-			var color:Color=MINT if k<2 else AMBER
-			f.paint(color,.35,.12,1.41)
-			for b in 4:
-				if b<4-k:
-					f.box(Vector3(4.557+b*.314,y,.354),Vector3(.21,.353,.034))
+			# Actual columns keep the gates and destinations aligned when a
+			# narrow I and a wide W occupy different amounts of the row.
+			for col in 3:
+				var x:float=[-5.58,-1.66,3.85][col]
+				_type(room,face,lines[k][col],Vector3(x,y,.327),.695,PAPER,Kit.Type.DATA)
 		f.paint(COPPER,.36,.49)
 		for x in [-6.14,6.14]:
 			f.box(Vector3(x,0,.32),Vector3(.078,4.383,.116))

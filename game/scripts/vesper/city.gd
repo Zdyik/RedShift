@@ -8,9 +8,11 @@ var street := preload("res://scripts/vesper/streetscape.gd").new()
 var port:=preload("res://scripts/surface_port.gd").new(preload("boarding.gd"))
 var weather := preload("res://scripts/vesper/weather.gd").new()
 var transit := preload("res://scripts/vesper/transit.gd").new()
+var air_traffic := preload("res://scripts/vesper/air_traffic.gd").new()
 var crowd := preload("res://scripts/vesper/crowd.gd").new()
 var player: PlayerTP
 var overlook := Camera3D.new()
+var _survey_floor:=85.
 var _survey_layers := overlook.cull_mask
 var hud := preload("res://scripts/vesper/atlas.gd").new()
 var visits := preload("res://scripts/vesper/visits.gd").new()
@@ -27,6 +29,10 @@ var sensitivity := 1.
 var invert_y := false
 var review_quality := -1
 var fixtures := preload("res://scripts/task_lighting.gd").new()
+var lamp_return := preload("res://scripts/vesper/lamp_return.gd").new()
+const Lobby = preload("res://scripts/vesper/lobby.gd")
+const Interior = preload("res://scripts/vesper/interior.gd")
+const Avenue = preload("res://scripts/vesper/avenue.gd")
 var quality := 2
 const SurfaceWater = preload("res://scripts/vesper/surface_water.gd")
 var water := SurfaceWater.new()
@@ -62,12 +68,20 @@ func _ready() -> void:
 	add_child(sfx)
 	if capture: sfx.scene("vesper","","street","wind")
 	weather.quality = quality
+	weather.frontages = street.sign_map
 	street.quality = quality
 	footprints.resize(SurfaceWater.PRINTS)
 	water.setup(self,quality)
 	street.deck.set_shader_parameter("rain_detail",quality)
 	add_child(weather)
+	if weather.rebound:
+		for texture_name in ["road_level","paver_level","binder","cast_rough","alloy"]:
+			weather.rebound.set_shader_parameter(texture_name,street.deck.get_shader_parameter(texture_name))
 	add_child(transit)
+	air_traffic.name = "VesperAirTraffic"
+	air_traffic.quality = quality
+	air_traffic.sound = capture
+	add_child(air_traffic)
 	# An analytic plane avoids precision loss when a capsule sweeps across
 	# a multi-kilometre box. The perimeter walls still bound the city.
 	var ground := StaticBody3D.new()
@@ -126,6 +140,19 @@ func _aerial(on: bool) -> void:
 	var p := player.position
 	overlook.position = Vector3(snappedf(p.x,Plan.BLOCK),218.,snappedf(p.z,Plan.BLOCK))
 	overlook.rotation_degrees = Vector3(-48.,player.yaw-24.,0.)
+	_survey_floor=85.
+	# Beside a transfer, look along the road canyon. Keep the vertical
+	# zoom column over an open pavement and clear of both rail lines.
+	var block:=Plan.cell_at(p,origin)
+	for i in range(-1,2):
+		for j in range(-1,2):
+			var hub:=block+Vector2i(i,j)
+			if not Plan.exchange(hub):continue
+			var base:=Plan.offset(hub-origin)
+			var local:=p-base
+			if not Rect2(-36.,-36.,228.,228.).has_point(Vector2(local.x,local.z)):continue
+			_survey_floor=66.
+			overlook.look_at_from_position(base+Vector3(-7.,81.,161.),base+Vector3(52.,49.,52.))
 	overlook.current = true
 
 # Initial landing and isolated test fixtures only. Districts share this world.
@@ -179,7 +206,7 @@ func _input(event: InputEvent) -> void:
 		else:
 			mouse += movement
 	if hud.aerial and event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP: overlook.position.y = maxf(85.,overlook.position.y-15.)
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP: overlook.position.y = maxf(_survey_floor,overlook.position.y-15.)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: overlook.position.y = minf(440.,overlook.position.y+15.)
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -212,6 +239,14 @@ func _stream() -> void:
 	while not jobs.is_empty():
 		var cell: Vector2i = jobs.front()
 		var lod := Plan.lod(cell-center)
+		# The first approach to a tower promotes this ring to full detail.
+		# Spread the expensive shared cable and viaduct bakes over arrival.
+		if loading and lod==1:
+			var d:Vector2i=(cell-center).abs()
+			if maxi(d.x,d.y)==3:
+				transit.Stack.warm_straights(cell)
+				if not Plan.square(cell):
+					street.shops.StreetPower.warm(cell,Plan.district(cell))
 		# Reuse the walking streamer's exact frontage order during descent.
 		# Leave the incomplete block off-tree until all four sides are ready.
 		var node := street.stream(cell,lod,transit)
@@ -224,7 +259,12 @@ func _stream() -> void:
 		if blocks.has(cell): blocks[cell].queue_free()
 		add_child(node)
 		blocks[cell] = node
-		if lod==0: street.last_eye=Vector3.INF
+		# Entering a cell moves the wet-road atlas before the outer ring
+		# has finished streaming. Publish its new fronts once, as soon as
+		# the last LOD 0 job commits, including after a floating-origin shift.
+		if lod==0 and (jobs.is_empty() or Plan.lod(jobs.front()-center)!=0):
+			street.sign_center=Vector2i.MAX
+		street.last_eye=Vector3.INF
 		if Time.get_ticks_usec() >= until: break
 
 func _physics_process(_dt: float) -> void:
@@ -247,6 +287,8 @@ func _process(delta: float) -> void:
 		hud.queue_redraw()
 		if not jobs.is_empty():
 			transit.warm_next()
+			street.towers.displays.warm_next()
+			air_traffic.warm_next()
 			# Only the opaque transfer panel is visible here. Stagger sky,
 			# street and skyline pipelines before the first walking frame.
 			if hud.level>=.18 and not hud.open:
@@ -262,21 +304,28 @@ func _process(delta: float) -> void:
 		player.cam.current = true
 		if capture: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	transit.update_view(player.position,origin,delta)
-	if street.sign_center != center:
+	street.towers.displays.tick(delta)
+	if street.sign_center != center or street.sign_origin != origin:
 		street.reflect_signs(blocks,center,origin)
+		transit._fleet.reflect_signs(street.sign_texture,center-origin)
 		_update_shelters()
 	visits.update(self,delta)
 	weather.rain.visible = not hud.aerial and not visits.inside
 	var lens := overlook if hud.aerial else player.cam
 	var flying:bool=port.handoff and is_instance_valid(port.view) and port.view.current
 	if flying:lens=port.view
-	street.update_profiles(blocks,center,lens.global_position)
+	street.update_profiles(blocks,center,lens.global_position,lens)
 	weather.follow(player.position,lens,origin,delta,visits.inside)
 	if flying:weather.env.fog_sky_affect=.98
 	if quality>0:
 		if not hud.aerial and not visits.inside: water.update(delta)
 		_footfalls(delta)
 	fixtures.tick_scene(self,lens,delta,quality)
+	var eye := get_viewport().get_camera_3d()
+	if eye:
+		air_traffic.update_view(eye.global_position,origin,delta,visits.inside)
+		lamp_return.tick(self,eye,[street.palette.shell,Avenue.finish,Lobby._surface,Interior.panel,
+			preload("res://scripts/vesper/motor_bridge.gd")._works],quality,delta)
 	crowd.follow(player.position,origin,delta)
 	var bearing := overlook.rotation_degrees.y if hud.aerial else player.yaw
 	hud.locate(player.position+Plan.offset(origin),center,bearing,delta)
@@ -294,6 +343,7 @@ func _update_shelters() -> void:
 	street.deck.set_shader_parameter("canopies",covers)
 	shelter_bounds=covers
 	weather.rain.material_override.set_shader_parameter("canopies",covers)
+	if weather.rebound: weather.rebound.set_shader_parameter("canopies",covers)
 
 func _shelter_at(foot:Vector3) -> float:
 	var block := Plan.cell_at(foot,Vector2i.ZERO)

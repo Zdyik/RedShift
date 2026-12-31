@@ -223,7 +223,9 @@ func _park(view:Node3D,deck:int):
 	f.place(view,"Quays",mat)
 	var water:=F.new()
 	water.box(Vector3(145.,.01,58.),Vector3(725.,.05,17.))
-	water.place(view,"Channel",Mats.sm("relay_waterway",{"region":maxi(deck-4,0)}))
+	var finish:=preload("res://scripts/relay_finish.gd")
+	var channel:=finish.material("relay_ice",deck,{"vista":true}) if deck==6 else finish.material("relay_waterway",deck,{"region":maxi(deck-4,0)})
+	water.place(view,"Channel",channel)
 	if deck==3:
 		var pair:=G.tree(2,8)
 		F.many(view,"CherryTrunks",pair[0],mat,trees)

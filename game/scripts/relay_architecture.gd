@@ -8,6 +8,7 @@ var finishes := {}
 var batches := {}
 var frame := Transform3D.IDENTITY
 var unit := BoxMesh.new()
+var formed_unit:ArrayMesh
 var supports: StaticBody3D
 
 func _init():
@@ -26,8 +27,8 @@ func _init():
 		"warm": Mats.sm("relay_lamp",{"tint":Color(1.,.78,.5),"power":1.9}),
 		"opal": Mats.sm("relay_lamp",{"tint":Color(.93,.96,1.),"power":1.9}),
 		# Curved tubes and pendants use their own meshes, not the unit box.
-		"warm_tube": Mats.std(Color(.68,.4,.2),.27,.2,Color(1.,.72,.42),2.2),
-		"opal_tube": Mats.std(Color(.71,.8,.9),.26,.1,Color(.88,.94,1.),1.8),
+		"warm_tube": Mats.fixture(Color(.68,.4,.2),.27,.2,Color(1.,.72,.42),2.2),
+		"opal_tube": Mats.fixture(Color(.71,.8,.9),.26,.1,Color(.88,.94,1.),1.8),
 		# Glass with rooms behind it.
 		"windows": Mats.sm("relay_windows",{"pitch":4.5,"power":1.}),
 		"lounge": Mats.sm("relay_windows",{"pitch":3.4,"power":1.,"lit":.8}),
@@ -39,6 +40,10 @@ func _init():
 	finishes.shadow.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_2.png"))
 	finishes.teak.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_1.png"))
 	unit.size = Vector3.ONE
+	var mold:=preload("res://scripts/relay_forge.gd").new()
+	mold.pivot=Vector2(-43.,0.) # scaled architectural stock, see interior.gdshader
+	mold.soft_box(Vector3.ZERO,Vector3.ONE,.12)
+	formed_unit=mold.mesh()
 
 func box(key: String, centre: Vector3, size: Vector3, rotation := Basis.IDENTITY):
 	if not batches.has(key): batches[key] = []
@@ -72,6 +77,7 @@ func flush(parent: Node3D, district: String) -> Node3D:
 	parent.add_child(node)
 	for key in batches:
 		var mesh: Mesh = Kit.unit_box() if key=="upholstery" else unit
+		if key in ["alloy","rib","copper","porcelain","shadow"]:mesh=formed_unit
 		var mi := Kit.multi(node,mesh,finishes[key],batches[key],false)
 		mi.name = str(key).capitalize()
 	batches.clear()
@@ -276,8 +282,9 @@ func _concourse(st: Station, loading = null):
 		for side in [-1.,1.]:
 			box("warm",Vector3(-2.868,4.95+side*.564,z),Vector3(.024,.014,5.32))
 			box("bronze",Vector3(-2.867,4.95,z+side*2.592),Vector3(.03,.96,.023))
-		var logo := Kit.label(inside,"Last Light",frame*Vector3(-2.873,5.076,z),144,Color("ffcf86"),1.,Vector3(0,90,0),Kit.Type.SCRIPT,"brass")
-		logo.pixel_size = .00585
+		var logo:=preload("res://scripts/vesper/typecase.gd").raised(inside,"Last Light",Kit.Type.SCRIPT,
+			frame*Vector3(-2.876,4.95,z),PI*.5,Vector2(4.66,.88),.066,Color("dfae66"),0.,false,63.)
+		logo.name="BackBarLetteringNorth" if z<0. else "BackBarLetteringSouth"
 	flush(inside,"Promenade")
 func _city(st: Station, loading = null):
 	# Attach the station furniture to the rotating gravity frame, not world up.
@@ -301,7 +308,9 @@ func _city(st: Station, loading = null):
 	await city.transit.build(self,city.canyon,loading)
 	if loading: await loading.step(0.63)
 	market.terrace_doors(self,city.terrace)
-	await Garden.new().build(self,city.terrace,st.detail,city.M["grass"],loading)
+	var garden := Garden.new()
+	garden.waves = city.waves
+	await garden.build(self,city.terrace,st.detail,city.M["grass"],loading)
 	if loading: await loading.step(0.64)
 	# Four hanging gardens a side run along the high wall in one sweep each, with their light under the lip.
 	var ledge := Mats.solid(Color(.40,.35,.29),.85,.0)

@@ -51,7 +51,13 @@ void fragment() {
 	float soil = rim*(.23+.54*drag)+.14*film;
 	float glance = pow(1.-nv,4.);
 	float through = (.90-.21*glance-.07*soil)*(1.-.89*gasket-.085*rim);
-	EMISSION = display_value(st)*rgb*row*(energy*through);
+	// Bonded edge-light guide. The broad falloff and residual hot spots
+	// modulate the live signal, leaving black pixels black on a dark screen.
+	float pitch=face_m.x/max(1.,round(face_m.x/.036));
+	float light_bar=cos(TAU*p.x/pitch)*(1.-smoothstep(.17,.47,fwidth(p.x)/pitch));
+	float spread=exp2(-max(margin.y,0.)*88.);
+	float guide=1.055-.106*dot(UV-.5,UV-.5)+spread*(.082+.109*light_bar);
+	EMISSION = display_value(st)*rgb*row*(energy*through*guide);
 	ALBEDO = vec3(.006,.009,.012)+vec3(.016,.014,.011)*soil;
 	ROUGHNESS = .232+.118*soil+.042*drag;
 	SPECULAR = .16+.083*rim;

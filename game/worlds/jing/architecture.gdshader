@@ -1,5 +1,9 @@
 shader_type spatial;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/lantern_light.gdshaderinc"
+#include "res://shaders/town_front.gdshaderinc"
+#include "res://worlds/jing/window_layout.gdshaderinc"
 #include "res://worlds/jing/wear.gdshaderinc"
 #include "res://worlds/jing/workshop.gdshaderinc"
 #include "res://shaders/patina.gdshaderinc"
@@ -8,6 +12,7 @@ uniform sampler2D cut_sheet : source_color, filter_linear_mipmap, repeat_disable
 uniform sampler2D lime_face : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D clay_face : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D weathering : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2DArray town_masonry : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float lamplight : hint_range(0.,1.) = 0.;
 uniform bool photo = false;
 uniform sampler2D timber : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -35,12 +40,14 @@ uniform sampler2D art_beams : source_color, repeat_disable, filter_linear_mipmap
 varying flat int finish;
 varying flat int detail;
 varying flat float seed;
+varying flat vec2 window_origin;
 varying flat vec2 span;
 varying vec3 paint;
 varying vec3 local;
 varying vec3 axis;
 varying vec4 cuts;
 
+#include "res://shaders/horizon_surface.gdshaderinc"
 void vertex() {
 	int code = int(COLOR.a * 255.0 + 0.5);
 	finish = code % 32;
@@ -59,10 +66,16 @@ void vertex() {
 	// Stay constant over 512 metre floating-origin shifts.
 	vec2 plot = mod(round(MODEL_MATRIX[3].xz * 4.0),2048.0);
 	seed = hash12(plot);
+	window_origin=vec2(.0);
+	if (finish==4 && UV2.y<-.5) {
+		int side=abs(NORMAL.z)>.5 ? (NORMAL.z>.0 ? 0 : 2) : (NORMAL.x>.0 ? 1 : 3);
+		window_origin=jing_origin(seed,side);
+	}
 	if (finish==15 && photo) {
 		float mould = round(UV.x*.25);
 		UV.x -= mould*4.;
-		span.x = mod(mould+floor(seed*3.),3.);
+		// A negative stamp identifies the hanging lip between two discs.
+		span.x = mould<0. ? -1. : mod(mould+floor(seed*3.),3.);
 	}
 	if (finish==10 && detail==0 && photo) {
 		float strip = floor((UV.x+.25)*.5);
@@ -87,6 +100,28 @@ void vertex() {
 
 float seam(float dist, float width, float filter_width) {
 	return 1.0 - smoothstep(width, width + filter_width, dist);
+}
+
+float band_at(float y,float a,float b,float pixel) {
+	return clamp((min(y+.5*pixel,b)-max(y-.5*pixel,a))/pixel,0.,1.);
+}
+
+// The rolled cap is ((1+cos(t))/2)^3. Its second and third harmonics
+// cross Nyquist much earlier than the pitch of the clay rows. Attenuate
+// them independently so grazing views keep the lengthwise tile pattern.
+float roof_cap(float phase,float cycles_per_pixel) {
+	float c = cos(6.2831853*phase);
+	vec3 signal = vec3(c,2.*c*c-1.,c*(4.*c*c-3.));
+	vec3 weight = 1.-smoothstep(vec3(.16),vec3(.54),cycles_per_pixel*vec3(1.,2.,3.));
+	return clamp(.3125+dot(signal*weight,vec3(.46875,.1875,.03125)),0.,1.);
+}
+
+// Box integral of the running slope and the 14% overlap at the end of
+// each course. An interval may cross a row boundary, even at close range.
+vec2 roof_row_integral(float t) {
+	float f = fract(t);
+	float u = clamp((f-.86)/.14,0.,1.);
+	return vec2(.5*(floor(t)+f*f),.07*floor(t)+.14*u*u*u*(1.-.5*u));
 }
 
 // A rosette and mirrored mountain ranges with a stepped brass border.
@@ -122,14 +157,187 @@ void fragment() {
 	vec2 map_uv = UV;
 	vec2 slope = vec2(0.);
 	float occlusion = 1.;
-	float footprint = max(length(fwidth(UV)),0.00001);
+	vec2 pixel_uv = max(fwidth(UV),vec2(.00001));
+	float footprint = length(pixel_uv);
 	float fine = 1.0 - smoothstep(0.012,0.105,footprint);
 	float edge = min(footprint * 0.65,0.032) + 0.002;
 	float nearest = outer_cut(cuts);
 	float inside = inner_cut(cuts);
 	float hand = 1.-smoothstep(14.,62.,-VERTEX.z);
 	float rim = hand*(1.-smoothstep(.0009,.017+edge,nearest));
-	if (detail < 2) {
+	SPECULAR = .5;
+	if (finish==4 && UV2.y<-.5) {
+		float count = round(abs(UV2.x));
+		vec2 size = span*2./vec2(count,1.);
+		vec2 st = (UV/span*vec2(.5,-.5)+.5)*vec2(count,1.);
+		vec2 dx = dFdx(UV)/size*vec2(1.,-1.);
+		vec2 dy = dFdy(UV)/size*vec2(1.,-1.);
+		vec3 up = normalize(VIEW_MATRIX[1].xyz);
+		vec3 right = normalize(cross(up,NORMAL));
+		vec3 ray = vec3(-dot(VIEW,right),dot(VIEW,up),dot(VIEW,NORMAL));
+		// Pick a complete house once. Rows advance with the same storey
+		// register on both sides of the district's LOD boundaries.
+		float layer = min(3.,floor(seed*4.));
+		float floor_id = -round(UV2.y)-1.;
+		vec2 unit = st+window_origin-vec2(0.,floor_id);
+		vec2 tilt;
+		float pane, resolved;
+		vec2 cell = floor(unit);
+		int tile=jing_tile(cell);
+		bool folded=jing_folded(layer,tile);
+		float fitted=detail==0 ? 1.-smoothstep(21.,32.,length(VERTEX)) : 0.;
+		// Do not shift a second painted window behind the fitted timber.
+		// On the cleaned plates the mask and the colour must share coordinates.
+		vec4 gap=jing_gap(layer,tile);
+		float parallax=folded || gap.y>.0 ? .0 : .164*(1.-fitted);
+		vec4 plate = town_plate(unit,dx,dy,layer,ray,parallax/size,tilt,pane,resolved);
+		// There is now an open wooden rail in front of the green silk.
+		// Continue the fabric through its old silhouette, including alpha.
+		if (layer==3. && fitted>.0 && pane>.0) {
+			float hem=fract(unit.y)-.557;
+			float replace_rail=smoothstep(-.018,.012,hem)*fitted*pane;
+			vec2 silk=vec2(unit.x,floor(unit.y)+.539-.57*hem);
+			vec4 curtain=textureGrad(town_fronts,vec3(silk*.25,layer),dx*.25,dy*.25);
+			plate=mix(plate,curtain,replace_rail);
+			tilt*=1.-replace_rail;
+		}
+		float dwell = mix(.5,hash12(cell+seed*29.),resolved);
+		float open_quarter=0.;
+		if (photo && !folded && layer<=2. && fitted>.0 && pane>.0) {
+			// Paper spans the back of all four closed lights. The real
+			// lattice and its shadow now break up the light in front.
+			vec2 pt=(fract(unit)-vec2(.145,.22))/vec2(.71,.47);
+			vec2 paper_uv=(vec2(floor(2.*dwell),float(tile%2))+.023+pt*.954)*.5;
+			vec3 silk=textureGrad(art_paper,paper_uv,dx*vec2(.67,1.015),dy*vec2(.67,1.015)).rgb;
+			float amber=layer==1. ? .72 : (tile==2 || tile==7 || tile==9 || tile==14 ? .44 : .062);
+			if(layer==0.){
+				// Keep the frosted sheet in the rebate. Only the quarter
+				// cleared by the sliding sash exposes the rear room.
+				amber=mix(.58,.83,dwell);
+				// Unprinted mulberry paper has a light body even where a
+				// motif falls in deep shadow. Retain its uneven absorption.
+				silk=mix(silk,vec3(.79,.718,.591),.47);
+				float slide=jing_slide(tile);
+				float middle=.5+.119*slide;
+				open_quarter=abs(slide)*band_at(pt.x,middle-.114,middle+.114,max(.0001,abs(dx.x)+abs(dy.x)));
+				open_quarter*=band_at(pt.y,.061,.945,max(.0001,abs(dx.y)+abs(dy.y)));
+			}
+			vec3 back=silk*vec3(1.,.89,.75)*amber;
+			float light=smoothstep(.0,.49,min(pt.x,1.-pt.x))*.134+.183;
+			plate=mix(plate,vec4(back,light*amber),pane*fitted);
+			tilt*=1.-pane*fitted;
+		}
+		// Retain the existing solid door and threshold. At the last LOD
+		// back the opening with shadowed wood instead of a luminous pane.
+		float door = .0;
+		if (UV2.x<0.) {
+			vec2 width = max(abs(dx)+abs(dy),vec2(.0001));
+			door = band_at(st.x,.5*count-.36,.5*count+.36,width.x)
+				*band_at(st.y,.216,1.,width.y);
+		}
+		vec2 wall = UV+vec2(seed*23.,floor_id*3.);
+		float dust = texture(weathering,wall*vec2(.44,.12)).g;
+		float aging = .82+.51*dust+.14*seed;
+		float shade = smoothstep(.41,1.,1.-st.y);
+		vec3 tint = mix(vec3(.89,.87,.84),paint*1.96,.28);
+		base = mix(plate.rgb*tint,vec3(.065,.024,.011),door)*aging;
+		base *= (1.-.32*shade)*(1.-.34*pane);
+		// The timber posts straddle each bay boundary. Occlude the bright
+		// sliver of plaster beside the 29 cm post, including the recess
+		// revealed by oblique views. Average the return as it gets smaller.
+		float pitch_px = (abs(dx.x)+abs(dy.x))*size.x;
+		float joint = (.5-abs(fract(st.x)-.5))*size.x;
+		float post = (1.-smoothstep(.115,.28+pitch_px*.5,joint))*
+			(1.-smoothstep(.08,.32,pitch_px));
+		base = mix(base,base*vec3(.47,.36,.29)+vec3(.018,.005,.002),post);
+		// Sunlight on open shutters should not put a white specular veil
+		// over the dark room behind them. Paper admits soft light instead.
+		SPECULAR = .42-.36*pane;
+		float paper = 1.;
+		if (photo && hand>0.) {
+			// The old rice-paper stock still supplies fibre variation.
+			paper += (textureGrad(art_paper,fract(unit)*.48+vec2(.01),dx*.48,dy*.48).g-.38)*.41*hand;
+			vec3 lime = workshop_sample(lime_face,wall*vec2(.275,-.312));
+			base *= 1.+lime*.26*hand*(1.-pane);
+			base *= mix(1.,paper,pane);
+			float wet = (1.-smoothstep(.16,1.3,local.y+dust*.59))*hand;
+			base *= 1.-wet*vec3(.43,.39,.51);
+		}
+		float lit = mix(.55,smoothstep(.14,.72,dwell),resolved);
+		float lamp = (.19+.81*smoothstep(.19,.65,seed))*lit;
+		vec3 room_light = vec3(1.4,.74,.29);
+		if (photo) {
+			// The lattice is real geometry. Light behind it spreads across
+			// the paper, with the strongest patch beside the room's lamp.
+			vec2 pane_pos = (fract(unit)-vec2(.5,.455))*vec2(2.82,4.26);
+			vec2 lamp_pos = vec2(.53*sin(dwell*25.8),.45-.63*dwell);
+			vec2 off = pane_pos-lamp_pos;
+			float depth = .51+.28*dwell;
+			float spot = pow(1.+dot(off,off)/(depth*depth),-1.5);
+			float margin = 1.-smoothstep(.62,1.,max(abs(pane_pos.x),abs(pane_pos.y)));
+			float focus = pane*resolved*(1.-smoothstep(.032,.154,max(length(dx),length(dy))));
+			vec3 silk_color = mix(vec3(1.31,.49,.152),vec3(1.71,.92,.41),dwell);
+			room_light = mix(room_light,silk_color*(.37+.35*margin+1.84*spot),focus);
+			if (focus>.01) {
+				// Thicker fibres and paste around the rebate pass less light.
+				// Leave the furniture and the actual lattice in front of it.
+				float fibre = textureGrad(plaster,wall*1.94,dx*size*1.94,dy*size*1.94).r;
+				float stock = clamp(.89+1.1*(paper-1.)+.59*fibre,.53,1.32);
+				float side = abs(pane_pos.x)*2.;
+				float hem = 1.-smoothstep(.016,.064+pitch_px,abs(side-1.));
+				room_light *= mix(1.,stock*(1.-.21*hem)*(.69+.31*max(.0,ray.z)),focus);
+			}
+		}
+		glow = room_light*plate.a*lamplight*lamp*paper*(1.-door);
+		if (photo && layer==0. && fitted>.0){
+			// Street light transmitted back through the sheet is broader
+			// than the room lamp. It falls away where the stiles overlap.
+			vec2 pane_uv=(fract(unit)-vec2(.145,.22))/vec2(.71,.47);
+			float backing=smoothstep(.012,.228,min(pane_uv.y,1.-pane_uv.y));
+			float edge_light=smoothstep(.013,.287,min(pane_uv.x,1.-pane_uv.x));
+			float weight=(.32+.68*backing)*(.58+.42*edge_light);
+			glow+=vec3(.047,.038,.027)*weight*pane*fitted*paper*(1.-door)*(1.-lamplight*.82);
+		}
+		float view_depth = 1.-smoothstep(.008,.042,max(footprint/size.x,footprint/size.y));
+		if (door<1. && pane>.001) {
+			vec2 p=fract(unit);
+			vec2 px=max(abs(dx)+abs(dy),vec2(.001));
+			float clear=.0;
+			if (gap.y>.0) {
+				vec4 rect=mix(gap,vec4(.141,.859,.216,.694),folded ? fitted : .0);
+				clear=band_at(p.x,rect.x,rect.y,px.x)*band_at(p.y,rect.z,rect.w,px.y);
+			}
+			// Only the actual gap sees the rear room. Clear both old
+			// radiance and relief so no pale porcelain survives at night.
+			float dark=1.-smoothstep(.008,.052,dot(plate.rgb,vec3(.3,.6,.1)));
+			float open=layer==0. ? float(tile==1 || tile==3 || tile==4 || tile==6 || tile==9 || tile==11 || tile==12 || tile==14) :
+					(layer==3. ? float(tile==0 || tile==2 || tile==4 || tile==6 || tile==9 || tile==11 || tile==12 || tile==14) : .0);
+			float opening=max(clear,dark*open*view_depth);
+			if(photo && layer==0.)opening=mix(opening,open_quarter,fitted);
+			float weight=opening*pane*(1.-door)*resolved;
+			if (weight>.001) {
+				float room_id=min(3.,floor(4.*dwell));
+				vec3 stock=jing_stock(layer,tile);
+				// Give the porcelain its own silhouette against folded
+				// cloth, instead of lining up with a second painted vase.
+				if (stock.x>.5) room_id=1.;
+				if (stock.y>.5) room_id=.0;
+				vec3 inner=town_interior(unit,size,ray,room_id,2.45,dx,dy);
+				float edge_dist=min((.355-abs(p.x-.5))*size.x,(.235-abs(p.y-.455))*size.y);
+				float falloff=.42+.58*smoothstep(.0,.43,edge_dist);
+				vec3 bounce=mix(vec3(.012,.007,.004),inner*(.386+lamp*lamplight*1.21),view_depth);
+				base=mix(base,vec3(.006,.0038,.0024),weight);
+				glow=mix(glow,bounce*falloff,weight);
+				tilt*=1.-weight;
+			}
+			float jamb=min((.355-abs(p.x-.5))*size.x,(.235-abs(p.y-.455))*size.y);
+			base*=1.-.52*fitted*(1.-smoothstep(.048,.213,jamb));
+			if (photo) glow*=1.-.49*fitted*pane*(1.-smoothstep(.021,.132,jamb));
+		}
+		occlusion = .94-.15*shade-.23*pane;
+		rough = .78+.07*pane;
+		NORMAL = normalize(NORMAL+(right*tilt.x+up*tilt.y)*.66*(1.-door));
+	} else if (detail < 2) {
 		vec2 chart = abs(axis.y)>0.80 ? local.xz : (abs(axis.x)>0.7 ? local.zy : local.xy);
 		float chips = 0.5;
 		if (detail == 0 && !photo) {
@@ -211,7 +419,7 @@ void fragment() {
 				rough = .64+.33*texture(stone_r,map_uv).r;
 				occlusion *= clamp(1.14-.53*length(slope),.58,1.);
 			} else if (finish == 2 || finish == 3 || finish == 9 || finish == 11 || finish == 12 || finish == 13) {
-				bool standing = finish==3 || finish==9 || (finish==2 && span.y>span.x);
+				bool standing = (finish==3 && span.x<3.*span.y) || finish==9 || (finish==2 && span.y>span.x);
 				map_uv = (standing ? wall : wall.yx)*vec2(.48,.36);
 				if (finish==9 && detail==0) map_uv += vec2(.24,1.27)*span.x;
 				if (finish==12) map_uv = UV*vec2(.54,.32);
@@ -285,14 +493,16 @@ void fragment() {
 			}
 		}
 		if (finish == 20) {
-			float row = UV.y*66.;
-			float thread = abs(abs(UV.x/span.x)-.71)*span.x;
-			float tie = seam(thread,.009,edge);
-			float reed = .58+.39*sin(fract(row)*3.14159)+.17*hash12(vec2(floor(row),seed));
-			float read = 1.-smoothstep(.26,.91,fwidth(row));
-			base *= mix(.81,reed,read)*(1.-.74*tie)*(.83+.25*seed);
-			relief = reed*.003*read+tie*.003;
-			rough = .89;
+			// UV restarts at each physical strip. The edge and the two
+			// braided ties now come from geometry in both render passes.
+			float width = max(.001,span.y);
+			float belly = 1.-smoothstep(.14,.99,abs(UV.y)/width);
+			float grain = sin(UV.y*2400.+sin(UV.x*11.))* (1.-smoothstep(.0004,.0017,pixel_uv.y));
+			float age = .5+.5*sin(local.y*58.+seed*16.);
+			float read = 1.-smoothstep(.18,.84,pixel_uv.y/width);
+			base *= (.75+.2*age+(.27*belly-.11+.08*grain)*read)*(.83+.25*seed);
+			relief = (.00061*belly+.000064*grain)*read;
+			rough = .85-.13*belly*read;
 		} else if (finish == 17) {
 			// Coarse fieldstone beneath coursed masonry and on the back of
 			// steps. Use one scale for colour, occlusion, roughness and relief.
@@ -343,13 +553,33 @@ void fragment() {
 			rough = .33+patina*.56;
 			slope = (texture(plaster_n,map_uv).xy*2.-1.)*.51;
 		} else if (finish == 15) {
-			vec2 face_uv = .5+UV*vec2(.485,-.485);
-			vec3 stamp = patina_face(cut_sheet,span.x,face_uv,footprint*.485);
-			float depth = dot(stamp,vec3(.26,.63,.11));
-			float edge_dust = smoothstep(.86,1.03,length(UV));
-			base = mix(base,stamp*.81,.74)*(1.-.24*edge_dust);
-			rough = clamp(.76+.097*edge_dust-.48*depth,.42,.94);
-			relief = .0062*depth-.0018*edge_dust;
+			float read = 1.-smoothstep(.07,.23,footprint);
+			if (span.x<0.) {
+				// Water runs down the tongue. Lime remains at the edge
+				// of the wet track; the flanks die under the two caps.
+				float valley = abs(UV.x+.022*sin(local.x*77.+seed));
+				float run = 1.-smoothstep(.04,.4,valley);
+				float scale = seam(abs(valley-.28+.14*UV.y),.04,footprint);
+				float shade = smoothstep(.44,1.,valley);
+				// Shallow relief from the same clay mould as the neighbouring
+				// caps, pressed above the spout and rubbed away down the middle.
+				vec2 pt = vec2(.5+.46*UV.x,.12+.83*UV.y);
+				vec3 press = patina_face(cut_sheet,floor(seed*3.),pt,footprint*.62);
+				float trace = clamp((press.g-.089)*4.,-.3,.52)*read;
+				base *= (.83+trace-.19*run+.29*scale*read)*(1.-.54*shade);
+				occlusion = .93-.47*shade;
+				rough = .74-.17*run+.06*scale*read;
+				relief = (.0018*scale-.0025*run)*read+.0027*trace;
+			} else {
+				vec2 face_uv = .5+UV*vec2(.485,-.485);
+				vec3 stamp = patina_face(cut_sheet,span.x,face_uv,footprint*.485);
+				float depth = dot(stamp,vec3(.26,.63,.11));
+				float edge_dust = smoothstep(.81,1.01,length(UV));
+				float firing = hash12(vec2(round(local.x*4.7),seed));
+				base = mix(base,stamp*.49,.76)*(.74+.33*firing)*(1.-.31*edge_dust);
+				rough = clamp(.69+.135*edge_dust-.42*depth,.44,.91);
+				relief = (.0074*depth-.0024*edge_dust)*read;
+			}
 		} else if (finish == 19 && span.y<=1.08) {
 			// Carved abaci, shutter skirts and balcony panels. Measure
 			// the footprint before splitting a long rail into square cuts.
@@ -390,14 +620,20 @@ void fragment() {
 			vec3 fired = vec3(0.);
 			if (photo) {
 				fired = workshop_sample(clay_face,UV*vec2(.77,.62)+vec2(6.5,2.8)*seed);
-				// Keep crowns aligned to the real drip tiles, but let the
-				// overlapping lips wander a few mm along the roof slope.
-				tile.y += .021*fired.g+.051*(hash12(vec2(floor(tile.x+.5),seed))-.5);
+				// Slight wandering of the overlapping lips along the slope.
+				tile.y += .036*fired.g+.091*(hash12(vec2(floor(tile.x+.5),seed))-.5);
+				tile.x += .029*(fired.r-.2)+.018*sin(UV.y*3.33+seed*7.);
 			}
-			float cap = pow(0.5+0.5*cos(6.28318*tile.x),3.0);
-			float row = fract(tile.y+0.07*cap);
-			float seam_y = smoothstep(0.86,1.0,row);
-			float firing = hash12(photo ? floor(tile+vec2(.5,0.))+seed : floor(tile));
+			float cap = roof_cap(tile.x,pixel_uv.x*4.7);
+			float station = fract(tile.y+.07*cap);
+			float interval = clamp(pixel_uv.y*3.5,.001,1.);
+			vec2 pan = (roof_row_integral(station+.5*interval)-roof_row_integral(station-.5*interval))/interval;
+			float row = pan.x;
+			float seam_y = pan.y;
+			// Suppress single-tile colour and roughness changes together.
+			// Keep the variation of the larger kiln batches along each pan.
+			float single = 1.-smoothstep(.16,.67,max(pixel_uv.x*4.7,pixel_uv.y*3.5));
+			float firing = mix(.5,hash12(photo ? floor(tile+vec2(.5,0.))+seed : floor(tile)),single);
 			relief = (0.034*cap - 0.009*row)*fine;
 			base *= 0.86 + 0.12*firing + (0.37*cap - 0.45*seam_y)*fine;
 			rough = 0.42 + firing*0.16;
@@ -405,7 +641,8 @@ void fragment() {
 				float pores = dot(fired,vec3(.25,.64,.11));
 				float cover = smoothstep(.05,.72,cap);
 				base *= (.91+.54*fired+.29*pores)*(1.-.34*seam_y*fine);
-				base *= .87+.23*cover*fine+.18*hash12(floor(tile*vec2(1.,.21))+seed);
+				float run = mix(.5,hash12(floor(tile*vec2(1.,.21))+seed),single);
+				base *= .87+.23*cover*fine+.18*run;
 				rough = clamp(.56+.18*firing-.19*pores,.37,.93);
 				occlusion *= 1.-(.27*seam_y+.21*(1.-cap))*fine;
 				relief = (.041*cap-.014*row-.012*seam_y+.0026*pores)*fine;
@@ -420,83 +657,33 @@ void fragment() {
 				base *= 0.80 + fleck*0.4 - mortar * fine * 0.39;
 				relief = (0.006*chips-0.008*mortar)*fine;
 			}
-		} else if (finish == 8) {
-			// Paper lights behind wooden lattice with a diamond in each cell.
-			vec2 q = abs(fract(UV*2.18)-0.5)/2.18;
-			float post = seam(0.229-max(q.x,q.y),0.018,edge);
-			float bars = seam(min(q.x,q.y),0.009,edge);
-			float diamond = seam(abs(q.x+q.y-0.13),0.013,edge);
-			float lattice = mix(0.51,max(post,max(bars,diamond*step(0.32,seed))),fine);
-			float light = mix(0.08,0.98,smoothstep(0.39,0.64,seed));
-			base *= (1.0-lattice*0.92)*(0.26+0.58*light);
-			float lamp = mix(light, .16 + .84 * light, lamplight);
-			glow = paint * lamp * (.4 + 2.61 * lamplight) * (1.0-lattice);
-			glow *= mix(vec3(1.), vec3(1.,.73,.54),lamplight);
-			relief = lattice * fine * 0.018;
-			if (photo) {
-				// Each pane belongs to one room. A cell boundary running
-				// across a paper screen used to split its light in half.
-				vec2 center = local.xz-vec2(axis.z,-axis.x)*UV.x;
-				float curtain = hash12(round(center*4.)+round(local.y-UV.y)+seed);
-				float lit = lamp*smoothstep(.09,.67,curtain);
-				float shaded = 1.-.71*smoothstep(-.72,.86,UV.y/max(span.y,.01));
-				float paper = texture(plaster,UV*.82+seed).g;
-				base = mix(paint*(.21+.37*curtain)*(.47+paper*1.54)*shaded,vec3(.027,.016,.01),lattice);
-				glow = vec3(1.54,.78,.29)*lit*lamplight*(1.-lattice)*shaded;
-				rough = .76;
-				occlusion *= .66;
-				if (detail==0 && hand>0.) {
-					// The screen is pasted to the back of the lattice. A narrow
-					// overlap darkens the fibres at the side of each paper strip.
-					float close = hand*fine;
-					float paste = 1.-smoothstep(.020,.039+edge,.229-q.x);
-					float fibres = texture(plaster,UV*vec2(2.42,.97)+curtain).g;
-					float density = clamp(1.+(fibres-.246)*2.9+(paper-.246)*1.6,.63,1.28);
-					vec2 pane = UV/max(span,vec2(.001))*vec2(.5,-.5)+.5;
-					float print_id = floor(4.*curtain);
-					vec2 tile = vec2(mod(print_id,2.),floor(print_id*.5));
-					vec3 sheet = artwork(art_paper,tile,vec2(2.),pane);
-					// The wash attenuates transmitted light as well as reflection.
-					float ink = clamp((sheet.g-.455)*1.84,-.76,.31);
-					density *= 1.+ink*.91;
-					float soft = smoothstep(.009,.058,min(min(q.x,q.y),.229-max(q.x,q.y)));
-					float shadow = mix(.73,1.,soft)*(1.-.27*paste);
-					float lathe = texture(hardwood,(q.x<q.y ? UV.yx : UV)*1.41+seed).r;
-					float tint = .39+.62*curtain+.55*shaded;
-					vec3 rail = vec3(.062,.031,.015)*(.19+9.5*lathe)*tint;
-					vec3 shade = paint*(.21+.37*curtain)*(.47+paper*1.54)*shaded*shadow*density;
-					base = mix(base,mix(shade,rail,lattice),close);
-					glow *= mix(1.,density*shadow,close);
-					relief += close*(.0021*lathe*lattice+.00044*paste);
-				}
-			}
 		} else if (finish == 10) {
 			float rib = 1.0-0.21*pow(0.5+0.5*cos(local.y*117.0),3.0)*fine;
 			glow = (paint + vec3(.17,.033,.004))*(1.8+3.65*lamplight)*rib;
 			base *= rib;
 			if (photo) glow = (paint+vec3(.061,.004,.001))*(1.84+1.78*max(.0,dot(NORMAL,VIEW)))*lamplight*rib;
 			if (photo && detail==0) {
-				float crimp = sin(TAU*UV.x*3.+seed*8.)*.037;
-				float fold = abs(fract(UV.y*13.+crimp)-.5);
-				float reed = (1.-smoothstep(.017,.089+fwidth(UV.y)*5.,fold))*fine;
-				float overlap = 1.-smoothstep(.009,.025,abs(UV.x-.654));
+				float wick = fract(seed+span.x*.316);
+				vec4 frame = jing_paper(UV,wick,13.,12.);
+				float reed = frame.x;
+				float stay = frame.y;
+				float overlap = frame.z;
 				float soot = smoothstep(.23,.51,abs(UV.y-.5));
-				vec2 paper_uv = vec2(UV.x*2.,UV.y)+seed;
-				float paper = texture(plaster,paper_uv*1.52).r;
+				vec2 paper_uv = vec2(UV.x*2.,UV.y)+wick;
+				float paper = texture(plaster,paper_uv*1.5).r;
 				float faded = smoothstep(.51,.76,vnoise2(paper_uv*5.)+paper*.39);
-				float skin = (.74+.76*paper)*(1.-.27*soot-.14*overlap-.31*reed);
-				float rib_shadow = abs(fract(UV.x*12.+crimp)-.5);
-				float stay = 1.-smoothstep(.023,.07+fwidth(UV.x)*6.,rib_shadow);
+				float skin = (.71+.72*paper)*(1.-.31*soot-.17*overlap-.27*reed);
 				float fibre = texture(plaster,paper_uv*vec2(2.83,1.64)).g;
-				skin *= 1.+hand*(clamp((fibre-.246)*1.7,-.18,.17)-.091*stay*fine);
+				skin *= 1.+hand*(clamp((fibre-.246)*1.7,-.18,.17)-.15*stay*fine+.32*frame.w);
 				vec3 print_color = artwork(art_lamps,vec2(0.,span.x),vec2(1.,3.),vec2(UV.x,1.-UV.y));
 				float binding = smoothstep(.0,.026,min(UV.x,1.-UV.x));
 				vec3 dyes = mix(paint,print_color,binding*.93);
 				base = mix(dyes,vec3(.41,.092,.03),faded*.24)*skin;
-				glow = (dyes+vec3(.042,.005,.001))*(1.61+1.49*max(.0,dot(NORMAL,VIEW)))
-						*lamplight*rib*skin*(1.1-.49*soot);
-				rough = .76+.12*soot;
-				relief = (.00161*reed+.0006*paper+.00051*overlap+.0013*stay*fine)*hand;
+				vec3 shade_dye = dyes*mix(1.,skin,.26);
+				glow = jing_shade(UV,shade_dye,dot(NORMAL,VIEW),lamplight,wick,frame);
+				SPECULAR = .145;
+				rough = .81+.12*soot-.096*overlap;
+				relief = (.00158*reed+.00061*paper+.00042*frame.w+.00048*overlap+.00122*stay*fine)*hand;
 			}
 		} else if (finish == 14) {
 			if (photo) {
@@ -575,13 +762,17 @@ void fragment() {
 				metal = stud*0.72;
 				relief = 0.017*stud-0.007*board;
 			} else if (finish == 12 || finish == 13) {
-				float joist = seam(abs(fract(UV.x*4.7)-0.5),0.14,edge*4.7)*fine;
+				// Continue the board joints over the eased fascia bead.
+				float along = photo && finish==13 ? (abs(axis.x)>.7 ? local.z : local.x) : UV.x;
+				float pitch = clamp(fwidth(along)*4.7,.001,1.);
+				float cell = fract(along*4.7);
+				float joist = (band_at(cell,.36,.64,pitch)+band_at(cell,-.64,-.36,pitch)+band_at(cell,1.36,1.64,pitch))*fine;
 				base *= 0.74+joist*0.66;
 				relief += joist*0.013;
-				if (photo && detail==0 && finish==13) {
+				if (photo && detail==0 && finish==13 && span.y>.039) {
 					// A moulded lower arris catches oblique light. Sections
 					// between the rafter seats are held by pairs of bronze pins.
-					vec2 q = vec2((fract(UV.x*4.7)-.5)/4.7,abs(UV.y)-.57*span.y);
+					vec2 q = vec2((fract(along*4.7)-.5)/4.7,abs(UV.y)-.57*span.y);
 					float head = seam(length(q),.008,footprint);
 					float rebate = seam(abs(abs(UV.y)-span.y+.027),.004,footprint);
 					float gilt = head+.32*rebate;
@@ -591,20 +782,71 @@ void fragment() {
 				}
 			}
 		}
-	} else if (finish == 4 && span.y > 1.5) {
-		// A distant ward still reads as bays, paper and shaded lintels.
-		float bays = max(2.0,round(2.0*span.x/3.15));
-		vec2 uv = (UV/span+1.0)*0.5;
-		float bay = abs(fract(uv.x*bays)-0.5);
-		vec3 beam = vec3(0.127,0.037,0.022);
-		vec3 window = vec3(0.102,0.067,0.043)*(0.65+seed);
-		base *= 0.71;
-		base = mix(base,window,float(uv.y>0.29 && uv.y<0.77 && bay<0.36));
-		base = mix(base,beam,float(bay>0.444 || uv.y>0.77 || uv.y<0.12));
-		base *= 1.0-0.48*smoothstep(0.44,0.87,uv.y);
-		// Distant windows keep the same firing pattern as the close facades.
-		float opening = float(uv.y>.29 && uv.y<.77 && bay<.36);
-		glow = vec3(1.23,.49,.115) * opening * lamplight * (.21+.79*smoothstep(.39,.64,seed));
+	} else if (photo && finish == 0) {
+		// Keep the roof body darker than the warm paper walls, including
+		// when the outermost prototype can no longer resolve individual tiles.
+		vec2 batch=UV*vec2(.37,.23)+seed*7.;
+		float kiln=vnoise2(batch);
+		float deposit=texture(plaster,UV*vec2(.21,.074)+seed).g;
+		vec3 clay=workshop_sample(clay_face,UV*vec2(.77,.62)+vec2(6.5,2.8)*seed);
+		base*=(.57+.28*kiln+.34*deposit)*(1.+.54*clay+.29*clay.g);
+		rough=.69+.075*kiln;
+		occlusion=.87;
+	} else if (photo && (finish==6 || finish==7 || finish==17 || finish==18)) {
+		// City walls and foundations keep bedding and rain deposits beyond
+		// the shadow cascade, even when the top course is no longer modelled.
+		vec2 chart = abs(axis.y)>.8 ? local.xz : (abs(axis.x)>.7 ? local.zy : local.xy);
+		vec2 wall = chart+vec2(seed*19.73,seed*3.1);
+		vec3 field = texture(rubble,chart*.239+seed).rgb;
+		float run = texture(plaster,wall*vec2(.92,.088)+seed).g;
+		base *= (.42+1.84*field)*(.64+.9*run);
+		rough = .84;
+	} else if (photo && finish == 12) {
+		base*=.61;
+		occlusion=.53;
+	}
+	if (finish==6 && UV2.y<-.5) {
+		vec2 uv = vec2(.5+UV.x/(span.x*2.),1.-local.y/7.8);
+		vec2 pad = clamp(fwidth(uv)*.56,vec2(.001),vec2(.13));
+		vec3 face = textureGrad(town_masonry,vec3(clamp(uv,pad,1.-pad),step(.5,seed)),dFdx(uv),dFdy(uv)).rgb;
+		float eave = smoothstep(6.64,7.67,local.y);
+		float tone = .74+.29*seed+.19*texture(weathering,UV*vec2(.76,.12)+seed).g;
+		base = face*tone*(1.-.34*eave);
+		occlusion = .91-.22*eave;
+		rough = .81;
+		relief += .026*face.g*fine;
+	}
+	if (finish==0) {
+		// Twelve convex covers across, thirteen laps down. Align to the
+		// real 4.7/m drip ends instead of changing pattern with the mesh.
+		vec2 pans = UV*vec2(4.7/12.,3.5/13.)+vec2(0.,seed);
+		vec3 tile = textureGrad(town_masonry,vec3(pans,2.),dFdx(pans)*1.34,dFdy(pans)*1.34).rgb;
+		float ash = clamp(dot(tile,vec3(.29,.61,.1))/.165,.25,1.87);
+		float bands = texture(weathering,UV*vec2(.22,.09)+seed*13.).g;
+		base *= (.71+.81*bands)*mix(1.,ash,.54);
+		rough = mix(rough,.79-.12*ash,.35);
+		if(photo && finish_detail && detail<2){
+			// Tie ash and mineral wash to the actual drainage direction.
+			// The glaze survives on the curved cover. Moisture stays in
+			// the sheltered lower pan and underneath the exposed lap.
+			vec2 course=UV*vec2(4.7,3.5);
+			float exposed=1.-smoothstep(.1,.54,max(pixel_uv.x*4.7,pixel_uv.y*3.5));
+			float cover=.5+.5*cos(course.x*TAU);
+			float hollow=1.-smoothstep(.16,.68,cover);
+			float row_seed=hash12(vec2(floor(course.x+.5),seed*13.41));
+			float kiln=hash12(floor(course+vec2(.5,.0))+seed*38.3);
+			float grain=texture(dressed,UV*vec2(.87,.49)+seed*7.31).g;
+			float run=texture(plaster,UV*vec2(.46,.077)+seed*9.).r;
+			float scale=smoothstep(.24,.54,grain+.19*bands);
+			float basin=smoothstep(.18,.59,run+.32*row_seed+.07*scale);
+			float water=hollow*basin*exposed;
+			float fire=(kiln-.5)*exposed;
+			float chalk=scale*(.24+.76*basin)*exposed;
+			base*=vec3(1.)+fire*vec3(.38,.27,.19)+exposed*(row_seed-.5)*.17;
+			base=mix(base,base*vec3(.54,.67,.57),water*.71);
+			base+=vec3(.015,.014,.011)*chalk;
+			rough=clamp(rough+.14*chalk+.15*fire-.17*water-.093*cover*exposed,.27,.93);
+		}
 	}
 	if (photo) {
 		if (detail<2) {
@@ -613,9 +855,25 @@ void fragment() {
 				// restarting at each facet. End discs have their own face UV.
 				vec2 clay_uv = finish==15 ? local.xy*1.82 : vec2(local.x+local.y*.39,local.z+local.y*.72)*1.17;
 				vec3 clay = workshop_sample(clay_face,clay_uv+vec2(seed,3.6*seed));
-				base *= 1.+.69*clay+.22*clay.g;
-				relief += .00176*clay.g*fine;
+				base *= vec3(.63,.708,.773)+.68*clay+.24*clay.g;
+				relief += .00247*clay.g*fine;
 				rough = clamp(rough-.17*clay.g,.38,.92);
+				if (finish==1 && detail==0) {
+					if (UV.y>7.9) {
+						// Ridge cap lap and the horizontal bead above the
+						// mortar. Let both dissolve with the surface footprint.
+						float h = UV.y-8.;
+						float joint = seam(UV.x,.006+.009*clay.g,edge)*fine;
+						float bead = seam(abs(h-.109),.009,edge)*fine;
+						float bed = 1.-smoothstep(.054,.14,h);
+						base *= 1.-.53*joint-.28*bed+.16*bead;
+						occlusion *= 1.-.4*joint-.3*bed;
+						relief += .006*bead-.009*joint;
+					} else {
+						float trim = 1.-smoothstep(.006,.023,span.y);
+						base *= 1.-.29*trim;
+					}
+				}
 			}
 			if (detail==0) {
 				// Joining cuts stay dark. Only an exposed shoulder is
@@ -719,17 +977,58 @@ void fragment() {
 			vec3 t = ax*du.x+ay*dv.x;
 			vec3 b = ax*du.y+ay*dv.y;
 			float scale = inversesqrt(max(max(dot(t,t),dot(b,b)),1.0e-18));
+			// Once the fibres no longer resolve, carry their variance in
+			// the specular lobe instead of flickering normal perturbations.
+			float resolved=1.-smoothstep(.053,.235,footprint);
 			vec3 detail_n = (t*slope.x-b*slope.y)*scale;
-			NORMAL = normalize(bump_dd(VERTEX,NORMAL,relief,.79)+detail_n);
+			NORMAL = normalize(bump_dd(VERTEX,NORMAL,relief*resolved,.79)+detail_n*resolved);
+			rough=mix(max(rough,.64),rough,resolved);
+			if(finish_detail && hand>0.){
+				bool clay=finish==0 || finish==1 || finish==15;
+				bool stock=finish==2 || finish==3 || finish==9 || finish==11 || finish==12 || finish==13;
+				bool hardware=finish==5 || finish==16 || finish==21 || finish==22;
+				bool ashlar=finish==4 || finish==6 || finish==7;
+				if(clay || stock || hardware || ashlar){
+					vec2 section=local_chart(local,axis);
+					float layer=clay ? 4. : (stock ? 2. : (hardware ? 3. : 1.));
+					vec2 grain_uv=section*1.63;
+					if(clay)grain_uv=(finish==0 ? UV : section)*vec2(2.43,1.79);
+					if(stock)grain_uv=(span.x>span.y ? section : section.yx)*vec2(1.17,3.4);
+					if(hardware)grain_uv=section*vec2(3.21,5.47);
+					float polish=hardware ? .19+.33*metal : (stock ? .27*rim : .0);
+					float glaze=clay ? .17*smoothstep(.44,.94,axis.y) : .0;
+					float amount=hand*resolved*(finish==4 ? .44 : .95);
+					tooling(VERTEX,grain_uv+seed*3.17,layer,amount,polish+glaze,.0,NORMAL,rough);
+				}
+			}
 			rough = filtered_roughness(rough,NORMAL);
 		}
+		// Local diffuse return from the stone street and lit gallery.
+		// Down-facing beams see the pavement. The open vertical faces
+		// also receive a cooler sky lobe. Keep slots and joints dark.
+		if(detail<2 && finish!=0 && finish!=1 && finish!=15){
+			float storey=smoothstep(3.65,5.5,local.y);
+			float yard=.28+.72*smoothstep(.08,.71,local.y);
+			float street=(.82-.67*axis.y)*(1.-.53*storey)*yard;
+			float sky=.23+.77*smoothstep(-.79,.84,axis.y);
+			float room=smoothstep(2.96,4.26,local.z)*smoothstep(3.26,4.39,local.y);
+			float apron=room*(1.-smoothstep(5.32,7.28,local.y));
+			float patch=1./(1.+.41*pow(abs(abs(local.x)-1.83),2.));
+			vec3 daylight=vec3(.235,.201,.158)*street+vec3(.056,.076,.104)*sky;
+			vec3 night=vec3(.029,.048,.091)*sky+vec3(.032,.021,.013)*street
+				+vec3(.364,.167,.064)*apron*(.34+.66*patch);
+			float accessible=occlusion*occlusion*(1.-.78*metal);
+			float pale=finish==4 ? .52 : 1.;
+			glow+=base*mix(daylight,night,lamplight)*accessible*pale*hand;
+		}
 		AO = occlusion;
-		AO_LIGHT_AFFECT = .22;
+		AO_LIGHT_AFFECT = detail>=2 ? .59 : .22;
 	} else if (detail == 0) {
 		NORMAL = bump_dd(VERTEX,NORMAL,relief,1.0);
 	}
 	ALBEDO = base;
 	METALLIC = metal;
+	horizon_surface(VERTEX,(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz,metal>.3?3.:((finish==0 || finish==1 || finish==15)?4.:((finish==2 || finish==3)?2.:1.)),NORMAL,rough);
 	ROUGHNESS = rough;
 	EMISSION = glow;
 }

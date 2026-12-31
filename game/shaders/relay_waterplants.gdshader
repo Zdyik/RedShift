@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap;
+#include "res://shaders/relay_draft.gdshaderinc"
 uniform sampler2D sprays : source_color,filter_linear_mipmap_anisotropic,repeat_disable;
 uniform sampler2D roots : hint_default_black, repeat_disable, filter_linear;
 uniform bool turf = false;
@@ -14,7 +15,8 @@ void vertex(){
 	vec3 root=MODEL_MATRIX[3].xyz;
 	age=fract(47.176*sin(dot(root.xz,vec2(1.743,.437))+UV2.y));
 	float reach=(kind>2.5?30.:(kind>1.5?51.:59.))*(.88+.12*age);
-	float fade=1.-smoothstep(reach*.68,reach,length(MODELVIEW_MATRIX[3].xyz));
+	vec3 eye=MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	float fade=1.-smoothstep(reach*.68,reach,distance(root,eye));
 	if(turf){
 		// Project to the same root field as relay_leaf mode 2.
 		vec2 axis=INSTANCE_CUSTOM.zw;
@@ -22,13 +24,24 @@ void vertex(){
 		float bare=textureLod(roots,(p-vec2(-512.,366.))/vec2(1024.,128.),0.).r;
 		float abundance=sin(p.x*2.91+p.y*.57)*sin(p.y*3.1-p.x*.7);
 		VERTEX.y*=.93+.26*abundance;
-		fade=(1.-smoothstep(5.2,7.6,length((MODELVIEW_MATRIX*vec4(VERTEX,1.)).xyz)))*(1.-smoothstep(.23,.81,bare));
+		fade=(1.-smoothstep(5.2,7.6,distance((MODEL_MATRIX*vec4(VERTEX,1.)).xyz,eye)))*(1.-smoothstep(.23,.81,bare));
 	}
-	float wave=sin(dot(root.xz,vec2(.27,.16))+TIME*1.9);
-	float flutter=sin(TIME*3.84+age*13.+VERTEX.x*4.);
-	// Bend along the same breeze in world space for every rotated tuft.
-	vec3 drift=(vec3(1.,0.,.46)*wave+vec3(.31,0.,-.24)*flutter)*(turf?.009:.038);
-	VERTEX+=(drift*mat3(MODEL_MATRIX))*height*height;
+	float tip=clamp(height,0.,1.);
+	if(tip>.0 && fade>.0){
+		vec3 w=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+		vec3 flow=air_wind(w.xz,TIME-.1-.16*tip,2.);
+		float flutter=sin(TIME*5.84+age*13.+VERTEX.x*4.)*tip*(.13+.39*flow.z);
+		vec2 breeze=flow.xy+vec2(-flow.y,flow.x)*flutter;
+		vec2 travel=deck_plane(MODEL_MATRIX,vec3(breeze.x,0.,breeze.y))*(turf?.021:.086);
+		if(distance(w,eye)<18.){
+			vec3 foot=w-MODEL_MATRIX[1].xyz*max(.0,VERTEX.y);
+			vec2 push=deck_plane(MODEL_MATRIX,air_wake3(foot,TIME));
+			float h=max(.0,VERTEX.y+.014);
+			travel+=push*h*.43;
+			VERTEX.y-=min(1.,dot(push,push))*h*.26*tip*tip;
+		}
+		VERTEX.xz+=travel*tip*tip*fade;
+	}
 	VERTEX.y=(VERTEX.y+.037)*fade-.037;
 }
 void fragment(){

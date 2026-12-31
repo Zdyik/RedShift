@@ -27,6 +27,22 @@ var coast:Color
 var light:Color
 var warm:Color
 
+# Keep the original keys of the garden, street and roof kits. Street trim
+# and walkable shapes must make the same choice when rooms stream in.
+enum { GARDEN, STREET, ROOF, FLAT, PLANT, TRANSFER, CROWN }
+var use:int
+
+static func service(d:Dictionary,i:int)->bool:
+	return d.n>9 and i>2 and i<d.n-1 and (i+d.id%4)%6==0
+
+static func programme(d:Dictionary,i:int)->int:
+	if i==0:return STREET
+	if d.deck!=3:return GARDEN
+	if i==d.n-1:return CROWN
+	if service(d,i):return PLANT
+	if service(d,i+1) or (i==1 and d.n>=6):return TRANSFER
+	return GARDEN if (i+d.id%4)%6 in [1,4] else FLAT
+
 static func style(id:int,k:int,deck:int,z:float)->int:
 	# Change the sequence by street and facet, never by camera distance.
 	var row:=floori(z/10.)
@@ -42,8 +58,7 @@ func build(b, loading = null):
 		if loading and d.id % 64 == 0: await loading.step()
 		if d.style<0:continue
 		for i in d.n:
-			var ground:=int(i==0)
-			var key:=Vector3i(d.deck,d.style,ground)
+			var key:=Vector3i(d.deck,d.style,programme(d,i))
 			if not stock.has(key):stock[key]=[]
 			stock[key].append(d.frame.translated_local(Y*(i*S.H)))
 		var top:=Vector3i(d.deck,d.style,2)
@@ -59,8 +74,9 @@ func build(b, loading = null):
 		coast=Q.TONES[idx]
 		light=Q.LIGHT[idx].lerp(CREAM,.47)
 		warm=Color("bea079").lerp(coast,.22)
-		if key.z==2:_roof(key.y,idx)
-		else:_bay(key.y,key.z==1)
+		use=key.z
+		if use==ROOF:_roof(key.y,idx)
+		else:_bay(key.y,use==STREET)
 		shapes[key]=current
 		if not f.empty():
 			var host:Node3D=b.city.districts.hosts[idx]
@@ -73,7 +89,7 @@ func build(b, loading = null):
 
 func attach(body:StaticBody3D,d:Dictionary,i:int):
 	if d.style<0:return
-	for item in shapes[Vector3i(d.deck,d.style,int(i==0))]:_mount(body,item,0.)
+	for item in shapes[Vector3i(d.deck,d.style,programme(d,i))]:_mount(body,item,0.)
 	if i==d.n-1:
 		for item in shapes[Vector3i(d.deck,d.style,2)]:_mount(body,item,S.H)
 
@@ -103,6 +119,46 @@ func led(x:float,y:float,z:float,w:float):
 	f.paint(light,.28,.22,.58)
 	f.box(Vector3(x,y,z),Vector3(w,.024,.032))
 
+const Sections=preload("res://scripts/relay_sections.gd")
+
+# Put the cast returns, expansion joints and folded caps in the same
+# street-range mesh as the existing fittings. The distant fascia stays
+# behind the drip throats, including at the ends of each length.
+func _formed_front(kind:int,ground:bool,wall:Color,sill:Color,lip:float):
+	var metal:=kind in [3,5]
+	var glass:=kind==3
+	var section:=Sections.FOLDED if metal else Sections.COPING
+	var face:=.12+lip
+	var y:=3.32 if glass else 3.677
+	var z:=face+(.163 if glass else .095)
+	var ends:=[-7.593,-5.93,-3.93,-2.15,.059,2.48,4.06,5.41,7.593]
+	for i in ends.size()-1:
+		var length:float=ends[i+1]-ends[i]
+		var centre:=Vector3(ends[i]+length*.5,y,z)
+		f.paint(sill.lerp(wall,.077+.065*sin(i*7.4+kind)),.39 if metal else .65,.52 if metal else .04,0.,32 if metal else 4)
+		Sections.length_of_stock(f,centre,Vector3(length-.012,.116 if glass else .179,.196),section)
+	# The sliding light, ladder spine and name plates must remain unobstructed.
+	for x:float in [-7.25,-5.93,2.48,5.41,7.23]:
+		var wide:=absf(x)>7.
+		var w:=.68 if wide else (.41 if kind<2 else (.149 if glass else .304))
+		var reach:=.106 if wide else .0
+		var seat:=Vector3(x,.19,face+reach+.042)
+		f.paint(wall.lerp(sill,.5),.53,.11,0.,32 if metal else 4)
+		f.bevel(seat,Vector3(w+.039,.366,.135),Basis.IDENTITY,.019)
+		Sections.length_of_stock(f,seat+Vector3(0,.197,.019),Vector3(w+.074,.116,.196),section)
+		f.paint(warm if kind==2 else sill,.39,.31,0.,32)
+		f.bevel(Vector3(x,3.163,face+reach+.055),Vector3(w+.064,.113,.192),Basis.IDENTITY,.02)
+	if ground:return
+	for bay in [[-4.04,3.8],[-1.1,2.06],[3.96,2.94]]:
+		var w:float=bay[1]+.114
+		var pieces:=3 if w>3.4 else 2
+		var pitch:=w/pieces
+		var bed:=.48 if kind<2 else (.084 if glass else .23)
+		for j in pieces:
+			var p:=Vector3(bay[0]+pitch*(j+.5)-w*.5,bed,face+.166)
+			f.paint(sill.lerp(wall,.045+.04*cos(p.x*4.)),.41 if metal else .64,.54 if metal else .03,0.,32 if metal else 4)
+			Sections.length_of_stock(f,p,Vector3(pitch-.01,.137 if glass else .159,.184),section,Basis.IDENTITY,.0 if metal else .009)
+
 func _bay(kind:int,ground:bool):
 	var brick:=kind<2
 	var glass:=kind==3
@@ -123,7 +179,7 @@ func _bay(kind:int,ground:bool):
 			w=.158 if ground else minf(.237,w)
 			mat=0 if ground else mat
 		band(dark if ground and mat==0 else wall,x,1.9,w,3.8,lip+(.106 if absf(x)>7. else 0.),mat)
-		if ornate or glass:
+		if (ornate or glass) and use!=PLANT:
 			band(warm if kind==2 else sill,x,1.89,.05 if glass else .067,3.78,lip+.143,32)
 	# Solid piers over service spaces. Match the tower colour at every LOD.
 	band(wall,-6.55,1.9,1.01,3.8,.07,finish)
@@ -158,14 +214,16 @@ func _bay(kind:int,ground:bool):
 			var y:=.48 if brick else (.23 if not glass else .084)
 			band(wall,x,y*.5,w,y,lip-.052,finish)
 			band(sill,x,y,w+.114,.116,lip+.129,4 if brick else 0)
-			band(dark,x,2.486,w,.086,.119)
-			if not glass:
+			if use==GARDEN:band(dark,x,2.486,w,.086,.119)
+			if not glass and use==GARDEN:
 				band(dark,x,y+.878,w,.053,.105)
 				band(sill,x,3.086,w+.102,.153,lip+.097,4 if brick else 0)
-			for k in (3 if w>2.2 else 1):
-				band(dark,x+(k-1)*w*.25 if w>2.2 else x,1.61,.048,2.98,.112)
+			if use==GARDEN:
+				for k in (3 if w>2.2 else 1):
+					band(dark,x+(k-1)*w*.25 if w>2.2 else x,1.61,.048,2.98,.112)
+			else:_cedar_bay(kind,wall,x,w)
 		if kind==1:_escape()
-		elif kind==3:
+		elif kind==3 and use in [GARDEN,FLAT]:
 			for x in [2.868,5.05]:
 				piece(BLUE,Vector3(x,1.9,.505),Vector3(.084,3.8,.688),32,true,Basis(Y,.22))
 			led(4.,3.314,.367,2.04)
@@ -185,7 +243,8 @@ func _bay(kind:int,ground:bool):
 	# Finer fittings only render within one street.
 	var base:=f
 	f=details
-	_features(kind,ground,wall)
+	_formed_front(kind,ground,wall,sill,lip)
+	if use in [STREET,GARDEN]:_features(kind,ground,wall)
 	_local_bay(district,kind,ground)
 	_installation(kind,ground)
 	if ground:
@@ -199,14 +258,68 @@ func _bay(kind:int,ground:bool):
 			f.paint(Color("ffcf93"),.21,.12,.96)
 			f.box(Vector3(x,2.28,.588),Vector3(.114,.444,.031))
 			for y in [2.111,2.434]:band(dark,x,y,.202,.024,.503)
-	elif brick:
+	elif brick and use==GARDEN:
 		# External register under the east window with folded louvres.
 		band(STEEL,4.608,.68,.83,.441,.481)
 		for j in 6:band(dark,4.608,.538+.059*j,.742,.032,.491)
-	elif ornate:
+	elif ornate and use==GARDEN:
 		for x in [-5.93,2.48,5.41]:
 			for j in 3:band(sill,x,2.861+j*.097,width+.066*j,.052,lip+.114)
 	f=base
+
+# Only the three fixed panes receive equipment. The ladder (-6.52),
+# opening light (+1.32) and entry always retain their original travel.
+func _cedar_bay(kind:int,wall:Color,x:float,width:float):
+	var w:=width-.267
+	var trim:=SLATE.lerp(wall,.32)
+	var edge:=BRASS if kind in [0,2,4] else Color("8a9ba0")
+	var face:=.358
+	if use==PLANT:
+		# Two banks of weather hoods with a daylight slot for access.
+		# Retain a sight line at head height instead of sealing a live room.
+		for y:float in [.856,2.831]:
+			var height:=1.048 if y<1. else .76
+			piece(trim,Vector3(x,y,face),Vector3(w,height,.129),32)
+			f.paint(STEEL,.47,.53,0.,15)
+			f.panel(Vector3(x,y,face+.069),Vector2(w-.081,height-.093))
+			for k in 4:
+				var y0:=y+height*(k-1.5)*.211
+				piece(trim,Vector3(x,y0,face+.124),Vector3(w-.048,.054,.142),32,false,Basis(X,.382))
+			for s:float in [-1.,1.]:
+				piece(edge,Vector3(x+s*(w*.5-.028),y,face+.084),Vector3(.047,height,.096),32)
+		band(DARK,x,1.388,w,.106,.376,32)
+		band(edge,x,1.441,w,.042,.392,32)
+		if x< -3.:led(x,2.428,.443,w*.43)
+	elif use==TRANSFER:
+		# A continuous spandrel carries the two supply runs. Saddles are
+		# anchored into the metal tray, separate from the glass behind.
+		piece(trim,Vector3(x,.748,face),Vector3(w,1.084,.212),32)
+		piece(edge,Vector3(x,1.261,face+.129),Vector3(w,.076,.145),32)
+		for j in 2:
+			var mid:=Vector3(x,.64+j*.269,.511)
+			f.paint(edge if j else STEEL,.39,.64,0.,32)
+			f.rod(mid-X*(w*.5),mid+X*(w*.5),.075,-1.,8)
+			for s:float in [-1.,1.]:
+				var p:=mid+X*w*s*.377
+				piece(DARK,p-Z*.036,Vector3(.141,.206,.168),32)
+				f.paint(edge,.32,.71,0.,32)
+				f.rod(p-X*.041,p+X*.041,.094,-1.,8)
+		band(edge,x,2.856,w,.052,.262,32)
+	elif use==CROWN:
+		piece(trim,Vector3(x,2.901,.413),Vector3(w,.419,.23),32)
+		for k in 3:
+			piece(edge,Vector3(x,2.759+.137*k,.568),Vector3(w,.043,.15),32)
+		if width>2.2:led(x,2.675,.502,w*.61)
+	else:
+		# An unbroken picture window beside a half lowered exterior blind.
+		# Fixed head and hem stay visible after individual slats disappear.
+		if width>2.2:band(trim,x,1.612,.052,2.961,.15,32)
+		if x< -3.:
+			var center:=x-w*.25
+			for k in 5:
+				var y:=2.804-.154*k
+				piece(edge,Vector3(center,y,.344),Vector3(w*.474,.048,.172),32,false,Basis(X,-.537))
+			piece(trim,Vector3(center,2.119,.339),Vector3(w*.491,.071,.133),32)
 
 func _installation(kind:int,ground:bool):
 	var trim:=BRASS if kind in [0,2,4] else STEEL
@@ -569,6 +682,7 @@ func _local_bay(deck:int,kind:int,ground:bool):
 		led(6.22,.57,.42,.96)
 		return
 	if deck==3:
+		if use!=GARDEN:return
 		# Recessed spring boxes with shoots and overhanging vines.
 		var p:=Vector3(3.887,.559,.518)
 		if kind==1:p=Vector3(4.05,2.718,.488)

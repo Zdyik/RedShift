@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 雨夜枢纽</title>
+<style>
+:root{color-scheme:dark;--ink:#f5f4ee;--muted:#a6b4be;--amber:#ffc683;--line:#35414b;--slit:32%}
+*{box-sizing:border-box}body{margin:0;background:#0b1016;color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(96%,146vh,1500px);margin:auto;padding:20px 0 38px}header,footer,.tools,.buttons,.caption,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,.tools,.caption{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:13px}
+small,#counter,.track{font:12px/1.4 Consolas,monospace;letter-spacing:.1em;color:var(--amber)}
+h1{font-size:clamp(21px,2vw,30px);margin:3px 0 0;line-height:1.22;font-weight:620;letter-spacing:.055em}
+button,a{font:inherit;color:var(--ink);text-decoration:none;cursor:pointer}button{background:transparent;border:1px solid var(--line);padding:6px 14px;border-radius:3px}
+button:hover,a:hover{color:var(--amber);border-color:var(--amber)}button[aria-pressed=true],#play[aria-pressed=true]{background:var(--amber);color:#17130e;border-color:var(--amber)}
+#play{padding:9px 17px;color:var(--amber);border-color:#a68259}.buttons{gap:5px}.tools{margin:14px 0}#views{display:flex;gap:7px}
+#display,video{position:relative;width:100%;display:block;background:#05080b;aspect-ratio:16/9;overflow:hidden}
+#display img{display:block;position:absolute;width:100%;height:100%;user-select:none;object-fit:contain}
+#old{clip-path:inset(0 calc(100% - var(--slit)) 0 0)}#divider{position:absolute;top:0;bottom:0;left:var(--slit);width:2px;background:#fff6df;box-shadow:0 0 13px #000}
+#divider:after{content:"‹   ›";white-space:pre;position:absolute;left:1px;top:50%;transform:translate(-50%,-50%);border-radius:50%;width:42px;height:42px;display:grid;place-items:center;background:#fff6df;color:#2c251d;font-size:21px;font-weight:700}
+#drag{opacity:0;position:absolute;inset:0;margin:0;width:100%;height:100%;cursor:ew-resize;touch-action:pan-y}#display:focus-within{outline:2px solid var(--amber)}
+.tag{position:absolute;top:12px;left:12px;background:#07101ace;border:1px solid #ffffff40;padding:4px 11px;font-size:13px;color:white;pointer-events:none}
+.tag.right{left:auto;right:12px;color:var(--amber)}#pair[hidden], [hidden]{display:none!important}
+.caption{padding:12px 0}.caption b{font-size:18px;font-weight:580}p{color:var(--muted);margin:3px 0 0}#link{font-size:13px}
+#strip{display:flex;gap:9px;overflow-x:auto;padding-bottom:12px;scrollbar-color:#566571 #161f29}
+#strip button{flex:none;border:1px solid var(--line);background:#121b25;padding:0 0 6px;text-align:left;font-size:13px;overflow:hidden}
+#strip img{width:158px;aspect-ratio:16/9;display:block;margin-bottom:5px}#strip span{margin-left:8px}
+#strip button[aria-pressed=true]{color:var(--amber);border-color:var(--amber)}footer{padding-top:13px;font-size:13px;color:var(--muted)}kbd{font:13px Consolas;color:#f4f0df;border:1px solid var(--line);padding:2px 5px}
+@media(max-width:760px){header{gap:6px}#play{font-size:14px;padding:6px 10px}main{padding-top:10px}.tools{gap:8px}button{padding:5px 8px;font-size:14px}#strip img{width:115px}#divider:after{width:34px;height:34px}.caption{font-size:13px}.tag{font-size:11px;top:6px;padding:2px 6px}#counter{font-size:11px}}
+</style>
+<main>
+<header><div><small>REDSHIFT　/　VESPER　　R 05</small><h1>维斯珀 · 雨夜枢纽</h1></div>
+<nav><button id="pairBtn">前后对照</button><button id="photoBtn">街景与航拍</button><button id="play">▶　实机录像　00:28</button></nav></header>
+<div class="tools"><div class="buttons"><button id="back" aria-label="上一机位">←</button><span id="counter"></span><button id="next" aria-label="下一机位">→</button></div>
+<div id="views"><button data-mode="0">上一版</button><button data-mode="1">中间稿</button><button data-mode="2">拖动对比</button><button data-mode="3">本轮</button></div></div>
+<div id="display"><img id="now" alt="本轮实机截帧"><div id="pair"><img id="old" alt="上一版同机位截帧"><div id="divider"></div>
+<span class="tag" id="left">上一版</span><span class="tag right" id="right">本轮</span><input id="drag" type="range" min="0" max="100" value="32" aria-label="调整对比位置"></div></div>
+<video id="film" hidden controls muted playsinline preload="metadata" poster="qa/vesper/roads/meridian/eastbound.jpg" src="qa/vesper/roads/meridian.mp4"></video>
+<div class="caption"><div aria-live="polite"><b id="title"></b><p id="story"></p></div><a id="link" target="_blank" rel="noopener">查看原图 ↗</a></div>
+<div id="strip"></div>
+<footer><span>在游戏中按 <kbd>7</kbd> 标记本区互通，抵达后按 <kbd>B</kbd> 俯瞰，再按返回。</span><a href="VESPER_MERIDIAN.md">设计参考与测试记录 ↗</a></footer>
+</main>
+<script>
+const root='qa/vesper/roads/', $=s=>document.querySelector(s)
+const shots=[
+ ['branch','北线分流','近处是快速路，中间是围绕索塔下沉的匝道，地面车流沿楼群之间延伸。'],
+ ['spine','玻璃市集 · 桥下','对照钢拱、梁底宽度和行人比例。雨夜的亮色集中到桥下、导向牌和商铺。'],
+ ['rise','站前广场','从小店门口向上看，主塔控制室、锚具、匝道和柱头共同构成仰视轮廓。'],
+ ['north','同向合流','观察导流线、分组灯具和雨天制动灯。车辆和行人在各次拍摄时的位置有所不同。'],
+ ['under','天顶区 · 钢拱','看交叉吊索如何落到桥面，以及高层箱梁与低层拱肋的厚度差异。'],
+ ['loopside','单螺旋','对照原有的环形灯带、主塔外壳和新版斜拉锚头、分段护栏。'],
+ ['double','天顶区 · 双螺旋','两圈匝道上下交叠，前方双线铁路从另一条走向穿过。'],
+ ['merge','上下平行车流','从匝道外侧向东向快速路望去，白色车灯与红色尾灯标明了行驶方向。'],
+ ['guide','驾驶员高度','近距离看路面湿膜的局部反光、方向箭头及分流路牌。'],
+ ['loop','俯瞰站区','同一片站区中，桥面、索塔、站房与高架列车形成大小不同的尺度参照。'],
+ ['helix','螺旋内侧','主梁、墩帽、检修结构和拉索共同支撑上层匝道。'],
+ ['feeder','西侧接入区','弓形双肋跨过街区，站在原有地面上下匝道上方的高处观察两条交通线。'],
+ ['ramps','窑港直连','港区保留弧形直连的长视线，高位铁路从远处穿过。'],
+ ['port','窑港桥下','地面、低层桥和高架之间的空间依然可以通行。'],
+ ['entry','西侧入口','从原有入口看侧向转入的轨道和新增桥墩。'],
+ ['exit','离开快速路','站在下行匝道上方观察车道如何重新汇入地面。']
+]
+const stills=[
+ ['dusk','灯笼下的钢拱','玻璃市集西侧人行道，镜头高度 1.7 米。'],
+ ['street','站前大道','沿着商铺向北看，车灯在积水中连续移动。'],
+ ['twilight','从低层桥到匝道','从桥头转向东面，近处钢梁成为远处匝道的框景。'],
+ ['vault','检修塔脚','从桥下广场看上方交错的道路与工作灯。'],
+ ['brass','旧铜区','另一处单螺旋的街面视角。'],
+ ['eastbound','东行列车','实机跟拍第 414 帧。列车正在穿过 58 米高的站区。'],
+ ['returning','双肋拱桥','实机录像第 590 帧。双向列车在西侧弯道交会。'],
+ ['lanes','沿路望向桥下','较窄的视角让地面车队和桥下路口同时入画。'],
+ ['coils','天顶区 · 锚固层','高位视角可见两圈匝道和斜拉索连接处。'],
+ ['blade','双层匝道与轨道','东侧钢轨越过双螺旋。'],
+ ['survey','玻璃市集 · 俯瞰','进入互通范围，按 B 可从这个位置观察。'],
+ ['harbor','窑港 · 俯瞰','与玻璃市集同位置、同朝向的窑港视角。'],
+ ['zenith','天顶区 · 俯瞰','鼠标转动视线，滚轮可以调节高度。']
+]
+const precise=new Set(['spine','rise','guide','north','branch','merge','loop'])
+const middle=new Set(['spine','rise','branch','guide','merge','north','loopside','double','under','loop','feeder','ramps','port','entry'])
+let group='',index=0,mode=2
+const selected=(el,on)=>el.setAttribute('aria-pressed',String(on))
+function path(id){return root+(precise.has(id)?'overpass/':'meridian/')+id+'.jpg'}
+function split(){
+ const p=Number($('#drag').value)
+ $('#display').style.setProperty('--slit',p+'%')
+ $('#left').hidden=p<14
+ $('#right').hidden=p>86
+}
+function draw(tab,id,view){
+ let film=tab==='film',compare=tab==='pair'
+ const list=compare?shots:stills
+ const redraw=tab!==group
+ group=tab;index=(id+list.length)%list.length;mode=view
+ const [key,name,desc]=list[index]
+ if(view===1&&!middle.has(key))mode=2
+ for(const [el,g] of [['#pairBtn','pair'],['#photoBtn','photos'],['#play','film']])selected($(el),g===tab)
+ $('#film').hidden=!film;$('#display').hidden=film;$('#strip').hidden=film;$('.tools').hidden=film
+ $('#title').textContent=film?'玻璃市集　/　西侧拱桥　/　天顶区':name
+ $('#story').textContent=film?'七段游戏内取景，固定 30 帧，1600 × 900，无声。':desc
+ $('#link').textContent=film?'单独打开录像 ↗':'查看原图 ↗'
+ if(film){$('#link').href=root+'meridian.mp4';$('#film').play().catch(()=>{});return}
+ $('#film').pause()
+ $('#views').hidden=!compare;$('#pair').hidden=!compare||mode!==2
+ $('#counter').textContent=String(index+1).padStart(2,'0')+' / '+list.length
+ const before=root+'tiers/'+key+'.jpg'
+ $('#now').src=compare&&mode<2?(mode===1?root+'spanTwo/'+key+'.jpg':before):path(key)
+ $('#now').alt=name
+ $('#link').href=$('#now').src
+ if(compare)$('#old').src=before
+ for(const b of document.querySelectorAll('[data-mode]')){
+  selected(b,+b.dataset.mode===mode)
+  b.hidden=+b.dataset.mode===1&&!middle.has(key)
+ }
+ if(redraw){
+  $('#strip').replaceChildren()
+  list.forEach(([src,label],i)=>{
+   const btn=document.createElement('button'),pic=new Image(),txt=document.createElement('span')
+   pic.src=path(src);pic.alt='';txt.textContent=label
+   btn.append(pic,txt);btn.onclick=()=>draw(tab,i,mode)
+   $('#strip').append(btn)
+  })
+ }
+ const nodes=[...$('#strip').children]
+ nodes.forEach((btn,i)=>selected(btn,i===index))
+ const focus=nodes[index],parent=$('#strip')
+ if(focus.offsetLeft<parent.offsetLeft+parent.scrollLeft||focus.offsetLeft+focus.offsetWidth>parent.offsetLeft+parent.scrollLeft+parent.clientWidth)
+  parent.scrollLeft=focus.offsetLeft-parent.offsetLeft-10
+ split()
+}
+$('#drag').oninput=split
+$('#back').onclick=()=>draw(group,index-1,mode)
+$('#next').onclick=()=>draw(group,index+1,mode)
+$('#pairBtn').onclick=()=>draw('pair',0,2)
+$('#photoBtn').onclick=()=>draw('photos',0,3)
+$('#play').onclick=()=>draw('film',0,3)
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>draw(group,index,+b.dataset.mode))
+document.addEventListener('keydown',e=>{
+ if(group==='film'||e.target===$('#drag')||!['ArrowLeft','ArrowRight'].includes(e.key))return
+ e.preventDefault();draw(group,index+(e.key==='ArrowLeft'?-1:1),mode)
+})
+draw('pair',0,2)
+</script>
+</html>

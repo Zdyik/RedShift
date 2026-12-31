@@ -1,0 +1,21 @@
+# Vesper | Bridge roses
+
+The two RGBA atlases were created for REDSHIFT with the built-in OpenAI image generation tool. The source photos on the linked reference pages are visual references only and are not distributed with the game. The four cells in each atlas run left to right, then top to bottom. Preserve cutout coverage in mipmaps and fix the transparent border when importing.
+
+The planting design follows [Hangzhou's elevated rose corridors](https://zjic.zj.gov.cn/ywdh/nyhj/202604/t20260424_24050566.shtml) and [the Guomao interchange and irrigation system in Beijing](https://yllhj.beijing.gov.cn/zwgk/zwxx/202505/t20250509_4085230.shtml). The game uses original planter dimensions, colors and lighting. The irrigation connections are visual details.
+
+## [floribunda.png](floribunda.png)
+
+An open spray, a paler spray, foliage and a trailing spray. Used on folded, wind-responsive branches.
+
+### Generation prompt
+
+One square 2x2 botanical texture atlas with a genuine transparent background, RGBA image, intended for highly realistic urban landscaping in a video game. EXACTLY four individual, separate, self-contained roughly square botanical specimens floating on transparent background, each filling about 88 percent of one quadrant with empty padding. No divider or grid, no background or ground or cast shadows, no lettering, no pots, no labels. Like four high-resolution isolated real botanical scan photographs in a contact sheet, front elevation, sharp detail from edge to edge. Top left: one naturally branching spray of a small pink floribunda landscape rose, seven open and half-open many-petaled deep warm pink cupped blooms of varying sizes and two tight buds above abundant small dark forest green serrated glossy compound rose leaves, connected reddish thin stem extending straight down at bottom center. Top right: a separate looser, asymmetrical cluster of four slightly larger real pale blush pink and peach roses, ruffled petals, buds, and dense leaves, stem at bottom center. Bottom left: a separate DENSE rounded small thicket of only real rose foliage, many overlapping compound rose leaves, arching with upward reddish new growth, stem at base and NO flowers. Bottom right: a separate sideways arching then drooping spray of dark green rose leaves and clusters of 6 to 10 crimson-pink small double roses with buds at different angles. Real garden roses with natural insect bites, tonal variation, translucent petal veins, soft ambient occlusion in the branches, a few tiny rain droplets, soft neutral daylight, natural color. Realistic photographic detail, no stylization, no vector art. Make sure nothing touches or overlaps between the four quadrants and every outer silhouette fits inside its own quadrant.
+
+## [corollas.png](corollas.png)
+
+Four individual flowers. The near mesh wraps their color over a corolla and six overlapping outer petals.
+
+### Generation prompt
+
+A square 2x2 game botanical atlas of four high resolution, separate photorealistic macro studio shots of real floribunda rose flowers viewed from straight above, as if made with a scanner. Transparent RGBA background. These are individual tight layered many-petalled small rose HEADS, only blossoms. Four blossoms total. No stems, no leaves, no background, no shadows outside flowers, no labels or text. Each flower is centered precisely in its own square quadrant (centres at 25%,25%;75%,25%;25%,75%;75%,75%) and is circular, occupying 87% of the width of its own quadrant, clearly separated, no overlaps. Top left is a fully open warm pink rose, irregular curled petal edges and a hint of yellow stamens in the very center. Top right is a tight layered shell-pink rose, a little bolder pink around the fringes. Bottom left a deep pink coral-red small shrub rose. Bottom right a creamy ivory apricot rose, peachy in center. Macro real botanical specimen photographs with fine, papery veined petals, a few tiny water droplets, natural variations and beautiful flaws and folds, neutral overcast daylight, no colored lighting, no outlines, no illustrations. All areas equally in focus, rich deep tones, soft light, naturally occluded petal crevices. All 4 circular shapes fully isolated on transparent background.

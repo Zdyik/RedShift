@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap;
-uniform sampler2D panicles : filter_linear_mipmap, repeat_disable;
+#include "res://shaders/local_air.gdshaderinc"
+uniform sampler2D panicles : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool photo = false;
 varying vec3 soft;
 varying vec2 tint;
@@ -8,16 +9,17 @@ varying float vanish;
 
 void vertex() {
 	vec3 pos = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
-	vec2 p = pos.xz*vec2(.39269908,.29452431);
-	// A broad gust crossing the slope, with faster ripples on the ears.
-	float wave = sin(1.66*TIME-p.x-p.y);
-	float wind = .74+.52*wave+.29*sin(2.32*TIME-p.y*2.+p.x*.5);
-	float seed = INSTANCE_CUSTOM.y;
-	float breeze = sin(4.34*TIME+seed*6.28+p.x*3.)*.23;
-	float flex = 1.-UV.y;
-	vec2 shift = vec2(.142,.091)*flex*flex*(wind+breeze);
-	VERTEX.xz += vec2(dot(shift,MODEL_MATRIX[0].xz),dot(shift,MODEL_MATRIX[2].xz));
-	float distance_to_eye = distance(MODEL_MATRIX[3].xyz,CAMERA_POSITION_WORLD);
+	float seed=INSTANCE_CUSTOM.y;
+	float flex=1.-UV.y;
+	vec3 flow=air_wind(pos.xz,TIME-.24*flex-.09*seed,0.);
+	float wave=flow.z*2.-1.;
+	float ripple=sin(4.34*TIME+seed*TAU-flex*1.6+dot(VERTEX.xz,vec2(2.7,1.9)));
+	vec2 shift=flow.xy*(.181+.057*ripple*flex);
+	shift+=air_wake3(MODEL_MATRIX[3].xyz,TIME).xz*.35;
+	shift*=flex*flex;
+	VERTEX+=transpose(MODEL_NORMAL_MATRIX)*vec3(shift.x,-.48*dot(shift,shift),shift.y);
+	// The light's view origin can lie hundreds of metres outside the field.
+	float distance_to_eye = distance(MODEL_MATRIX[3].xyz,MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
 	vanish = photo ? smoothstep(53.+seed*5.,83.+seed*4.,distance_to_eye) : smoothstep(33.+seed*5.,54.+seed*3.,distance_to_eye);
 	VERTEX.y -= vanish*(VERTEX.y+.186);
 	soft = MODELVIEW_NORMAL_MATRIX*NORMAL;

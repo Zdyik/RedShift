@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>外墙与窗沿 · 实机对照</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#e7ebed;--muted:#a1aaaf;--quiet:#7f8b92;--rule:#2a3136;--accent:#ffb583;--red:#e47455;--surface:#111619;--gut:clamp(14px,2vw,32px)}
+body{margin:0;background:#0a0d10;color:var(--paper);font:14px/1.5 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+button,a,input{color:inherit;font:inherit;touch-action:manipulation}
+button,a{cursor:pointer;border:0;text-decoration:none}
+button{background:transparent;padding:0}
+button:hover,a:hover{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[hidden]{display:none!important}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.mono{font-family:Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums}
+.shell{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+header,header>div,.caption,.controls,.source,.control-set,.step,.toc a,.heading,.zoom{display:flex;align-items:center}
+header{padding:0 var(--gut);height:58px;justify-content:space-between;border-bottom:1px solid var(--rule);background:#101417}
+.word{font:600 13px/1 "Segoe UI",sans-serif;letter-spacing:.19em}
+.word:before{content:"";display:inline-block;width:4px;height:12px;background:var(--red);transform:skew(-26deg);margin:0 13px 0 6px;box-shadow:6px 0 var(--red)}
+.brand{gap:20px}
+.series{border-left:1px solid #424c50;padding-left:20px;letter-spacing:.09em;color:#c2cbd0;font-size:13px}
+.worlds{display:flex;align-items:center;gap:6px;font-size:13px;color:#b3bdc2}
+.worlds a{padding:5px 12px;border-radius:4px}
+.worlds a[aria-current=true]{color:var(--accent);background:#30241f}
+@media(max-width:650px){.series{display:none}.worlds a{padding:4px 8px}}
+.key-guide{gap:8px;color:var(--muted);font-size:12px}
+kbd{padding:2px 6px;border:1px solid #3a4248;border-radius:4px;font:11px/1.35 "Segoe UI",sans-serif;color:#b8c3cb;margin-left:9px}
+main{display:grid;min-height:0;grid-template-columns:minmax(0,1fr) clamp(212px,16vw,290px)}
+.work{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0;padding:0 var(--gut)}
+.caption,.controls{justify-content:space-between;gap:14px}
+.caption{min-height:72px}
+.heading{gap:14px}
+.heading .mono{font-size:12px;letter-spacing:.1em;color:var(--accent)}
+h1{font-size:clamp(18px,1.6vw,25px);font-weight:550;letter-spacing:.04em;margin:0}
+#context{color:var(--muted);font-size:12px;letter-spacing:.11em}
+.step{gap:9px}
+.step a,.zoom{justify-content:center;height:33px;min-width:33px;border:1px solid #364046;border-radius:5px}
+.step a{display:grid;place-items:center}
+.step a:hover,.zoom:hover{background:#1d2429}
+.zoom{gap:7px;padding-inline:10px;font-size:12px;margin-left:5px}
+.canvas{display:grid;place-items:center;min-height:0;min-width:0;container-type:size}
+.frame{position:relative;aspect-ratio:16/9;width:100%;width:min(100cqw,177.777778cqh);background:#12171a;user-select:none;-webkit-user-select:none;overflow:hidden;--left:0%}
+.frame img,.frame input,.missing{position:absolute;inset:0;width:100%;height:100%;margin:0}
+.frame img{object-fit:contain;pointer-events:none}
+#prior{clip-path:inset(0 calc(100% - var(--left)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;touch-action:none;z-index:3}
+.frame:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:4px}
+#cursor{position:absolute;top:0;left:var(--left);transform:translateX(-50%);width:2px;height:100%;background:#faf9ef;box-shadow:0 0 6px #0009;pointer-events:none}
+#cursor svg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;padding:5px;background:#faf9ef;color:#141b20;border-radius:50%;box-shadow:0 0 0 1px #0002,0 2px 12px #0005}
+.label{position:absolute;top:12px;padding:4px 10px;border-radius:4px;font-size:12px;letter-spacing:.1em;background:#0b1016df;color:#f6f7f8;pointer-events:none}
+#labelA{left:12px}
+#labelB{right:12px}
+.missing{display:grid;place-items:center;color:var(--muted);background:var(--surface)}
+.controls{min-height:76px}
+.control-set{gap:9px}
+.modes{display:flex;background:#101518;border:1px solid #333c42;border-radius:6px;padding:3px}
+.modes button{padding:5px 14px;font-size:13px;color:#b7c0c6;border-radius:3px}
+.modes button[aria-pressed=true]{background:#323c42;color:#fff}
+#press{white-space:nowrap;background:#1b2125;padding:8px 13px;font-size:13px;border-radius:5px;user-select:none;-webkit-user-select:none;touch-action:none}
+#press[aria-pressed=true]{background:#5e392b;color:#ffe3ca}
+.source{font-size:12px;color:var(--muted);gap:16px}
+.source svg{height:13px;width:13px;margin-left:3px;vertical-align:-2px}
+.source span{color:#859299}
+.toc{min-width:0;min-height:0;background:var(--surface);overflow:auto;scrollbar-width:thin;scrollbar-color:#39444a transparent;padding:0 12px 12px;border-left:1px solid var(--rule)}
+.toc h2{font-size:12px;letter-spacing:.14em;font-weight:500;color:var(--muted);margin:23px 9px 10px}
+.toc section+section{border-top:1px solid var(--rule);margin-top:16px}
+.toc section+section h2{margin-top:17px}
+.toc a{gap:12px;min-height:47px;padding:6px 9px;font-size:13px;border-radius:5px;margin:2px 0}
+.toc a:hover{background:#1a2126}
+.toc a[aria-current=true]{color:var(--accent);background:#30241f}
+.toc img{width:42%;max-width:108px;aspect-ratio:16/9;object-fit:cover;border-radius:2px;background:#242d33;display:block}
+.toc a[aria-current=true] img{outline:1px solid var(--accent)}
+.expanded .toc,.expanded header{display:none}
+.expanded main,.expanded .shell{grid-template-columns:1fr;grid-template-rows:1fr}
+.expanded .caption,.expanded .controls{min-height:54px}
+@media(max-width:1100px){.source span{display:none}.modes button{padding-inline:11px}}
+@media(max-height:700px){header{height:45px}.caption,.controls{min-height:52px}}
+@media(max-width:920px){
+ .key-guide,.source span,#context{display:none}
+ header{height:46px}
+ main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
+ .toc{display:flex;gap:16px;padding:0 var(--gut) 7px;overflow-y:hidden;border-top:1px solid var(--rule);border-left:0}
+ .toc section+section{border:none;margin:0}
+ .toc section>div{display:flex;gap:7px}
+ .toc h2,.toc section+section h2{margin:7px 0 3px;font-size:11px}
+ .toc a{display:block;min-width:92px;font-size:12px;text-align:center;padding:4px}
+ .toc img{width:84px;margin-bottom:3px}
+ .caption,.controls{min-height:55px}
+ .controls{gap:8px;flex-wrap:wrap;padding:8px 0}
+ .source{gap:9px}
+ .zoom span{display:none}
+ .zoom{padding:0}
+}
+@media(max-width:560px) and (orientation:portrait){
+ .shell{height:auto;min-height:100dvh}
+ main,.work{display:block}
+ .canvas{container-type:normal;aspect-ratio:16/9}
+ .frame{width:100%}
+ .toc{display:block;overflow:visible;padding-bottom:20px}
+ .toc h2,.toc section+section h2{margin:15px 0 6px;font-size:12px}
+ .toc section>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .toc a{min-width:0;margin:0}
+ .toc img{width:100%;max-width:none}
+ .controls{padding-block:13px}
+ .source{width:100%;justify-content:space-between;margin:4px 0 0}
+ .source span{display:inline}
+ .control-set{justify-content:space-between;width:100%}
+ .modes button{padding-inline:10px}
+ .brand{gap:10px}.series{padding-left:10px}
+ .heading{gap:8px}.heading .mono{letter-spacing:0;font-size:10px}
+ .step{gap:5px}.step a{min-width:29px}
+ .zoom{display:none}
+}
+@media(max-height:540px) and (orientation:landscape){
+ header,.toc{display:none}
+ .shell,main{grid-template-rows:1fr;grid-template-columns:1fr}
+ .caption,.controls,.expanded .caption,.expanded .controls{min-height:42px;padding:3px 0}
+ .zoom{display:none}.work{padding:0 10px}
+ .modes button{padding:3px 9px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+<header>
+  <div class="brand"><span class="word">REDSHIFT</span><span class="series">外墙与窗沿 · 实机对照</span></div>
+  <nav class="worlds" aria-label="切换地图"><a id="world0" href="#reactor">维斯珀</a><a id="world1" href="#brume_rail">布吕梅尔</a></nav>
+  <div class="key-guide"><kbd>←</kbd><kbd>→</kbd>切换机位<kbd>空格</kbd>按住看改前<kbd>Z</kbd>放大</div>
+</header>
+<main>
+  <section class="work" aria-label="同机位对照">
+    <div class="caption">
+      <div class="heading" aria-live="polite"><span id="index" class="mono"></span><h1 id="name"></h1><span id="context"></span></div>
+      <div class="step">
+        <a id="prev" aria-label="上一个机位"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></a>
+        <a id="next" aria-label="下一个机位"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+        <button type="button" class="zoom" id="zoom" aria-pressed="false" aria-label="放大画面"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg><span>放大</span></button>
+      </div>
+    </div>
+    <div class="canvas">
+      <div class="frame" id="frame">
+        <img id="current" draggable="false" alt="">
+        <img id="prior" draggable="false" alt="">
+        <div id="missing" class="missing" hidden role="status"></div>
+        <div id="cursor" hidden><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5"/></svg></div>
+        <span class="label" id="labelA" hidden>改前</span><span class="label" id="labelB" hidden>改后</span>
+        <input type="range" id="range" min="0" max="100" step="1" value="0" aria-label="拖动比较，左侧改前，右侧改后">
+      </div>
+    </div>
+    <div class="controls">
+      <div class="control-set">
+        <div class="modes" role="group" aria-label="画面对照">
+          <button id="before">改前</button><button id="split">拖动对照</button><button id="after">改后</button>
+        </div>
+        <button type="button" id="press" aria-pressed="false">按住看改前</button>
+      </div>
+      <div class="source">
+        <span class="mono" id="size"></span>
+        <a id="oldFile" target="_blank" rel="noopener">改前原图<svg viewBox="0 0 24 24"><path d="M7 17 18 6M7 6h11v11"/></svg></a>
+        <a id="newFile" target="_blank" rel="noopener">改后原图<svg viewBox="0 0 24 24"><path d="M7 17 18 6M7 6h11v11"/></svg></a>
+      </div>
+    </div>
+  </section>
+  <nav class="toc" id="toc" aria-label="浏览机位"></nav>
+</main>
+</div>
+<script>
+"use strict";
+const groups=[
+ ["维斯珀",[["reactor","厂房砖墙"],["kiln","砖柱特写"],["arch","砖拱侧面"],["terraces","退台楼"],["soffit","酒店窗楣"],["jamb","办公窗间墙"],["ledge","住宅外墙"],["mullion","玻璃幕墙"],["glazing","街谷"]]],
+ ["布吕梅尔",[["brume_rail","铁艺护栏","雾铎"],["brume_return","侧看窗洞","雾铎"],["brume_brick","红砖窗框","雾铎"],["brume_underside","仰看窗台","雾铎"],["brume_stone","浅石窗楣","翠庭"],["brume_sill","窗台俯视","翠庭"],["brume_arch","拱窗近景","岬港"],["brume_iron","沿街护栏","岬港"]]]
+];
+const $=id=>document.getElementById(id);
+const shots=groups.flatMap(([group,views])=>views.map(([id,name,town])=>({id,name,group,town})));
+const prior=$("prior"),current=$("current"),bar=$("range"),press=$("press"),toc=$("toc");
+const thumbs=new Map();
+const path=(phase,id)=>phase+"/"+id+".png";
+const narrow=matchMedia("(max-width:560px) and (orientation:portrait)");
+let selected=0,cut=0,held=false,dragging=null;
+for(const [group,views] of groups){
+ const section=document.createElement("section"),heading=document.createElement("h2"),items=document.createElement("div");
+ heading.textContent=group;
+ for(const [id,name] of views){
+  const link=document.createElement("a"),thumb=document.createElement("img");
+  link.href="#"+id;
+  thumb.alt="";thumb.loading="lazy";thumb.decoding="async";thumb.fetchPriority="low";thumb.src=path("after",id);
+  link.append(thumb,name);
+  items.append(link);thumbs.set(id,link);
+ }
+ section.append(heading,items);toc.append(section);
+}
+function render(){
+ const x=held?100:cut;
+ bar.value=String(x);
+ bar.setAttribute("aria-valuetext","改前 "+x+"%，改后 "+(100-x)+"%");
+ $("frame").style.setProperty("--left",x+"%");
+ $("cursor").hidden=x===0||x===100;
+ $("labelA").hidden=x<16;
+ $("labelB").hidden=x===0||x>84;
+ $("before").setAttribute("aria-pressed",String(x===100));
+ $("after").setAttribute("aria-pressed",String(x===0));
+ $("split").setAttribute("aria-pressed",String(x>0&&x<100));
+ press.setAttribute("aria-pressed",String(held));
+ const absent=x<100&&current.dataset.error?"改后":x>0&&prior.dataset.error?"改前":"";
+ $("missing").textContent=absent?absent+"画面未找到 · "+shots[selected].name:"";
+ $("missing").hidden=!absent;
+}
+function setCut(x){cut=Math.round(Math.min(100,Math.max(0,x)));render()}
+function hold(value){if(held!==value){held=value;render()}}
+function reveal(){
+ if(narrow.matches||toc.clientHeight===0)return;
+ const box=toc.getBoundingClientRect(),area=thumbs.get(shots[selected].id).getBoundingClientRect();
+ if(area.top<box.top)toc.scrollTop+=area.top-box.top-40;
+ else if(area.bottom>box.bottom)toc.scrollTop+=area.bottom-box.bottom+8;
+ if(area.left<box.left)toc.scrollLeft+=area.left-box.left-15;
+ else if(area.right>box.right)toc.scrollLeft+=area.right-box.right+15;
+}
+function show(){
+ selected=Math.max(0,shots.findIndex(s=>"#"+s.id===location.hash));
+ const {id,name,group,town}=shots[selected];
+ document.title=name+" · "+group+" · 外墙实机对照";
+ groups.forEach(([city],i)=>{
+  const tab=$("world"+i);
+  if(city===group)tab.setAttribute("aria-current","true");else tab.removeAttribute("aria-current");
+ });
+ $("name").textContent=name;
+ $("context").textContent=town?group+" · "+town:group;
+ $("index").textContent=String(selected+1).padStart(2,"0")+" / "+shots.length;
+ $("prev").href="#"+shots[(selected+shots.length-1)%shots.length].id;
+ $("next").href="#"+shots[(selected+1)%shots.length].id;
+ $("size").textContent="";
+ for(const [img,phase,label,link] of [[current,"after","改后","newFile"],[prior,"before","改前","oldFile"]]){
+  delete img.dataset.error;
+  img.alt=name+" · "+label;
+  img.src=path(phase,id);$(link).href=img.src;
+ }
+ for(const [key,link] of thumbs){
+  if(key===id)link.setAttribute("aria-current","true");
+  else link.removeAttribute("aria-current");
+ }
+ held=false;setCut(0);
+ if(narrow.matches)window.scrollTo(0,0);
+ else requestAnimationFrame(reveal);
+}
+function zoom(){
+ const expanded=document.body.classList.toggle("expanded");
+ const text=expanded?"还原":"放大";
+ $("zoom").setAttribute("aria-pressed",String(expanded));
+ $("zoom").setAttribute("aria-label",text+"画面");
+ $("zoom").querySelector("span").textContent=text;
+ requestAnimationFrame(reveal);
+}
+for(const img of [prior,current]){
+ img.onerror=()=>{img.dataset.error="1";render()};
+ img.onload=()=>{
+  if(img===current)$("size").textContent=img.naturalWidth+" × "+img.naturalHeight;
+  delete img.dataset.error;render();
+ };
+}
+$("before").onclick=()=>setCut(100);
+$("split").onclick=()=>setCut(50);
+$("after").onclick=()=>setCut(0);
+$("zoom").onclick=zoom;
+bar.oninput=()=>setCut(Number(bar.value));
+function drag(event){
+ const rect=bar.getBoundingClientRect();
+ setCut((event.clientX-rect.left)*100/rect.width);
+}
+bar.onpointerdown=event=>{
+ if(event.button!==0||!event.isPrimary)return;
+ event.preventDefault();
+ dragging=event.pointerId;
+ bar.setPointerCapture(dragging);drag(event);
+};
+bar.onpointermove=event=>{if(event.pointerId===dragging)drag(event)};
+bar.onlostpointercapture=()=>{dragging=null};
+press.onpointerdown=event=>{
+ if(event.button!==0||!event.isPrimary)return;
+ event.preventDefault();press.setPointerCapture(event.pointerId);hold(true);
+};
+press.onlostpointercapture=()=>hold(false);
+press.oncontextmenu=event=>event.preventDefault();
+window.addEventListener("keydown",event=>{
+ if(event.ctrlKey||event.metaKey||event.altKey)return;
+ if(event.code==="Space"||(event.key==="Enter"&&event.target===press)){
+  event.preventDefault();hold(true);return;
+ }
+ if(event.key==="ArrowLeft"||event.key==="ArrowRight"){
+  if(event.target===bar)return;
+  event.preventDefault();
+  if(!event.repeat)location.hash=$(event.key==="ArrowLeft"?"prev":"next").hash;
+ }
+ if(!event.repeat&&(event.code==="KeyZ"||(event.key==="Escape"&&document.body.classList.contains("expanded"))))zoom();
+});
+window.addEventListener("keyup",event=>{if(event.code==="Space"||event.key==="Enter")hold(false)});
+window.addEventListener("blur",()=>hold(false));
+window.addEventListener("hashchange",show);
+window.addEventListener("resize",reveal);
+show();
+</script>
+</body>
+</html>

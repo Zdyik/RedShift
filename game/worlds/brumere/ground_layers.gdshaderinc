@@ -1,6 +1,7 @@
 // The terrain uses metres in a local chart with world-locked phase.
 // UV2.x is the same forest field used by tree placement. UV2.y is the
 // projected canopy density. Masks never follow the camera or the wind.
+#include "bank_contact.gdshaderinc"
 uniform sampler2D duff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D duff_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D duff_arm : repeat_enable, filter_linear_mipmap;
@@ -24,6 +25,14 @@ uniform sampler2D seam_n : hint_normal, repeat_enable, filter_linear_mipmap_anis
 uniform sampler2D seam_h : repeat_enable, filter_linear_mipmap;
 uniform sampler2D lichen : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D lichen_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D aggregate : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D aggregate_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D aggregate_arm : repeat_enable, filter_linear_mipmap;
+uniform sampler2D aggregate_h : repeat_enable, filter_linear_mipmap;
+uniform sampler2D shingle : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D shingle_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D shingle_arm : repeat_enable, filter_linear_mipmap;
+uniform sampler2D shingle_h : repeat_enable, filter_linear_mipmap;
 
 struct GroundSample {
 	vec3 colour;
@@ -31,6 +40,60 @@ struct GroundSample {
 	float rough;
 	float ao;
 };
+
+// Find the first intersection with the scanned bed, not just a single
+// offset. A secant inside the last interval prevents discrete height bands.
+vec2 bed_parallax(vec2 uv,vec2 ray,vec2 du,vec2 dv){
+	float high=1.;
+	float a=1.-textureGrad(shingle_h,uv+.64*ray,du,dv).r;
+	for(int i=1;i<=7;i++){
+		float low=1.-float(i)*(1./7.);
+		float b=low-textureGrad(shingle_h,uv+(low-.36)*ray,du,dv).r;
+		if(b<=0.) return uv+(mix(high,low,clamp(a/max(.0001,a-b),0.,1.))-.36)*ray;
+		high=low;
+		a=b;
+	}
+	return uv;
+}
+
+GroundSample sediment(vec3 pos,vec2 chart,vec2 dx,vec2 dy,vec3 view,vec3 normal,float range_m,float sample_m) {
+	GroundSample s;
+	s.colour=vec3(.093,.092,.08);
+	s.slope=vec3(0.);
+	s.rough=.82;
+	s.ao=.92;
+	float visible=(1.-smoothstep(5.4,8.4,-pos.y))*(1.-smoothstep(16.,30.,sample_m));
+	if(visible<=0.) return s;
+	// Both coordinates are periodic over the 1380 m terrain chart. Rotate
+	// with a 3-4-5 triangle and vary the deposit independently of the scan.
+	mat2 basis=mat2(vec2(.8,.6),vec2(-.6,.8));
+	vec2 du=basis*dx/1.38,dv=basis*dy/1.38;
+	vec2 uv=basis*chart/1.38;
+	vec2 wash=vec2(textureLod(bank_h,chart/2.3,6.).r,textureLod(bank_h,chart/4.6,7.).r);
+	uv+=.096*(wash-.5);
+	float close=1.-smoothstep(1.7,4.6,range_m);
+	if(close>.0 && parallax){
+		vec2 ray=basis*view.xz*(.031*close/max(.32,dot(view,normal)));
+		uv=bed_parallax(uv,ray,du,dv);
+	}
+	vec3 stone=textureGrad(shingle,uv,du,dv).rgb;
+	vec2 cavity=textureGrad(shingle_arm,uv,du,dv).rg;
+	vec2 grain=textureGrad(shingle_n,uv,du,dv).rg*2.-1.;
+	float relief=textureGrad(shingle_h,uv,du,dv).r;
+	// Fine material banks up in the sheltered gaps. The crests of the
+	// rounded stones stay exposed even where most of the bed is buried.
+	float deposit=vnoise2(pos.xz*vec2(1.37,.94)+.61*wash);
+	float silt=smoothstep(.38,.75,.70*deposit+.51*wash.y+.27*wash.x-.83*relief);
+	float grit=textureGrad(aggregate_h,chart/.46,dx/.46,dy/.46).r;
+	vec3 sand=mix(vec3(.09,.075,.058),vec3(.237,.213,.172),wash.x)*(.47+1.28*grit);
+	float pores=mix(.43+.57*cavity.x,1.,silt);
+	vec3 base=mix(stone*(.86+.37*wash.y),sand,silt*.88);
+	s.colour=mix(s.colour,base*pores,visible);
+	s.slope.xz=(grain*vec2(.91,-.91))*basis*visible*(1.-.77*silt);
+	s.rough=mix(s.rough,.48+.33*cavity.y,visible);
+	s.ao=mix(.92,pores,visible);
+	return s;
+}
 
 // A soft maximum leaves a narrow irregular overlap between beds. Heights
 // from the photos let roots and sticks survive the transition into mud.
@@ -120,9 +183,9 @@ GroundSample crag(vec3 point, vec3 dx, vec3 dy, vec3 up, float detail_weight,
 }
 
 GroundSample countryside(vec3 pos_m, vec3 chart, vec3 dx, vec3 dy, vec3 up, vec3 eye,
-		vec2 cover, float rail, float range_m, float patchiness, float stain, float bed) {
-	float detail_weight = 1.-smoothstep(14.,57.,range_m);
-	float distant = smoothstep(52.,230.,range_m);
+		vec2 cover, float rail, float range_m, float sample_m, float patchiness, float stain, float bed) {
+	float detail_weight = 1.-smoothstep(14.,57.,sample_m);
+	float distant = smoothstep(52.,230.,sample_m);
 	float height = pos_m.y;
 	vec2 p = pos_m.xz;
 	float canopy = clamp(cover.y,0.,1.);
@@ -130,6 +193,7 @@ GroundSample countryside(vec3 pos_m, vec3 chart, vec3 dx, vec3 dy, vec3 up, vec3
 	float belt = vnoise2(p*.013);
 	float shoulder = 1.-smoothstep(4.35,7.35,rail+1.43*(patchiness-.5)+1.16*(stain-.5));
 	float shore = 1.-smoothstep(.18,3.4,height+stain-.52);
+	float bank_mask = max(1.-smoothstep(.955,.998,up.y),1.-smoothstep(.075,.39,height));
 	float pine = smoothstep(.006,.31,cover.x)+.38*smoothstep(80.,125.,height);
 	float wood = clamp(.15+.68*cover.x+canopy*.79,0.,1.);
 	float steep = 1.-smoothstep(.62,.922,up.y+(patchiness-.5)*.18+(stain-.5)*.084);
@@ -255,12 +319,12 @@ GroundSample countryside(vec3 pos_m, vec3 chart, vec3 dx, vec3 dy, vec3 up, vec3
 				vec2 grain = textureGrad(lichen_n,uv*.8,du*.8,dv*.8).rg*2.-1.;
 				s.slope.xz=mix(s.slope.xz,grain*vec2(1.,-1.)*detail_weight,gravel);
 			}
-			s.rough = mix(s.rough,.82-.48*shore,gravel);
+			s.rough = mix(s.rough,.82-(.48-.28*bank_mask)*shore,gravel);
 		}
 	}
 	// As individual blades recede, retain the colour and clump scale of
 	// the meadow. Damp gullies and the needle bed stay visible between.
-	float distant_grass = smoothstep(23.,71.,range_m)*(1.-smoothstep(264.,394.,height))
+	float distant_grass = smoothstep(23.,71.,sample_m)*(1.-smoothstep(264.,394.,height))
 		*(1.-shoulder)*(1.-shore)*smoothstep(.74,.97,up.y)*(1.-canopy*.65);
 	float pasture = smoothstep(.17,.67,.46*seep+.28*patchiness+.26*belt);
 	vec3 herbs = mix(vec3(.045,.062,.032),vec3(.108,.118,.058),pasture);
@@ -272,25 +336,63 @@ GroundSample countryside(vec3 pos_m, vec3 chart, vec3 dx, vec3 dy, vec3 up, vec3
 		s.ao = mix(s.ao,cliff.ao,steep);
 		s.rough = mix(s.rough,cliff.rough,steep);
 	}
+	// On the bed, interleave stone, sand and mud by scan height. Match the
+	// chart period so the grain doesn't slide across floating-origin shifts.
+	if(height<2.65 && height>-7. && rail>9. && detail_weight>.001){
+		float shelf = (1.-smoothstep(.29,2.65,height))*smoothstep(-7.,-2.7,height);
+		// Pockets of shingle and thinner bands of silt high on the beach.
+		// Vary the width of each deposit with the local runoff field.
+		float band = vnoise2(vec2(height*3.8+seep*2.8+stain*1.36,dot(p,vec2(.33,.55))));
+		float deposit = smoothstep(.21,.79,.36*stain+.77*band+.29*(ridge-.5));
+		vec2 st = uv*(5./9.2)+drift.yx*.32;
+		vec2 sx = du*(5./9.2), sy = dv*(5./9.2);
+		float pebble = textureGrad(aggregate_h,st,sx,sy).r;
+		float slope = max(.29,dot(eye,up));
+		st += eye.xz*((pebble-.48)*.016/slope)*(1.-smoothstep(3.,8.,range_m));
+		vec3 mineral = textureGrad(aggregate,st,sx,sy).rgb;
+		vec2 cavity = textureGrad(aggregate_arm,st,sx,sy).rg;
+		vec2 grain = textureGrad(aggregate_n,st,sx,sy).rg*2.-1.;
+		float laid = smoothstep(.14,.72,.89*pebble+.54*(stain-.42)+.38*(seep-.5));
+		float spread = shelf*detail_weight*bank_mask*mix(.19,.94,laid)*(.44+.56*deposit);
+		vec3 sand = mix(vec3(.56,.63,.56),vec3(1.48,1.18,.89),deposit);
+		s.colour = mix(s.colour,min(mineral,vec3(.55))*sand*(.57+.72*cavity.x),spread);
+		s.ao *= 1.-spread*(1.-cavity.x)*.79;
+		s.slope.xz = mix(s.slope.xz,grain*vec2(.91,-.91),spread);
+		// Shallow sand waves left by the tide. The ridges are stationary
+		// while refracted light travels over them. Interrupt them where
+		// the material changes to exposed gravel or compact black silt.
+		if(height<-.27 && pos_m.z>22900.){
+			float sandbar=smoothstep(.27,.82,-height)*shelf*detail_weight
+				*smoothstep(22900.,23900.,pos_m.z)*(1.-.68*spread);
+			vec2 dir=normalize(tide);
+			vec2 across=vec2(dir.y,-dir.x);
+			vec2 q=p-jetty;
+			float cross_m=dot(q,across);
+			float phase=dot(q,dir)*21.6+4.*sin(cross_m*1.21+.38*seep)+3.7*band;
+			float ripple=sin(phase)+.23*sin(phase*2.-.86);
+			float tint=clamp(.49+.34*ripple+.37*(deposit-.5)+.29*(pebble-.5),.0,1.);
+			s.colour+=sandbar*mix(vec3(.007,.008,.006),vec3(.088,.069,.043),tint)*(.47+.53*cavity.x);
+			s.slope.xz-=dir*sandbar*.094*(cos(phase)+.46*cos(phase*2.-.86));
+		}
+		// Keep rain pools on level ground. Matte mineral on the incline
+		// avoids reflecting the sun as a white patch high up the bank.
+		s.rough = mix(s.rough,max(s.rough,.52+.23*cavity.y),shelf*bank_mask);
+	}
 	// Damp wrack after the wash recedes. The run-up is evaluated on
 	// actual exposed terrain, so it follows every bank and rock ledge.
 	// Use the estuary's world-space phase even after a floating-origin shift.
 	if(height<.58 && detail_weight>.001 && rail>9.){
-		float salt = smoothstep(22900.,23900.,p.y);
-		float swell = sin(dot(p,vec2(.53,1.62))+TIME*1.23);
 		float wrack = vnoise2(p*vec2(1.74,2.38)+stain*1.76);
-		float flecks = vnoise2(p*vec2(9.17,13.24)+vec2(.3*swell-.49*TIME,.04*TIME));
-		float wash_level = (.083+.044*swell+.067*wash+.028*flecks)*mix(.33,1.,salt);
-		float lip = height+.046*(relief.y-.45)-wash_level;
-		float film = detail_weight*(1.-smoothstep(-.035,.057,lip));
+		float pore = clamp(.84-.65*relief.y+.41*(wash-.5),.0,1.);
+		vec2 contact = bank_contact(pos_m,length(eye.xz)*range_m,pore)*detail_weight;
 		float weed = smoothstep(.45,.76,wrack+.23*relief.x)*(1.-smoothstep(.05,.24,abs(height-.22-.12*stain)));
 		s.colour *= mix(vec3(1.),vec3(.47,.66,.36),weed*detail_weight);
-		s.colour = mix(s.colour,vec3(.019,.048,.051),film*.66);
-		s.slope *= 1.-.68*film;
-		float lace = 1.-smoothstep(.008,.069,abs(lip+.016));
-		float foam = lace*smoothstep(.41,.73,flecks+.21*wrack)*salt*detail_weight;
-		s.colour = mix(s.colour,vec3(.43,.5,.49),foam*.67);
-		s.rough = mix(s.rough,.148+.21*foam,film);
+		// Keep the scanned grain and existing rain pools. A nearly smooth
+		// extra layer here used to reflect a solid stripe of sky on land.
+		s.colour *= 1.-contact.y*(.19+.21*pore)-.12*contact.x;
+		s.slope *= 1.-.36*contact.x;
+		s.rough = mix(s.rough,min(s.rough,.43+.095*pore),.54*contact.y);
+		s.rough = mix(s.rough,.36+.094*pore,contact.x);
 	}
 	float snow = smoothstep(448.,584.,height+48.*patchiness+33.*stain)*smoothstep(.63,.994,up.y);
 	s.colour = mix(s.colour,vec3(.57,.612,.658)*(.8+.29*stain),snow);

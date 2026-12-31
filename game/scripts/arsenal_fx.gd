@@ -9,7 +9,7 @@ const Z:=Vector3.BACK
 enum {STAR,RING,BLOOM,SHARDS,SQUARES,SUN,JETS,ARCS,VOID,FLAME,CUT,CROSS,PRISM,WIND,SURGE,PLUME,FOCUS,FIREBALL,WELL,INDUCTION,DEFLECT,FAULT,COIL,EXHAUST}
 enum {SLUG,LINE,DASH,VEIL,RAILRAY,BOLT,HELIX,RAY,PELLET,FORK}
 enum {SPARK,PIXEL,SPLINTER,EMBER,GLINT,ASH,SKIP}
-enum {HOLE,SCORCH,SCORE,CRATER,MOLTEN,GLITCHED,SPALL,BUCKLE,PRESS}
+enum {HOLE,SCORCH,SCORE,CRATER,MOLTEN,GLITCHED,SPALL,BUCKLE,PRESS,BEAM_PIT}
 
 class Pool:
 	var mm:=MultiMesh.new()
@@ -66,6 +66,8 @@ var chips:Pool
 var lamps:Array[OmniLight3D]=[]
 var lamp_life:=[]
 var lamp_at:=0
+var contact_light:=SpotLight3D.new()
+var contact_time:=0.
 var shocks:=[]
 var cases:=[]
 var charges:=[]
@@ -99,7 +101,7 @@ func setup(system):
 	var flat:=quad()
 	sprites=Pool.new(flat,"arsenal_sprite",96,4)
 	near=Pool.new(flat,"arsenal_sprite",16,1)
-	streaks=Pool.new(quad(40),"arsenal_streak",72,2)
+	streaks=Pool.new(quad(88),"arsenal_streak",72,2)
 	sparks=Pool.new(flat,"arsenal_spark",420)
 	smoke=Pool.new(flat,"arsenal_smoke",72)
 	near_smoke=Pool.new(flat,"arsenal_smoke",18)
@@ -115,6 +117,19 @@ func setup(system):
 	chips=Pool.new(block,"arsenal_chip",120)
 	decals.node.sorting_offset=-4.
 	for p in [decals,chips,smoke,streaks,sparks,sprites]:add_child(p.node)
+	# Single short throw onto the surface selected by combat's actual ray.
+	# Keep it separate from the FIFO of explosions and muzzle flashes.
+	contact_light.name="BeamContact"
+	contact_light.spot_range=.83
+	contact_light.spot_angle=68.
+	contact_light.spot_angle_attenuation=1.74
+	contact_light.light_color=D.hue(C.BEAM).lerp(Color.WHITE,.16)
+	contact_light.light_specular=.38
+	contact_light.light_volumetric_fog_energy=.08
+	contact_light.shadow_enabled=true
+	contact_light.shadow_bias=.025
+	contact_light.visible=false
+	add_child(contact_light)
 	for i in 5:
 		var l:=OmniLight3D.new()
 		l.light_energy=0.
@@ -161,6 +176,10 @@ func _process(dt:float):
 	for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips]:p.begin_frame(clock)
 	var optic:float=c.p.optic if is_instance_valid(c.p) else 0.
 	for pool in [near,streaks,sprites]:pool.mat.set_shader_parameter("optic",optic)
+	if contact_time>0.:
+		contact_time=maxf(0.,contact_time-dt)
+		contact_light.light_energy=contact_energy*smoothstep(0.,.095,contact_time)
+		contact_light.visible=contact_time>0.
 	for i in lamps.size():
 		var s:Array=lamp_life[i]
 		if s[0]<=0.:continue
@@ -453,10 +472,20 @@ func bolt(id:int,pts:Array):
 
 ## One core and one winding filament, irrespective of the rendering rate.
 func ray(id:int,a:Vector3,b:Vector3,strength:float):
-	streak(RAY,a,b,.026+.018*strength,1.,ink(id,2.1+1.2*strength),.001,0.,strength,0)
-	streak(HELIX,a,b,.002+.002*strength,1.,ink(id,1.4+strength),.001,.039+.026*strength,fposmod(-clock*2.,1.),1)
+	streak(RAY,a,b,.016+.019*strength,1.,ink(id,2.1+1.2*strength),.001,0.,strength,0)
+	streak(HELIX,a,b,.004+.003*strength,1.,ink(id,1.4+strength),.001,.017+.012*strength,fposmod(-clock*.87,1.),1)
 
 # ------------------------------------------------------------------ where it lands
+var contact_energy:=0.
+
+func _beam_spill(at:Vector3,n:Vector3,power:float):
+	contact_light.global_position=at+n*.178
+	contact_light.look_at(at,X if absf(n.y)>.96 else Y)
+	contact_energy=.31+.42*power
+	contact_light.light_energy=contact_energy
+	contact_light.visible=true
+	contact_time=.16
+
 const DUST:={"metal":Color(.34,.36,.39),"stone":Color(.50,.48,.45),"green":Color(.30,.38,.20),"sand":Color(.58,.46,.32),"snow":Color(.82,.88,.94),"body":Color(.40,.42,.45),"shield":Color(.4,.7,.9),"glass":Color(.6,.7,.75)}
 
 # A clustered fan tangent to the struck surface stays readable from head on.
@@ -553,12 +582,17 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 			spray(SPARK,at,n,8,5.5,.95,.010,.32,col,3.,2.)
 			if mark:decal(SCORCH,at,n,.22,8.,ink(id,.9))
 		D.BEAM:
-			sprite(STAR,p,(.061+.072*power),.044,ink(id,2.1+power))
-			if shot%2==0:spray(SPARK,at,n,3,5.5,.75,.009,.34,col)
-			if shot%5==0:
-				sprite(BLOOM,p,.21,.086,ink(id,1.05))
-				if mark:decal(MOLTEN,at,n,.055,6.,ink(id,1.4))
-				lamp(p,D.hue(id),2.2,3.4,.12)
+			# The glare follows the surface, with a tight hot centre and
+			# a separate, cooling heat mark only on solid scenery.
+			sprite(STAR,at+n*.008,.048+.043*power,.068,ink(id,2.9+power))
+			_beam_spill(at,n.normalized(),power)
+			if what=="metal":
+				spray(SPARK,at,n,3,3.9,1.48,.0045,.22,tone(Color("ffda90"),Color("eb621e"),3.35),8.,2.2)
+			elif shot%2==0:
+				spray(SPARK,at,n,3,5.5,.75,.006,.25,col)
+			if mark and shot%2==1:
+				decal(BEAM_PIT,at,n,.067+.024*power,3.2,ink(id,1.55))
+			if shot%5==0:sprite(BLOOM,at+n*.009,.18,.10,ink(id,1.2))
 		_:
 			sprite(STAR,p,.20,.09,tone(Color("ff6a52"),Color("b01010"),3.))
 			spray(SPARK,at,n,6,6.,.8,.009,.3,tone(Color("ff8a5a"),Color("b01010"),3.))

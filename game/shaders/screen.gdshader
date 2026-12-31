@@ -54,10 +54,21 @@ void fragment() {
 	} else {
 		c += tint * (0.6 + 0.4 * fbm2(uv * 4.0 + t * 0.2, 3));
 	}
-	float scan = 0.85 + 0.15 * sin(uv.y * 500.0);
-	float flick = 0.95 + 0.05 * sin(t * 37.0 + seed);
-	vec3 outc = (c + tint * bg) * scan * flick * bright;
-	float edge = smoothstep(0.0, 0.02, uv.x) * smoothstep(1.0, 0.98, uv.x) * smoothstep(0.0, 0.02, uv.y) * smoothstep(1.0, 0.98, uv.y);
-	ALBEDO = outc * edge;
+	// The phosphor aperture, including RGB offsets, vanishes as soon as a
+	// camera pixel spans a cell. The UI symbols remain continuous.
+	vec2 px=max(fwidth(uv),vec2(.00001));
+	float scan = .946+.054*sin(uv.y*500.)*(1.-smoothstep(.002,.006,px.y));
+	vec2 cell=uv*vec2(196.,114.);
+	float fine=1.-smoothstep(.14,.57,max(px.x*196.,px.y*114.));
+	vec3 subpixel=.5+.5*cos(cell.x*6.283185+vec3(.0,2.0944,4.1888));
+	float mask=cos(cell.y*6.283185);
+	vec3 grid=1.+fine*(.24*(subpixel-.5)+.103*mask);
+	float grazing=pow(1.-clamp(abs(dot(NORMAL,VIEW)),0.,1.),2.);
+	vec2 rim = min(uv,1.-uv);
+	float seal = min(rim.x,rim.y);
+	float edge = smoothstep(.003,.018,seal);
+	float shade=.75+.25*smoothstep(.0,.09,seal);
+	vec3 outc = (c+tint*bg)*grid*scan*shade*bright*(1.-.48*grazing);
+	ALBEDO = outc*edge/(1.+.14*max(.0,max(outc.r,max(outc.g,outc.b))-1.68));
 	if (additive) { ALPHA = clamp(length(c) * 0.8 + 0.08, 0.0, 1.0) * alpha * edge; }
 }

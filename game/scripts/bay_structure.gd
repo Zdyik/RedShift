@@ -46,7 +46,11 @@ func rows(name: String, at: Array, reach := 0., use: Array = []) -> void:
 		mm.set_instance_transform(i, at[i])
 		if use: mm.set_instance_custom_data(i, use[i])
 	var mi := MultiMeshInstance3D.new(); mi.name = name.to_pascal_case(); mi.multimesh = mm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Real apertures live on the frame meshes, separate from the glass
+	# and parallax room cards. Keep the blades and gallery guardrails in
+	# the light pass even though the continuous wall uses cheap cladding.
+	if name not in ["louvre_bank","gallery_deck","office_frame","control_frame","low_shutter"]:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if reach > 0.: mi.visibility_range_end = reach; mi.visibility_range_end_margin = 8.
 	mi.lod_bias = 2.
 	hall.add_child(mi)

@@ -146,11 +146,14 @@ void fragment() {
 	if (kind == 5) {
 		float fill = smoothstep(flow - .05, flow + .015, charge);
 		float wave = exp(-pow((flow - pulse) * 6.5, 2.));
-		float beat = 1. + .05 * sin(TIME * 31. + flow * 24.) + .04 * sin(TIME * 7.3);
-		vec3 hue = mix(energy, core, clamp(view * view * .40 + wave, 0., 1.));
-		emit += hue * glow * (power * beat * mix(.07, 1.30, fill) + wave * 3.4);
-		base = energy * .06;
-		rough = .25;
+		float beat = 1. + .028*sin(TIME*7.3+flow*24.);
+		float flute = .5+.5*cos(c.x*2600.+c.y*846.);
+		float grain = .72+.33*patch_+.12*fine*(flute-.5);
+		float lens = (.38+.62*sqrt(view))*mix(1.,1.-.73*edge,mid)*grain;
+		vec3 hue = mix(energy, core, clamp(view*view*.15+wave*.68,0.,1.));
+		emit += hue*glow*lens*(power*beat*mix(.07,1.52,fill)+wave*2.39);
+		base = energy*.054+.028*worn;
+		rough = .19+.19*worn;
 	} else if (kind == 6) {
 		base = vec3(.010, .014, .017);
 		rough = .10;

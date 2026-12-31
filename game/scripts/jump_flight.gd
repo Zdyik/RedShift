@@ -23,6 +23,8 @@ var vessel: Vessel
 var cam: Camera3D
 var chase: Camera3D
 var dash: OmniLight3D
+const Spill=preload("res://scripts/cockpit_spill.gd")
+var canopy_bounce: OmniLight3D
 var wake: MeshInstance3D
 var body: Node3D
 var key: DirectionalLight3D
@@ -90,6 +92,7 @@ func _ready() -> void:
 		cam=ch.cam
 		chase=ch.ext_cam
 		dash=ch.dash_light
+		canopy_bounce=ch.canopy_bounce
 		wake=ch.jump_field
 		key=ch.sun_light
 		sfx=ch.game.sfx
@@ -133,10 +136,15 @@ func _ready() -> void:
 		wake=Kit.mi(ship,field,Mats.sm("ch01_jump"),Vector3(0,0,-140),Vector3.ZERO,Vector3.ONE,false)
 		wake.hide()
 		dash=Kit.omni(vessel.pit,Vector3(-.35,.44,-.81),Color(.43,.74,1.),.0,2.5)
-		dash.light_cull_mask=4
+		Spill.link(vessel.pit)
+		dash.light_cull_mask=Spill.DASH_MASK
+		dash.light_volumetric_fog_energy=0.
 		dash.light_specular=.38
+		canopy_bounce=Spill.attach(dash)
 		var lamp:=Kit.omni(vessel.pit,Vector3(.36,.42,-.38),Color(.85,.91,1.),.45,2.85)
-		lamp.light_cull_mask=4
+		lamp.light_cull_mask=Spill.DASH_MASK
+		lamp.light_volumetric_fog_energy=0.
+		lamp.light_specular=.18
 		_world(source,Vector3(-12100,-23000,-22300))
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 		sfx.scene("flight","drift","bridge")
@@ -183,6 +191,12 @@ func _world(id:int, center:Vector3) -> void:
 	body.global_position=center
 	body.rotation=Vector3(.29,.0,.31)
 	var sun:=key.global_basis.z.normalized()
+	for coating:ShaderMaterial in vessel.coatings.values():
+		if coating.get_shader_parameter("finish")!=1:continue
+		coating.set_shader_parameter("relay",false)
+		coating.set_shader_parameter("orbital_body",Vector4(center.x,center.y,center.z,RADIUS))
+		coating.set_shader_parameter("orbital_key",sun)
+		coating.set_shader_parameter("orbital_destination",id)
 	var surf:=Mats.sm("kestrel_planet",{"destination":id,"sun_dir":sun})
 	var atmosphere:=Mats.sm("planet_atmo",{"sun_dir":sun,"inner":1./1.024,"strength":1.32,"atmo_col":[Color("68bbff"),Color("60ecfc"),Color("ffc986"),Color("90bdff")][id]})
 	var shell:=Kit.mi(body,Geo.sphere(RADIUS,216),surf)
@@ -515,7 +529,7 @@ func tick(dt:float, motion:Vector2) -> void:
 		wake.material_override.set_shader_parameter("charge",charge)
 		wake.material_override.set_shader_parameter("elapsed",burn if flash==0. else 2.68+elapsed)
 		wake.material_override.set_shader_parameter("veil",flash*flash if flash>0. else 1.)
-	dash.light_energy=.91*charge+2.7*smoothstep(.0,2.62,burn)+flash*3.4
+	Spill.apply(dash,canopy_bounce,charge,burn,flash,.0)
 	sfx.drive(throttle,phase==Phase.BURN)
 	vessel.base_throttle=throttle
 	var dd:=vessel.pit.data

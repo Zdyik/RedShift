@@ -73,6 +73,7 @@ void drift_leaves(inout Paving scan, vec2 p, float bank, float close) {
 	}
 }
 
+#include "res://shaders/water_field.gdshaderinc"
 // Sparse drops breaking only the shallow reflective film. Each ring perturbs
 // the water normal, with no luminous painted circle on dry stone.
 vec2 disturbance(vec2 p, float t) {

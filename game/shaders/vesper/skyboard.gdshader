@@ -59,7 +59,7 @@ void fragment(){
 
 		// Service bays are far larger than individual emitters. Filter the
 		// joint, driver variation and diode pitch on independent scales.
-		vec2 count = round(span/vec2(1.18,.93));
+		vec2 count = max(vec2(1.),round(span/vec2(1.18,.93)));
 		vec2 cell = UV*count;
 		vec2 st = fract(cell)-.5;
 		vec2 gap = (.5-abs(st))*span/count;
@@ -70,8 +70,9 @@ void fragment(){
 		float voltage = 1.+(.043*(supply-.5)-.042*step(.962,supply))*cabinets;
 		float resolved = 1.-smoothstep(.004,.013,footprint);
 		vec2 diode = cos(m*(6.283185/.024));
-		float output_gain = voltage*(1.+resolved*(diode.x*.05+diode.y*.082));
-		float refresh = 1.-smoothstep(.0,.105,fract(UV.y*.63-TIME*.103+driver));
+		vec2 led=fract(m/.024)-.5;
+		float aperture=exp(-13.2*dot(led,led));
+		float output_gain=voltage*mix(1.,.76+aperture+.05*diode.y,resolved);
 		float fade = 1.-smoothstep(48.,218.,length(VERTEX));
 		float angle = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
 
@@ -102,7 +103,10 @@ void fragment(){
 		ROUGHNESS = clamp(.271+.16*joint+.29*gasket+.57*dirt-.052*run*near,.18,.78);
 		METALLIC = .025;
 		SPECULAR = .33*(1.-.76*contact);
-		float light = (.49+1.11*fade+.054*refresh)*output_gain*(1.-.48*angle);
-		EMISSION = ink*light*(1.-dirt)*(1.-contact)+COLOR.rgb*.006*(1.-shade);
+		float brightness=dot(ink,vec3(.213,.715,.072));
+		float light=(.98+1.59*fade)*output_gain*(1.-.42*angle);
+		vec3 image=max(vec3(.0),mix(vec3(brightness),ink,1.18));
+		vec3 diffuser=COLOR.rgb*(.015+.16*smoothstep(.016,.25,brightness))*(1.-shade);
+		EMISSION=(image*light+diffuser)*(1.-dirt)*(1.-contact)/(1.+.62*max(.0,brightness-.56));
 	}
 }

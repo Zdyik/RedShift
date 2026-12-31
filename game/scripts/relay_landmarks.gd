@@ -84,7 +84,8 @@ func build(b,d:Dictionary,title:String):
 					var pin:=plate+X*end*dx+Y*v
 					f.paint(BRONZE,.37,.71,0.,32)
 					f.rod(pin,pin+Z*.029,.041,-1.,6)
-		Kit.label(body," ".join(title.to_upper().split("")),Vector3(23.*s,5.91,3.47),145,light,1.,Vector3.ZERO,Ui.head).visibility_range_end=164.
+		preload("res://scripts/vesper/typecase.gd").raised(body," ".join(title.to_upper().split("")),
+			Ui.head,Vector3(23.*s,5.91,3.425),0.,Vector2(17.24,.55),.085,light,.95,true,164.)
 		match d.deck:
 			2:_exchange(s)
 			3:_orchard(s)

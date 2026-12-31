@@ -595,7 +595,7 @@ static func skiff(seed: int) -> Node3D:
 		burn.radial_segments = 12
 		burn.rings = 6
 		_skiff["burn"] = burn
-		_skiff["fire"] = Mats.std(Color(.2,.5,.9),.4,0.,Color(.45,.8,1.),7.)
+		_skiff["fire"] = Mats.fixture(Color(.2,.5,.9),.4,0.,Color(.45,.8,1.),7.)
 		var trail := PackedVector3Array()
 		var nor := PackedVector3Array()
 		var uv := PackedVector2Array()

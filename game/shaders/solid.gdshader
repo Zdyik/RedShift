@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/relief.gdshaderinc"
+#include "res://shaders/task_lighting.gdshaderinc"
 uniform vec3 colour : source_color = vec3(.5);
 uniform float rough = .5;
 uniform float metal = 0.;
@@ -136,4 +137,9 @@ void fragment(){
 	ROUGHNESS=rgh;
 	ROUGHNESS=relief_rough(filtered_roughness(ROUGHNESS,NORMAL),r);
 	SPECULAR=.5;
+	if(beam_count>0){
+		vec3 world=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+		mat3 frame=mat3(INV_VIEW_MATRIX);
+		EMISSION=local_return(world,frame*NORMAL,frame*VIEW,ALBEDO,METALLIC,ROUGHNESS,AO).rgb;
+	}
 }

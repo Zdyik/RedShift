@@ -38,7 +38,7 @@ vec4 disturb_water(vec2 address,float elevation,float pixels,float standing,floa
 			float decay=(1.-smoothstep(.07,1.18,t))*sqrt(depth)*impulse;
 			vec2 ray=u/max(.021,length(u));
 			outflow.xy+=ray*(.69*broad+.39*ring)*decay;
-			outflow.w+=(max(.0,broad)+.32*max(.0,-ring))*decay*(.43+coarse);
+			outflow.w+=max(.0,broad-.22*ring)*decay*(.21+.49*coarse);
 		}
 		if(radius>.47) continue;
 		float dampness=sole.z*(1.-smoothstep(.48,FOOT_LIFE,t));

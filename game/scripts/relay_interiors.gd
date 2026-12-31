@@ -12,6 +12,7 @@ const Bay=preload("res://scripts/bay_dressing.gd")
 const Optics = preload("res://scripts/relay_lighting.gd")
 const Wing=preload("res://scripts/relay_wings.gd")
 const Forge=preload("res://scripts/relay_forge.gd")
+const Signs=preload("res://scripts/relay_signmaker.gd")
 const Works=preload("res://scripts/relay_works.gd")
 const Furniture=preload("res://scripts/relay_furniture.gd")
 const DARK:=Color("17232f")
@@ -69,8 +70,13 @@ func _omni(p: Vector3, col: Color, e: float, r: float, sh := false) -> OmniLight
 	o.light_volumetric_fog_energy = .15
 	return o
 
-func _emit(col: Color, e := 4.0) -> StandardMaterial3D:
-	return Mats.std(col * 0.25, 0.4, 0.0, col, e)
+enum Optic { CHANNEL, CEILING, MONITOR, BACKLIGHT, PENDANT }
+
+func _emit(col: Color, e: float, extent: Vector3, optic := Optic.CHANNEL, page := 0) -> ShaderMaterial:
+	var lens := Mats.sm("relay_luminaire", {"tint":col, "power":e, "extent":extent, "optic":optic, "page":page})
+	if optic == Optic.MONITOR:
+		lens.set_shader_parameter("panel_faces", preload("res://assets/ui/panel_faces.png"))
+	return lens
 
 ## Sliding door: two leaves that part sideways (along the x axis) inside a wall at z, opening when someone is near.
 func _door(c: Vector3, half_w: float, h: float, mat: Material, light_mat: Material) -> void:
@@ -152,10 +158,9 @@ func tick(delta: float, player_local: Vector3, has_player: bool) -> void:
 			var e := k * k * (3.0 - 2.0 * k)
 			for lf in d.leaves: (lf[0] as Node3D).position = (lf[1] as Vector3).lerp(lf[2], e)
 	for a in arches:
+		if a.t <= 0.: continue
 		a.t = maxf(0.0, float(a.t) - delta)
-		var m: StandardMaterial3D = a.plane
-		m.albedo_color.a = 0.08 + 0.35 * float(a.t)
-		m.emission_energy_multiplier = 0.6 + 5.0 * float(a.t)
+		(a.plane as ShaderMaterial).set_shader_parameter("pulse", float(a.t))
 	if holo:
 		holo.rotate_y(delta * float(holo.get_meta("spin",.15)))
 
@@ -163,8 +168,8 @@ func tick(delta: float, player_local: Vector3, has_player: bool) -> void:
 func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGenerator) -> void:
 	var FLOOR := preload("res://scripts/relay_finish.gd").material("relay_concourse",0)
 	var WALL := Mats.sm("relay_joinery", {"finish":2,"tint":Color(.49,.497,.506),"rough":.748})
-	var PANEL := _emit(Color(0.9, 0.95, 1.0), 1.1)
-	var WARM := _emit(Color(1.0, 0.72, 0.42), 1.6)
+	var PANEL := _emit(Color(0.9, 0.95, 1.0), 1.1, Vector3(14.,.4,14.), Optic.CEILING)
+	var WARM := Color(1.0, 0.72, 0.42)
 	var cz := (CZ0 + CZ1) * 0.5; var L := CZ1 - CZ0; var Hc := CY1 - CY0
 	Kit.solid(self, Vector3(CX * 2 + 2, 2.0, L), FLOOR, Vector3(0, CY0 - 1.0, cz), Vector3.ZERO, 0.2)
 	Kit.solid(self, Vector3(CX * 2 + 2, 2.0, L), D, Vector3(0, CY1 + 1.0, cz), Vector3.ZERO, 0.2)
@@ -180,7 +185,8 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 	Kit.multi(self, Kit.unit_box(), PANEL, pls, false)
 	for s in [-1.0, 1.0]:
 		for q in [Vector2(CZ0+2.,195.),Vector2(203.,CZ1-2.)]:
-			Kit.box(self,Vector3(.3,.5,q.y-q.x),WARM,Vector3(s*(CX-.2),CY0+3.2,(q.x+q.y)*.5),Vector3.ZERO,.02,false)
+			var strip := Vector3(.3,.5,q.y-q.x)
+			Kit.box(self,strip,_emit(WARM,1.6,strip),Vector3(s*(CX-.2),CY0+3.2,(q.x+q.y)*.5),Vector3.ZERO,.02,false)
 	# The luminaires sit below the louvres. Let the blades define the
 	# pools of light, leaving the flanking shopfronts free to set their hue.
 	for x: float in [-50., -10., 10., 50.]:
@@ -207,7 +213,7 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 			Vector2(8.41,.15),Color("ffdda7"),1.28,7.)
 	# doorway from the hangar: sliding doors in the wall at z 212
 	var DOORM := Mats.sm("hull", {"base_col": Color(0.6, 0.6, 0.62), "alt_col": Color(0.5, 0.5, 0.52), "accent_col": Color(1.0, 0.55, 0.15), "accent": 0.06, "scale": 0.4, "grime": 0.3, "wear": 0.4, "metal": 0.5, "rough": 0.4, "world_space": true, "groove": 1.0})
-	_door(Vector3(0, CY0, Station.HALL_Z0 - Station.WALL_T * 0.5), Station.DOOR_HW, Station.DOOR_H, DOORM, _emit(Color(1.0, 0.6, 0.2), 5.0))
+	_door(Vector3(0, CY0, Station.HALL_Z0 - Station.WALL_T * 0.5), Station.DOOR_HW, Station.DOOR_H, DOORM, _emit(Color(1.0, 0.6, 0.2), 5.0, Vector3(.12,Station.DOOR_H*.8,.44)))
 	pt["door_hall"] = Vector3(0, CY0, Station.HALL_Z0 + 8.0)
 	pt["door_conc"] = Vector3(0, CY0, CZ1 - 8.0)
 	# customs: three scanner arches and a booth
@@ -216,19 +222,18 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 		for s in [-1.0, 1.0]:
 			Kit.solid(self, Vector3(0.8, 4.2, 1.2), D, Vector3(ax + s * 2.4, CY0 + 2.1, az), Vector3.ZERO, 0.1)
 		Kit.box(self, Vector3(5.6, 0.7, 1.4), D, Vector3(ax, CY0 + 4.5, az), Vector3.ZERO, 0.1)
-		Kit.box(self, Vector3(5.0, 0.12, 0.2), _emit(Color(0.4, 0.9, 1.0), 6.0), Vector3(ax, CY0 + 4.12, az + 0.62), Vector3.ZERO, 0.02, false)
-		Optics.strip(self,Vector3(ax,CY0+4.,196.62),Vector3(ax,CY0,196.62),
+		var bank:=Vector3(2.76,.028,.162)
+		Kit.box(self,bank,_emit(Color("a1edff"),1.94,bank),Vector3(ax,CY0+4.044,az+.62),Vector3.ZERO,.0,false)
+		Optics.strip(self,Vector3(ax,CY0+4.,az+.62),Vector3(ax,CY0,az+.62),
 				Vector2(3.75,.17),Color("6fe4ff"),4.65,6.7)
-		var pm := StandardMaterial3D.new(); pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.albedo_color = Color(0.4, 0.85, 1.0, 0.08)
-		pm.emission_enabled = true; pm.emission = Color(0.35, 0.8, 1.0); pm.emission_energy_multiplier = 0.6; pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var pm := Mats.sm("relay_scanner")
 		var qm := QuadMesh.new(); qm.size = Vector2(4.0, 4.0); qm.material = pm
 		var pl := MeshInstance3D.new(); pl.mesh = qm; pl.position = Vector3(ax, CY0 + 2.0, az); add_child(pl)
 		arches.append({"at": Vector3(ax, CY0, az), "plane": pm, "t": 0.0})
 	Kit.solid(self, Vector3(6.0, 1.1, 2.2), WALL, Vector3(24.0, CY0 + 0.55, 196.0), Vector3.ZERO, 0.1)
 	Kit.box(self, Vector3(6.2, 0.1, 2.4), D, Vector3(24.0, CY0 + 1.15, 196.0), Vector3.ZERO, 0.05)
-	Kit.box(self, Vector3(1.2, 0.8, 0.06), _emit(Color(0.4, 0.85, 1.0), 2.5), Vector3(24.0, CY0 + 1.6, 195.2), Vector3(-15, 0, 0), 0.02, false)
-	Kit.label(self, "CUSTOMS · DECLARATIONS", Vector3(24.0, CY0 + 5.2, 197.2), 260, Color(0.85, 0.92, 1.0), 2.0)
+	_customs_display(Vector3(24.0,CY0+1.6,195.2))
+	Signs.customs(self,Vector3(24.,CY0+5.2,197.2))
 	pt["customs"] = Vector3(24.0, CY0, 197.8)
 	pt["arch_z"] = Vector3(0, CY0, 196.0)
 	# centre: holo-sculpture of the High Council seal on a plinth, benches round it
@@ -248,22 +253,63 @@ func _concourse(H: Material, D: Material, LINER: Material, rng: RandomNumberGene
 	_market(WALL, D, rng)
 	# One working berth flanked by the transfer directories in relay_outfit.
 	pt["lift_conc"] = Vector3(0, CY0, CZ0 + 3.0)
-	# jobs board and info pillar
-	Kit.solid(self, Vector3(9.0, 5.0, 0.3), _emit(Color(0.15, 0.26, 0.37), .72), Vector3(30.0, CY0 + 3.6, CZ0 + 0.25), Vector3.ZERO, 0.02)
-	_notice_frame(Vector3(30.,CY0+3.6,CZ0+.4))
-	Kit.label(self, "RELAY JOBS BOARD", Vector3(30.0, CY0 + 5.6, CZ0 + 0.45), 220, Color(1.0, 0.85, 0.5), 2.0)
+	# The wall rib at x=30 is behind the load-bearing display frame.
+	# Keep the interactive point, fascia, lettering and collider in one frame.
+	var fascia:=Vector3(30.,CY0+3.6,CZ0+1.68)
+	Kit.solid(self, Vector3(9.0, 5.0, 0.3), _emit(Color(0.15, 0.26, 0.37), .72, Vector3(9.,5.,.3), Optic.BACKLIGHT), fascia-Z*.15, Vector3.ZERO, 0.02)
+	_notice_frame(fascia)
+	Kit.label(self, "RELAY JOBS BOARD", fascia+Y*2.+Z*.05, 220, Color(1.0, 0.85, 0.5), 2.0)
 	var jobs := ["MANIFEST LOST NEAR PAD 5 · ASK DOCK CHIEF", "TEA CRATE STRANDED ON PAD 1 · THE LAST LIGHT", "PILOT SEEKS A LISTENER · OBSERVATION DECK", "RELAY ARCHIVE: 6 TERMINALS · HISTORY SOCIETY"]
 	for i in jobs.size():
-		var line:=Kit.label(self, "◆ " + jobs[i], Vector3(30.0, CY0 + 4.6 - i * 0.75, CZ0 + 0.45), 110, Color(0.85, 0.92, 1.0), 1.6)
+		var line:=Kit.label(self, "◆ " + jobs[i], fascia+Y*(1.-i*.75)+Z*.05, 110, Color(0.85, 0.92, 1.0), 1.6)
 		line.pixel_size=.00246
-	pt["jobs"] = Vector3(30.0, CY0, CZ0 + 2.6)
+	pt["jobs"] = fascia-Y*3.6+Z*2.2
 	_directory(Vector3(-16.,CY0,186.))
 	pt["info"] = Vector3(-16.0, CY0, 187.6)
 	pt["arch_conc"] = Vector3(-46.0, CY0, CZ0 + 2.0)       # archive terminal 2 (concourse)
 	_terminal(pt["arch_conc"] + Vector3(0, 0, -1.4), 0.0)
 
+func _customs_display(p:Vector3):
+	var tilt:=Basis(X,deg_to_rad(-15.))
+	var span:=Vector3(1.2,.8,.06)
+	Kit.box(self,span,_emit(Color(.4,.85,1.),2.12,span,Optic.MONITOR,10),p,Vector3(-15,0,0),.014,false)
+	var f:=Forge.new()
+	f.paint(DARK,.41,.38)
+	f.bevel(-Z*.052,Vector3(1.303,.89,.123),Basis.IDENTITY,.029)
+	for s in [-1.,1.]:
+		f.paint(Color("253543"),.32,.65)
+		f.bevel(X*s*.62,Vector3(.057,.861,.089),Basis.IDENTITY,.011)
+		f.bevel(Y*s*.417,Vector3(1.21,.046,.088),Basis.IDENTITY,.009)
+		f.paint(STEEL,.26,.61)
+		f.box(X*s*.596+Z*.042,Vector3(.003,.792,.005))
+		f.box(Y*s*.399+Z*.041,Vector3(1.185,.003,.004))
+		for t in [-1.,1.]:
+			var screw:=Vector3(s*.623,t*.403,.044)
+			f.paint(DARK,.46,.25)
+			f.rod(screw,screw+Z*.002,.011,.011,16)
+			f.paint(STEEL,.28,.81)
+			f.rod(screw+Z*.002,screw+Z*.005,.007,.006,6)
+		f.paint(DARK,.34,.53)
+		f.bevel(Vector3(.39*s,-.31,-.165),Vector3(.103,.335,.093),Basis(X,deg_to_rad(15.)),.014)
+	f.paint(Color("bd702b"),.43,.25)
+	for j in 3:
+		f.box(Vector3(.509+j*.018,-.418,.045),Vector3(.009,.018,.002),Basis(Z,-.44))
+	var mat:=Mats.tubes(Works.lit([]),[[Vector3(-.56,-.376,.061),Vector3(.56,-.376,.061),.017,.21,ICE,1.54]])
+	f.place(self,"DeclarationConsole",mat,66.).transform=Transform3D(tilt,p)
+
 func _notice_frame(p:Vector3):
 	var f:=Forge.new()
+	for side:float in [-1.,1.]:
+		var base:=X*side*3.82
+		f.paint(DARK,.41,.45)
+		f.bevel(base-Z*.37,Vector3(.23,5.09,.19))
+		for y:float in [-1.86,1.86]:
+			var mount:=base+Y*y
+			f.bevel(mount-Z,Vector3(.184,.22,1.29))
+			f.bevel(mount-Z*1.628,Vector3(.52,.71,.095))
+			f.paint(STEEL,.33,.64)
+			f.rod(mount-Z*.41,mount-Z*1.61-Y*.67,.057)
+			f.paint(DARK,.41,.45)
 	for s in [-1.,1.]:
 		f.paint(DARK,.47,.48)
 		f.bevel(Vector3(s*4.52,0,-.106),Vector3(.194,5.2,.341))
@@ -352,38 +398,66 @@ func _terminal(p: Vector3, yaw: float) -> void:
 	f.place(n,"ArchiveReader",Works.lit([]),84.,true)
 	Kit.label(n,"ARCHIVE",Vector3(0,1.62,.2),60,Color(1.,.85,.55),2.).pixel_size=.0023
 
-func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
+func _cantina(WALL: Material, D: Material, WARM: Color) -> void:
 	# THE LAST LIGHT: a warm, low-lit bar in the concourse's port wing
 	var x0 := -CX; var x1 := -28.0; var z0 := 136.0; var z1 := 188.0
 	# The bar and shelving run along Z. The low bench plinths run across X.
 	var WOOD := Mats.sm("relay_joinery", {"grain_axis":3,"tint":Color(.323,.194,.111),"rough":.427})
 	var plinth := Mats.sm("relay_joinery", {"grain_axis":1,"tint":Color(.278,.152,.088),"rough":.502})
 	var stone := Mats.sm("relay_joinery", {"finish":3,"tint":Color(.169,.155,.147),"rough":.314})
-	var NEON := _emit(Color(1.0, 0.35, 0.55), 6.0)
 	# walls with a wide entrance facing the promenade
-	Kit.solid(self, Vector3(x1 - x0, 7.0, 0.6), WALL, Vector3((x0 + x1) * 0.5, CY0 + 3.5, z0), Vector3.ZERO, 0.1)
+	_return_wall(WALL,Vector3((x0+x1)*.5,CY0+3.5,z0),Vector3(x1-x0,7.,.6))
 	Kit.solid(self, Vector3(x1 - x0, 7.0, 0.6), WALL, Vector3((x0 + x1) * 0.5, CY0 + 3.5, z1), Vector3.ZERO, 0.1)
 	Kit.solid(self, Vector3(0.6, 7.0, 16.0), WALL, Vector3(x1, CY0 + 3.5, z0 + 8.0), Vector3.ZERO, 0.1)
 	Kit.solid(self, Vector3(0.6, 7.0, 18.0), WALL, Vector3(x1, CY0 + 3.5, z1 - 9.0), Vector3.ZERO, 0.1)
 	Kit.box(self, Vector3(x1 - x0, 0.6, z1 - z0), D, Vector3((x0 + x1) * 0.5, CY0 + 7.2, (z0 + z1) * 0.5), Vector3.ZERO, 0.05)
-	var sign := Kit.label(self, "THE LAST LIGHT", Vector3(x1 + 0.35, CY0 + 8.4, (z0 + z1) * 0.5), 420, Color(1.0, 0.45, 0.6), 3.0, Vector3(0, 90, 0))
-	sign.outline_size = 0
-	Kit.box(self, Vector3(0.15, 0.15, 14.0), NEON, Vector3(x1 + 0.4, CY0 + 7.6, (z0 + z1) * 0.5), Vector3.ZERO, 0.0, false)
+	var sign:=Vector3(x1+.35,CY0+8.4,(z0+z1)*.5)
+	Signs.last_light(self,sign)
+	for offset:float in [-3.2,3.2]:
+		var spill:=_omni(sign+Vector3(.19,-.21,offset),Signs.ROSE,.88,5.9)
+		spill.distance_fade_enabled=true
+		spill.distance_fade_begin=32.
+		spill.distance_fade_length=19.
 	# bar counter along the far wall, shelves and bottles behind
 	var bx := -56.0
-	Kit.solid(self, Vector3(1.4, 1.1, 30.0), WOOD, Vector3(bx, CY0 + 0.55, 162.0), Vector3.ZERO, 0.05)
+	var face:=Mats.tubes(WOOD.duplicate() as ShaderMaterial,[[Vector3(.784,-.25,-15.),Vector3(.784,-.25,15.),.029,1.13,WARM,3.3]])
+	Kit.solid(self, Vector3(1.4, 1.1, 30.0), face, Vector3(bx, CY0 + 0.55, 162.0), Vector3.ZERO, 0.05)
 	Kit.solid(self, Vector3(1.7, 0.08, 30.4), stone, Vector3(bx, CY0 + 1.14, 162.0), Vector3.ZERO, 0.02)
-	Kit.box(self, Vector3(0.08, 0.06, 30.0), WARM, Vector3(bx + 0.75, CY0 + 0.3, 162.0), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(0.08, 0.06, 30.0), _emit(WARM, 1.6, Vector3(.08,.06,30.)), Vector3(bx + 0.75, CY0 + 0.3, 162.0), Vector3.ZERO, 0.0, false)
+	# The extrusion is inset in a black rebate, captured by brass splices.
+	var trim:=Forge.new()
+	trim.paint(Color("281812"),.42,.55)
+	trim.box(-X*.048,Vector3(.033,.111,30.))
+	for s in [-1.,1.]:
+		trim.paint(Color("af7649"),.26,.76)
+		trim.bevel(Y*s*.038,Vector3(.092,.018,30.),Basis.IDENTITY,.004)
+		trim.paint(Color("493127"),.38,.43)
+		trim.box(Y*s*.029+X*.041,Vector3(.008,.009,30.))
+	for j in 31:
+		var splice:=Vector3(.044,0,j-15)
+		trim.paint(Color("835137"),.3,.69)
+		trim.bevel(splice,Vector3(.014,.094,.037),Basis.IDENTITY,.004)
+		for s in [-1.,1.]:
+			var bolt:Vector3=splice+Y*s*.035
+			trim.paint(Color("c7a979"),.32,.73)
+			trim.rod(bolt+X*.006,bolt+X*.01,.006,.005,6)
+	var rail_mat:=Mats.tubes(Works.lit([]),[[Vector3(.045,0,-15),Vector3(.045,0,15),.022,.35,WARM,1.65]])
+	trim.place(self,"BrassLightRail",rail_mat,42.).position=Vector3(bx+.75,CY0+.3,162.)
 	var bottles := []
 	var rngb := RandomNumberGenerator.new(); rngb.seed = 77
 	# the back bar: a dark wood wall close behind the bartender, lit shelves of bottles, a mirror strip
 	var BACK := Mats.sm("relay_joinery", {"grain_axis":2,"tint":Color(.226,.122,.079),"rough":.533})
-	for material in [WOOD,plinth,BACK]:
+	var shelves:=[]
+	for row in 3:
+		var h:=1.39+row*.62-2.1
+		shelves.append([Vector3(.558,h,-14.),Vector3(.558,h,14.),.017,.96,Color("ffbc75"),4.7])
+	Mats.tubes(BACK,shelves)
+	for material in [WOOD,face,plinth,BACK]:
 		material.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_1.png"))
 	Kit.solid(self, Vector3(0.4, 4.2, 31.0), BACK, Vector3(-59.9, CY0 + 2.1, 162.0), Vector3.ZERO, 0.03)
 	Kit.box(self, Vector3(0.05, 0.9, 29.0), Mats.solid(Color(0.5, 0.45, 0.4), 0.05, 1.0), Vector3(-59.68, CY0 + 3.55, 162.0), Vector3.ZERO, 0.0)
 	Kit.solid(self, Vector3(0.7, 0.95, 29.0), WOOD, Vector3(-59.35, CY0 + 0.475, 162.0), Vector3.ZERO, 0.03)
-	var rail_light:=_emit(Color("ffbc75"),1.21)
+	var rail_light:=_emit(Color("ffbc75"),1.21,Vector3(.04,.03,28.))
 	for row in 3:
 		Kit.box(self, Vector3(0.36, 0.05, 28.0), WOOD, Vector3(-59.5, CY0 + 1.35 + row * 0.62, 162.0), Vector3.ZERO, 0.0)
 		Kit.box(self, Vector3(0.04, 0.03, 28.0), rail_light, Vector3(-59.33, CY0 + 1.39 + row * 0.62, 162.0), Vector3.ZERO, 0.0, false)
@@ -427,7 +501,7 @@ func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
 				Vector2(22.,.38),Color("ffbf95"),4.72,11.6)
 	for k in 4:
 		var lamp_z := 150. + k * 8.
-		Kit.cyl(self,.18,.25,WARM,Vector3(-57.2,CY0+3.1,lamp_z),Vector3.ZERO,10)
+		Kit.cyl(self,.18,.25,_emit(WARM,1.6,Vector3(.36,.25,.36),Optic.PENDANT),Vector3(-57.2,CY0+3.1,lamp_z),Vector3.ZERO,10)
 		Optics.beam(self,Vector3(-57.2,CY0+2.93,lamp_z), Vector3(-59.32,CY0+1.6,lamp_z+.4),
 				Color("ffbc72"),1.81,5.7,61.).light_specular = .046
 	# Keep the sign's pink spill local to the entrance.
@@ -437,7 +511,25 @@ func _cantina(WALL: Material, D: Material, WARM: Material) -> void:
 	pt["arch_bar"] = Vector3(-62.5, CY0, 140.0)
 	_terminal(Vector3(-62.8, CY0, 139.0), 90.0)
 
+func _return_wall(wall:Material,centre:Vector3,size:Vector3):
+	# The service fronts face the ceiling array. The reverse faces see
+	# only its leading row, the side-wall strip and the lit concourse.
+	var board:=wall.duplicate() as ShaderMaterial
+	board.set_shader_parameter("concourse_panel",Vector4(centre.x,centre.y-CY0,centre.z-CZ0,size.y*.5))
+	var body:=Kit.solid(self,size,board,centre,Vector3.ZERO,.1)
+	body.add_to_group("concourse_returns")
+	var trim:=Forge.new()
+	var foot:=centre-Y*(size.y*.5)-Z*(size.z*.5)
+	trim.paint(Color("304051"),.5,.26)
+	trim.bevel(foot+Y*.145,Vector3(size.x-.09,.29,.071),Basis.IDENTITY,.012)
+	trim.paint(Color("869199"),.4,.54)
+	trim.bevel(foot+Y*.282-Z*.025,Vector3(size.x-.14,.033,.054),Basis.IDENTITY,.006)
+	trim.bevel(foot+Y*(size.y-.067),Vector3(size.x-.13,.114,.089),Basis.IDENTITY,.012)
+	trim.place(self,"PanelReturns",Works.lit([[centre-Z*(size.z*.5+6.)+Y*4.,16.,Color("deedff"),1.15]]),90.)
+
 func _market(WALL: Material, D: Material, rng: RandomNumberGenerator) -> void:
+	var cases:=Forge.new()
+	var rails:=[]
 	var stalls := [["GIDO'S CURIOS", Color(0.95, 0.55, 0.2)], ["NOODLES · 24H", Color(1.0, 0.3, 0.35)], ["PARTS & SPARES", Color(0.4, 0.85, 1.0)], ["STAR CHARTS", Color(0.6, 1.0, 0.55)]]
 	var locations:=[]
 	for i in stalls.size():
@@ -446,11 +538,13 @@ func _market(WALL: Material, D: Material, rng: RandomNumberGenerator) -> void:
 		var sc: Color = stalls[i][1]
 		Kit.solid(self, Vector3(4.0, 1.1, 8.0), WALL, Vector3(sx - 4.0, CY0 + 0.55, sz), Vector3.ZERO, 0.1)
 		Kit.solid(self, Vector3(4.2, 0.08, 8.2), D, Vector3(sx - 4.0, CY0 + 1.14, sz), Vector3.ZERO, 0.02)
-		Kit.solid(self, Vector3(6.0, 4.0, 9.0), WALL, Vector3(sx + 3.0, CY0 + 2.0, sz), Vector3.ZERO, 0.1)
+		_return_wall(WALL,Vector3(sx+3.,CY0+2.,sz),Vector3(6.,4.,9.))
 		var awn := Mats.sm("relay_joinery", {"finish":1,"tint":sc*.7,"rough":.811})
 		Kit.solid(self, Vector3(6.0, 0.15, 9.4), awn, Vector3(sx - 3.6, CY0 + 3.9, sz), Vector3(0, 0, -12), 0.02)
-		Kit.label(self, str(stalls[i][0]), Vector3(sx - 6.75, CY0 + 4.8, sz), 160, sc, 3.0, Vector3(0, -90, 0))
-		Kit.box(self, Vector3(0.1, 0.12, 8.0), _emit(sc, 5.0), Vector3(sx - 6.1, CY0 + 3.55, sz), Vector3.ZERO, 0.0, false)
+		var centre:=Vector3(sx-6.75,CY0+4.8,sz)
+		Signs.stall(cases,self,centre,stalls[i][0],sc,i)
+		rails.append([centre-Z*2.45-X*.087,centre+Z*2.45-X*.087,.108,.68,sc,2.13])
+		Kit.box(self, Vector3(0.1, 0.12, 8.0), _emit(sc, 5.0, Vector3(.1,.12,8.)), Vector3(sx - 6.1, CY0 + 3.55, sz), Vector3.ZERO, 0.0, false)
 		var goods:Array=[[Cargo.JAR,Cargo.QUARTZ,Cargo.CAMERA,Cargo.LENS],[Cargo.MEAL,Cargo.TEA,Cargo.FRUIT,Cargo.TONIC],[Cargo.CELL,Cargo.COIL,Cargo.CIRCUIT,Cargo.TOOL],[Cargo.BOOK,Cargo.MAP,Cargo.TAPE,Cargo.LOG]][i]
 		var rows:=[]
 		for k in 8:
@@ -472,6 +566,7 @@ func _market(WALL: Material, D: Material, rng: RandomNumberGenerator) -> void:
 				Vector2(6.4,.18),sc.lerp(Color.WHITE,.22),1.32,4.5)
 		pt["stall_%d" % i] = Vector3(sx - 1.2, CY0, sz)
 		pt["stall_front_%d" % i] = Vector3(sx - 7.5, CY0, sz)
+	cases.place(self,"MarketChannels",Mats.tubes(Works.lit([]),rails),118.,true)
 	Forge.many(self,"MarketFittings",_stall_trim(),Works.lit([[Vector3(0,2.28,.39),5.42,Color("ffddb6"),1.32]]),locations,[],72.)
 
 func _stall_trim()->Mesh:
@@ -575,7 +670,7 @@ func _gallery(H: Material, D: Material, LINER: Material) -> void:
 		_omni(Vector3(-80.0 + i * 40.0, GY1 - 2.0, gz), Color("b9d4ed"), 1.38, 25.).light_specular = .06
 	Optics.beam(self,Vector3(-32.,gy+8.29,195.43),Vector3(-29.7,gy+.83,197.1),
 			Color("ffdbab"),5.1,12.,29.,.48,14.).light_specular = .12
-	Kit.box(self, Vector3(gx * 2 - 4.0, 0.2, 1.0), _emit(Color(0.85, 0.92, 1.0), 2.5), Vector3(0, GY1 - 0.1, gz), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(gx * 2 - 4.0, 0.2, 1.0), _emit(Color(0.85, 0.92, 1.0), 2.5, Vector3(gx*2-4.,.2,1.)), Vector3(0, GY1 - 0.1, gz), Vector3.ZERO, 0.0, false)
 	Cargo.stand(self,Transform3D(Basis.IDENTITY,Vector3(-30.,gy+1.06,GZ0+5.)),[
 		[Cargo.MAP,Vector3(-1.44,0,1.)],[Cargo.TABLET,Vector3(.7,0,1.2)],[Cargo.GYRO,Vector3(1.55,0,-.7)],[Cargo.TEA,Vector3(-.9,0,1.)]])
 	# holo table of the hangar
@@ -583,7 +678,7 @@ func _gallery(H: Material, D: Material, LINER: Material) -> void:
 	Bay.stand(self, "chart_table", Transform3D(Basis.IDENTITY, Vector3(-30.0, gy, GZ0 + 5.0)), {}, 80.)
 	# lift door on the back wall
 	Kit.box(self, Vector3(4.2, 5.4, 0.2), Mats.solid(Color(0.6, 0.6, 0.62), 0.3, 0.7), Vector3(0, gy + 2.7, GZ0 + 0.1), Vector3.ZERO, 0.02)
-	Kit.box(self, Vector3(0.1, 5.4, 0.25), _emit(Color(0.45, 0.9, 1.0), 4.0), Vector3(0, gy + 2.7, GZ0 + 0.15), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(0.1, 5.4, 0.25), _emit(Color(0.45, 0.9, 1.0), 4.0, Vector3(.1,5.4,.25)), Vector3(0, gy + 2.7, GZ0 + 0.15), Vector3.ZERO, 0.0, false)
 	Kit.label(self, "LIFT", Vector3(0, gy + 6.0, GZ0 + 0.3), 160, Color(0.9, 0.93, 1.0), 2.0)
 	pt["lift_gal"] = Vector3(0, gy, GZ0 + 2.6)
 	pt["controller"] = Vector3(12.0, gy, gz1 - 2.2)
@@ -614,12 +709,12 @@ func _observation(H: Material, D: Material, rng: RandomNumberGenerator) -> void:
 	for k in 7:
 		for s in [-1.0, 1.0]:
 			Kit.box(self, Vector3(0.3, hgt, 0.3), FR, Vector3(c.x + s * hx, top + hgt * 0.5, c.z - hz + k * hz / 3.0), Vector3.ZERO, 0.0)
-	Kit.box(self, Vector3(hx * 2, 0.15, 0.3), _emit(Color(1.0, 0.7, 0.4), 2.5), Vector3(c.x, top + 0.08, c.z - hz + 0.2), Vector3.ZERO, 0.0, false)
-	Kit.box(self, Vector3(hx * 2, 0.15, 0.3), _emit(Color(1.0, 0.7, 0.4), 2.5), Vector3(c.x, top + 0.08, c.z + hz - 0.2), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(hx * 2, 0.15, 0.3), _emit(Color(1.0, 0.7, 0.4), 2.5, Vector3(hx*2,.15,.3)), Vector3(c.x, top + 0.08, c.z - hz + 0.2), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(hx * 2, 0.15, 0.3), _emit(Color(1.0, 0.7, 0.4), 2.5, Vector3(hx*2,.15,.3)), Vector3(c.x, top + 0.08, c.z + hz - 0.2), Vector3.ZERO, 0.0, false)
 	# lift head, benches facing the wheel (-z), a telescope, a couple of planters
 	Kit.solid(self, Vector3(5.0, 4.0, 4.0), D, Vector3(c.x, top + 2.0, c.z + hz - 3.0), Vector3.ZERO, 0.2)
 	Kit.box(self, Vector3(3.6, 3.4, 0.1), Mats.solid(Color(0.6, 0.6, 0.62), 0.3, 0.7), Vector3(c.x, top + 1.7, c.z + hz - 5.05), Vector3.ZERO, 0.0)
-	Kit.box(self, Vector3(0.1, 3.4, 0.15), _emit(Color(0.45, 0.9, 1.0), 4.0), Vector3(c.x, top + 1.7, c.z + hz - 5.1), Vector3.ZERO, 0.0, false)
+	Kit.box(self, Vector3(0.1, 3.4, 0.15), _emit(Color(0.45, 0.9, 1.0), 4.0, Vector3(.1,3.4,.15)), Vector3(c.x, top + 1.7, c.z + hz - 5.1), Vector3.ZERO, 0.0, false)
 	pt["lift_obs"] = Vector3(c.x, top, c.z + hz - 7.0)
 	var WOOD := Mats.solid(Color(0.3, 0.2, 0.12), 0.5, 0.1)
 	for k in 4:

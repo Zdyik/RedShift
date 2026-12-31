@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+#include "res://worlds/jing/silk_motion.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 
 uniform sampler2D stone : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 varying flat vec4 finish;
@@ -21,9 +23,8 @@ void vertex() {
 	seed = grain(mod(floor(MODEL_MATRIX[3].xz*2.),1024.));
 	pos = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
 	if (finish.w == 3.) {
-		float loose = max(0.,2.67 - VERTEX.y);
-		VERTEX.z += .14 * loose * sin(TIME*2.1+seed*7.+VERTEX.x*3.);
-		VERTEX.y += .053 * loose * sin(TIME*4.2 + VERTEX.x*5.);
+		silk_motion(VERTEX,NORMAL,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+				seed*TAU,clamp((2.72-VERTEX.y)/.61,0.,1.),.104,TIME);
 	} else if (finish.w == 4.) {
 		VERTEX.y += .025 * sin(TIME*1.52+VERTEX.x*.9+seed*4.);
 	}
@@ -36,7 +37,10 @@ void fragment() {
 	vec2 inset = abs(UV2) - abs(UV);
 	float rim = 1. - smoothstep(.0,.012,min(inset.x,inset.y));
 	float wear = texture(stone,UV*.64).g;
-	if (finish.w == 1.) {
+	if (finish.w == 20.) {
+		vessel_surface(UV,UV2,seed,VERTEX,VIEW,NORMAL,c,rough);
+		SPECULAR=.36;
+	} else if (finish.w == 1.) {
 		float v = UV.y + .018 * sin(UV.x*2.3+seed*9.) + .03 * wear;
 		float fiber = texture(stone,vec2(UV.x*.14,v*1.84)).g;
 		float lines = sin(216.*v + 1.6*sin(90.*v));

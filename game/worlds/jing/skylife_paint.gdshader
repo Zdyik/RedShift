@@ -8,6 +8,7 @@ render_mode cull_disabled, diffuse_lambert_wrap;
 // The controller stops the clock for the travel atlas and other menus.
 instance uniform float phase = 0.;
 instance uniform float pattern_id = 0.;
+instance uniform bool flight_batch = false;
 varying vec3 dye;
 varying flat int finish;
 varying vec3 p;
@@ -18,14 +19,15 @@ void vertex() {
 	finish = int(COLOR.a*255. + .5);
 	int motion = int(UV2.x+.5);
 	float t = UV2.y;
+	float wing_time = flight_batch ? INSTANCE_CUSTOM.x : phase;
 	if (motion == 1 || motion == 2) {
 		// A shoulder stroke followed by wrist flex and a delayed downstroke
 		// of the outer primaries. The rays undulate from head to trailing edge.
 		float side = sign(VERTEX.x);
 		float span = abs(VERTEX.x);
-		float beat = phase - t*t*1.41;
+		float beat = wing_time - t*t*1.41;
 		float lift = .20 + sin(beat)*(.48+.19*t) - sin(beat*2.)*.072;
-		if (motion == 2) lift = .08 + sin(phase - p.z*1.64 - 2.8*t)*.33;
+		if (motion == 2) lift = .08 + sin(wing_time - p.z*1.64 - 2.8*t)*.33;
 		float angle = lift*side;
 		float c = cos(angle);
 		float s = sin(angle);
@@ -34,7 +36,7 @@ void vertex() {
 		VERTEX.z += .073*span*cos(beat)*t;
 		NORMAL.xy = bend*NORMAL.xy;
 	} else if (motion == 3) {
-		float wave = phase - p.z*2.12;
+		float wave = wing_time - p.z*2.12;
 		VERTEX.x += .16*t*sin(wave*.72);
 		VERTEX.y += .19*t*cos(wave);
 	} else if (motion == 4) {
@@ -46,11 +48,12 @@ void vertex() {
 		VERTEX.x += t*.7*sin(wave);
 		VERTEX.z += t*.85*cos(.78*wave);
 	} else if (motion == 6) {
-		float drift = fract(phase*.083+t);
+		float drift = fract(wing_time*.083+t);
 		VERTEX.z += 4.74*drift;
-		VERTEX.y += sin(phase+12.*t)*.26 - drift*.6;
+		VERTEX.y += sin(wing_time+12.*t)*.26 - drift*.6;
 		dye *= 2.*sin(drift*3.14159);
 	}
+	if (flight_batch && INSTANCE_CUSTOM.a<.5) VERTEX = vec3(0.);
 }
 
 // Keep both contributing mip levels within the same painted swatch,

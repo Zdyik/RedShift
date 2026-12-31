@@ -151,6 +151,9 @@ func urban_distance(q: Vector2, city: int) -> float:
 	return maxf(d.x,d.y)*.56+q.length()*.44 + sin(q.x*.0051+city)*50.+sin(q.y*.007)*39.
 
 func occupied(cell: Vector2i, city: int) -> bool:
+	# The first two blocks at either end of a train shed are open land.
+	# The district planner and the terrain contact mask share this test.
+	if cell.y==0 and absi(cell.x) in [1,2]: return false
 	return urban_distance(Vector2(cell*80),city) < RADIUS[city]
 
 func grade(z: float) -> float:
@@ -196,13 +199,31 @@ func relief(p: Vector2, highlands := 1.) -> float:
 	return land
 
 # Height, distance from rail centre, amount of paving.
+# Short grass banks at the outer edge of the open station lots. Resolve
+# the crown on the 8 m lattice shared by both terrain tiers. At crossings,
+# building foundations, paths and the track itself the height stays zero.
+static func _bank_peak(q: Vector2) -> float:
+	if absf(q.y)!=24. or absf(q.x)<56. or absf(q.x)>184. or posmod(int(q.x),80)==40: return 0.
+	return .69+.36*sin(q.x*.114+q.y*.22)+.18*cos(q.x*.27-q.y)
+
+static func apron_rise(local: Vector2) -> float:
+	var d := local.abs()
+	if d.x<=48. or d.x>=192. or d.y<=16. or d.y>=32.: return 0.
+	# Same diagonal as the collision faces, including the opposite bank.
+	var a := (local/8.).floor()*8.
+	var uv := (local-a)*.125
+	var base := _bank_peak(a)
+	var x := _bank_peak(a+Vector2(8.,0.))
+	var z := _bank_peak(a+Vector2(0.,8.))
+	return base+uv.x*(x-base)+uv.y*(z-base)+maxf(.0,uv.x+uv.y-1.)*(_bank_peak(a+Vector2(8.,8.))+base-x-z)
+
 func sample(p: Vector2) -> Vector3:
 	var city := nearest(p)
 	var local: Vector2 = p - CITIES[city]
 	var r: float = urban_distance(local,city)-RADIUS[city]
 	var level := grade(p.y)
 	if r < 80.:
-		return Vector3(level,absf(local.y),1.-smoothstep(38.,80.,r))
+		return Vector3(level+apron_rise(local),absf(local.y),1.-smoothstep(38.,80.,r))
 	var d := track_distance(p)
 	# track_distance saturates at 184 m outside the rail index.
 	var weight := smoothstep(96.,184.,d)*smoothstep(260.,546.,r)
@@ -237,4 +258,6 @@ func sample(p: Vector2) -> Vector3:
 	if p.distance_squared_to(SWITCH)<180.*180.:
 		h = lerpf(level,h,smoothstep(62.,176.,p.distance_to(SWITCH)))
 	h = lerpf(level,h,smoothstep(80.,470.,r))
+	if p.distance_squared_to(preload("gorge.gd").CENTRE)<36.*36.:
+		h = preload("gorge.gd").floor_at(p,h)
 	return Vector3(h,d,0.)

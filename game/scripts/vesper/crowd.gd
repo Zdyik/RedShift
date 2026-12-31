@@ -228,6 +228,7 @@ func follow(where: Vector3, origin: Vector2i, dt: float) -> void:
 			var base := Plan.offset(c-origin)+Plan.CENTRE+Vector3.UP*.12
 			if base.distance_squared_to(where) > 195.*195.: continue
 			var concourse: bool = c==Plan.STOPS[Plan.district(c)]+Vector2i.UP
+			var ramp:=Plan.feeder(c)
 			# Public plazas have a promenade between the plinth and the
 			# canopies, and a second walk outside the row of vendors.
 			for i in range(PER_BLOCK+(19 if concourse else 0)):
@@ -244,6 +245,15 @@ func follow(where: Vector3, origin: Vector2i, dt: float) -> void:
 				var turn := signf(along)*maxf(absf(along)-edge,0.)*PI/6.
 				var radius := 1.5+.68*direction
 				var at := base+axes*Vector3(clampf(along,-edge,edge)+sin(turn)*radius,0.,edge+cos(turn)*radius)
+				if (ramp==3 and side==3) or (ramp==4 and side==1):
+					# The access ramp replaces the old pavement here. Divert
+					# around the abutment, on the plaza side of the kerb.
+					var shift:=-1. if ramp==4 else 1.
+					var along_z:=at.z-base.z+Plan.MID
+					var curve:=smoothstep(41.,71.,along_z)*(1.-smoothstep(119.,159.,along_z))
+					at.x+=shift*6.95*curve
+					var dz:=smoothstep(41.,71.,along_z+1.)*(1.-smoothstep(119.,159.,along_z+1.))
+					turn+=atan(shift*6.95*(dz-curve))
 				if where.distance_squared_to(at) > RANGE*RANGE: continue
 				if not paths.has(key):
 					if free_slots.is_empty(): continue

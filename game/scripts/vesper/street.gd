@@ -7,6 +7,7 @@ const Access = preload("res://scripts/vesper/access.gd")
 const Stock = preload("res://scripts/vesper/street_stock.gd")
 const ServiceBay = preload("res://scripts/vesper/service_bay.gd")
 const Guardrail = preload("res://scripts/vesper/guardrail.gd")
+const StreetPower = preload("res://scripts/vesper/street_power.gd")
 const Avenue = preload("res://scripts/vesper/avenue.gd")
 # Each row lists the two lots from left to right when looking at the frontage.
 const CORNERS := [[2, 3], [3, 1], [1, 0], [0, 2]]
@@ -15,6 +16,8 @@ const CURB := Plan.MID - 9.
 const PORTAL := 8.
 const WING := (Plan.LOT - PORTAL) * .5
 const Type = preload("res://scripts/vesper/typecase.gd")
+const EntryLights=preload("res://scripts/vesper/entry_lights.gd")
+const SignHardware=preload("res://scripts/vesper/sign_hardware.gd")
 const INK := Color("16202a")
 const STEEL := Color("465465")
 const ALLOY := Color("798086")
@@ -40,6 +43,15 @@ const TINTS := [
 	[Color("47fbb9"), Color("a3cb51"), Color("32cee2"), Color("ffc064")],
 	[Color("ffc559"), Color("fc6931"), Color("e84432"), Color("fff2d3")],
 ]
+# A few chains keep their own brand light across district boundaries.
+# Other independent shops use the local glass stock.
+const HOUSE_LIGHTS := {
+	1:Color("ff3659"), 2:Color("13dcff"), 3:Color("558bff"),
+	4:Color("ffb530"), 6:Color("ff3086"), 10:Color("16e4cb"),
+	11:Color("04ccff"), 12:Color("ff2850"), 15:Color("dc54ff"),
+	16:Color("49cfff"), 18:Color("ff2481"), 22:Color("289cff"),
+	24:Color("37f3dc"), 27:Color("c660ff"), 31:Color("0ce7ff"),
+}
 
 var _sign := ShaderMaterial.new()
 var _window := ShaderMaterial.new()
@@ -79,13 +91,17 @@ static func setup_materials(board: ShaderMaterial, glass: ShaderMaterial) -> voi
 
 func build(batch, cell: Vector2i, district: int, lod: int, first_side := 0, count := 4) -> void:
 	if lod > 1: return
+	var alley_lines:Dictionary={}
 	if lod == 0:
 		if first_side == 0:
+			StreetPower.build(batch,cell,district)
+			batch.root.set_meta("alley_lines",alley_lines)
 			_stock = Stock.new()
 			_stock.setup(_cache)
 			batch.root.add_child(_stock)
 		else:
 			_stock = batch.root.get_node("StreetDisplays")
+			alley_lines=batch.root.get_meta("alley_lines")
 	var inks: Array = TINTS[district]
 	for side in range(first_side,first_side+count):
 		_yaw = side * PI * .5
@@ -105,8 +121,8 @@ func build(batch, cell: Vector2i, district: int, lod: int, first_side := 0, coun
 			if lod == 0:
 				# Four paste-up boards along this side, three sheets each.
 				var issue := hash(Vector3i(cell.x,47+side,cell.y))%12
-				_service(batch, x, key, inks, issue+half*6)
-				_service(batch, x + Plan.LOT * .5, hash(Vector2i(key, 73)), inks, issue+half*6+3)
+				_service(batch, x, key, inks, issue+half*6,alley_lines)
+				_service(batch, x + Plan.LOT * .5, hash(Vector2i(key, 73)), inks, issue+half*6+3,alley_lines)
 		if lod == 0:
 			for x: float in Plan.LAMPS:
 				_lamp(batch, x, GOLD if district == 1 or district == 5 else PALE)
@@ -120,7 +136,10 @@ func build(batch, cell: Vector2i, district: int, lod: int, first_side := 0, coun
 			for x: float in [-1., 1.]:
 				var repair := hash(Vector3i(cell.x,cell.y,side*2+int(x>0.)))%4
 				_rail(batch, x * (WALL - 10.), inks[(side + 1) % 4], repair)
-			_signal(batch, side % 2 == 0)
+	if lod==0 and first_side+count==4:
+		SignHardware.finish(batch)
+		StreetPower.alley(batch,alley_lines,district)
+		batch.root.remove_meta("alley_lines")
 
 func _place(x: float, y: float, z: float) -> Vector3:
 	return Plan.CENTRE + _axes * Vector3(x, y, z)
@@ -160,34 +179,75 @@ func _entry(b, x: float, district: int, number: String, title: String) -> void:
 		var u := x + side * 3.12
 		b.beam(_place(u, 5.62, WALL + .53), _place(u, cap + .4, WALL + 1.8), .135, .135, STEEL)
 		_box(b, x + side * 1.63, cap + .10, WALL + 1.12, .096, .052, 1.56, PALE, b.glow)
-	# Ribbed crown, district emblem and folded edge around the weather hood.
+	# Ribbed crown and folded edge around the weather hood.
 	_box(b, x, 6.86, WALL + .12, 7.23, 3.98, .22, surface, _window)
 	_box(b, x, 8.63, WALL + .27, 7.23, .16, .33, ALLOY)
-	for j in 3:
-		for side: float in [-1., 1.]:
-			var y := 5.91 + j * .47
-			b.beam(_place(x + side * 1.22, y + .57, WALL + .28), _place(x, y, WALL + .28),
-				.089, .13, tint if j != 2 else PALE, b.glow)
 	_box(b, x, cap + .27, WALL + 1.11, 7.36, .30, 2.18, STEEL)
 	_solid(b, x, cap + .26, WALL + 1.11, 7.36, .31, 2.18)
 	_box(b, x, cap + .22, WALL + 2.21, 7.34, .084, .044, tint, b.glow)
-	_box(b, x, 4.37, WALL + 1.91, 7.28, 1.13, .58, Color(INK, 91.5 / 128.), _sign)
-	_box(b, x + 2.43, 4.37, WALL + 2.219, 1.95, .79, .035, Color(Color("143d3b"), 93.5 / 128.), _sign)
-	_box(b, x + 1.58, 4.37, WALL + 2.25, .044, .60, .028, mint, b.glow)
-	Type.raised(b.root,title.to_upper(),Type.house(district),_place(x-1.03,4.37,WALL+2.20),
-		_yaw,Vector2(4.31,.562),.036,PALE,.53,true,110.)
-	# Retain the exact two three-digit coordinates even on renderers with
-	# quantised instance colours. The address belongs to the enamel itself.
-	var sign := Kit.mi(b.root,b.cube,_sign,_place(x+2.73,2.16,WALL+.291),
-			Vector3(0,rad_to_deg(_yaw),0),Vector3(1.59,.54,.1))
-	sign.set_instance_shader_parameter("address",Vector3(int(number.left(3)),int(number.substr(4,3)),"ABCD".find(number.right(1))))
+	# Match the baked enamel and diffuser to the trade. Reserve mint for
+	# the shared access symbols so the public door is always identifiable.
+	var face:=Type.Fonts.building(title,district)
+	var plate:=INK
+	var acrylic:=PALE.lerp(Color("ffd597"),.17)
+	var gas:=mint.lerp(tint,.42)
+	if face==Type.Fonts.STENCIL:
+		plate=Color("392a22")
+		acrylic=Color("ffdcad")
+		gas=Color("ffac65")
+	elif face==Type.Fonts.SPEED:
+		plate=Color("192b45")
+		acrylic=Color("c9e6ff")
+		gas=Color("81caff")
+	elif face in [Type.Fonts.BRUSH,Type.Fonts.SCRIPT]:
+		plate=Color("421f32")
+		acrylic=Color("ffdfcf")
+		gas=Color("ff80a5")
+	elif face==Type.Fonts.ITALIC:
+		plate=Color("143834")
+		acrylic=Color("e9ffdd")
+		gas=Color("7aefc9")
+	elif face in [Type.Fonts.POSTER,Type.Fonts.BOOK,Type.ROMAN]:
+		plate=Color("38241f")
+		acrylic=Color("ffce89")
+		gas=Color("ffb36b")
+	_box(b, x, 4.37, WALL + 1.91, 7.28, 1.13, .58, Color(plate, 91.5 / 128.), _sign)
+	# The folded strips also catch the coloured light beyond the title.
+	for row:float in [-1.,1.]:
+		_box(b,x-1.03,4.37+row*.161,WALL+2.206,4.65,.031,.016,Color("383e43"))
+		for sx:float in [-1.,1.]:
+			var end:=x-1.03+sx*2.265
+			_box(b,end,4.37+row*.161,WALL+2.22,.083,.068,.022,STEEL)
+			_box(b,end,4.37+row*.161,WALL+2.236,.032,.032,.015,ALLOY)
+	var code:=hash(number)
+	var process: int = [EntryLights.NEON,EntryLights.DOTS,EntryLights.PROJECTION,EntryLights.NEON,EntryLights.DOTS,EntryLights.NEON][district]
+	if title!=Access.TITLES[district]:process=posmod(code,3)
+	SignHardware.mount(b,Transform3D(_axes,_place(x,4.37,WALL+2.2)),7.28,code,tint,-3.43,1.13)
+	var page:=93.5 if process==EntryLights.DOTS else (95.25 if process==EntryLights.NEON else 95.75)
+	_box(b, x + 2.43, 4.37, WALL + 2.219, 1.95, .79, .035, Color(plate.lerp(gas,.10),page / 128.), _sign)
+	EntryLights.fit(b.root,Transform3D(_axes,_place(x+2.43,4.37,WALL+2.2365)),process,code,gas)
+	# Entry 32 has no photographic transparency. Its real width and centre
+	# still belong in the return map for wet asphalt, vehicles and lights.
+	b.register_sign(roundi(_yaw*2./PI),x,PORTAL,7.28,3.33,32,gas,-3.43)
+	_box(b, x + 1.58, 4.37, WALL + 2.25, .044, .60, .028, gas, b.glow)
+	var height:=.71 if face in [Type.Fonts.ITALIC,Type.Fonts.SCRIPT,Type.Fonts.BRUSH] else .57
+	Type.raised(b.root,Type.Fonts.wordmark(title,face),face,_place(x-1.03,4.37,WALL+2.20),
+		_yaw,Vector2(4.31,height),.097,acrylic,.63,true,110.)
+	# Individual cast characters project 22 mm from the enamel. Keep the
+	# entire civic number, including both leading zeros and the lot suffix.
+	_box(b,x+2.73,2.16,WALL+.291,1.59,.54,.1,Color(INK,94.5/128.),_sign)
+	Type.raised(b.root,number,Type.ADDRESS,_place(x+2.73,2.16,WALL+.341),_yaw,
+		Vector2(1.31,.215),.022,Type.NICKEL,0.,true,54.)
+	for sx:float in [-1.,1.]:
+		_box(b,x+2.73+sx*.724,2.16,WALL+.348,.027,.39,.017,ALLOY)
+		for row:float in [-1.,1.]:
+			_box(b,x+2.73+sx*.724,2.16+row*.154,WALL+.359,.044,.041,.014,STEEL)
 	_box(b, x + 2.37, 1.38, WALL + .323, .42, .71, .18, STEEL)
 	_box(b, x + 2.37, 1.38, WALL + .425, .359, .65, .034, INK)
 	_box(b, x + 2.37, 1.53, WALL + .45, .298, .243, .026, Color(tint, 92.5 / 128.), _sign)
 	_box(b, x + 2.37, 1.279, WALL + .456, .218, .073, .037, STEEL)
 	_box(b, x + 2.37, 1.279, WALL + .479, .178, .027, .016, INK)
 	_box(b, x + 2.37, 1.17, WALL + .45, .275, .035, .019, mint, b.glow)
-	_box(b, x - 2.73, 1.86, WALL + .283, 1.13, 1.48, .081, Color(mint, 90.5 / 128.), _sign)
 	# The blade reads from either end of the pavement, above head height.
 	for y: float in [5.25, 7.89]:
 		_box(b, x - 3.43, y, WALL + .71, .16, .18, 1.16, STEEL)
@@ -204,17 +264,58 @@ static func tenant(cell: Vector2i, side: int, slot: int) -> int:
 	if road == Vector2i.ZERO and along_z == 1: return TENANTS[place]
 	return TENANTS[(seed_id + place*((seed_id >> 8) | 1)) & 31]
 
+# Street directories sit on the outer podium piers, clear of the first
+# two storeys, the central billboard and the removable public entrances.
+# Use the actual tenants and backlights below, including closed bays.
+func _directory(b, cell:Vector2i, district:int, side_index:int, key:int, start:float,
+		listings:Array[Color], lod:int) -> void:
+	var approach:=cell-Vector2i(Plan.STOPS[district])
+	if approach==Vector2i(-1,-1) and side_index in [0,1]: return
+	if approach==Vector2i.LEFT and side_index==1: return
+	if listings.size()<2: return
+	var density:int=[78,24,53,84,47,29][district]
+	if (key>>9)%100>=density: return
+	var count:=mini(listings.size(),3+(key>>7)%3)
+	var width:=5.36+.49*((key>>13)%4)
+	var height:=width*.25
+	var pitch:=height+.17
+	var x:=76.9*signf(start)
+	var bottom:=13.83 if key%4==0 else 10.59
+	var total:=count*pitch
+	var z:=WALL+2.7
+	_box(b,x,bottom+total*.5,z,width+.32,total+.19,.46,INK)
+	for i in count:
+		_box(b,x,bottom+(i+.5)*pitch,z+.305,width,height,.19,listings[i],_sign)
+	# Both rails reach the wall behind the service tray. Trim and drip
+	# hood use the existing steel batch and cast no extra light sources.
+	for y:float in [bottom+.36,bottom+total-.36]:
+		_box(b,x,y,WALL+1.,.52,.31,3.06,STEEL)
+	if lod==0:
+		_box(b,x,bottom+total+.11,z+.12,width+.56,.12,.98,ALLOY)
+		for dx:float in [-1.,1.]:
+			_box(b,x+dx*(width*.5+.075),bottom+total*.5,z+.26,.082,total,.17,STEEL)
+		# A short downlight behind the directory's lower edge. Its colour
+		# follows the first open shop, with an opal lens under a steel lip.
+		var light:=Color(listings[0],1.).lerp(PALE,.26)
+		_box(b,x,bottom-.167,z+.065,width*.74,.16,.43,STEEL)
+		_box(b,x,bottom-.236,z+.237,width*.68,.09,.126,light,b.glow)
+
 func _arcade(b, start: float, length: float, key: int, inks: Array, district: int, lod: int, public_lot: bool, cell: Vector2i, side_index: int, first_slot: int) -> void:
 	var count := 3 if length == WING else 6 + key % 3
 	var width := (length - 1.) / count
 	var corner := 0 if start < 0 else count - 1
 	var centre_blade := -100.
+	var listings:Array[Color]=[]
 	for i in count:
 		var code := hash(Vector2i(key, i))
 		var page := tenant(cell,side_index,first_slot+i)
 		var tint: Color = inks[(code >> 5) % 4]
 		var eatery := page in FOOD
 		if eatery: tint = GOLD if page % 2 else Color("ff5523")
+		if HOUSE_LIGHTS.has(page):tint=HOUSE_LIGHTS[page]
+		var shuttered := code % 9 == 0 or (district == 1 and code % 4 == 1)
+		if not public_lot and not shuttered:
+			listings.append(Color(tint,(page+.5)/128.))
 		var x := start + .5 + width * (i + .5)
 		var h := 3.18 + .16 * ((code >> 13) % 5)
 		var blade := i == corner or (length > WING and i == count / 2 and district != 2)
@@ -234,7 +335,6 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 					_box(b, end, y, WALL + .45, .16, .15, .92, STEEL)
 				_box(b, end, h + .36 + rise * .5, offset + rise * .125, .11, rise * .97, .034, tint, b.glow)
 		if lod != 0: continue
-		var shuttered := code % 9 == 0 or (district == 1 and code % 4 == 1)
 		var reach := 1.15 + ((code >> 9) % 4) * .38
 		var glass := tint.lerp(Color("ffdbb0"), .18)
 		var finish := 3 if eatery else (page + (code >> 8)) % 3
@@ -254,11 +354,18 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 		if shuttered: continue
 		_box(b, x, h + .13 + sign_width * .125, WALL - .29 + reach, sign_width, sign_width * .25,
 			.56, Color(tint, (page + .5) / 128.), _sign)
-		_box(b, x, h - .246, WALL + reach, width - .36, .034, .035, tint.darkened(.17), b.glow)
+		# The broad steel canopy masks the upper and rear sides of each
+		# LED diffuser. Break at the brackets instead of tracing a roofline.
+		if blade or eatery or (code&3)==0:
+			var bar:=minf(width*.34,sign_width*.42)
+			for direction:float in [-1.,1.]:
+				var spot:=x+direction*(bar*.5+.13)
+				_box(b,spot,h-.306,WALL+reach-.026,bar+.17,.086,.146,INK)
+				_box(b,spot,h-.32,WALL+reach+.05,bar,.063,.062,tint,b.glow)
 		# Keep both stamped fittings anchored to the same bay as their lights.
 		# Only the last glass return needs a freestanding end channel.
 		var hood := Transform3D(_axes,_place(x,h,WALL))
-		_stock.mount(Stock.SOFFIT,hood.scaled_local(Vector3(width/10.,1.,reach*.5)))
+		_stock.mount(Stock.SOFFIT,hood.scaled_local(Vector3(width/10.,1.,reach*.5)),tint)
 		if i == count-1:
 			var jamb := Transform3D(_axes,_place(x+width*.5-.115,.12,WALL+.151))
 			_stock.mount(Stock.END_CHANNEL,jamb.scaled_local(Vector3(1.,(h-.225)/3.,1.)))
@@ -299,6 +406,8 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 			elif finish == 1:
 				_poster(b, x + 2.99, 1.88, WALL + .27, 2.96, POSTERS[page])
 				_stock.mount(Stock.LIGHTBOX,Transform3D(_axes,_place(x+2.99,1.88,WALL+.27)))
+	if not public_lot:
+		_directory(b,cell,district,side_index,key,start,listings,lod)
 	if lod != 0: return
 	var mid := start + length * .5
 	_solid(b, mid, 1.95, WALL + .15, length - .3, 3.9, .30)
@@ -398,7 +507,7 @@ func _counter(b, x: float, width: float, h: float, reach: float, page: int) -> v
 
 func _rail(b, x: float, tint: Color, repair: int) -> void:
 	# The rail terminates before the crossing, on the lamp side of the path.
-	_stock.mount(Stock.GUARD, Transform3D(_axes,_place(x,.12,CURB)))
+	_stock.mount(Stock.GUARD, Transform3D(_axes,_place(x,.12,CURB)),tint)
 	var rail := MeshInstance3D.new()
 	rail.mesh = Guardrail.stock(repair)
 	rail.material_override = Avenue.finish
@@ -410,7 +519,7 @@ func _rail(b, x: float, tint: Color, repair: int) -> void:
 		_box(b, x + dx, .94, CURB, .145, .062, .145, tint, b.glow)
 	_solid(b, x, .65, CURB, 6.4, 1.1, .15)
 
-func _service(b, start: float, key: int, inks: Array, first_print: int) -> void:
+func _service(b, start: float, key: int, inks: Array, first_print: int,alley_lines:Dictionary) -> void:
 	var tint: Color = inks[(key >> 11) % 4]
 	var x := start + 7.5 + key % 23
 	_box(b, x, 2.15, -4.93, 5.8, 4.1, .15, Color(STEEL, 1.), _window)
@@ -450,18 +559,12 @@ func _service(b, start: float, key: int, inks: Array, first_print: int) -> void:
 		_box(b, service + dx, 3.93, -4.52, 1.38, 1.16, .91, Color(ALLOY, .97), _window)
 	_box(b, service, 3.28, -4.47, 3.05, .11, 1.1, STEEL)
 	_box(b, service, 3.17, -4.02, 2.06, .067, .078, tint, b.glow)
-	# One sagging service cable from each loading bay to the opposite wall.
-	var last := _place(x, 7.88, -5.)
-	for j in 6:
-		var t := (j + 1) / 6.
-		var tip := _place(x + 2.4 * t, 7.88 - 9. * t * (1. - t), t * 10. - 5.)
-		b.beam(last, tip, .052, .052, INK)
-		if key % 4 == 0 and j < 5:
-			b.box(tip - Vector3.UP * .18, Vector3(.18, .35, .18), tint, b.glow)
-		last = tip
+	var variant:=key%4
+	if not alley_lines.has(variant):alley_lines[variant]=[]
+	alley_lines[variant].append(Transform3D(_axes,_place(x,0.,0.)))
 
 func _lamp(b, x: float, lamp: Color) -> void:
-	_stock.mount(Stock.STANDARD, Transform3D(_axes,_place(x,.12,CURB)))
+	_stock.mount(Stock.STANDARD, Transform3D(_axes,_place(x,.12,CURB)),lamp)
 	_box(b, x, .57, CURB, .38, .92, .36, STEEL)
 	_box(b, x, 3.56, CURB, .145, 6.67, .145, ALLOY)
 	_box(b, x, .94, CURB, .39, .07, .37, lamp, b.glow)
@@ -469,14 +572,3 @@ func _lamp(b, x: float, lamp: Color) -> void:
 	_box(b, x, 7.08, CURB + 1.98, .44, .18, 1.79, INK)
 	_box(b, x, 6.97, CURB + 2.03, .38, .056, 1.64, lamp, b.glow)
 	_solid(b, x, 3.5, CURB, .38, 7., .38)
-
-func _signal(b, stop: bool) -> void:
-	_box(b, CURB, 2.79, CURB, .22, 5.42, .22, STEEL)
-	_box(b, CURB + 3.22, 5.39, CURB, 6.58, .17, .18, STEEL)
-	_box(b, CURB + 6., 5.36, CURB + .17, 1.37, .54, .29, INK)
-	_box(b, CURB + 6., 5.69, CURB + .35, 1.53, .13, .55, STEEL)
-	for i in 3:
-		var active := i == (0 if stop else 2)
-		var ink := RED if stop else Color("59ff9c")
-		_box(b, CURB + 5.54 + .46 * i, 5.36, CURB + .34, .32, .29, .05, ink if active else STEEL, b.glow if active else null)
-	_solid(b, CURB, 2.79, CURB, .22, 5.42, .22)

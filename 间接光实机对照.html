@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>间接光实机对照 · REDSHIFT</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;flex-wrap:wrap;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+[hidden]{display:none!important}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#zoom{border:1px solid #557365;color:#bed5c0;padding:4px 11px}
+#zoom[aria-pressed=true]{background:#c1dec2;color:#142820}
+#lens{position:absolute;top:0;left:0;pointer-events:none;width:min(39%,320px);aspect-ratio:1;border-radius:50%;border:2px solid #eadfbf;background-color:#142820;background-repeat:no-repeat;box-shadow:0 5px 22px #000b}
+figure.inspection,figure.inspection #split{cursor:crosshair;touch-action:none}
+#now,#past{object-fit:contain}
+#strip button[aria-current=true]{border-color:var(--gold)}
+</style>
+</head>
+<body><main>
+<header><div><h1>画外反光与染色</h1><small>Godot 4.8　/　Forward+　/　1920 × 1080　/　12 组实景与 8 组白球对照</small></div>
+<div><a href="叶簇透光实机对照.html#shoot">叶簇透光 ↗</a>　<a href="水面反射实机对照.html#river">水面修复 ↗</a></div></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="50" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence 目录。</div>
+<div id="lens" hidden aria-hidden="true"></div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="tools"><button type="button" id="zoom" aria-pressed="false">放大镜　Z</button>
+<div class="switch"><button data-show="100">调整前</button><button data-show="50">滑动对照</button><button data-show="0">本轮</button></div></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动比较　·　A / D 切换机位　·　1 – 5 切换分组　·　Z 放大镜</span>
+<span>放大镜按原图像素显示指针所在一侧</span>
+</footer>
+<small>临水码头一组含水面修复，其余实景组只切换 SDFGI。白球组关掉屏幕空间间接光、屏幕反射和泛光，用球心 64 × 64 像素的 8 位 RGB 均值比较各项贡献。所有原图均为游戏直接输出的 PNG。　<a href="SURFACE_BOUNCE.md">测量记录与设置 ↗</a></small>
+</main>
+<script>
+const frames=[
+ ["clay","砖墙旁的白球","布吕梅尔北岔站。墙在镜头背后。左侧把砖材的反光改成等亮度灰色，右侧恢复砖红。看球体背光面，中央红绿通道差增加 29.89 级。","画外染色","neutral"],
+ ["meadow","草地上方的白球","相机贴近地面向上看，草地在画外。恢复地表颜色后，白球下半部偏绿。中央绿红通道差增加 12.12 级，绿色来自周围的光。","画外染色","neutral"],
+ ["junction","北岔站外墙","看屋檐下、仪表架背后和墙脚石条的明暗分层。两侧保留了同一套直射光与投影。","布吕梅尔","real"],
+ ["brick","砖墙与石基","沿墙根浅色石条比较砖红对邻面的影响。墙面本身仍使用原来的砖纹。","布吕梅尔","real"],
+ ["birch","白桦林缘","比较铁轨前的草丛和树根背光面。草叶接收周围的光，摆动的叶片没有写入静态光照体积。","布吕梅尔","real"],
+ ["street","临街窗台","观察窗洞内沿和窗下的浅色石材。暖色来自附近砖墙和现有灯光。","布吕梅尔","real"],
+ ["arch","拱窗与阳台","对比阳台下方、两侧窗框和砖缝的层次。试着把滑杆停在中央阳台。","布吕梅尔","real"],
+ ["hall","售票窗口","看抽屉把手、票据和台灯下的桌沿。开启遮挡后柜台上方招牌比原来更暗，这是还要复查的暗部。","布吕梅尔","real"],
+ ["jing_street","长街日景","观察左侧摊位的木柱内沿和地面石板反射到檐下的亮度。开阔处变化较轻。","镜岚","real"],
+ ["jing_night","长街夜景","同一条街的夜晚。比较灯笼之外的路面和屋檐，检查暗处能否读出结构。","镜岚","real"],
+ ["jing_quay","临水码头","右侧已更新为水面修复版。木桩反射随波纹变化，岸上继续使用 SDFGI。可点右上角「水面修复」查看旧版问题。","镜岚","real"],
+ ["jing_teahouse","茶铺檐下","比较两把茶壶、白瓷碟和背后木柱的阴影。桌上的器物接收周围建筑和地面的间接光。","镜岚","real"],
+ ["jing_inner","树冠内部","从树干向上看，比较粗枝背光面的冷暖。叶片直接投影设置保持不变。","镜岚","real"],
+ ["jing_hackberry","朴树枝间","检查枝叶交叠处有没有整体漂白。这里测试环境反光对已有叶间投影的影响。","镜岚","real"],
+ ["clay_sun","砖墙 · 阳光","左右都保留太阳直射和天光。只切换太阳对间接光的贡献，观察球背面的暖色亮度。","反弹分解","sky_only"],
+ ["meadow_sun","草地 · 阳光","两侧的太阳直射完全相同。右侧恢复阳光照到草地等表面后再反射的部分。","反弹分解","sky_only"],
+ ["clay_feedback","砖墙 · 多次反弹","两侧都有初次反弹。右侧加入 0.34 的探针反馈，白球中央 RGB 在 8 位图中分别提高 4.56、3.87、2.80 级。","反弹分解","single"],
+ ["meadow_feedback","草地 · 多次反弹","看白球下侧的细微提亮。加入反馈后，球心 RGB 分别提高 4.70、6.60、6.29 级。可切换两张全图对照。","反弹分解","single"],
+ ["clay_shift","砖墙 · 切换原点","保持镜头与墙的相对位置不变，触发一次 512 米的坐标平移。收敛后，球心三通道均值的最大变化为 0.006 级。","坐标切换","restored"],
+ ["meadow_shift","草地 · 切换原点","同一处草地，游戏坐标原点平移 512 米。收敛后，球心三通道均值的最大变化为 0.120 级。两张图应当极为接近。","坐标切换","restored"]
+]
+const el=id=>document.getElementById(id)
+const nav=document.querySelector('nav'),panel=el('strip'),slider=el('split')
+let current=0,group=''
+const options={
+ real:['before','after','关闭 SDFGI','开启 SDFGI'],
+ neutral:['neutral','color','反光源去色','保留原色'],
+ sky_only:['sky_only','color','无太阳反弹','含太阳反弹'],
+ single:['single','color','关闭反馈','开启反馈'],
+ restored:['restored','shifted','坐标切换前','坐标切换后']
+}
+function path(version,id){
+ if(id==='jing_quay')return 'qa/evidence/water_gi/'+version+'/quay.png'
+ const mode=frames[lookup(id)][4]
+ const file=mode==='real'?id:id.split('_')[0]
+ const dir=options[mode][version==='before'?0:1]
+ return 'qa/evidence/bounce/'+dir+'/'+file+'.png'
+}
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:50))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ el('lens').hidden=true
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,mode]=frames[current]
+ const [,,label,right]=options[mode]
+ document.querySelector('[data-show="0"]').textContent=right
+ el('lt').textContent=label
+ el('rt').textContent=right
+ el('left').textContent=label+'原图 ↗'
+ el('right').textContent=right+'原图 ↗'
+ slider.setAttribute('aria-label',label+'画面占比')
+ document.querySelector('[data-show="100"]').textContent=label
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('problem').hidden=true
+ compare(slider.valueAsNumber)
+ for(const [key,link,version] of [['past','left','before'],['now','right','after']]){
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?label:right)
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ el('timing').textContent=category+'　·　'+(mode==='real'?'同机位实景':'白球对照')+'　/　1080p'
+}
+const fig=document.querySelector('figure'), lens=el('lens'), zoom=el('zoom')
+let magnifying=false
+function examine(event){
+ if(!magnifying)return
+ const r=fig.getBoundingClientRect()
+ const x=event?(event.clientX-r.left)/r.width:.5, y=event?(event.clientY-r.top)/r.height:.5
+ const past=!slider.hidden&&x*100<slider.valueAsNumber
+ const source=el(past?'past':'now')
+ const imageX=x
+ if(!source.naturalWidth)return
+ lens.hidden=false
+ const diameter=lens.offsetWidth
+ const left=Math.min(r.width-diameter,Math.max(0,x*r.width-diameter*.5))
+ const top=Math.min(r.height-diameter,Math.max(0,y*r.height-diameter*.5))
+ lens.style.transform='translate('+left+'px,'+top+'px)'
+ lens.style.backgroundImage='url("'+source.src+'")'
+ lens.style.backgroundPosition=(x*r.width-left-imageX*source.naturalWidth-2)+'px '+(y*r.height-top-y*source.naturalHeight-2)+'px'
+}
+zoom.onclick=()=>{
+ magnifying=!magnifying
+ zoom.setAttribute('aria-pressed',String(magnifying))
+ fig.classList.toggle('inspection',magnifying)
+ lens.hidden=true
+ if(magnifying)examine()
+}
+fig.addEventListener('pointermove',examine)
+fig.addEventListener('pointerdown',event=>{if(magnifying){event.preventDefault();examine(event)}})
+fig.addEventListener('pointerleave',()=>lens.hidden=true)
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='z')zoom.click()
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(/^[1-5]$/.test(e.key))nav.querySelectorAll('button')[Number(e.key)-1].click()
+})
+compare(50)
+display()
+</script>
+</body>
+</html>

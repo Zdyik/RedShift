@@ -24,12 +24,17 @@ func _init() -> void:
 				mat.ao_enabled = true
 				mat.ao_texture = mat.roughness_texture
 				mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+			if item.name==ROCK and ResourceLoader.exists("res://worlds/jing/materials/scans/boulder_01.res"):
+				m=load("res://worlds/jing/materials/scans/boulder_01.res").duplicate() as ArrayMesh
+				m.surface_set_material(0,mat)
 			meshes[String(item.name)] = m
 		scene.free()
 	# Keep the original StandardMaterial on the boulder mesh. The cascade
 	# borrows that surface for wet stones along the stream.
 	crag_finish = _stone_finish(meshes[ROCK].surface_get_material(0),1.)
 	boulder_finish = crag_finish.duplicate()
+	# A ground stone has its own material override and wet-bank parameters.
+	preload("res://scripts/finish_detail.gd").bind(boulder_finish)
 	boulder_finish.set_shader_parameter("grounded",true)
 	meshes["shale"] = _shale()
 	_load_scan(preload("materials/scans/jl_tree.gltf"),"jl_tree")
@@ -41,10 +46,16 @@ func _load_scan(asset: PackedScene, kind: String) -> void:
 	var source := asset.instantiate()
 	var fern := kind=="fern"
 	for child: MeshInstance3D in source.find_children("*","MeshInstance3D",true,false):
-		# Reuse the imported surface LODs without mutating the imported asset.
-		var m: ArrayMesh = child.mesh.duplicate()
+		# Near rock profiles contain the original indices as their next LOD.
+		# Reuse the imported textures without modifying the source scene.
+		var source_mesh: ArrayMesh = child.mesh
+		var m: ArrayMesh = source_mesh.duplicate()
+		if kind in ["jl_face","jl_cliff"]:
+			var path:="res://worlds/jing/materials/scans/"+kind+".res"
+			if ResourceLoader.exists(path):
+				m=load(path).duplicate() as ArrayMesh
 		for i in m.get_surface_count():
-			var base: StandardMaterial3D = m.surface_get_material(i).duplicate()
+			var base: StandardMaterial3D = source_mesh.surface_get_material(i).duplicate()
 			if fern or (kind=="jl_tree" and "leaves" in base.albedo_texture.resource_path):
 				var mat := ShaderMaterial.new()
 				mat.shader = preload("scan_leaf.gdshader")
@@ -77,6 +88,7 @@ static func mineral_maps(mat: ShaderMaterial) -> void:
 func _stone_finish(source: StandardMaterial3D, gain: float) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("scan_rock.gdshader")
+	preload("res://scripts/finish_detail.gd").bind(mat)
 	mineral_maps(mat)
 	mat.set_shader_parameter("stone",source.albedo_texture)
 	mat.set_shader_parameter("pores",source.normal_texture)
@@ -84,8 +96,8 @@ func _stone_finish(source: StandardMaterial3D, gain: float) -> ShaderMaterial:
 	mat.set_shader_parameter("gain",gain)
 	return mat
 
-# Broken plates from a talus fan. Three asymmetric rings give a chipped
-# upper rim and a buried base, with no high-poly scan on individual pebbles.
+# Broken plates in the talus fans and along the edges of floating islands.
+# A finer perimeter follows the same seven shoulders as the far silhouette.
 func _shale() -> ArrayMesh:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = preload("materials/mossy_rock_diff_1k.jpg")
@@ -96,32 +108,61 @@ func _shale() -> ArrayMesh:
 	mat.roughness_texture = preload("materials/mossy_rock_rough_1k.jpg")
 	mat.roughness = .94
 	mat.vertex_color_use_as_albedo = true
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var s := SurfaceTool.new()
-	s.begin(Mesh.PRIMITIVE_TRIANGLES)
-	s.set_material(mat)
-	s.set_smooth_group(-1)
+	var shoulders:=PackedVector3Array()
 	var points := PackedVector3Array()
 	for i in 7:
 		var angle := TAU*i/7.+.18*sin(i*1.7)
 		var d := Vector3(cos(angle),0.,sin(angle))*(.76+.18*cos(i*2.8))
+		shoulders.append(d)
+	for i in 14:
+		var d:=shoulders[i/2]
+		if i%2:
+			d=d.lerp(shoulders[(i/2+1)%7],.47+.12*sin(i*1.12))*(1.+.12*cos(i*2.78))
+		var lean:=.147*d.z-.083*d.x
+		var shelf:=.103+lean+.059*sin(i*4.05)
+		var breakage:=.5+.5*cos(i*2.28)
 		points.append(d*.74-Vector3.UP*.41)
-		points.append(d+Vector3.UP*(.12+.14*cos(i*3.)))
-		points.append(d*.63+Vector3(.04,.32+sin(angle)*.19,-.14))
-	for i in 7:
-		var a := i*3
-		var b := (i+1)%7*3
-		var faces := [a,b,a+1,a+1,b,b+1,a+1,b+1,a+2,a+2,b+1,b+2]
-		if i>0 and i<6: faces.append_array([a+2,b+2,2])
-		for index in faces:
-			var v := points[index]
-			var shade := .38+.61*smoothstep(-.22,.37,v.y)
-			s.set_color(Color(shade,shade,shade))
-			s.set_uv(Vector2(v.x+.39*v.y,v.z)*.37+Vector2(.5,.5))
-			s.add_vertex(v)
-	s.generate_normals()
+		points.append(d*(.92-.085*breakage)+Vector3.UP*(shelf-.115))
+		points.append(d+Vector3.UP*shelf)
+		points.append(d*(.95-.09*breakage)+Vector3.UP*(shelf+.047+.06*breakage))
+		points.append(d*.64+Vector3(.027,.323+lean+.036*cos(i*1.8),-.064))
+	points.append(Vector3(.012,.396,-.091))
+	var near:=_plate_indices(1)
+	var axes:=PackedVector3Array()
+	axes.resize(points.size())
+	for i in range(0,near.size(),3):
+		var a:=points[near[i]]
+		var n:=(points[near[i+2]]-a).cross(points[near[i+1]]-a).normalized()
+		for k in 3:axes[near[i+k]]+=n
+	var s:=SurfaceTool.new()
+	s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in points.size():
+		var v:=points[i]
+		var shade:=(.38+.61*smoothstep(-.22,.37,v.y))*(.84 if i%5==1 else 1.)
+		s.set_color(Color(shade,shade,shade))
+		s.set_normal(axes[i].normalized())
+		s.set_uv(Vector2(v.x+.39*v.y,v.z-.27*v.y)*.37+Vector2(.5,.5))
+		s.add_vertex(v)
+	for index in near:s.add_index(index)
 	s.generate_tangents()
-	return s.commit()
+	var rock:=ArrayMesh.new()
+	rock.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,s.commit_to_arrays(),[],{.085:_plate_indices(2)})
+	rock.surface_set_material(0,mat)
+	return rock
+
+func _plate_indices(step:int)->PackedInt32Array:
+	var indices:=PackedInt32Array()
+	for i in range(0,14,step):
+		var a:=i*5
+		var b:=((i+step)%14)*5
+		for row in range(0,4,step):
+			var x:=a+row
+			var z:=b+row
+			indices.append_array(PackedInt32Array([x,z,x+step,x+step,z,z+step]))
+		indices.append_array(PackedInt32Array([a+4,b+4,70]))
+	return indices
 
 func _batch(node: Node3D, kind: String, poses: Array, bias: float, reach := 86.) -> void:
 	if poses.is_empty(): return
@@ -156,7 +197,7 @@ func dress(key: Vector2i, start: Vector2, node: Node3D, atlas: Atlas, ground: Gr
 	rng.seed = hash(key)+349778
 	# The root plate extends radially from the actual foot of a tree.
 	for data: Array in batches.values():
-		if data[0] not in ["pine","maple","willow","blossom"]: continue
+		if data[0] not in ["dawn_redwood","hackberry","juniper","pine","maple","willow","blossom"]: continue
 		for t: Transform3D in data[2]:
 			if rng.randf()>.34: continue
 			var normal := Vector2.from_angle(rng.randf()*TAU)
@@ -206,7 +247,7 @@ func _underwood(key: Vector2i, start: Vector2, node: Node3D, site: Dictionary,
 	# Place a crescent of ferns on the shaded side of a trunk. Each root
 	# follows the streamed triangle floor, including changes of tile LOD.
 	for data: Array in batches.values():
-		if data[0] not in ["pine","maple","willow","blossom","jl_tree"]: continue
+		if data[0] not in ["dawn_redwood","hackberry","juniper","pine","maple","willow","blossom","jl_tree"]: continue
 		for t: Transform3D in data[2]:
 			if data[0]!="jl_tree" and rng.randf()>(.31 if site.city<0 else .21): continue
 			var trunk := start+Vector2(t.origin.x,t.origin.z)

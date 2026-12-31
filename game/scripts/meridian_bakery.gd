@@ -128,7 +128,7 @@ static func _tray(f:F,x:float,kind:int):
 	var p:=Vector3(x,TOP,-1.661)
 	var half:=Vector2(.538,.338)
 	f.paint(Color("563625"),.56,0.,0.,F.TIMBER)
-	f.bevel(p+Y*.018,Vector3(1.11,.036,.716),Basis.IDENTITY,.009)
+	f.board(p+Y*.018,Vector3(1.11,.036,.716),Basis.IDENTITY,.009,.65)
 	for s:float in [-1.,1.]:
 		f.bevel(p+Vector3(0,.038,s*.347),Vector3(1.106,.059,.021),Basis.IDENTITY,.006)
 		f.bevel(p+Vector3(s*.545,.046,0),Vector3(.022,.077,.69),Basis.IDENTITY,.006)
@@ -279,7 +279,7 @@ static func counter(f:F):
 			Print.transfer(f,15,panel+Z*.03,.541,.541)
 	for j in 5:
 		f.paint(OAK.darkened(.041*(j%3)),.36,0.,0.,F.TIMBER)
-		f.bevel(mid+Vector3(0,1.13,(j-2)*.19),Vector3(8.90,.07,.189),Basis.IDENTITY,.007)
+		f.board(mid+Vector3(0,1.13,(j-2)*.19),Vector3(8.90,.07,.189),Basis.IDENTITY,.007)
 	f.paint(BRASS,.28,.76)
 	f.rod(mid+Vector3(-4.25,.26,.626),mid+Vector3(4.25,.26,.626),.031,-1.,14)
 	f.box(mid+Vector3(0,1.111,.476),Vector3(8.861,.012,.01))

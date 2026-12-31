@@ -6,6 +6,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/orbital_surface.gdshaderinc"
+#include "res://shaders/relay_diode.gdshaderinc"
 uniform sampler2D yard_city : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -26,6 +27,7 @@ uniform float deck = 17.;                // storey pitch behind the glass
 uniform float flow = 620.;               // energy, metres per second
 uniform float rail = .75;                // half width of an energy line, metres
 uniform float carry = 5.;                // how much a line gains when it is too far off to resolve
+uniform bool passenger_guides=false;     // Only Line 3 uses enclosed replaceable lamps.
 varying vec3 p;
 varying vec3 eye;
 varying vec3 n;
@@ -178,8 +180,30 @@ void fragment(){
 		float at=i==0?rails.x:rails.y;
 		if(at<0.) continue;
 		float d=(v-at)*UV2.x;
-		core+=thin(d,rail,px.y)*mix(1.,carry,smoothstep(.5,8.,px.y));
-		halo+=exp(-abs(d)/(rail*6.));
+		float line_core=thin(d,rail,px.y)*mix(1.,carry,smoothstep(.5,8.,px.y));
+		float spill=exp(-abs(d)/(rail*6.));
+		if(passenger_guides && abs(d)<.86 && px.y<.21){
+			// The measured section is independent of the large hull plating.
+			// Lens position moves behind the retainer. The clips do not.
+			float bay=UV.x/2.4;
+			float q=(fract(bay)-.5)*2.4;
+			float edge_distance=abs(d);
+			float reach=1.-smoothstep(.043,.21,px.y);
+			float recess=thin(d,.104,px.y)*reach;
+			float lip=thin(edge_distance-.094,.009,px.y)*reach;
+			float clip=thin(1.2-abs(q),.043,px.x)*reach;
+			vec2 lens=relay_lens_plane(vec2(q,d),vec2(1.2,rail),px,clamp(ray.z,0.,1.),-ray.xy);
+			float module=hash11(floor(bay)+at*23.);
+			float stop=1.-.94*clip;
+			line_core*=lens.x*stop*mix(1.,.81+.36*module,reach);
+			spill*=mix(1.,(.71+.35*module)*(.84+.77*recess+.69*lip)*(.52+.48*stop),reach);
+			ALBEDO=mix(ALBEDO,vec3(.014,.021,.028),recess*.86);
+			ALBEDO+=vec3(.19,.214,.237)*(lip+clip*recess*.43);
+			ROUGHNESS=mix(ROUGHNESS,.33+.13*clip,recess);
+			structural_depth+=recess*(.013*clip-.006)+.008*lip;
+		}
+		core+=line_core;
+		halo+=spill;
 	}
 	core*=shields;
 	halo*=shields;

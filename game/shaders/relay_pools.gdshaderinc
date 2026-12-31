@@ -2,6 +2,8 @@
 // The deck and the reflected shop signs must agree where a puddle ends.
 // x = damp stone, y = standing water. The former darkens well before it shines.
 #include "res://shaders/relay_shelter.gdshaderinc"
+#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/water_field.gdshaderinc"
 uniform sampler2D pool_relief : repeat_enable, filter_linear_mipmap;
 const float STRAINER_RADIUS=.6525;
 vec2 street_water(vec2 q, float pixel){
@@ -49,6 +51,13 @@ vec2 street_water(vec2 q, float pixel){
 	}
 	float lane=1.-smoothstep(.3,2.4,abs(across-10.12));
 	bed-=(.087*crown-.027+.047*lane)*resolved;
+	// The original scanned depressions are the low-water mark. Only feed
+	// the joints and the low side of each drain, respecting the canopy.
+	float catchment=(.34+.66*(1.-crown))*exp(-.68*gutter)+runoff;
+	if(catchment>.002 && resolved>0.){
+		float surge=vnoise2(vec2(q.x*.46-sign(q.y)*TIME*.39,across*1.65-TIME*.08));
+		bed+=.054*resolved*catchment*smoothstep(.25,.84,surge);
+	}
 	float aa=min(.097,.22*pixel);
 	vec2 moisture=vec2(smoothstep(.275,.643,bed),smoothstep(.512-aa,.654+aa,bed));
 	// The shared water channel drives both splash rings and reflections.
@@ -68,16 +77,22 @@ vec2 street_water(vec2 q, float pixel){
 	return moisture;
 }
 
-// Each splash stays within its cell until it has died away, including
-// its trailing trough. Two oblique grids give independent droplet scales.
-float drop_wave(vec2 q,float time){
-	vec2 cell=floor(q);
-	float seed=hash12(cell+8.4);
-	float cycle=time*(.81+.47*seed)+seed*31.;
-	vec2 centre=.5+.34*(hash22(cell+floor(cycle)*vec2(1.,-3.))-.5);
-	float age=fract(cycle);
-	float d=length(fract(q)-centre)-age*.268;
-	float crest=1.-smoothstep(.0,.032,abs(d));
-	float trough=1.-smoothstep(.0,.029,abs(d+.043));
-	return (crest-.46*trough)*smoothstep(.0,.10,age)*(1.-age)*(1.-age);
+// Distort the sign and the dielectric normal with the same two-component
+// slope. Only well-resolved crests carry a short highlight from the canopy.
+vec3 pool_waves(vec2 q,float pixel,float depth){
+	float channel=abs(abs(q.y)-47.6);
+	vec2 run=vec2(0.);
+	vec2 current=vec2(0.);
+	if(channel<1.8){
+		float feed=1.-smoothstep(.4,1.8,channel);
+		current.x=sign(q.y)*.18*feed;
+		vec2 uv=q*vec2(3.7,19.)-vec2(sign(q.y)*TIME*2.1,0.);
+		run.y=(vnoise2(uv)-.5)*.042*feed;
+	}
+	vec3 rain=rain_wave_flow(q,TIME,pixel,depth,current);
+	// The sign pass now sees the smaller wave train too. Combining the
+	// signed slopes here avoids an unrelated height bump on the deck.
+	rain.xy+=.45*fine_rain(q,TIME,pixel,depth,current);
+	rain.xy*=inversesqrt(1.+.53*dot(rain.xy,rain.xy));
+	return vec3(.15*rain.xy+wake_slope(q)+run,rain.z)*depth*(1.-smoothstep(.016,.052,pixel));
 }

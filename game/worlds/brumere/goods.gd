@@ -48,6 +48,8 @@ static func hurricane(b: Batch, p: Vector3) -> void:
 				b.palette.meshes.chimney_bell = part.mesh
 				var glass := ShaderMaterial.new()
 				glass.shader = preload("hurricane.gdshader")
+				for key in ["deposits","scratches","touch"]:
+					glass.set_shader_parameter(key,b.palette.surface.get_shader_parameter(key))
 				b.palette.chimney_bell = glass
 			else:
 				b.palette.meshes.burner = part.mesh
@@ -64,17 +66,22 @@ static func hurricane(b: Batch, p: Vector3) -> void:
 	Footings.place(b,p,spin,diameter,diameter,.069,true,.58)
 	var light := OmniLight3D.new()
 	light.name = "HurricaneLamp"
-	light.position = p+b.shift+Y*.16
+	light.position = p+b.shift+Y*.15
 	light.light_color = Color("ffba72")
-	light.light_energy = .81
-	light.light_specular = .46
-	light.light_volumetric_fog_energy = .21
+	light.light_energy = .39
+	light.light_size = .039
+	light.light_specular = .13
+	light.light_volumetric_fog_energy = .14
 	light.omni_attenuation = 1.17
 	light.omni_range = 2.83
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 17.
 	light.distance_fade_length = 9.
 	b.root.add_child(light)
+	# A side opening below the rim casts the shadows of the string and
+	# the parcel stack. Reuse the station's limited shadow slots.
+	b.task(p+Y*.14-X*.093,p-X*.36,Color("ffbe73"),.21,1.31,62.,.032,
+			Color("8c5031"),.74)
 
 ## Place by bottom centre and overall length in metres. Return the point
 ## that supports another object. A protruding latch cannot support a tray.

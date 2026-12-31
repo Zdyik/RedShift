@@ -13,59 +13,32 @@ const TRIM := Color("b59869")
 const GREEN := Color("35544a")
 
 func build(b: Batch, lod: int) -> void:
+	const Works = preload("signal_works.gd")
 	var base := Vector3(0,0,14)
-	b.box(base+Y*2.,Vector3(10,4.,5.4),Color("734131"),"brick")
-	b.box(base+Y*5.89,Vector3(11.4,3.92,5.91),GREEN,"wood")
+	Works.new().build(b,base,lod)
 	b.solid(base+Y*3.9,Vector3(10.,7.8,5.55))
-	for s: float in [-1.,1.]:
-		var rot := Basis(X,s*.48)
-		b.part("box",base+Z*s*1.76+Y*8.68,Vector3(13.,.25,4.14),IRON,"slate",rot)
-		b.box(base+Z*s*3.55+Y*7.7,Vector3(13.,.31,.2),TRIM,"wood")
-		b.box(base+X*s*4.86+Y*4.28,Vector3(.56,8.57,.67),OAK,"wood")
-		b.box(base+X*s*5.15+Y*7.91,Vector3(.87,1.3,4.7),GREEN,"wood")
-		b.box(base+X*s*5.74+Y*6.03,Vector3(.12,1.8,5.4),GLASS,"glow")
-		for i in 12:
-			var p := base+Y*6.03+X*(i-5.5)*.9+Z*s*2.98
-			b.box(p,Vector3(.81,1.8,.1),GLASS if i%3 else Color("694424"),"glow")
-			b.box(p+Z*s*.06+Y*.19,Vector3(.81,.058,.058),IRON,"iron")
-		if lod>1: continue
-		for i in 9:
-			b.box(base+X*s*5.82+Y*6.03+Z*(i-4)*.66,Vector3(.065,1.8,.07),IRON,"iron")
-		for h in [.36,3.56,4.1,5.,7.09]:
-			b.box(base+Y*h,Vector3(11.71,.16,6.24),TRIM,"stone")
-	b.box(base+X*3.9+Y*9.,Vector3(1.16,4.,1.26),OAK,"brick")
-	b.box(base+X*3.9+Y*11.,Vector3(1.44,.42,1.64),TRIM,"stone")
-	b.box(base+Y*4.32,Vector3(13.,.26,8.22),OAK,"wood")
-	b.box(base-X*5.96+Y*1.56,Vector3(.34,3.11,1.6),IRON,"iron")
-	b.box(base-X*6.15+Y*1.51,Vector3(.1,2.71,1.39),GREEN,"wood")
 	var gantry := Vector3(-12.,0,0)
+	Works.gantry(b,gantry,lod)
 	for end: float in [-1.,1.]:
 		var foot := gantry+Z*(7.5 if end>0. else -13.)
-		b.part("cylinder",foot+Y*4.28,Vector3(.44,8.56,.44),IRON,"iron")
-		b.part("cylinder",foot+Y*.6,Vector3(.89,1.2,.89),TRIM,"stone")
 		b.solid(foot+Y*4.,Vector3(.49,8.,.49))
-		b.beam(foot+Y*4.97,foot+Y*7.06-Z*end*3.,.25,.25,IRON,"iron")
-		b.box(gantry+Y*(7.68+end*.62)-Z*2.75,Vector3(.72,.16,21.3),IRON,"iron")
 	if lod>1: return
-	for j in 21:
-		var a := gantry+Z*(j-13.)
-		b.beam(a+Y*7.06,a+Y*8.3+Z,.077,.084,TRIM,"brass")
-		b.beam(a+Y*8.3,a+Y*7.06+Z,.077,.084,IRON,"iron")
 	for j in 3:
 		var p := gantry+Y*8.36+Z*(j*4.8-7.2)
 		b.rod(p,p+Y*3.56,.12,IRON,"iron")
 		b.box(p+Y*2.18-Z,Vector3(.21,.49,2.93),Color("9b3c2f"),"iron")
 		b.box(p+Y*2.18-Z*1.74,Vector3(.23,.51,.31),Color("ddd6b8"))
 		var lamp := p+Y*2.14-X*.2
-		b.rod(lamp-X*.21,lamp+X*.22,.51,IRON,"iron")
-		var colour := Color("fc4821") if j!=1 else Color("54ffc3")
-		b.part("sphere",lamp-X*.23,Vector3(.38,.71,.71),colour,"glow")
-		if lod==0: _pool(b,lamp-X*.65,colour,6.)
+		var colour := Color("f36428") if j!=1 else Color("63d5a2")
+		Works.lamp(b,lamp,colour,lod)
+		if lod==0: _pool(b,lamp-X*.57,colour,1.83)
 	var signpost := base-X*6.4+Y*4.45
 	b.box(signpost,Vector3(.23,1.08,7.81),IRON,"iron")
 	if lod==0:
 		_interlocking(b,base+Vector3(-1.35,0.,-3.54))
-		_pool(b,signpost-X*.7+Y,Color("ffc87a"),10.)
+		_pool(b,signpost-X*.7+Y,Color("ffc87a"),3.1)
+		for side: float in [-1.,1.]:
+			_pool(b,base+X*side*2.821+Y*6.491-Z*.631,Color("ffbd77"),2.65)
 		var face := Basis(Y,-PI*.5)
 		Type.border(b,signpost-X*.115,face,7.81,1.08)
 		Type.cast(b,signpost-X*.115,face,"NORTH   JUNCTION",Type.TITLE,7.12,.503,.043)
@@ -74,7 +47,7 @@ func build(b: Batch, lod: int) -> void:
 			b.box(c+Y*(i*.21+.14),Vector3(.41,.18,1.19),OAK,"wood")
 			b.solid(c+Y*(i*.21+.14),Vector3(.41,.18,1.19))
 			if i%2==0: b.rod(c+Y*(i*.21)+Z*.61,c+Y*(i*.21+1.37)+Z*.61,.035,IRON,"iron")
-		b.rod(base+Vector3(-4.46,1.37,4.58),base+Vector3(3.34,5.57,4.58),.06,TRIM,"brass")
+		b.rod(base+Vector3(-4.46,1.37,4.58),base+Vector3(3.34,5.57,4.58),.06,IRON,"iron")
 
 func _interlocking(host: Batch, p: Vector3) -> void:
 	# Outside inspection bench against the north wall. The signal wires

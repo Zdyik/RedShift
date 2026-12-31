@@ -114,7 +114,7 @@ func _turned(key: String, p: Vector3, profile: Array, tint: Color, mat: String) 
 				var wobble := .00073*sin(3.*t+.8)+.00031*cos(t*7.) if mat=="ceramic" and q.x>.01 else 0.
 				verts.append(ray*(q.x+wobble)+Y*(q.y+wobble*.59))
 				normals.append((ray*direction.y-Y*direction.x).normalized())
-				uv.append(Vector2(t*.17,q.y))
+				uv.append(Vector2(970.5,profile[0].x) if mat=="tea" else Vector2(t*.17,q.y))
 				if j+1<profile.size() and i<SIDES:
 					var u := k+SIDES+1
 					idx.append_array(PackedInt32Array([k,u,k+1,k+1,u,u+1]))
@@ -345,8 +345,8 @@ func _china(p: Vector3, angle: float, level: float) -> void:
 	# Seat the meniscus against the actual tapered inner wall.
 	var radius := lerpf(.045,.052,clampf((level-.045)/.037,0.,1.))
 	_turned("tea_surface_%d"%roundi(level*1000.),p+Y*level,
-		[Vector2(radius+.0006,.0016),Vector2(radius-.0004,.00046),
-		Vector2(radius-.002,0.),Vector2(0.,0.)],Color("582915"),"bottle")
+		[Vector2(radius+.0015,.0016),Vector2(radius-.0004,.00046),
+		Vector2(radius-.002,0.),Vector2(0.,0.)],Color("582915"),"tea")
 	# Open rings leave the surface of the tea visible from above.
 	for r: float in [.098,.055]:
 		var ring := p+Y*(.021 if r>.06 else .075)
@@ -654,7 +654,10 @@ func kiosk(batch: Batch, p: Vector3, front: float, title: String, city: int, res
 			var nail := Vector3(1.336*side,1.39+.139*end,-.897)
 			_rod(nail,nail+Z*.01,.013,COPPER)
 			_box(nail+Z*.01,Vector3(.018,.003,.002),INK,"iron",Basis(Z,side*end*.64))
-	_text(Vector3(0,1.389,-.896),Atlas.NAMES[city].to_upper()+"   •   "+title,.207,2.48,IVORY,Basis.IDENTITY,Type.BOOK)
+	var house := Type.concession(title)
+	var legend: String = Atlas.NAMES[city].to_upper()+"   •   "+title
+	if house==Type.ITALIC: legend=Atlas.NAMES[city]+"  •  Tea Room"
+	_text(Vector3(0,1.389,-.896),legend,.207,2.48,IVORY,Basis.IDENTITY,house)
 	for s: float in BOTH:
 		_box(Vector3(0,1.39+s*.185,-.892),Vector3(2.72,.012,.005),GILT,"brass")
 	var light := Vector3(0,1.481,.204)
@@ -921,9 +924,15 @@ func boiler(batch: Batch, p: Vector3, side: float) -> void:
 	_rod(lock,lock+Z*.068,.071)
 	_rod(lock+Z*.07,lock+Z*.07-X*.35,.018)
 	_rod(lock+Z*.07-X*.263,lock+Z*.07-X*.44,.036,DARK,"wood")
-	_box(Vector3(0,1.28,1.618),Vector3(1.22,.242,.132),IRON,"iron")
-	for i in 12:
-		_box(Vector3((i-5.5)*.089,1.28,1.686),Vector3(.042,.138,.006),INK,"iron")
+	# A slotted ash door in front of the boiler. Only the raised rim
+	# reaches the cylinder. The twelve clear slots expose the recessed
+	# firebrick to both daylight and the lamp above the footplate.
+	_box(Vector3(0,1.28,1.579),Vector3(1.17,.195,.037),INK,"iron")
+	for sign_x: float in BOTH:
+		_box(Vector3(.56025*sign_x,1.28,1.618),Vector3(.0995,.242,.132),IRON,"iron")
+		_box(Vector3(0,1.28+sign_x*.095,1.638),Vector3(1.021,.052,.092),IRON,"iron")
+	for i in 11:
+		_box(Vector3((i-5)*.089,1.28,1.668),Vector3(.047,.138,.032),IRON,"iron")
 	var gauge := Vector3(1.063,2.203,1.507)
 	var wheel := gauge+Vector3(0,-.61,.168)
 	_rod(gauge-Z*.551,gauge-Z*.045,.121,IRON,"iron")

@@ -1,10 +1,18 @@
 shader_type spatial;
+#include "res://shaders/vesper/lamp_return.gdshaderinc"
+#include "res://shaders/emitter.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/vesper/rain_skin.gdshaderinc"
+#include "res://shaders/vesper/transit_coat.gdshaderinc"
+#include "res://shaders/vesper/rain_contact.gdshaderinc"
 // The same metric face coordinates and material payload as the station props.
 uniform sampler2D brush : filter_linear_mipmap, repeat_enable;
 uniform sampler2D micro : hint_normal, filter_linear_mipmap, repeat_enable;
 #include "res://shaders/vesper/wear.gdshaderinc"
 #include "res://shaders/vesper/fitted_top.gdshaderinc"
 #include "res://shaders/vesper/oxide_runoff.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 varying float y;
 varying flat vec2 mark;
 varying vec3 stock;
@@ -41,15 +49,46 @@ void fragment(){
 	float rim = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
 	vec3 lit = tint*(stock.b*12.);
 	vec3 base = tint;
-	if(kind==10){
+	bool liquid=kind==0 && is_drink(UV2);
+	if(liquid){
+		vessel_surface(UV,UV2,mark.x,VERTEX,VIEW,NORMAL,base,rough);
+	} else if(kind==10){
 		vec2 uv = UV;
 		float vein = (1.-smoothstep(.0,.065,abs(uv.x)))*close;
 		float rib = pow(.5+.5*cos((uv.y-.14*abs(uv.x))*94.),5.)*close;
 		base *= (.61+.39*uv.y+.21*rib+.36*vein);
 		lit += base*(.23+.37*rim);
+	} else if(kind==11 && abs(UV2.x-1010.)<.5) {
+		// Dye over a translucent ribbed shade. The inner bulb lights the
+		// belly most strongly. Folded paper and the end collars attenuate it.
+		float radius=UV2.y;
+		vec2 paper=UV/radius;
+		float angle=paper.x;
+		float h=sin(paper.y/1.09);
+		float phase=angle*8.+.14*sin(4.*paper.y);
+		float folds=cos(phase);
+		float band=1.-smoothstep(.0,.036+px/radius,abs(mod(h*1.09+.172,.344)-.172));
+		float rib=1.-smoothstep(.026,.162+px/radius,abs(mod(phase+PI,TAU)-PI));
+		float join=1.-smoothstep(.002,.027+px/radius,abs(angle-PI*.5));
+		float fringe=smoothstep(.56,.89,abs(h));
+		float fibre=texture(brush,UV*vec2(1.67,3.14)).r;
+		float crimp=cos(208.*paper.y+.63*folds+3.*fibre)*(1.-smoothstep(.005,.014,px));
+		float density=clamp(.77+.53*(r-.45)+.68*(fibre-.55)+.042*crimp,.5,1.27);
+		float thin=exp(-3.1*h*h)*(.48+.52*max(.0,dot(VIEW,NORMAL)));
+		float transmit=(.39+1.17*thin)*density*(1.-.58*fringe);
+		float cage=(1.-.54*band)*(1.-.31*rib)*(1.-.43*join);
+		base*=.13*cage;
+		rough=.49+.19*fibre;
+		metal=.02;
+		lit=mix(tint,sqrt(tint),.19*thin)*(stock.b*12.)*transmit*cage*(1.-.32*rim);
+		// Let the paper, folds and cage modulate a steady lamp.
+		lit*=.91;
 	} else if(kind==1 || kind==2 || kind==11) {
-		if(kind==11) lit *= .69+.31*cos(TIME*1.27+pos.x*.49+pos.z*.27);
-		if(kind==2) lit *= .3+.7*smoothstep(.4,.85,sin(TIME*3.));
+		lit = led_lens(lit,UV,UV2,px*.71,dot(NORMAL,VIEW),mark.x);
+		base *= .19;
+		rough = .22+.15*r;
+		if(kind==11)lit*=.62+.065*(r-.5)*close;
+		if(kind==2)lit*=.45;
 		lit *= 1.-.36*rim;
 	} else {
 		base = base*(.56+.64*r);
@@ -144,12 +183,22 @@ void fragment(){
 		wet_return(pulse*close,base,rough);
 		lit+=vec3(.069,.114,.143)*pulse.w*close;
 		metal*=1.-.68*stain.x*close;
+		if(px<.016 && n.y>-.05){
+			bool horizontal=a.y>max(a.x,a.z);
+			mat3 axes=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
+			vec3 u=horizontal || a.z>a.x?axes[0]:axes[2];
+			vec3 v=horizontal?axes[2]:axes[1];
+			vec2 xz=(MODEL_MATRIX*vec4(pos,1.)).xz;
+			float exposure=(1.-local_shadow)*(kind==30?.91:.71);
+			rain_contact(m+mark,xz,u,v,VIEW,mat3(INV_VIEW_MATRIX),px*.57,TIME,exposure,.29+.31*stain.x,max(.0,n.y),base,NORMAL,rough,lit);
+		}
 	}
 	AO=1.-max(.39*damp_foot+.16*seal,.85*local_shadow);
 	AO_LIGHT_AFFECT=local_shadow>.0?.7:.32;
-	SPECULAR=.5*(1.-.84*local_shadow);
+	SPECULAR=liquid ? .36 : .5*(1.-.84*local_shadow);
 	ALBEDO = base;
 	ROUGHNESS = clamp(rough,.11,.87);
 	METALLIC = metal;
+	if(stock.b<.001) lit+=nearby_strips(VERTEX,VIEW,NORMAL,INV_VIEW_MATRIX,ALBEDO,ROUGHNESS,METALLIC)*(1.-local_shadow);
 	EMISSION = lit;
 }

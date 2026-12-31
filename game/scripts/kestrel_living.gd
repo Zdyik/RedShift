@@ -4,6 +4,8 @@ extends Node3D
 ## the mesh here (see clear) and what stands in their place keeps to their footprint and collision.
 ## Nothing in a closed room is drawn: view() is told where the camera is and which doors are open.
 const Set = preload("res://scripts/crew_kit.gd")
+const CabinDetail = preload("res://scripts/relay_cabin_detail.gd")
+const Records = preload("res://scripts/kestrel_records.gd")
 const F = preload("res://scripts/relay_forge.gd")
 const Arms = preload("res://scripts/arsenal_models.gd")
 const C = preload("res://scripts/cargo_list.gd")
@@ -86,12 +88,15 @@ func build(ship: Node3D, loading = null) -> void:
 		# fittings, task lights, interactive props or collision bodies.
 		var lining := Set.new(loading, "kestrel_lining_v2_" + id)
 		_lining(lining, id)
-		if id == "mess": _standard_table(lining)
+		var shelf: Records
+		if id == "mess": shelf = _standard_table(lining)
 		if id in ["mess","quarters"]:
 			lining.at = hall(r[1],1.55 if id == "mess" else -8.4,DECK + 1.18)
 			lining.add("towel_rail")
 		if loading: await lining.flush_parts(loading)
-		lining.place(room, "StandardTrim", BAY)
+		var trim := lining.place(room, "StandardTrim", BAY)
+		# Hide the books together with their shelf on regional cabin swaps.
+		if shelf: shelf.place(trim)
 		var k := Set.new(loading, "kestrel_furniture_" + id)
 		if id in ["mess","quarters"]:
 			var service := Set.new(loading, "kestrel_safety_" + id)
@@ -279,7 +284,7 @@ func _safety(k, r: Array) -> void:
 # ------------------------------------------------------------------ rooms
 # The end-wall locker keeps supplies off the mess table. A raised rail
 # retains the jars and crockery. All pieces join the room's existing batches.
-func _mess_locker(k, room: Node3D) -> void:
+func _mess_locker(k, room: Node3D, records:Records) -> void:
 	var origin := Vector3(-2.985, DECK + 1.07, ROOMS.mess[2] + .01)
 	k.at = Transform3D(Basis.IDENTITY, origin)
 	k.box("graphite", Vector3(0, .582, .028), Vector3(2.12, 1.22, .054))
@@ -300,7 +305,7 @@ func _mess_locker(k, room: Node3D) -> void:
 		k.box("steel", Vector3(0, h + .075, .348), Vector3(2.084, .015, .012))
 		for x in [-.96, 0., .96]:
 			k.box("alu", Vector3(x, h + .031, .348), Vector3(.019, .10, .02))
-	k.add("books", Vector3(-.94, .36, .203))
+	records.mess(k.at.translated_local(Vector3(-.94,.36,.203)),true)
 	k.add("box", Vector3(-.36, .36, .215))
 	k.add("box", Vector3(-.35, .48, .205), -4.)
 	for i in 3:
@@ -313,7 +318,7 @@ func _mess_locker(k, room: Node3D) -> void:
 	k.at = Transform3D.IDENTITY
 	_block(origin + Vector3(0, .58, .183), Vector3(2.12, 1.22, .36))
 
-func _standard_table(k) -> void:
+func _standard_table(k) -> Records:
 	k.at = port(-4.10, DECK + 1.62); k.add("board")
 	k.paper("roster", Vector3(-.37, .02, .019), .46, Vector3(0, 0, 1.5)); k.paper("stow", Vector3(0, .04, .019), .40, Vector3(0, 0, -1)); k.paper("inspect", Vector3(.33, .15, .020), .22, Vector3(0, 0, 5))
 	k.at = Transform3D.IDENTITY
@@ -321,7 +326,8 @@ func _standard_table(k) -> void:
 	for x in [-4.55, -2.25]: k.add("bench", Vector3(x, DECK, -6.), 90.)
 	# one place in use, at the end nearest the coffee
 	var top := DECK + .7975
-	k.add("mug_full", Vector3(-3.02, top, -4.78), 140.); k.add("tablet", Vector3(-3.00, top, -5.16), 82.); k.add("plate", Vector3(-3.05, top, -4.46))
+	k.add("mug_full", Vector3(-3.02, top, -4.78), 140.); k.add("tablet", Vector3(-3.00, top, -5.16), 82.)
+	CabinDetail.new().plates(k,Vector3(-3.05,top,-4.46))
 	k.add("cards", Vector3(-3.46, top + .002, -5.55), 205.); k.add("flask", Vector3(-3.62, top + .002, -4.90), 30.)
 	# A second place has been laid opposite the pilot. Keep the centre
 	# strip free for the flask, with both sets of dishes on the timber.
@@ -339,12 +345,14 @@ func _standard_table(k) -> void:
 		k.box("alu", Vector3(x, -.098, .083), Vector3(.028, .026, .185), Vector3(-42, 0, 0))
 		k.box("alu", Vector3(x, .04, .204), Vector3(.013, .096, .014))
 	k.box("alu", Vector3(0, .084, .204), Vector3(.852, .014, .014))
-	k.add("books", Vector3(-.369, 0, .096))
+	var books:=Records.new()
+	books.mess(k.at.translated_local(Vector3(-.369,0,.096)),false)
 	k.add("flask", Vector3(.235, 0, .102), 55.)
 	k.add("mug", Vector3(.074, 0, .116), 12.)
 	k.at = Transform3D.IDENTITY
 	k.box("dark", Vector3(-HULL + .025, DECK + 1.8, -7.), Vector3(.05, .9, 1.4))
 	k.box("screen3", Vector3(-HULL + .07, DECK + 1.8, -7.), Vector3(.045, 1.12, 2.24), Vector3.ZERO, 0.)
+	return books
 
 func _mess(k, room: Node3D) -> void:
 	k.at = port(-.5)
@@ -353,28 +361,41 @@ func _mess(k, room: Node3D) -> void:
 	k.add("pot", Vector3(.843, .955, .32), 24.)
 	for i in 5: k.add("jar", Vector3(1.60 + .088 * i, .9475, .12 + .008 * (i % 2)), i * 37.)
 	for i in 3: k.add_xf("mug", Transform3D(Basis(Vector3.BACK, PI * .5) * Basis(Vector3.UP, .12 * i - .1), Vector3(-1.93 + .27 * i, 1.500, .086)))
-	for i in 4: k.add("plate", Vector3(1.72, .9475 + .0085 * i, .47), i * 13.)
+	CabinDetail.new().plates(k,Vector3(1.72,.9475,.47),4)
 	for i in 2: k.add("bowl", Vector3(2.00, .9475 + .028 * i, .44), i * 60.)
 	k.add("box", Vector3(-1.86, .9475, .28), 14.); k.add("box", Vector3(-1.90, 1.0675, .26), -7., Vector3.ZERO, .86)
 	k.paper("hot", Vector3(1.05, 1.14, .012), .062, Vector3.ZERO, true); k.paper("potable", Vector3(-.60, 1.36, .012), .058, Vector3.ZERO, true)
 	k.paper("waste", Vector3(1.78, .84, .760), .034, Vector3.ZERO, true); k.paper("galley", Vector3(-1.87, 2.50, .421), .040, Vector3.ZERO, true); k.paper("stowage", Vector3(1.87, 2.50, .421), .040, Vector3.ZERO, true)
 	k.at = port(-11.6); k.add("fridge"); k.paper("list", Vector3(.10, 1.36, .787), .17, Vector3(0, 0, -5))
 	k.at = port(-9.9, DECK + 1.02); k.add("herb_tray"); k.paper("compost", Vector3(0, .07, .351), .036, Vector3.ZERO, true)
-	_mess_locker(k, room)
+	var books := Records.new()
+	_mess_locker(k, room, books)
+	books.place(room)
 	k.at = Transform3D.IDENTITY
 	_light(room, Vector3(-4.72, DECK + 1.70, -.5), Color(1., .94, .86), .85, 2.3)
 	_light(room, Vector3(-4.98, DECK + 1.50, -9.9), Color(1., .80, .90), .45, 1.2)
 
 func _quarters(k, room: Node3D) -> void:
+	var linen := CabinDetail.new()
 	k.at = starboard(-1.)
-	k.add("bunk"); k.add("pillow", Vector3(-.03, .583, .33), 5.); k.add("blanket_slept", Vector3(0, .452, .05))
-	k.add("books", Vector3(-.37, .948, .10)); k.add("headphones", Vector3(.05, .948, .11), 24.); k.add("flask", Vector3(.25, .948, .10), 60.)
-	k.add("pillow", Vector3(0, 1.783, .33)); k.add("blanket_made", Vector3(0, 1.652, .05))
+	k.add("bunk")
+	linen.cloth(k,"pillow", Vector3(-.03, .58, .33), 5.,3)
+	linen.cloth(k,"blanket_slept", Vector3(0, .452, .05))
+	var books:=Records.new()
+	books.bedside(k.at.translated_local(Vector3(-.37,.948,.10)),false)
+	books.place(room)
+	k.add("headphones", Vector3(.05, .948, .11), 24.); k.add("flask", Vector3(.25, .948, .10), 60.)
+	linen.cloth(k,"pillow", Vector3(0, 1.78, .33),0.,4)
+	linen.cloth(k,"blanket_made", Vector3(0, 1.652, .05))
 	k.add("curtain_open", Vector3(.455, 1.31, 1.58)); k.add("boots", Vector3(.68, 0, 1.36), 196.)
 	k.paper("berth 1", Vector3(.02, .485, 2.0065), .032, Vector3.ZERO, true); k.paper("berth 2", Vector3(.02, 1.685, 2.0065), .032, Vector3.ZERO, true)
 	k.at = starboard(-5.6)
-	k.add("bunk"); k.add("blanket_folded", Vector3(0, .583, 1.52), 90.); k.add("pillow", Vector3(0, .690, 1.52), 88.); k.add("curtain_drawn", Vector3(.455, 1.31, .14))
-	k.add("duffel", Vector3(0, 1.783, 1.35), 84.); k.add("blanket_folded", Vector3(0, 1.783, .40), 90.)
+	k.add("bunk")
+	linen.cloth(k,"blanket_folded",Vector3(0,.576,1.52),90.)
+	linen.cloth(k,"pillow",Vector3(0,.681,1.52),88.,2)
+	k.add("curtain_drawn", Vector3(.455, 1.31, .14))
+	k.add("duffel", Vector3(0, 1.783, 1.35), 84.)
+	linen.cloth(k,"blanket_folded",Vector3(0,1.776,.40),90.)
 	k.paper("berth 3", Vector3(.02, .485, 2.0065), .032, Vector3.ZERO, true); k.paper("berth 4", Vector3(.02, 1.685, 2.0065), .032, Vector3.ZERO, true)
 	for i in 4:
 		k.at = starboard(-8.40 - .62 * i)
@@ -406,21 +427,37 @@ func _quarters(k, room: Node3D) -> void:
 
 func _captain(k, room: Node3D) -> void:
 	k.at = starboard(-21.5)
-	k.add("captain_bed"); k.add("captain_blanket", Vector3(0, .352, .035)); k.add("pillow", Vector3(-.37, .516, .37), -3.); k.add("pillow", Vector3(.38, .516, .35), 7.)
-	k.add("mug", Vector3(.92, .998, .11), 40.); k.add("books", Vector3(-1.02, .998, .11), 0., Vector3.ZERO, .9)
+	k.add("captain_bed")
+	var linen := CabinDetail.new()
+	linen.cloth(k,"captain_blanket",Vector3(0,.352,.035))
+	linen.cloth(k,"pillow",Vector3(-.37,.509,.37),-5.,1)
+	linen.cloth(k,"pillow",Vector3(.38,.509,.35),8.,2)
+	k.add("mug", Vector3(.92, .998, .11), 40.)
+	var books:=Records.new()
+	books.bedside(k.at.translated_local(Vector3(-1.02,.998,.11)),true)
 	k.at = starboard(-16.)
 	k.add("desk"); k.add("mug_full", Vector3(-.27, .8015, .45), -50.); k.add("clipboard", Vector3(.62, .8015, .42), -14.); k.add("headphones", Vector3(-.60, .8015, .50), 30.)
+	# The reading lamp and the table belong to the same moving room.
+	# Mount just outside the shade (aboard_rooms.py), aim at the writing
+	# surface and return the colour of the wood onto the ceramic.
+	var desk:Transform3D=k.at
+	preload("res://scripts/task_lighting.gd").mount(room,Set.coat("ceramic") as ShaderMaterial,
+		desk*Vector3(-.474,1.159,.345),desk*Vector3(-.39,.801,.515),
+		Color("ffcf94"),.78,1.24,59.,.037,Color("c69267"),.59,Vector3.UP,true)
+	# Soft wall return remains when the shadow budget drops to zero.
+	_light(room,desk*Vector3(-.48,1.08,.22),Color("ffbe82"),.115,1.28)
 	k.at = Transform3D.IDENTITY
 	k.add("chair", Vector3(3.78, DECK, -16.0), 90.); _block(Vector3(3.78, DECK + .35, -16.05), Vector3(.5, .7, .5))
 	k.add("rug", Vector3(3.05, DECK, -18.8), 90.)
 	k.at = Transform3D(Basis(Vector3.UP, PI), Vector3(2.75, DECK, -13.10)); k.add("bookcase"); _block(Vector3(2.75, DECK + 1.02, -13.26), Vector3(1.25, 2.05, .32))
-	for c in [[1, -.52], [1, -.12], [2, -.50], [2, .10], [3, .16]]: k.add("books", Vector3(c[1], .062 + .392 * c[0], .155))
-	k.add("box", Vector3(-.36, .062 + .392 * 3, .15), 10.); k.add("case_small", Vector3(-.28, .062, .15), 0., Vector3.ZERO, .92); k.add("ammo_box", Vector3(.30, .062, .15), 90.); k.add("flask", Vector3(.42, .062 + .392 * 2, .15), 80.)
+	books.captain(k.at)
+	books.place(room)
+	k.add("box", Vector3(-.36, .062 + .392 * 3, .15), 10.); k.add("case_small", Vector3(-.28, .062, .15), 0., Vector3.ZERO, .92); k.add("flask", Vector3(.42, .062 + .392 * 2, .15), 80.)
+	CabinDetail.new().ammo(k,Vector3(.30,.062,.15),90.)
 	for i in 2: k.at = starboard(-23.66 - .62 * i); k.add("locker")
 	_block(Vector3(4.89, DECK + 1.05, -23.97), Vector3(.62, 2.1, 1.22))
 	k.at = hall(1., -17.3, DECK + 1.72); k.add("jacket", Vector3(0, 0, .145)); k.box("steel", Vector3(0, .055, .012), Vector3(.05, .05, .024)); k.box("steel", Vector3(0, .055, .07), Vector3(.012, .012, .12))
 	k.at = Transform3D.IDENTITY; k.add("boots", Vector3(1.66, DECK, -16.95), 84.)
-	_light(room, Vector3(4.82, DECK + 1.08, -16.50), Color(1., .78, .52), .60, 1.9)
 
 func _nav(k, room: Node3D) -> void:
 	k.add("nav_table", Vector3(-3.3, DECK, -18.5))
@@ -433,10 +470,74 @@ func _nav(k, room: Node3D) -> void:
 	k.at = port(-14.4, DECK + 1.62); k.add("board"); k.paper("service", Vector3(-.36, .02, .019), .44, Vector3(0, 0, -1.5)); k.paper("freight", Vector3(.10, .10, .019), .24, Vector3(0, 0, 2))
 	k.at = Transform3D.IDENTITY
 
+func _pharmacy_labels(k:CrewKit):
+	if not k._cached.is_empty():return
+	const Print=preload("res://scripts/prop_print.gd")
+	var ink:=F.new()
+	# Use the cabinet's actual front corners and bottle bases. The props
+	# are joined by finish in aboard_rooms.med, not one node per package.
+	for part in CrewKit.prop("med_cabinet"):
+		if part[2] not in ["linen","ceramic","spice","green","blue","carton"]:continue
+		var vertices:PackedVector3Array=part[0].surface_get_arrays(part[1])[Mesh.ARRAY_VERTEX]
+		for row in 3:
+			var y:=1.42+row*.26
+			var corners:={}
+			var feet:={}
+			for v in vertices:
+				var h:float=v.y-y
+				if h<-.0005 or h>.215:continue
+				if absf(v.z-.235)<.0005:
+					corners[v.x]=maxf(h,corners.get(v.x,0.))
+				elif absf(v.z-.17)<.0005 and h<.0005:
+					feet[v.x]=true
+			var edge:=corners.keys()
+			edge.sort()
+			for i in range(1,edge.size(),2):
+				var w:float=edge[i]-edge[i-1]
+				var h:float=corners[edge[i]]
+				if w<.049 or w>.15:continue
+				var p:=Vector3(edge[i]-.5*w,y+h*.57,.2358)
+				var size:=minf(.82*w,.72*h)
+				Print.face(ink,[46,55,35][(i+row)%3],p,size,size*.87)
+			# At the base diameter there are two rim vertices and a centre.
+			edge=feet.keys()
+			edge.sort()
+			for i in range(1,edge.size()-1,3):
+				var radius:float=(edge[i+1]-edge[i-1])*.5
+				if radius<.017 or radius>.035:continue
+				var p:=Vector3(edge[i],y+.019,.17)
+				Print.wrap(ink,[35,46,55][(row+i/3)%3],p,radius+.00085,.046,PI,-1.,8)
+	if ink.empty():return
+	# The cabin welder reads float UVs. Strip Forge's packed effect bytes
+	# before SurfaceTool imports the labels into the cached room.
+	var arrays:=ink._arrays()
+	arrays[Mesh.ARRAY_CUSTOM0]=null
+	var labels:=ArrayMesh.new()
+	labels.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	k._append(k._tool("med_stock"),labels,0,k.at)
+
 func _medbay(k, room: Node3D) -> void:
 	k.add("med_bed", Vector3(-3.6, DECK, 7.96)); k.add("scanner", Vector3(-3.6, DECK + 2.80, 9.))
 	k.box("graphite", Vector3(-3.6, DECK + 2.98, 9.), Vector3(.10, .44, .10), Vector3.ZERO, .045)
-	k.at = port(5.); k.add("med_cabinet"); k.paper("first aid", Vector3(-1.0, 2.10, .3475), .06, Vector3.ZERO, true); k.paper("water", Vector3(.45, 1.36, .017), .036, Vector3.ZERO, true)
+	k.at = port(5.)
+	k.repaint["glass"]="med_glazing"
+	k.add("med_cabinet")
+	k.repaint.erase("glass")
+	_pharmacy_labels(k)
+	# Low-profile catches and shadow gaps separate the bottles from
+	# the lacquered shelves. All parts use the existing room batches.
+	for height:float in [1.42,1.68,1.94]:
+		for side:float in [-1.,1.]:
+			k.box("case_slate",Vector3(side*.645,height+.12,.023),Vector3(1.27,.241,.013),Vector3.ZERO,.002)
+		k.box("steel",Vector3(0,height-.012,.294),Vector3(2.526,.018,.027),Vector3.ZERO,.003)
+		k.box("graphite",Vector3(0,height-.023,.291),Vector3(2.52,.006,.026),Vector3.ZERO,.001)
+	for side:float in [-1.,1.]:
+		# Four existing pulls are paired either side of the sliding joints.
+		k.box("steel",Vector3(side*.643,1.8,.348),Vector3(.009,.756,.009),Vector3.ZERO,.002)
+		for x:float in [-.7,-.587,.586,.699]:
+			k.box("steel",Vector3(x,1.8+side*.035,.362),Vector3(.011,.084,.011),Vector3.ZERO,.003)
+	k.paper("first aid", Vector3(-1.0, 2.10, .3475), .06, Vector3.ZERO, true)
+	k.paper("water", Vector3(.45, 1.36, .017), .036, Vector3.ZERO, true)
 	k.at = Transform3D.IDENTITY
 	k.add("drip_stand", Vector3(-2.82, DECK, 8.2), 200.); k.add("stool", Vector3(-2.55, DECK, 9.55)); _block(Vector3(-2.55, DECK + .24, 9.55), Vector3(.34, .48, .34))
 	for i in 2:
@@ -451,9 +552,13 @@ func _armory(k, room: Node3D) -> void:
 	for z in [6.9, 9.1, 11.3, 13.5]: k.at = starboard(z); k.add("arms_rack")
 	k.at = starboard(9.1); k.paper("stowage", Vector3(0, 2.17, .5515), .035, Vector3.ZERO, true)
 	k.at = starboard(11.3)
-	for i in 3: k.add("ammo_box", Vector3(-.50 + i * .19, .12, .30), 4. * i)
+	var cans := CabinDetail.new()
+	for i in 3: cans.ammo(k,Vector3(-.52+i*.21,.12,.30),4.*i,i==1)
 	k.at = Transform3D.IDENTITY
-	k.add("arms_table", Vector3(2.9, DECK, 6.5)); k.add("ammo_box", Vector3(2.52, DECK + .905, 7.32), 12.); k.add("ammo_box", Vector3(2.71, DECK + .905, 7.35), -5.); k.add("rag", Vector3(3.2, DECK + .905, 6.95), 30.); k.add("clipboard", Vector3(3.22, DECK + .899, 5.62), 70.)
+	k.add("arms_table", Vector3(2.9, DECK, 6.5))
+	cans.ammo(k,Vector3(2.523,DECK+.905,7.30),10.)
+	cans.ammo(k,Vector3(2.748,DECK+.905,7.326),-7.,true)
+	k.add("rag", Vector3(3.2, DECK + .905, 6.95), 30.); k.add("clipboard", Vector3(3.22, DECK + .899, 5.62), 70.)
 	for c in [["case_long", 2.2, 0., 2.], ["case_long", 2.22, .335, -3.], ["case_square", 3.25, 0., 5.]]: k.add(c[0], Vector3(c[1], DECK + c[2], 15.55), c[3] + 180.)
 	_block(Vector3(2.6, DECK + .35, 15.55), Vector3(2.1, .7, .5))
 	# Four long guns in racks built for sixteen.
@@ -474,7 +579,11 @@ func _engine_room(k, below: Node3D) -> void:
 	k.add("toolbox", Vector3(3.62, 0, 9.35), 66.); k.add("worklight", Vector3(3.30, 0, 8.15), 72.); k.add("rag", Vector3(4.02, 0, 8.86), 40.); k.add("wrench", Vector3(3.86, 0, 8.46), 18.); k.add("seal_kit", Vector3(4.06, 0, 9.22), -70.)
 	k.at = Transform3D(Basis(Vector3.UP, -PI * .5), Vector3(4.33, 1.45, 8.5)); k.paper("danger", Vector3(.20, -.80, -.026), .17, Vector3(-4, 0, 7), false, .02)
 	k.at = Transform3D(Basis(Vector3.UP, -PI * .5), Vector3(4.984, 1.62, 10.74)); k.paper("service", Vector3(-.30, -.72, .02), .30, Vector3(0, 0, -2))
-	k.at = Transform3D(Basis.IDENTITY, Vector3(-2.75, 0, .09)); k.add("workbench"); _block(Vector3(-2.75, .46, .44), Vector3(2.0, .92, .70)); k.paper("torque", Vector3(.86, 1.86, .0215), .045, Vector3.ZERO, true)
+	k.at = Transform3D(Basis.IDENTITY, Vector3(-2.75, 0, .09))
+	CabinDetail.new().workbench(k,below)
+	_block(Vector3(-2.75, .46, .44), Vector3(2.0, .92, .70))
+	k.paper("torque", Vector3(.86, 1.86, .0215), .045, Vector3.ZERO, true)
+	_light(below,Vector3(-2.93,1.77,.63),Color("e7ebed"),.17,1.84)
 	k.at = Transform3D.IDENTITY
 	k.add("jerrycan", Vector3(-4.35, 0, .42), 84.); k.add("jerrycan", Vector3(-4.32, 0, .68), 95.); k.add("bin", Vector3(-2.35, .165, .42), 3.); k.add("bin", Vector3(-3.05, .165, .43), -4.)
 	_light(below, Vector3(3.55, .42, 8.35), Color(1., .92, .78), .8, 2.6)
@@ -496,6 +605,17 @@ func _core(below: Node3D) -> void:
 			bolt.append(Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * .725, end[0] + end[1] * .058, 8 + sin(a) * .725)))
 	var bolts := Kit.multi(below, Geo.cyl(.013, .016, 6), steel, bolt, false); bolts.layers = BAY
 
+func _lashed(k:CrewKit,x:float,y:float,height:float,depth:float,web:String):
+	# Strap turns over the load, with both tails captive on the tray.
+	var z:=.301+depth*.5
+	k.box(web,Vector3(x,y+height+.004,.30),Vector3(.047,.009,depth+.016),Vector3.ZERO,.002)
+	for side:float in [-1.,1.]:
+		var end:=.30+side*(depth*.5+.005)
+		k.box(web,Vector3(x,y+height*.5,end),Vector3(.047,height+.009,.009),Vector3.ZERO,.002)
+		k.box("steel",Vector3(x,y+.016,end),Vector3(.083,.032,.034),Vector3.ZERO,.003)
+	k.box("graphite",Vector3(x,y+height*.57,z+.012),Vector3(.067,.091,.02),Vector3.ZERO,.004)
+	k.box("alu",Vector3(x,y+height*.57,z+.026),Vector3(.039,.065,.012),Vector3(-8,0,0),.002)
+
 func _hold(k) -> void:
 	# The freight that is already lashed down, port side aft.
 	k.at = Transform3D.IDENTITY
@@ -504,11 +624,59 @@ func _hold(k) -> void:
 		k.paper("freight", Vector3(-3.268, .68, c[0] + .20), .15, Vector3(0, 90, 0), true)
 	k.repaint = {"paint": "freight_rust"}; k.add("freight_crate", Vector3(-3.92, 1.255, 26.55), 4., Vector3.ZERO, .75); k.add("freight_crate", Vector3(-3.86, 1.255, 30.5), -7., Vector3.ZERO, .75)
 	k.repaint = {}
-	# Shelving on the port side: heavy below, light above, and every shelf says what it is for.
+	# The two 2.1 m bays are split by an upright at local X=0.
+	# Left for handling gear, right for fluids and consumables.
 	k.at = Transform3D(Basis(Vector3.UP, PI * .5), Vector3(-4.46, 0, 19.5))
-	for c in [["case_long", -1.35, 0., 2.], ["case_long", -1.33, .335, -2.], ["case_square", -.42, 0., 0.], ["case_square", .46, 0., 4.], ["jerrycan", 1.12, 0., 90.], ["jerrycan", 1.38, 0., 88.], ["jerrycan", 1.66, 0., 93.],
-			["bin", -1.72, 1.24, 0.], ["bin", -1.10, 1.24, 2.], ["bin", -.46, 1.24, -1.], ["case_small", .42, 1.24, 6.], ["case_small", .96, 1.24, -4.], ["strap", 1.42, 1.24, 20.],
-			["case_long", -1.30, 2.44, 0.], ["box", -.42, 2.44, 8.], ["box", -.16, 2.44, -5.], ["box", -.30, 2.56, 16.], ["duffel", .75, 2.44, 4.], ["case_square", 1.62, 2.44, 0.]]:
-		k.add(c[0], Vector3(c[1], c[2], .32), c[3])
-	for l in [["stowage", -1.4, 1.20], ["water", 1.4, 1.20], ["hydraulic", -1.1, 2.40], ["stowage", 1.2, 2.40]]: k.paper(l[0], Vector3(l[1], l[2], .612), .055, Vector3.ZERO, true)
+	k.add("case_long",Vector3(-1.413,0,.30))
+	k.add("case_long",Vector3(-1.413,.33,.30))
+	for x:float in [-1.825,-1.001]:_lashed(k,x,0.,.659,.436,"orange_web")
+	k.paper("freight",Vector3(-1.405,.467,.517),.128,Vector3.ZERO,true)
+	k.add("case_square",Vector3(-.461,0,.30))
+	_lashed(k,-.461,0.,.468,.48,"navy")
+	# A drained catch tray with a marked empty recess and three retained cans.
+	k.box("galv",Vector3(1.06,.027,.30),Vector3(1.81,.054,.467))
+	for j in 4:
+		var center:=Vector3(.39+j*.442,.055,.30)
+		k.box("rubber",center,Vector3(.397,.012,.404))
+		if j==1:
+			k.paper("keep clear",center+Vector3(0,.008,.02),.065,Vector3(-90,0,0),true)
+		else:
+			k.repaint={"red":"freight_rust" if j!=3 else "freight_sand"}
+			k.add("jerrycan",center+Vector3(0,.006,.028),180.)
+			k.paper("hydraulic",center+Vector3(0,.231,.115),.046,Vector3.ZERO,true)
+	for j in 5:
+		k.box("graphite",Vector3(.169+j*.442,.241,.365),Vector3(.027,.389,.293))
+	k.box("orange_web",Vector3(1.054,.19,.426),Vector3(1.819,.049,.018))
+	k.box("steel",Vector3(.819,.19,.444),Vector3(.088,.061,.021))
+	# Working shelf. A labelled pick bin remains accessible between cases.
+	k.repaint={}
+	k.add("duffel",Vector3(-1.708,1.24,.30))
+	_lashed(k,-1.883,1.24,.284,.32,"orange_web")
+	k.add("bin",Vector3(-1.056,1.24,.33))
+	k.add("case_small",Vector3(-.406,1.24,.30))
+	_lashed(k,-.406,1.24,.308,.335,"graphite")
+	k.paper("inspect",Vector3(-.536,1.361,.467),.111,Vector3.ZERO,true)
+	k.repaint={"blue":"freight_grey"}
+	k.add("bin",Vector3(.452,1.24,.319))
+	k.repaint={}
+	k.add("box",Vector3(.935,1.24,.30))
+	k.add("box",Vector3(.935,1.361,.30))
+	_lashed(k,.935,1.24,.242,.164,"navy")
+	k.add("strap",Vector3(1.298,1.24,.307),5.)
+	for x:float in [-1.056,.452]:
+		k.box("steel",Vector3(x,1.272,.539),Vector3(.61,.063,.017))
+		for side:float in [-1.,1.]:
+			k.box("graphite",Vector3(x+side*.303,1.278,.305),Vector3(.017,.076,.47))
+		k.paper("stowage" if x<0 else "sample",Vector3(x,1.274,.548),.045,Vector3.ZERO,true)
+	# Light freight overhead, two bays clear for transfer.
+	for j in 3:
+		var x:float=-1.752+j*.274
+		k.add("box",Vector3(x,2.44,.30))
+		k.add("box",Vector3(x,2.561,.30))
+		_lashed(k,x,2.44,.242,.164,"navy")
+	k.add("duffel",Vector3(1.495,2.44,.30))
+	_lashed(k,1.31,2.44,.284,.32,"orange_web")
+	_lashed(k,1.68,2.44,.284,.32,"orange_web")
+	for l in [["stowage",-1.05,1.18],["hydraulic",1.05,1.18],["lift here",-1.05,2.38],["stowage",1.05,2.38]]:
+		k.paper(l[0],Vector3(l[1],l[2],.582),.052,Vector3.ZERO,true)
 	k.at = Transform3D.IDENTITY

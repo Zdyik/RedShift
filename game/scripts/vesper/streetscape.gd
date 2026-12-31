@@ -1,5 +1,8 @@
 extends RefCounted
 const Plan = preload("res://scripts/vesper/plan.gd")
+const Air = preload("res://scripts/local_air.gd")
+const Horizon = preload("res://scripts/city_horizon.gd")
+const Ramp = preload("res://scripts/vesper/motor_link.gd")
 const Avenue = preload("res://scripts/vesper/avenue.gd")
 const Batch = preload("res://scripts/vesper/batch.gd")
 const Access = preload("res://scripts/vesper/access.gd")
@@ -28,6 +31,7 @@ const BOARD_PAGES := [
 var towers := preload("res://scripts/vesper/architecture.gd").new()
 var shops := preload("res://scripts/vesper/street.gd").new()
 var squares := preload("res://scripts/vesper/squares.gd").new()
+var sky_media := preload("res://scripts/vesper/sky_media.gd").new()
 var avenue := Avenue.new()
 var drainage := preload("res://scripts/vesper/gutter.gd").new()
 var kerb := preload("res://scripts/vesper/kerb.gd").new()
@@ -36,23 +40,37 @@ var deck := ShaderMaterial.new()
 var poster := ShaderMaterial.new()
 var palette := {}
 var quality := 2
-var spray := FogMaterial.new()
 var pending: Batch
 var frontage := 0
 var sign_map := Image.create(384,72,false,Image.FORMAT_RGBAH)
-var sign_texture := ImageTexture.create_from_image(sign_map)
+# Keep gameplay's three-by-three lamp neighbourhood separate from the
+# reflectors. Each visible shop supplies a half-metre emission/height card.
+var reflection_map := Image.create(384,200,false,Image.FORMAT_RGBAH)
+var sign_texture := ImageTexture.create_from_image(reflection_map)
 var sign_center := Vector2i.MAX
+var sign_origin := Vector2i.MAX
 const BIN_SIZE := Batch.GroundContacts.SIZE
 var receivers := Image.create(BIN_SIZE.x,BIN_SIZE.y*9,false,Image.FORMAT_RGBAH)
 var receiver_texture := ImageTexture.create_from_image(receivers)
 var last_eye := Vector3.INF
+var last_focus := -1.
 
 # A two-ring near zone holds up to 25 blocks. Only the four closest can
 # resolve a 2 cm rounding. Swapping the shared mesh leaves the instance
 # transforms, wear seed and collisions untouched.
-func update_profiles(blocks: Dictionary, center: Vector2i, eye: Vector3) -> void:
-	if last_eye.distance_squared_to(eye)<36.: return
+func update_profiles(blocks: Dictionary, center: Vector2i, eye: Vector3, lens:Camera3D=null) -> void:
+	var focus:=Horizon.focal(lens)
+	if last_eye.distance_squared_to(eye)<36. and absf(last_focus-focus)<maxf(1.,focus*.01): return
+	last_focus=focus
 	last_eye = eye
+	# The closest point of the block bounds the projected error for every
+	# attached part. Include projecting masts, bridges and cantilevers.
+	for block:Node3D in blocks.values():
+		if not block.has_meta(&"horizon"):continue
+		var page:Horizon=block.get_meta(&"horizon")
+		var offset:=(eye-block.position-Plan.CENTRE).abs()
+		var distance:=maxf(1.,maxf(offset.x,offset.z)-Plan.MID-26.)
+		page.project(focus/distance if focus>0. else INF)
 	for z in range(-2,3):
 		for x in range(-2,3):
 			var block: Node3D = blocks.get(center+Vector2i(x,z))
@@ -64,31 +82,40 @@ func update_profiles(blocks: Dictionary, center: Vector2i, eye: Vector3) -> void
 			if fittings.mesh!=stock: fittings.mesh=stock
 
 func reflect_signs(blocks: Dictionary, center: Vector2i, origin: Vector2i) -> void:
-	if sign_center == center: return
+	if sign_center == center and sign_origin == origin: return
 	sign_center = center
-	# Only the inner 3x3 are needed. All of those already have the full
-	# frontage geometry when a street boundary is crossed.
+	sign_origin = origin
+	# All 25 cells already have complete storefronts at LOD 0. Missing
+	# coastal cells and public plazas must erase the old occupant's image.
+	reflection_map.fill(Color(0,0,0,0))
+	for z in 5:
+		for x in 5:
+			var neighbour:Node3D=blocks.get(center+Vector2i(x-2,z-2))
+			if neighbour and neighbour.has_meta("frontages"):
+				reflection_map.blit_rect(neighbour.get_meta("frontages"),Rect2i(0,0,384,8),Vector2i(0,(z*5+x)*8))
 	sign_map.fill(Color(0,0,0,0))
 	receivers.fill(Color(0,0,0,0))
+	var berths := PackedVector4Array()
+	berths.resize(9)
 	for y in 3:
 		for x in 3:
 			var node: Node3D = blocks.get(center+Vector2i(x-1,y-1))
-			if node and node.has_meta("frontages"):
-				sign_map.blit_rect(node.get_meta("frontages"),Rect2i(0,0,384,8),Vector2i(0,(y*3+x)*8))
+			if node and node.has_meta("berths"):
+				berths[y*3+x] = node.get_meta("berths")
+			sign_map.blit_rect(reflection_map,Rect2i(0,((y+1)*5+x+1)*8,384,8),Vector2i(0,(y*3+x)*8))
 			if node and node.has_meta("supports"):
 				receivers.blit_rect(node.get_meta("supports"),Rect2i(Vector2i.ZERO,BIN_SIZE),Vector2i(0,(y*3+x)*BIN_SIZE.y))
-	sign_texture.update(sign_map)
+	sign_texture.update(reflection_map)
 	receiver_texture.update(receivers)
+	deck.set_shader_parameter("berths",berths)
 	deck.set_shader_parameter("map_cell",Vector2(center-origin))
 
 func _init() -> void:
-	spray.density = .017
-	spray.edge_fade = .71
-	spray.albedo = Color("b7c1cd")
-	spray.emission = Color("212438")
 	var glow := ShaderMaterial.new()
 	glow.shader = preload("res://shaders/vesper/luminous.gdshader")
 	glow.set_shader_parameter("diffuser",preload("res://assets/finishes/luminaire.png"))
+	glow.set_shader_parameter("abrasion",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
+	glow.set_shader_parameter("deposits",preload("res://worlds/brumere/wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
 	var shell := ShaderMaterial.new()
 	shell.shader = preload("res://shaders/vesper/hardscape.gdshader")
 	shell.set_shader_parameter("baked_paint",preload("res://assets/finishes/vesper_0.png"))
@@ -99,6 +126,7 @@ func _init() -> void:
 	shell.set_shader_parameter("timber",preload("res://assets/botanical/wood_table_001_diff_1k.jpg"))
 	palette = {"glow":glow, "shell":shell, "cube":BoxMesh.new(), "shapes":{}}
 	deck.shader = preload("res://shaders/vesper/pavement.gdshader")
+	preload("res://scripts/vesper/motor_bridge.gd").bind_pavement(deck)
 	deck.set_shader_parameter("sign_map",sign_texture)
 	deck.set_shader_parameter("supports",receiver_texture)
 	deck.set_shader_parameter("asphalt_ao",preload("res://assets/vesper/paving/asphalt_04_ao_2k.jpg"))
@@ -170,13 +198,19 @@ func _base(cell: Vector2i, district: int, lod: int) -> Batch:
 		b.solid(Plan.CENTRE+Vector3.UP*.01,Vector3(slab,.22,slab))
 	b.box(Plan.CENTRE+Vector3.UP*.05,Vector3(paving,.14,paving),pigment,deck)
 	if lod==0: b.ground = Batch.GroundContacts.new()
-	if Plan.square(cell):
+	if Plan.exchange(cell):
+		pass # The terminal and its stacked links are built by Transit.
+	elif Plan.square(cell):
 		squares.build(b,cell,district,lod)
+		sky_media.plaza(b.root,cell,district)
 	else:
 		var open := Access.public_corner(cell)
 		var upper := Batch.new(palette) if open >= 0 and lod == 0 else null
-		towers.build(b,cell,district,lod,upper)
-		if lod < 2: _screens(b,cell,district,lod,upper,open)
+		# The outer ring keeps the full structural envelope. Only the
+		# fittings in its existing opaque batch may be subpixel-culled.
+		if lod>0:b.horizon_material=towers._surface
+		towers.build(b,cell,district,mini(lod,1),upper,lod,quality>0)
+		_screens(b,cell,district,lod,upper,open)
 		if upper:
 			upper.root.name = "Crown"
 			b.root.add_child(upper.finish(true))
@@ -193,26 +227,72 @@ func _finish(b: Batch, cell: Vector2i, district: int, lod: int, transit: Node3D)
 			b.ground.walls(cell,i,i==open)
 			if i != open:
 				b.solid(Access.centre(i)+Vector3.UP*4.5,Vector3(Plan.LOT,9.,Plan.LOT))
+	transit.build(b,cell,district,lod)
 	if b.ground:
 		b.root.set_meta("supports",b.ground.data)
 		b.ground = null
-	transit.build(b,cell,district,lod)
 	avenue.build(b,cell,district,lod)
 	if lod==0:
 		drainage.build(b.root,cell)
 		if quality>0:
+			if Plan.exchange(cell):_interchange_glow(b.root,district,Ramp.variant(cell))
 			# A patch of spray at the open junction, below the railway.
-			var mist := FogVolume.new()
+			var mist:=Air.pocket(b.root,Vector3(0.,1.64,0.),Vector3(29.,6.4,29.),
+				.0114 if Plan.exchange(cell) else .0082,Color("b7c1cd"),3.,float(posmod(hash(cell),97))*.25)
 			mist.name = "Crossing spray"
-			mist.size = Vector3(30.,7.6,31.)
-			mist.position = Vector3(0.,1.6,0.)
-			mist.material = spray
-			b.root.add_child(mist)
 			if Plan.STOPS.has(cell):
 				for side: float in [-1.,1.]:
-					_bounce(b.root,Vector3(side*7.56,7.06,34.),Avenue.LANTERN[district],7.,9.)
+					_bounce(b.root,Vector3(side*7.56,7.16,34.),Avenue.LANTERN[district],2.12,8.4,.091)
 	if lod < 2: _edge(b,cell)
 	return b.finish(lod == 0)
+
+# Cross-light a few transfer structures. Cold light from the rail line
+# separates the deck from the work lights under the cable anchor rooms.
+func _interchange_glow(parent:Node3D,district:int,transfer:int)->void:
+	var warm:=Color("ff9e57")
+	var arc:=Color("8cd9ff").lerp(Plan.INK[district],.34)
+	for i in 2:
+		var spin:=Basis(Vector3.UP,i*PI*.5)
+		var foot:=Vector3(49.,53.4,172.) if i==0 else Vector3(145.,53.4,19.)
+		if i==0 or quality==2:
+			_flood(parent,foot,foot+spin*Vector3(13.,-49.,-9.),arc,145.,24.)
+		var p:=Vector3(35.,18.76,2.84) if i==0 else Vector3(2.84,32.27,84.)
+		_flood(parent,p,p+Vector3(5.,-p.y,6.),warm if i==0 else arc,90.,31.)
+		if quality>=2:
+			# Keep the pool beneath the flood, below the rail deck.
+			Air.pocket(parent,p*Vector3(1.,.46,1.)+Vector3(2.7,0.,3.24),
+				Vector3(19.,p.y*.97,17.),.0074,Color("c4d1da"),3.,float(i)*2.3)
+	if transfer==1:return
+	var core:=Vector3(55.,0.,55.)
+	for d:Vector3 in [Vector3(-1.,0.,-1.),Vector3(1.,0.,1.)]:
+		_flood(parent,core+d*9.1+Vector3.UP*37.,core+d*16.+Vector3.UP*4.,warm,167.,35.)
+		if quality==2:
+			_flood(parent,core+d*7.7+Vector3.UP*52.,core+d*1.4+Vector3.UP*87.,arc,152.,25.)
+
+func _flood(parent:Node3D,p:Vector3,target:Vector3,tint:Color,power:float,spread:float):
+	var light:=SpotLight3D.new()
+	light.transform=Transform3D(Basis.looking_at(target-p),p)
+	light.light_color=tint
+	light.light_energy=power
+	light.light_volumetric_fog_energy=.35 if p.y>50. and target.y<1. else 1.39
+	light.light_specular=.42
+	light.light_size=.88
+	light.spot_range=p.distance_to(target)*1.42
+	light.spot_angle=spread
+	light.spot_angle_attenuation=1.45
+	light.distance_fade_enabled=true
+	light.distance_fade_begin=119.
+	light.distance_fade_length=80.
+	# One warm overhead at the lower ramp casts through the bridgework.
+	# The shadow fades independently, before the small local volume ends.
+	if quality>=2 and p.y<21.:
+		light.shadow_enabled=true
+		light.shadow_bias=.021
+		light.shadow_normal_bias=.39
+		light.distance_fade_shadow=31.
+		light.distance_fade_begin=65.
+		light.distance_fade_length=26.
+	parent.add_child(light)
 
 static func board_page(c: Vector2i, district: int, side: int) -> int:
 	# A 2x2 neighbourhood uses four disjoint pools, including across
@@ -246,6 +326,17 @@ func _screens(b, c: Vector2i, district: int, lod: int, upper, open: int) -> void
 			continue
 		elif key % 10 < (5 if district in [0,3] else 2):
 			var w := 11. + float((key>>6)%9)
+			# The final approach of 19 and its point reflection on 20
+			# run beside these street faces. Keep the campaign and 1:2
+			# aspect, but seat the housing below the lowest flange.
+			if (side==2 and Plan.braid(c+Vector2i.LEFT)) or (
+					side==0 and Plan.braid(c+Vector2i(2,1))):
+				w=7.8
+			elif (side==1 and (Plan.refuge(c+Vector2i.RIGHT) or (
+					at.z<Plan.MID and Plan.braid(c+Vector2i.ONE)))) or (side==3 and Plan.refuge(c)):
+				# Both emergency bays and the high approach to 19 leave
+				# room for a 30 m campaign below the setback.
+				w=minf(w,15.)
 			var corner := int(at.x>Plan.MID)+2*int(at.z>Plan.MID)
 			_board(upper if upper and open==corner else b,at+Vector3.UP*(w+10.),yaw,w,board_page(c,district,side),lod)
 
@@ -257,7 +348,7 @@ func _board(b, at: Vector3, yaw: float, w: float, index: int, lod: int) -> void:
 	if lod != 0: return
 	# This lamp stands in for light *from* the screen. A specular image of
 	# the bulb on the screen itself would burn through the printed title.
-	if quality>0: _bounce(b.root,at+axes.z*2.4-axes.y*w*.49,tint,21.,minf(w*1.12,at.y-.49*w+1.8),0.)
+	if quality>0: _bounce(b.root,at+axes.z*2.4-axes.y*w*.49,tint,42.,minf(w*1.33,at.y-.49*w+3.4),0.)
 	# Folded rain hood, a return at the sill and the bottom driver housing.
 	var sill := at-axes.y*w
 	b.box(at+axes.y*(w+.17)+axes.z*.21,Vector3(w+.83,.17,1.23),IRON,null,yaw)
@@ -274,6 +365,7 @@ func _board(b, at: Vector3, yaw: float, w: float, index: int, lod: int) -> void:
 		var dz := gap.z/maxf(.001,absf(axes.z.z))
 		var plate := Vector3(.23,.93,.69) if dx>dz else Vector3(.69,.93,.23)
 		for y: float in [13.4,19.8,26.1]:
+			if y+2.35>at.y+w:continue
 			var joint := Vector3(spine.x,y,spine.z)
 			var foot := joint-axes.z*maxf(dx,dz)
 			b.box(foot,plate,IRON)
@@ -313,8 +405,5 @@ func _edge(b, c: Vector2i) -> void:
 		var yaw := side*PI*.5
 		var axis := Basis(Vector3.UP,yaw)
 		var at := Plan.CENTRE+axis.z*(Plan.MID-.5)
-		b.box(at-Vector3.UP,Vector3(Plan.BLOCK,10.,1.),IRON,null,yaw)
 		b.solid(at+Vector3.UP*3.,Vector3(Plan.BLOCK,6.,1.) if side%2==0 else Vector3(1.,6.,Plan.BLOCK))
-		b.box(at+Vector3.UP*3.7,Vector3(Plan.BLOCK,.18,1.1),Color("ff641a"),b.glow,yaw)
-		for i in int(Plan.BLOCK/8.):
-			b.box(at+Vector3.UP*1.8+axis.x*(i*8.-Plan.MID+4.),Vector3(1.2,3.6,1.3),INK,null,yaw)
+		preload("res://scripts/vesper/breakwater.gd").build(b,at,yaw,c)

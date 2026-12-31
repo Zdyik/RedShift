@@ -20,6 +20,11 @@ const SILK := 7
 const IVY := 8
 const WOOD := 9
 const PILE := 10
+const BLADE := 11
+const FORGED := 12
+const DECKING := 13
+const HEMP := 14
+const HEART := Vector3(714,84,227)
 const HEIGHTS := [0.,.31,.43,.499,.52,.565,.644,.67,.714,.743,.755,.818,.844,.869,.912,.932,.958,.981,1.]
 var _geo := Forge.new()
 var _collision := PackedVector3Array()
@@ -82,13 +87,14 @@ func build(world: Node3D) -> void:
 	_approach()
 	_sanctuary()
 	_flush()
-	_chain(Vector3(623,119,287),Vector3(714,138,227),30.)
-	_chain(Vector3(796,140,345),Vector3(714,138,227),33.)
+	_lock(HEART+54.*Y)
+	_shackle(Vector3(623,119,287),-1.,30.)
+	_shackle(Vector3(796,140,345),1.,33.)
 	_chain(Vector3(623,107,287),Vector3(618,169,169),31.)
 	_chain(Vector3(618,169,169),Vector3(708,172,89),25.)
 	_chain(Vector3(708,172,89),Vector3(828,170,87),22.)
 	_chain(Vector3(796,140,345),Vector3(825,105,244),27.)
-	_sword(Vector3(714,84,227))
+	_sword(HEART)
 	_flush()
 	for mesh in _batches:
 		var spots: Array = _batches[mesh]
@@ -108,11 +114,12 @@ func build(world: Node3D) -> void:
 		# nearby landing from pulling all the far pillars into its LOD.
 		var groups := {}
 		for pose: Transform3D in spots:
-			var key := Vector2i(floori(pose.origin.x/112.),floori(pose.origin.z/112.))
+			# Separate the near relief on one spire from the next across the ravine.
+			var key := Vector3i((pose.origin/68.).floor())
 			if not groups.has(key): groups[key] = []
 			groups[key].append(pose)
 		for group in groups.values():
-			_instances(mesh,group,.16 if mesh==scans.jl_cliff else .092,true)
+			_instances(mesh,group,.29 if mesh==scans.jl_cliff else (.31 if mesh==scans.jl_face else .092),true)
 	_batches.clear()
 	var shape := ConcavePolygonShape3D.new()
 	shape.backface_collision = true
@@ -177,6 +184,7 @@ func _instances(mesh: Mesh,spots: Array,bias := 1.,stratified := false) -> Multi
 	if stratified and mesh==_district.geology.meshes.boulder_01:
 		visual.material_override = _district.geology.crag_finish
 	add_child(visual)
+	if mesh.has_meta(&"jing_windows"): preload("casements.gd").submit(self,mesh,spots)
 	return visual
 
 func _flush() -> void:
@@ -205,7 +213,7 @@ func _place(kind: String,p: Vector3,s := 1.,yaw := 0.) -> void:
 	elif kind.begins_with("s_"):
 		mesh = _district.settlements.mesh(kind,2,0)
 	else:
-		mesh = _district.architecture.mesh(kind,2,0)
+		mesh = _district.architecture.projected(kind,2)
 	var turn := Basis(Y,yaw)
 	if not _batches.has(mesh): _batches[mesh]=[]
 	_batches[mesh].append(Transform3D(turn.scaled(Vector3.ONE*s),p))
@@ -395,7 +403,7 @@ func _peak(p: Vector3,r: float,cap: float,pavilion := false) -> void:
 						_ledge(d,radial[j].normalized(),rand,not spur,top)
 		last = row
 	if _photo:
-		_outcrop.loft(skin,1 if spur else (2 if shelf else 4),4.6 if spur else (2.9 if shelf else 1.63),false,_clearance)
+		_outcrop.loft(skin,1 if spur else (4 if shelf else 6),4.6 if spur else (2.3 if shelf else 1.32),false,_clearance)
 
 func _layer(id: String,pose: Transform3D) -> void:
 	var mesh: Mesh = _district.geology.meshes[id]
@@ -488,8 +496,29 @@ func _walk(a: Vector3,b: Vector3,w: float,sag: float) -> void:
 		var span := p.distance_to(q)
 		_solid(p-r,p+r,q+r,q-r)
 		for j in 10:
-			_geo.paint(Color("916046").darkened(_rng.randf()*.29),.77,0.,0.,WOOD)
-			_geo.box(p.lerp(q,(j+.5)/10.)-Y*.129,Vector3(w+.14,.238,span*.099),frame)
+			var seed_value := _rng.randf()
+			var middle := p.lerp(q,(j+.5)/10.)
+			if not _photo:
+				_geo.paint(Color("916046").darkened(seed_value*.29),.77,0.,0.,WOOD)
+				_geo.box(middle-Y*.129,Vector3(w+.14,.238,span*.099),frame)
+				continue
+			# Project along the slope normal, so every tread kisses the original
+			# continuous collision surface, including the steep east walk.
+			var tint := Color("a17a5d").darkened(seed_value*.33)
+			tint.a = .022+.96*seed_value
+			var cut := span*.1-.017-.012*seed_value
+			# The unused metal channel carries the lateral bearer position.
+			_geo.paint(tint,.76,(w*.5-.27)*.25,0.,DECKING)
+			_geo.bevel(middle-frame.y*(.119+.006*seed_value),Vector3(w+.09+.14*seed_value,.238,cut),frame,.024)
+		if _photo:
+			# Three continuous bearers under the planks. The end pair carry
+			# the two rows of iron dogs and sit on a transverse saddle.
+			_geo.paint(BEAM,.74,0.,0.,WOOD)
+			for strip: float in [-1.,0.,1.]:
+				var foot := p+x*(w*.5-.27)*strip-frame.y*.35
+				_geo.box(foot+(q-p)*.5,Vector3(.238,.248,span+.06),frame)
+			if sag>0.:
+				_geo.rod(p-r-x*.35-Y*.565,p+r+x*.35-Y*.565,.131,.131,9)
 		if _photo and sag==0. and p.x<800. and i%4==1:
 			var tie := _trestle(p,r,dir,span*1.57)
 			if last_tie.is_finite() and tie.is_finite(): _stay(last_tie,tie,r)
@@ -504,16 +533,24 @@ func _walk(a: Vector3,b: Vector3,w: float,sag: float) -> void:
 			if sag>0:
 				var high := v+Y*(1.34+5.8*pow(2.*t-1.,2))
 				var next := end+Y*(1.34+5.8*pow(2.*u-1.,2))
-				_geo.paint(ROPE)
-				_geo.rod(v,high,.046)
+				_geo.paint(ROPE,.84,0.,0.,HEMP)
+				_geo.rod(v-Y*.54,high,.046)
 				_geo.rod(high,next,.117)
 				_geo.rod(v+Y*.53,end+Y*.53,.042)
+				if _photo and i>0:
+					_hitch(v,high,(next-high).normalized(),side*x)
 				if i%6==0:
 					_place("s_lamp",v,1.,PI*.5*side)
 				if i==0 or i==n-1:
 					var base := v if i==0 else end
-					_geo.paint(RED)
+					_geo.paint(RED,.68,0.,0.,PILE)
 					_geo.rod(base-Y*1.4,base+Y*7.4,.33,.26)
+					if _photo:
+						for h: float in [.16,1.23,6.86,7.11]:
+							_geo.paint(IRON,.47,.6,0.,FORGED)
+							_geo.rod(base+Y*(h-.12),base+Y*h,.351-h*.009,.35-h*.009,14)
+							_geo.paint(GOLD,.36,.67)
+							_geo.ring(base+Y*h,Y,.35-h*.009,.017,16,4)
 					_geo.paint(GOLD,.3,.75)
 					_geo.rod(base+Y*7.25,base+Y*8.18,.37,.02)
 			else:
@@ -524,12 +561,25 @@ func _walk(a: Vector3,b: Vector3,w: float,sag: float) -> void:
 					_geo.rod(v-Y*.4,Vector3(v.x,-15.,v.z),.206,.34)
 				if p.x>800. or not _photo:
 					_geo.rod(v-Y*6.,end-Y*.4,.159)
-			_geo.paint(ROPE)
+			_geo.paint(ROPE,.84,0.,0.,HEMP)
 			_geo.rod(v+Y*1.19,end+Y*1.19,.073)
 			_geo.paint(RED)
 			_geo.rod(v+Y*.92,v+Y*1.26,.14)
 			_geo.paint(GOLD,.33,.64)
 			_geo.rod(v+Y*1.26,v+Y*1.43,.145,.058)
+
+func _hitch(foot: Vector3,head: Vector3,axis: Vector3,out: Vector3) -> void:
+	# Main rope carried in a dark saddle. The paired drops are tied over
+	# the post at the handrail and around the outer tip of the cross bearer.
+	_geo.paint(IRON,.57,.46,0.,FORGED)
+	_geo.rod(head-axis*.24,head+axis*.24,.143,.143,10)
+	_geo.paint(Color("88633b"),.86,0.,0.,HEMP)
+	for j in 4:
+		_geo.ring(head+axis*(j-1.5)*.097,axis,.161,.044,10,4)
+		_geo.ring(foot+Y*(.753+j*.051),Y,.142,.025,10,4)
+	_geo.rod(head+out*.137,foot+out*.21-Y*.554,.049,.049,7)
+	_geo.ring(foot+out*.209-Y*.565,out,.152,.038,10,5)
+	_geo.rod(foot+out*.206-Y*.607,foot+out*.084-Y*.435,.049,.034,6)
 
 # Pairs of splayed piers under each fourth span. The uphill approach has no
 # fixed floor level. Sample the atlas rather than a transient distant LOD.
@@ -622,13 +672,15 @@ func _sanctuary() -> void:
 		_banner(Vector3(x,130,150),24.,5.)
 	for side: float in [-1.,1.]:
 		var x := 714.+side*27.
-		_place("pagoda",Vector3(x,84,218),1.31)
+		# The outermost tiled eave projects 9.65 m. Keep the whole tower
+		# and its matching collider on the deck, behind the halo (z=222).
+		_place("pagoda",Vector3(x,84,210.5),1.31)
 		_place("hall",Vector3(x,84,245),1.08,-side*PI*.5)
 		_place("pine",Vector3(x,84,263),1.6)
 		_place("maple",Vector3(x+side*4.,84,276),1.42)
 		_place("s_urn",Vector3(714+side*5.2,84,274),1.6)
 		_banner(Vector3(714+side*15.,84,272),23.,4.2)
-		_banner(Vector3(714+side*19.,84,211),30.,5.6)
+		_banner(Vector3(714+side*14.,84,214),30.,5.6)
 		for i in 6:
 			_place("s_lamp",Vector3(714+side*7.,84,235+7*i),1.13)
 			_place("s_rail",Vector3(714+side*10.,84,235+8*i),1.,PI*.5)
@@ -644,29 +696,99 @@ func _banner(p: Vector3,h: float,w: float) -> void:
 	p += Z*.69
 	_geo.rod(p+Y*(h-.42)-X*w*.61,p+Y*(h-.42)+X*w*.61,.113)
 	_geo.paint(Color("c82518"),.77,.0,.0,SILK)
-	for j in 18:
-		var a := p+Y*(h-.43-h*.041*j)
-		var b := a-Y*h*.041
-		var k := _geo._pos.size()
-		for u in [0.,1.]:
-			for v in [0.,1.]:
-				var point: Vector3 = a.lerp(b,v)+X*(u-.5)*w
-				_geo._v(point,Z,Vector2(u,(j+v)/18.),Vector2.ONE)
-		_geo._idx.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+	# A single quad across the entire flag cannot resolve a moving fold.
+	# Share the hem vertices so both edges of each fold remain stitched.
+	const COLS := 12
+	const ROWS := 32
+	for j in ROWS+1:
+		var v := float(j)/ROWS
+		var row := p+Y*(h-.43-h*.738*v)
+		for i in COLS+1:
+			var u := float(i)/COLS
+			var k := _geo._pos.size()
+			_geo._v(row+X*(u-.5)*w,Z,Vector2(u,v),Vector2.ONE)
+			if i and j:
+				var a := k-COLS-2
+				_geo._idx.append_array(PackedInt32Array([a,a+1,k-1,k-1,a+1,k]))
+
+func _lock(c: Vector3) -> void:
+	# Cast band with two separately fitted, peaked faces. Both wings
+	# carry load through the shoulders instead of through the luminous ridge.
+	_geo.paint(Color("46393a"),.49,.68,0.,FORGED)
+	_geo.bevel(c,Vector3(12.44,4.25,3.02),Basis.IDENTITY,.41)
+	for face: float in [-1.,1.]:
+		var boss := c+Z*face*3.13
+		for side: float in [-1.,1.]:
+			var shoulder := c+X*side*5.95+Z*face*1.44
+			var centre := c+Z*face*2.86
+			var axis := (shoulder-centre).normalized()
+			var rot := Basis(axis,Y,axis.cross(Y))
+			_geo.paint(Color("735039"),.46,.65,0.,FORGED)
+			_geo.bevel((centre+shoulder)*.5,Vector3(6.35,4.,.76),rot,.19)
+			for edge: float in [-1.,1.]:
+				var strip := Y*edge*1.81+Z*face*.34
+				_geo.paint(GOLD,.35,.72,.08,FORGED)
+				_geo.rod(centre+strip,shoulder+strip,.163,.17,10)
+				for u: float in [.48,.72,.89]:
+					var rivet := centre.lerp(shoulder,u)+Y*edge*1.06+Z*face*.35
+					_geo.rod(rivet,rivet+Z*face*.184,.22,.16,8)
+		_geo.paint(IRON,.48,.74,0.,FORGED)
+		_geo.rod(boss-Z*face*.45,boss+Z*face*.29,2.5,2.13,12)
+		_geo.paint(GOLD,.3,.7,.06,FORGED)
+		_geo.ring(boss+Z*face*.28,Z,1.96,.195,24,7)
+		_geo.ring(boss+Z*face*.31,Z,1.22,.121,24,6)
+		_geo.paint(JADE,.26,.47,.22,FORGED)
+		_geo.ball(boss+Z*face*.18,Vector3(1.21,1.21,.61),18,10)
+		_geo.paint(GLOW,.28,.22,1.3)
+		_geo.ring(boss+Z*face*.68,Z,.52,.079,18,5)
+
+func _shackle(rock: Vector3,side: float,sag: float) -> void:
+	var seat := HEART+Y*54.+X*side*5.44
+	var pin := seat+X*side*3.71-Y*.73+Z*1.23
+	var across := (pin-rock).cross(Y).normalized()
+	for s: float in [-1.,1.]:
+		var lug := pin+across*s*1.13
+		_geo.paint(Color("604430"),.47,.71,0.,FORGED)
+		_geo.rod(seat+across*s*.89,lug,1.13,.67,10)
+		_geo.rod(lug-across*.32,lug+across*.32,.89,.89,12)
+		_geo.paint(GOLD,.36,.68,.04,FORGED)
+		_geo.ring(lug+across*s*.316,across,.67,.104,16,5)
+		_geo.rod(lug+across*s*.36,lug+across*s*.61,.552,.481,8)
+	_geo.paint(IRON,.38,.74,0.,FORGED)
+	_geo.rod(pin-across*1.65,pin+across*1.65,.327,.327,14)
+	_chain(rock,pin,sag)
 
 func _chain(a: Vector3,b: Vector3,sag: float) -> void:
-	var n := ceili(a.distance_to(b)/2.6)
-	_geo.paint(IRON,.51,.68)
+	# Equal arc lengths preserve the link pitch at both steep ends.
+	# The final oval is perpendicular to the shackle pin, even on odd runs.
+	var path := PackedVector3Array([a])
+	var length := PackedFloat32Array([0.])
+	for step in range(1,97):
+		var u := step/96.
+		path.append(a.lerp(b,u)-Y*4.*sag*u*(1.-u))
+		length.append(length[-1]+path[-2].distance_to(path[-1]))
+	var n := roundi(length[-1]/2.52)
+	var pitch := length[-1]/n
+	var step_index := 1
+	_geo.paint(Color("51453b"),.47,.72,0.,FORGED)
 	for i in n:
-		var t := (i+.5)/n
-		var p := a.lerp(b,t)-Y*4.*sag*t*(1.-t)
+		var distance := pitch*(i+.5)
+		while step_index<96 and length[step_index]<distance: step_index += 1
+		var blend := inverse_lerp(length[step_index-1],length[step_index],distance)
+		var t := (step_index-1.+blend)/96.
+		var p := path[step_index-1].lerp(path[step_index],blend)
 		var dir := (b-a-Y*4.*sag*(1.-2.*t)).normalized()
 		var up := dir.cross(Y).normalized()
-		if i%2==0: up = dir.cross(up)
+		if (n-1-i)%2: up = dir.cross(up)
 		var k := _geo._pos.size()
-		_geo.ring(p,up,.72,.209,10,5)
+		var gauge := .215
+		var stretch := (pitch*.5+.55)/.82
+		_geo.ring(p,up,.82,gauge,16 if _photo else 10,6)
 		for j in range(k,_geo._pos.size()):
-			_geo._pos[j] += dir*(_geo._pos[j]-p).dot(dir)*1.46
+			var normal := _geo._nor[j]
+			var spine := _geo._pos[j]-normal*gauge
+			_geo._nor[j] = (normal+dir*normal.dot(dir)*(1./stretch-1.)).normalized()
+			_geo._pos[j] = spine+dir*(spine-p).dot(dir)*(stretch-1.)+_geo._nor[j]*gauge
 
 func _sword(base: Vector3) -> void:
 	# The blade is pinned into an octagonal stone seal. The alignment of the
@@ -679,14 +801,14 @@ func _sword(base: Vector3) -> void:
 	_block(base+Y*2.2,Vector3(17,4.4,17))
 	_block(base+Y*64.,Vector3(10,128,4))
 	var origin := base+Y*60.-Z*5.
-	_geo.paint(GOLD,.29,.56,.55)
+	_geo.paint(GOLD,.33,.68,.32,FORGED)
 	_geo.ring(origin,Z,32.,.43,96,8)
 	_geo.ring(origin,Z,35.,.25,96,8)
 	_geo.paint(GLOW,.29,.3,2.)
 	_geo.ring(origin,Z,31.,.139,96,5)
 	for i in 32:
 		var ray := X.rotated(Z,TAU*i/32.)
-		_geo.paint(GOLD,.26,.62,.4)
+		_geo.paint(GOLD,.29,.66,.24,FORGED)
 		_geo.rod(origin+ray*32.,origin+ray*(39. if i%4==0 else 35.),.47,.13)
 		if i%4==0:
 			_geo.ring(origin+ray*38.,Z,2.6,.22,16,6)
@@ -698,17 +820,27 @@ func _sword(base: Vector3) -> void:
 			var b := base+X*side*7.+Y*87.
 			var c := base+Z*face*2.6+Y*87.
 			var d := base+Z*face*1.36
-			_geo.paint(Color("84b4b9"),.29,.64,.24)
-			_face(a,b,c,d)
+			_geo.paint(Color("70a6af"),.31,.61,.13,BLADE)
+			# Keep the normals facing out on both flanks of the folded steel.
+			if side*face>0.: _face(a,b,c,d)
+			else: _face(d,c,b,a)
+			var shoulder0 := a.lerp(d,.173)
+			var shoulder1 := b.lerp(c,.173)
+			_geo.paint(Color("477a83"),.26,.72,.09,FORGED)
+			_geo.rod(shoulder0,shoulder1,.18,.28,10)
+			_geo.paint(Color("ca9f62"),.32,.63,.12,FORGED)
+			_geo.rod(shoulder0,shoulder1+Z*face*.19,.074,.128,8)
 			_geo.paint(GLOW,.22,.24,1.84)
 			_geo.rod(a,b,.236,.363)
 			_geo.rod(c,d,.44,.24)
 			for j in 9:
+				if j in [4,5]: continue
 				var p := d.lerp(c,.3+.064*j)
-				_geo.paint(GOLD,.22,.7,.38)
-				_geo.rod(p,p+X*side*3.2+Y*3.,.25)
+				var q := p.lerp(a.lerp(b,.3+.064*j),.6)+Y*3.
+				_geo.paint(GOLD,.29,.7,.23,FORGED)
+				_geo.rod(p,q,.247,.116,8)
 		var guard := base+Y*88.
-		_geo.paint(GOLD,.3,.64,.16)
+		_geo.paint(GOLD,.3,.64,.16,FORGED)
 		_geo.pipe([guard,guard+X*side*12.-Y*3.,guard+X*side*24.+Y*1.2],2.36,10)
 		_geo.rod(guard+X*side*24.+Y*1.2,guard+X*side*29.+Y*10.,2.4,.05)
 		_geo.paint(JADE,.33,.41)

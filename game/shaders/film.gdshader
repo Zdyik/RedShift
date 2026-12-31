@@ -34,6 +34,23 @@ void fragment() {
 		float headroom=max(0.,min(dot(lo,weights),1.-dot(hi,weights)));
 		float gain=.265*smoothstep(.005,.115,headroom)*(1.-smoothstep(.052,.31,range_));
 		float fine=dot(detail,weights);
+		// In the relay's repeating masonry, an isolated sample of a cool
+		// room between warm bricks can alternate hue on successive jitters.
+		// Reuse the four taps as a chroma-only tent. A long colour edge
+		// has at least one coherent axis and needs much less filtering.
+		vec3 chroma=detail-vec3(fine);
+		vec3 horiz=c-.5*(east+west);
+		vec3 vert=c-.5*(north+south);
+		float isolated=min(length(horiz-vec3(dot(horiz,weights))),
+		                   length(vert-vec3(dot(vert,weights))));
+		float reject=smoothstep(.003,.043,length(chroma))*
+		             (.56+.29*smoothstep(.006,.038,isolated));
+		c-=chroma*reject;
+		// Isolated high-contrast impulses only. A straight silhouette
+		// has a small second difference along the edge and is retained.
+		float peak=min(abs(dot(horiz,weights)),abs(dot(vert,weights)));
+		float impulse=smoothstep(.042,.167,peak)*smoothstep(.053,.23,abs(fine));
+		c-=vec3(.245*fine*impulse);
 		c+=vec3(clamp(fine*gain,-.017,.017));
 		// Restrain very bright chroma in the display-referred shoulder.
 		float luma=dot(c,weights);

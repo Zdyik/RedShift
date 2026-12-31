@@ -24,6 +24,10 @@ var origin := Vector2.ZERO
 var active := {}
 var wanted := {}
 var pending: Array[Vector4i] = []
+var _eye:=Vector3.ZERO
+var _axes:=Basis.IDENTITY
+var _angle:=Vector2.ZERO
+var _focal:=0.
 
 func _ready() -> void:
 	line.atlas = atlas
@@ -31,11 +35,73 @@ func _ready() -> void:
 func rebase(to: Vector2) -> void:
 	var delta := Vector3(origin.x-to.x,0,origin.y-to.y)
 	origin = to
+	if palette.has("tide_iron"): palette.tide_iron.set_shader_parameter("origin",origin)
 	for node: Node3D in active.values(): node.position += delta
 
 func _schedule(key: Vector4i, lod: int, base: Vector2, d: float) -> void:
-	wanted[key] = [lod,base,d]
+	wanted[key] = [lod,base,d,lod]
+	_request(key)
+
+# A small reversal should not repeatedly unload and rebuild the same
+# district. Retain only an existing visual tier on the outbound crossing.
+# The gameplay boundary and newly approached sectors use the exact radii.
+func _tier(key:Vector4i,d:float,play:float,first:float,second:float)->int:
+	if d<play:return 0
+	var prior:int=active[key].get_meta("lod") if active.has(key) else 3
+	if d<first+(36. if prior<=1 else 0.):return 1
+	if d<second+(56. if prior<=2 else 0.):return 2
+	return 3
+
+func _request(key:Vector4i)->void:
+	var job:Array=wanted[key]
+	var lod:int=job[3]
+	# Visual tiers may recover architectural features for the lens.
+	# Never move the collision, travellers or shop streaming radius.
+	if _focal>0. and lod>1:
+		var base:Vector2=job[1]
+		var centre:=Vector3(base.x,atlas.grade(base.y)+(2. if key.x==RAIL else 22.),base.y)
+		var q:=_axes*(centre-_eye)
+		var z:=-q.z
+		var previous:int=active[key].get_meta("lod") if active.has(key) else lod
+		var radius:=82. if key.x!=CITY else 65.
+		# Padding on release leaves geometry resident through small turns.
+		if previous<lod: radius+=32.
+		if z>-radius and absf(q.x)<_angle.x*maxf(0.,z)+radius and absf(q.y)<_angle.y*maxf(0.,z)+radius:
+			var near_z:=maxf(1.,z-radius*.57)
+			var ppm:=_focal/near_z
+			# Resolve a ~35 cm gutter or a ~75 cm chimney before it
+			# spans a whole pixel. Bound the CPU build cost at 4K.
+			if ppm>(2.48 if previous==1 else 2.9) and near_z<(1336. if previous==1 else 1280.):
+				lod=1
+			elif ppm>(1.1 if previous<=2 else 1.33):
+				lod=2
+	job[0]=lod
 	if not active.has(key) or active[key].get_meta("lod") != lod: pending.append(key)
+
+func project(cam:Camera3D)->void:
+	var m:=cam.get_camera_projection()
+	var f:=cam.get_viewport().get_visible_rect().size.y*m.y.y*.5
+	# Ordinary walk views are already covered by the metric rings.
+	if f<(840. if _focal>0. else 900.) or cam.projection!=Camera3D.PROJECTION_PERSPECTIVE:
+		if _focal==0.:return
+		_focal=0.
+	else:
+		var pose:=cam.get_camera_transform()
+		var eye:=pose.origin+Vector3(origin.x,0,origin.y)
+		var axes:=pose.basis.transposed()
+		var slope:=Vector2(1./m.x.x,1./m.y.y)
+		var turn:=clampf(slope.y*.14,.005,.08)
+		if absf(_focal-f)<f*.055 and _angle.distance_to(slope)<slope.length()*.055 and _eye.distance_squared_to(eye)<18.*18. and _axes.get_rotation_quaternion().angle_to(axes.get_rotation_quaternion())<turn:
+			return
+		_focal=f
+		_eye=eye
+		_axes=axes
+		_angle=slope
+	# Discard stale requests after a pan. Existing geometry stays until
+	# its replacement is complete, using the normal per-frame time budget.
+	pending.clear()
+	for key:Vector4i in wanted:_request(key)
+	pending.sort_custom(func(a:Vector4i,b:Vector4i):return wanted[a][2]>wanted[b][2])
 
 func plan(p: Vector2) -> void:
 	pending.clear()
@@ -43,32 +109,32 @@ func plan(p: Vector2) -> void:
 	var city := atlas.nearest(p)
 	var centre: Vector2 = Atlas.CITIES[city]
 	var r := p.distance_to(centre)
-	if r < 3880.:
-		if r < 3000.:
-			var lod := 0 if r<280. else (1 if r<650. else (2 if r<1400. else 3))
-			_schedule(Vector4i(STATION,city,0,0),lod,centre,maxf(0.,r-118.))
+	if r < 4550.:
+		if r < 4200.:
+			var key:=Vector4i(STATION,city,0,0)
+			_schedule(key,_tier(key,r,280.,650.,1400.),centre,maxf(0.,r-118.))
 		var home := Vector2i(((p-centre)/BLOCK).round())
-		for j in range(maxi(-23,home.y-21),mini(24,home.y+22)):
-			for i in range(maxi(-23,home.x-21),mini(24,home.x+22)):
+		for j in range(maxi(-23,home.y-34),mini(24,home.y+35)):
+			for i in range(maxi(-23,home.x-34),mini(24,home.x+35)):
 				if i==0 and j in [0,1]: continue
 				var cell := Vector2i(i,j)
 				var pos := centre+Vector2(cell*BLOCK)
 				var d := pos.distance_to(p)
-				if d>1650. or not atlas.occupied(cell,city): continue
-				var lod := 0 if d<145. else (1 if d<330. else (2 if d<700. else 3))
-				_schedule(Vector4i(CITY,city,i,j),lod,pos,d)
+				if d>2700. or not atlas.occupied(cell,city): continue
+				var key:=Vector4i(CITY,city,i,j)
+				_schedule(key,_tier(key,d,145.,330.,700.),pos,d)
 	for which in [COAST,SWITCH]:
 		var base := Atlas.PIER if which==COAST else Atlas.SWITCH
 		var distance := p.distance_to(base)
-		if distance>1700.: continue
-		var level := 0 if distance<275. else (1 if distance<575. else (2 if distance<920. else 3))
-		_schedule(Vector4i(which,0,0,0),level,base,distance)
+		if distance>2950.: continue
+		var key:=Vector4i(which,0,0,0)
+		_schedule(key,_tier(key,distance,275.,575.,920.),base,distance)
 	for k: Vector2i in atlas.blocks:
 		var pos: Vector2 = atlas.blocks[k]
 		var d := pos.distance_to(p)
-		if d>1800.: continue
-		var lod := 0 if d<195. else (1 if d<410. else (2 if d<925. else 3))
-		_schedule(Vector4i(RAIL,k.x,k.y,0),lod,pos,maxf(0.,d-64.))
+		if d>3050.: continue
+		var key:=Vector4i(RAIL,k.x,k.y,0)
+		_schedule(key,_tier(key,d,195.,410.,925.),pos,maxf(0.,d-64.))
 	for key in active.keys():
 		if not wanted.has(key):
 			active[key].queue_free()
@@ -122,6 +188,7 @@ func advance(sliced := false) -> void:
 	var base: Vector2 = data[1]
 	var b := Batch.new(palette)
 	b.collision = lod==0
+	b.light_shell=palette.get("surface_bounce",false) and lod<2 and key.x in [STATION,CITY,SWITCH,COAST]
 	match key.x:
 		STATION:
 			if sliced and lod==0:
@@ -145,9 +212,14 @@ func advance(sliced := false) -> void:
 			if lod==0:
 				notices.street(b,key.y,cell)
 				if hash(cell)%4==1:
-					cab.build(b,Vector3(-35.4,0.,-15.),0.,hash(cell)%3==1)
+					cab.build(b,Vector3(-35.4,0.,-23. if cell.y==0 else -15.),0.,hash(cell)%3==1)
 		RAIL: line.build(b,Vector2i(key.y,key.z),lod)
-		COAST: beacon.build(b,lod)
+		COAST:
+			beacon.build(b,lod)
+			if palette.has("tide_iron"):
+				palette.tide_iron.set_shader_parameter("origin",origin)
+				palette.tide_iron.set_shader_parameter("jetty",Atlas.PIER)
+				palette.tide_iron.set_shader_parameter("tide",preload("terrain.gd").TIDE)
 		SWITCH: box.build(b,lod)
 	var node := b.finish(lod<2)
 	node.position = Vector3(base.x-origin.x,0 if key.x in [RAIL,COAST] else atlas.grade(base.y),base.y-origin.y)

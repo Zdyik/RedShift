@@ -1,8 +1,12 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/finish_detail.gdshaderinc"
+#include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/lantern_light.gdshaderinc"
 #include "res://worlds/jing/workshop.gdshaderinc"
 #include "res://worlds/jing/quarry.gdshaderinc"
+#include "res://worlds/jing/river_level.gdshaderinc"
 
 varying flat int finish;
 uniform bool photo = false;
@@ -17,6 +21,7 @@ varying vec3 paint;
 varying vec3 local;
 varying vec3 axis;
 
+#include "res://shaders/horizon_surface.gdshaderinc"
 void vertex() {
 	finish = int(COLOR.a*255. + .5);
 	paint = pow(COLOR.rgb,vec3(2.2));
@@ -150,10 +155,12 @@ void fragment() {
 				float grout = band(recess,.006,.006+pixel*.59)*fine;
 				float edge = band(recess,.014,.038+pixel)*near;
 				float run = edge*(.29+.69*streak);
-				relief -= .017*grout+.008*edge*edge;
-				c = mix(c,vec3(.056,.049,.033)*(.65+cloud),grout*.89);
-				c *= 1.-.31*run+.085*edge*(1.-grout);
-				cavity = max(cavity,.38*edge);
+				// The facing stones have an actual chamfer and return now.
+				// Keep intermittent mortar stains, not a second carved outline.
+				relief -= .0018*grout+.0011*edge*edge;
+				c = mix(c,vec3(.087,.074,.056)*(.65+cloud),grout*.28);
+				c *= 1.-.19*run+.046*edge*(1.-grout);
+				cavity = max(cavity,.21*edge);
 				rough = mix(rough,.86,run);
 			}
 			if (finish==4 || finish==3) {
@@ -184,22 +191,54 @@ void fragment() {
 			vec2 uv = vec2(.004+UV.x*.992,(design+.009+(1.-UV.y)*.982)/3.);
 			vec3 paper = texture(lantern_sheet,uv).rgb;
 			float cuff = smoothstep(.0,.11,min(UV.y,1.-UV.y));
-			float hoop = .5+.5*cos(UV.y*TAU*17.);
-			float ribs = .5+.5*cos(UV.x*TAU*12.);
-			float skin = (1.-.19*hoop*fine-.124*ribs*fine)*(.57+.43*cuff);
+			float wick = fract(.256*design+.083+.38*sin(round(local.z/12.)*3.21));
+			vec4 frame = jing_paper(UV,wick,17.,12.);
+			float hoop = frame.x;
+			float ribs = frame.y;
+			float skin = (1.-.24*hoop*fine-.17*ribs*fine-.16*frame.z+.35*frame.w)*(.46+.54*cuff);
 			c = paper*skin;
-			glow = (c+vec3(.031,.004,.001))*(1.45+1.83*max(.0,dot(NORMAL,VIEW)));
+			glow = jing_shade(UV,paper,dot(NORMAL,VIEW),1.,wick,frame);
+			SPECULAR = .145;
 			rough = .72+.13*hoop;
-			relief = .00121*hoop+.00162*ribs;
+			relief = .00121*hoop+.00162*ribs+.00061*frame.w+.00049*frame.z;
 			cavity = .43*(1.-cuff);
 		}
 		glow *= lamplight;
 	}
+	if (abs(local.y+4.)<.71 && length(VERTEX)<54.) {
+		vec2 tilt = vec2(0.), air;
+		float surge = pier_shape(local.xz,tilt,air);
+		vec3 world = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+		float gap = world.y-level_at(world.xz,surge);
+		float pores = .28*grain+.69*cloud+.27*cavity;
+		vec3 water = dampness(gap,pores,1.49);
+		// Retain the old high-water growth above the narrower glossy band.
+		c *= 1.-.31*water.x-.23*water.y-.12*water.z;
+		rough = mix(rough,.17+.12*grain,water.y+.41*(water.x-water.y));
+		chisel *= 1.-.54*water.y;
+	}
 	NORMAL = normalize(bump_dd(VERTEX,NORMAL,relief,fine)+chisel*.55);
+	if(photo && finish_detail && finish<=7) {
+		float hand=1.-smoothstep(14.,37.,length(VERTEX));
+		if(hand>0.){
+			float road=.10+2.35*max(0.,1.-local.z*local.z/4096.);
+			float rail=1.-smoothstep(.026,.146,abs(local.y-road-1.17));
+			float rub=smoothstep(.34,.89,axis.y)*rail*(.56+.44*cloud);
+			if(finish==0)rub=.62*(1.-smoothstep(.53,1.66,abs(abs(local.x)-1.86)));
+			float wet=1.-smoothstep(-3.87,-2.96,local.y+.24*cloud);
+			bool dressed=finish==2||finish==3;
+			float layer=finish>5 ? 3. : (finish==5 ? 2. : (dressed ? .0 : 1.));
+			vec2 uv_cut=mat2(vec2(.86,.51),vec2(-.51,.86))*p;
+			vec2 st=(finish==5 ? p.yx*vec2(.91,3.3) : uv_cut*(dressed?2.63:1.39));
+			tooling(VERTEX,st,layer,hand,rub,wet,NORMAL,rough);
+			rough=filtered_roughness(rough,NORMAL);
+		}
+	}
 	AO = 1.-cavity;
 	AO_LIGHT_AFFECT = .34;
 	ALBEDO = c;
 	METALLIC = metal;
+	horizon_surface(VERTEX,(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz,finish>5?3.:(finish==5?2.:(finish==2||finish==3?0.:1.)),NORMAL,rough);
 	ROUGHNESS = rough;
 	EMISSION = glow;
 }

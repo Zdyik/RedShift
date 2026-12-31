@@ -18,6 +18,7 @@ const SCANS := {
 	"relay_city":["concrete"],
 	"relay_home":["concrete"],
 	"relay_habitat":["concrete_floor"],
+	"relay_pier":["metal_plate_02"],
 	"relay_banner":["rough_linen"],
 	"relay_prop":["metal_plate_02","wood_table_001","rough_linen","fabric_leather_01"],
 	"relay_joinery":["wood_table_001","wool_boucle","white_plaster_02","marble_01"],
@@ -50,6 +51,8 @@ static func _scan(id:String,channel:String)->Texture2D:
 static func sm(name: String, params := {}) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = shader("res://shaders/%s.gdshader" % name)
+	if name in ["relay_city","relay_rainscreen","relay_curtain"]:
+		preload("res://scripts/finish_detail.gd").bind(m)
 	if SCANS.has(name):
 		for id in SCANS[name]:
 			m.set_shader_parameter(id+"_n",_scan(id,"nor_gl"))
@@ -70,6 +73,9 @@ static func sm(name: String, params := {}) -> ShaderMaterial:
 		m.set_shader_parameter("relief_m",_relief("mask"))
 	if name in ["cargo_finish","relay_prop","relay_clad"]:
 		m.set_shader_parameter("print_sheet",preload("res://assets/ui/prints/stock.png"))
+	if name=="relay_luminaire":
+		m.set_shader_parameter("abrasion",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
+		m.set_shader_parameter("film",preload("res://worlds/brumere/wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
 	if name=="cargo_finish":
 		m.set_shader_parameter("hairlines",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 	if name=="relay_prop":
@@ -117,6 +123,30 @@ static func display(page: int, energy := 1.35) -> ShaderMaterial:
 	if not cache.has(key): cache[key] = sm("display", {"art": load("res://assets/aboard/%s.webp" % ("screens" if page < 8 else "dock")), "page": page % 8, "energy": energy})
 	return cache[key]
 
+# Fit short-range line lights to a receiver in its own rigid coordinate frame.
+# [start, end, source radius, reach, sRGB colour, radiance]. One upload per batch.
+static func tubes(mat:ShaderMaterial, strips:Array) -> ShaderMaterial:
+	assert(strips.size()<=6)
+	var a:=PackedVector4Array()
+	var b:=PackedVector4Array()
+	var rgb:=PackedVector3Array()
+	for strip in strips.slice(0,6):
+		var p:Vector3=strip[0]
+		var q:Vector3=strip[1]
+		var col:Color=strip[4].srgb_to_linear()
+		assert(strip[2]>0. and strip[3]>0. and p.distance_squared_to(q)>.000001)
+		a.append(Vector4(p.x,p.y,p.z,maxf(.0005,strip[2])))
+		b.append(Vector4(q.x,q.y,q.z,maxf(.001,strip[3])))
+		rgb.append(Vector3(col.r,col.g,col.b)*float(strip[5]))
+	mat.set_shader_parameter("strip_count",a.size())
+	a.resize(6)
+	b.resize(6)
+	rgb.resize(6)
+	mat.set_shader_parameter("strip_start",a)
+	mat.set_shader_parameter("strip_end",b)
+	mat.set_shader_parameter("strip_rgb",rgb)
+	return mat
+
 static func std(c: Color, rough := 0.5, metal := 0.0, emit := Color.BLACK, emit_e := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c; m.roughness = rough; m.metallic = metal
@@ -124,9 +154,23 @@ static func std(c: Color, rough := 0.5, metal := 0.0, emit := Color.BLACK, emit_
 		m.emission_enabled = true; m.emission = emit; m.emission_energy_multiplier = emit_e
 	return m
 
+# Give light sources a tight shoulder, then a much weaker broad scatter.
+# Keep chapter exposure, alarms and interior/exterior transitions independent.
+static func lens_response(env:Environment) -> void:
+	env.glow_hdr_luminance_cap=6.5
+	env.glow_hdr_scale=1.72
+	for i in 7: env.set_glow_level(i,[.76,.69,.47,.24,.084,.0,.0][i])
+
+static func fixture(c: Color, rough: float, metal: float, emit: Color, emit_e: float) -> ShaderMaterial:
+	return sm("fixture", {"plastic":c, "gloss_width":rough, "metal":metal, "source":emit, "power":emit_e,
+		"scratches":preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg")})
+
 static func glow(c: Color, e := 3.0, kind := 2) -> ShaderMaterial:
 	var key := "glow%s_%.2f_%d" % [c, e, kind]
-	if not cache.has(key): cache[key] = sm("glow", {"col": c, "energy": e, "kind": kind})
+	if not cache.has(key):
+		cache[key] = sm("glow", {"col": c, "energy": e, "kind": kind})
+		if kind in [6,7]:
+			cache[key].set_shader_parameter("flare",preload("res://assets/arsenal/particles/muzzle_03.png"))
 	return cache[key]
 
 static func screen(c: Color, mode := 0, bright := 2.0, seed := 0.0, c2 := Color(1.0, 0.55, 0.2)) -> ShaderMaterial:

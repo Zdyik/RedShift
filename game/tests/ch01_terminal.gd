@@ -23,6 +23,8 @@ func press(code: Key, seconds := .55):
 	await create_timer(seconds).timeout
 
 func click_item(point: Vector2, seconds := .5):
+	# The panel is in viewport coordinates. Avoid applying the window's
+	# stretch transform a second time at resolutions other than 1600x900.
 	var ui = bag.menu
 	var q: Vector2 = point/ui.SIZE - Vector2(.5,.5)
 	var at: Vector2 = ui.panel.get_center()+ui.panel.size*Vector2(q.x,q.y*(1.+ui.tilt*q.x)-.009*q.x)
@@ -31,7 +33,7 @@ func click_item(point: Vector2, seconds := .5):
 		event.position = at
 		event.button_index = MOUSE_BUTTON_LEFT
 		event.pressed = down
-		Input.parse_input_event(event)
+		root.push_input(event,true)
 		await process_frame
 	await create_timer(seconds).timeout
 
@@ -43,24 +45,24 @@ func inspect_model():
 	button.position = point
 	button.pressed = true
 	button.button_index = MOUSE_BUTTON_LEFT
-	Input.parse_input_event(button)
+	root.push_input(button,true)
 	await process_frame
 	for i in 26:
 		var motion := InputEventMouseMotion.new()
 		motion.relative = Vector2(2.7,-.45)*sin(PI*i/26.)
 		point += motion.relative
 		motion.position = point
-		Input.parse_input_event(motion)
+		root.push_input(motion,true)
 		await process_frame
 	button = button.duplicate()
 	button.position = point
 	button.pressed = false
-	Input.parse_input_event(button)
+	root.push_input(button,true)
 	await process_frame
 	button = button.duplicate()
 	button.pressed = true
 	button.button_index = MOUSE_BUTTON_WHEEL_UP
-	Input.parse_input_event(button)
+	root.push_input(button,true)
 	await create_timer(.53).timeout
 	if ui.yaw <= previous or ui.dragging or ui.zoom <= 1.: return fail("rotate and zoom")
 	print("INSPECT yaw ",ui.yaw," zoom ",ui.zoom)

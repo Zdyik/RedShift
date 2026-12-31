@@ -1,5 +1,6 @@
 extends RefCounted
 const Cargo=preload("res://scripts/cargo_list.gd")
+const Air = preload("res://scripts/local_air.gd")
 ## The trade canyon's architecture: two swept cliffs of ceramic and glass, a sky vault, the tram rail, bridges,
 ## floating canopies, street furniture and the holograms over the road. Shopfronts, signs and lights stay in
 ## ring_city.gd, which also hands over where the furniture goes. Swept with the tools of relay_exterior.gd.
@@ -51,22 +52,19 @@ func build(city: RingCity, canyon: Node3D, spots: Dictionary, loading = null):
 	_runoff()
 
 func _rain_air():
-	# Low spray over the two exposed tram approaches. Follow the ring so
-	# neither the shop interiors nor the camera inside the lift pick it up.
-	var spray:=FogMaterial.new()
-	spray.density=.00231
-	spray.albedo=Color("82a7cf")
-	spray.emission=Color("0b1322")
-	spray.edge_fade=.49
-	spray.height_falloff=.016
+	# Follow the turning floor. The tram spray and lamps over the market
+	# are lit by the physical lights, with no emission in the medium.
 	for i in range(-3,4):
-		var column:=FogVolume.new()
-		column.name="StreetRainAir"
-		column.size=Vector3(90.,23.,48.)
-		column.transform=District.street(76.*i,414.,0.,9.)
-		column.material=spray
+		var column:=Air.pocket(host,Vector3.ZERO,Vector3(92.,21.,40.),
+			.0047,Color("a2bdda"),2.,float(i)*1.33)
 		column.add_to_group(&"relay_high_fog")
-		host.add_child(column)
+		column.name="StreetRainAir%d"%i
+		column.transform=District.street(76.*i,412.,0.,9.)
+	var lamp_air:=Air.pocket(host,Vector3.ZERO,Vector3(19.,7.6,10.9),
+		.0185,Color("e4d7c6"),2.,2.68)
+	lamp_air.add_to_group(&"relay_high_fog")
+	lamp_air.name="LanternRain"
+	lamp_air.transform=District.street(.2,380.1,0.,3.38)
 
 func _mi(mesh: Mesh, mat: Material, title: String, parent: Node3D = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -251,7 +249,7 @@ func _canopies():
 	tip.rings = 6
 	var tips := []
 	for f: Transform3D in posts: tips.append(f*Transform3D(Basis.IDENTITY,Vector3(0,6.32,0)))
-	_many(tip,Mats.std(Color(.3,.6,.9),.3,0.,Color(.55,.85,1.),3.),tips,"PostLights")
+	_many(tip,Mats.fixture(Color(.3,.6,.9),.3,0.,Color(.55,.85,1.),3.),tips,"PostLights")
 
 ## A dished form afloat on its own light: planters, tables, stools and stands share it at different sizes.
 static func dish(r: float, h: float, lip := .08) -> ArrayMesh:
@@ -378,7 +376,7 @@ func _furniture(spots: Dictionary, lamps):
 	_many(halo(1.7),glow_mat(Color(1.,.5,.2),.55),lift.call(spots.stands,.04),"StandGlow")
 	var roof := Geo.lathe(PackedVector2Array([Vector2(.02,0),Vector2(1.5,.02),Vector2(2.1,.12),Vector2(2.16,.2),Vector2(1.7,.34),Vector2(.02,.5)]),40)
 	_many(roof,pearl,lift.call(spots.stands,3.05),"StandRoofs")
-	_many(Geo.torus(1.42,.035,40,8),Mats.std(Color(.9,.6,.3),.3,0.,Color(1.,.68,.38),2.6),lift.call(spots.stands,3.03),"StandLamps")
+	_many(Geo.torus(1.42,.035,40,8),Mats.fixture(Color(.9,.6,.3),.3,0.,Color(1.,.68,.38),2.6),lift.call(spots.stands,3.03),"StandLamps")
 	var wares:={Cargo.CITRUS:[],Cargo.BREW:[],Cargo.WATER:[]}
 	Forge.many(host,"StandHardware",_street_base(1.75,1.02,true),District.art_mat([[Vector3(0,2.71,0),4.1,Color("ffcca6"),1.32]]),spots.stands,[],82.,false,0.,190.)
 	for spot in spots.stands:
@@ -399,7 +397,7 @@ func _furniture(spots: Dictionary, lamps):
 	bench.box(Vector3(0,.416,0),Vector3(3.09,.016,.528))
 	Forge.many(host,"Seats",bench.mesh(),District.art_mat([]),spots.seats,[],121.,false,0.,185.)
 	# Street light: rings that hang in the air. Under each, the pool it throws.
-	_many(Geo.torus(.85,.045,48,8),Mats.std(Color(.7,.8,.9),.3,0.,Color(1.,.86,.70),3.),lift.call(spots.lamps,6.),"LampRings")
+	_many(Geo.torus(.85,.045,48,8),Mats.fixture(Color(.7,.8,.9),.3,0.,Color(1.,.86,.70),3.),lift.call(spots.lamps,6.),"LampRings")
 	_many(Geo.torus(1.02,.09,48,8),pearl,lift.call(spots.lamps,6.04),"LampHousings")
 	var lamp:=Forge.new()
 	for k in 12:
@@ -446,10 +444,10 @@ func _holograms():
 	orbit.name = "Orbit"
 	orbit.rotation = Vector3(.42,0,.30)
 	globe.add_child(orbit)
-	_mi(Geo.torus(29.,.10,128,6),Mats.std(Color(.1,.25,.4),.4,0.,Color(.3,.75,1.),2.2),"Track",orbit)
+	_mi(Geo.torus(29.,.10,128,6),Mats.fixture(Color(.1,.25,.4),.4,0.,Color(.3,.75,1.),2.2),"Track",orbit)
 	var mark := Node3D.new()
 	orbit.add_child(mark)
-	var small := _mi(Geo.torus(2.,.22,48,8),Mats.std(Color(.4,.25,.1),.4,0.,Color(1.,.62,.22),3.),"RelayMark",mark)
+	var small := _mi(Geo.torus(2.,.22,48,8),Mats.fixture(Color(.4,.25,.1),.4,0.,Color(1.,.62,.22),3.),"RelayMark",mark)
 	small.position = Vector3(29,0,0)
 	small.rotation_degrees = Vector3(90,0,0)
 	var spin := mark.create_tween().set_loops()
@@ -573,6 +571,17 @@ func _market_lights(lamps):
 	var left := Vector3(-9.5,7.45,381.)
 	var right := Vector3(9.02,7.16,379.5)
 	var images := []
+	# One continuous folded shade for both lamp sizes. The cap, cord
+	# and tassel remain in their existing metal and fabric batch.
+	var skins:=[]
+	var hues:=[]
+	var paper:=Forge.new()
+	var folds:=[]
+	for j in 25:
+		var angle:=(j-12)*.098
+		folds.append(Vector2(cos(angle)*(1.+.02*(j%2)),sin(angle)*1.15))
+	paper.paint(Color.WHITE,.68,0.,2.21)
+	paper.turned(Vector3.ZERO,folds,28)
 	for p in [left,right]:
 		f.paint(District.STEEL,.34,.65)
 		f.rod(Vector3(p.x,4.1 if p.x<0. else 2.1,p.z),p+Vector3.UP*.16,.079,.049,10)
@@ -591,15 +600,11 @@ func _market_lights(lamps):
 		var warm := i in [5,12,21,28]
 		var radius := .258 if warm else .332
 		var centre := p-Vector3.UP*(.5+radius*1.2)
+		if i in [12,19]:
+			_lantern_spill(lamps,f.at,centre,radius,warm)
 		f.rod(centre+Vector3.UP*radius,p,.015,.015,6,false)
-		# The paper diffuses the filament. Only the amber lamps light the road.
-		var paper := Color(1.,.72,.38) if warm else Color(1.,.34,.105)
-		for j in 12:
-			var a := (j-6.)*.196
-			var b := a+.196
-			var hot := pow(cos(a+.098),3.)
-			f.paint(paper.lerp(Color(.72,.16,.053),.47*(1.-hot)),.68,0.,.37+1.25*hot)
-			f.turned(centre,[Vector2(cos(a),sin(a)*1.15)*radius,Vector2(cos(a+.098)*1.02,sin(a+.098)*1.15)*radius,Vector2(cos(b),sin(b)*1.15)*radius],16)
+		skins.append(f.at*Transform3D(Basis.from_scale(Vector3.ONE*radius),centre))
+		hues.append(Color(1. if warm else 0.,0.,0.,1.))
 		f.paint(Color(.34,.12,.055),.46,.35)
 		for s in [-1.,1.]:
 			f.ring(centre+Vector3.UP*(radius*.64*s),Vector3.UP,.832*radius,.012,16,4)
@@ -609,11 +614,13 @@ func _market_lights(lamps):
 		f.rod(tail,tail-Vector3.UP*.16,.014,.014,6)
 		f.paint(Color(.72,.175,.085),.67)
 		f.rod(tail-Vector3.UP*.14,tail-Vector3.UP*.34,.026,.052,8)
-		if warm:
+		if warm and i != 12:
 			lamps.mount(2, f.at, centre - Vector3.UP * .32, centre * Vector3(1., 0., 1.),
-				Color("ff9c55"), 4.7, 8.6, 56., .16 if i in [12, 28] else 0., .17)
+				Color("ff9c55"), 4.7, 8.6, 56., .16 if i == 28 else 0., .17)
 		images.append([rad_to_deg(centre.x/TF),centre.y,centre.z,Vector2(radius*4.6,4.65),.08,1 if warm else 0])
-	f.place(host,"MarketLights",District.art_mat([]),85.).layers |= RingCity.StreetLights.MIRROR
+	f.place(host,"MarketLights",District.art_mat([]),85.,true).layers |= RingCity.StreetLights.MIRROR
+	var stock:=Mats.sm("relay_exchange_lantern",{"market":true,"fibre":preload("res://assets/surfaces/rough_linen_diff_1k.jpg")})
+	Forge.many(host,"MarketShades",paper.mesh(),stock,skins,hues,85.,false,0.,160.,&"street_reflector")
 	var mat := Mats.sm("relay_mirror",{"bulb":true,"energy":2.48})
 	_mi(_quads(images,Vector2(2,1),true),mat,"MarketReflections").visibility_range_end = 85.
 	# The brightest boxes make a short broken reflection, aligned to the
@@ -625,6 +632,14 @@ func _market_lights(lamps):
 		var distance:=1.48 if bay[5] else .32
 		row_glow.append([rad_to_deg((bay[0]+dx*distance)/TF),2.11,bay[1]+dz*distance,Vector2(bay[3]*1.44,3.73),bay[2],0 if bay[4]==0 else 1])
 	_mi(_quads(row_glow,Vector2(2,1),true),Mats.sm("relay_mirror",{"bulb":true,"energy":1.46}),"NightWindowReflections").visibility_range_end=139.
+
+func _lantern_spill(lamps, frame: Transform3D, bulb: Vector3, radius: float, warm: bool) -> void:
+	# Use the street light pool for the two close lamps. Offset each source
+	# so the cap and tassel can cast a shadow through the rain.
+	var axis := Vector3(.16 if warm else -.18,-1.,.11).normalized()
+	var source := bulb+Vector3(-.072 if warm else .092,-radius*1.17,-.046)
+	lamps.mount(2,frame,source,source+axis,Color("ffbe69") if warm else Color("ff7649"),
+			3.46 if warm else 2.87,8.8,44.,.115 if warm else 0.,2.14 if warm else 1.45)
 
 func _catch_basin():
 	# Flush service cover where the short cross-drain meets the path.
@@ -918,14 +933,32 @@ func _rain(city:RingCity):
 	city.M["deckway"].set_shader_parameter("street_canopy",cover)
 	var aggregate:=preload("res://assets/surfaces/worn_asphalt_disp_1k.jpg")
 	city.M["deckway"].set_shader_parameter("pool_relief",aggregate)
+	city.waves.bind(city.M["deckway"],.04)
 	var mirror:=Mats.shader("res://shaders/relay_mirror.gdshader")
 	for child in host.get_children():
 		if child is MeshInstance3D and child.material_override is ShaderMaterial and child.material_override.shader==mirror:
 			child.material_override.set_shader_parameter("street_canopy",cover)
 			child.material_override.set_shader_parameter("pool_relief",aggregate)
+			city.waves.bind(child.material_override,.04)
 	rain = Node3D.new()
 	rain.name = "ScrubRain"
 	host.add_child(rain)
+	# Nearby world-locked drops disintegrate at the same point as their
+	# surface waves. Keep the long-exposure shells for the distant haze.
+	var beads := MultiMeshInstance3D.new()
+	beads.name = "Market drops"
+	var grid := MultiMesh.new()
+	grid.transform_format = MultiMesh.TRANSFORM_3D
+	grid.mesh = QuadMesh.new()
+	grid.instance_count = 22*22+2*12*12
+	for i in grid.instance_count: grid.set_instance_transform(i,Transform3D.IDENTITY)
+	grid.custom_aabb = AABB(Vector3(-11.,-12.,-11.),Vector3(22.,24.,22.))
+	beads.multimesh = grid
+	beads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var drops := Mats.sm("relay_drops",{"street_canopy":cover})
+	beads.material_override = drops
+	rain_skins.append(drops)
+	rain.add_child(beads)
 	for shell in [[6.5,.004,.11,.17],[13.,.007,.15,.12],[27.,.013,.24,.10],[58.,.026,.46,.08]]:
 		var pos := PackedVector3Array()
 		var nor := PackedVector3Array()

@@ -31,6 +31,8 @@ static func apply(ch: Node3D, opts: Dictionary) -> void:
 			d.light_angular_distance = opts.get("sun_angle", 0.8)
 			d.directional_shadow_blend_splits = true
 			d.shadow_normal_bias = 1.2; d.shadow_bias = 0.03
+			if q >= 2 and d.shadow_enabled:
+				preload("res://scripts/micro_sun.gd").direct(d,d.directional_shadow_max_distance)
 	var env: Environment = ch.env
 	if env:
 		env.adjustment_enabled = true
@@ -46,11 +48,14 @@ static func apply(ch: Node3D, opts: Dictionary) -> void:
 		cs.strength = opts.get("contact", 0.5)
 		cs.max_dist = opts.get("contact_dist", 1.2)
 		cs.thickness = opts.get("contact_thick", 0.45)
-		var comp := Compositor.new(); comp.compositor_effects = [cs]
+		var far_cs := preload("res://scripts/contact_horizon.gd").new()
+		far_cs.span=Vector4(60.,120.,370.,730.)
+		var comp := Compositor.new(); comp.compositor_effects = [cs,far_cs]
 		ch.world_env.compositor = comp
 		# A SceneTree outlives the chapter. Disconnect before its camera is freed.
 		var frames := ch.get_tree().process_frame
 		var sync_camera := func():
+			far_cs.sync(ch.sun_light,.24)
 			var c := ch.get_viewport().get_camera_3d()
 			if c: cs.cam_near = c.near; cs.cam_far = c.far
 		frames.connect(sync_camera)

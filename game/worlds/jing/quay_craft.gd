@@ -100,7 +100,7 @@ func mesh(kind: String) -> Mesh:
 			Goods.runner(_f,Vector3(.814,.768,.507),1,.547)
 			Goods.parcels(_f,Vector3(.907,.768,-.319),6)
 			Goods.fish_board(_f,Vector3(-.714,.768,.055))
-			Goods.fish_board(_f,Vector3(.148,.768,-.025))
+			Goods.fish_board(_f,Vector3(.148,.768,-.025),true)
 			Goods._plate(_f,Vector3(.91,.768,.09),.24,Goods.PORCELAIN)
 			Goods.fish(_f,Vector3(.91,.824,.085),.33,.316,Color("6a6052"))
 		"cakes":
@@ -306,6 +306,62 @@ func _fine_ceramics() -> void:
 	Goods.teapot(_f,Vector3(.177,.768,.179),.42,Goods.PORCELAIN)
 	Goods.teapot(_f,Vector3(.766,.768,.21),2.88,Goods.TEAL)
 
+func _grain_height(i: int,q: Vector2) -> float:
+	# The lip seats inside the woven rim. Displace only the loose centre,
+	# using the same profile to seat scattered grains and the wooden spoon.
+	var crown: float = [.126,.081,.113,.059][i]
+	var bite: float = [.047,.071,.022,.076][i]
+	var rim := clampf(1.-q.length_squared()/.047524,0.,1.)
+	var direction := Vector2.from_angle(i*1.941+.63)
+	var hollow := (q-direction*.071)*Vector2(1.17,.83)
+	var scoop := 1.-smoothstep(.012,.107,hollow.length())
+	var lumps := .0054*sin(q.x*52.+i)*cos(q.y*43.)+.003*sin(q.dot(Vector2(113.,86.)))
+	return .231+rim*(crown-.21*q.dot(direction)-bite*scoop+lumps)
+
+func _grain_pile(i: int,p: Vector3,c: Color) -> void:
+	const N := 30
+	const ROWS := 10
+	_f.paint(c,.85,0.,0.,31)
+	var centre := _f._pos.size()
+	_f._v(p+Y*_grain_height(i,Vector2.ZERO),Y,Vector2(.5,.5),Vector2(i,1.))
+	for row in range(1,ROWS+1):
+		for column in N:
+			var q := Vector2.from_angle(column*TAU/N)*(.218*row/ROWS)
+			var top := _grain_height(i,q)
+			var dx := _grain_height(i,q+Vector2(.004,0.))-top
+			var dz := _grain_height(i,q+Vector2(0.,.004))-top
+			var normal := Vector3(-dx,.004,-dz).normalized()
+			_f._v(p+Vector3(q.x,top,q.y),normal,Vector2(.5,.5)+q/.46,Vector2(i,1.))
+			var k := centre+1+(row-1)*N+column
+			var next := k+1 if column+1<N else k+1-N
+			if row==1: _f._idx.append_array(PackedInt32Array([centre,k,next]))
+			else: _f._idx.append_array(PackedInt32Array([k-N,k,next,next,next-N,k-N]))
+	var shape: Vector3 = [Vector3(.011,.008,.009),Vector3(.009,.003,.004),
+		Vector3(.014,.006,.008),Vector3(.012,.007,.008)][i]
+	for j in 78:
+		# Concentrate grains on the visible shoulder, leave a few on the
+		# counter where a scoop has been dragged over the front edge.
+		var a := i*2.781+j*2.39996
+		var r := .197*sqrt((j+.45)/68.)
+		var q := Vector2.from_angle(a)*r
+		var h := _grain_height(i,q)
+		if j>=68:
+			q = Vector2(.098*sin(a*2.1),.278+.069*cos(a))
+			if i==1: q.x+=.11
+			h = shape.y*.94
+		var variation := .92+.19*cos(31.*a)
+		_f.paint(c.darkened(.13+.13*sin(3.1*a)),.74)
+		_f.ball(p+Vector3(q.x,h,q.y),shape*variation,5,3,Basis(Y,2.91*a))
+	var tilt := Basis(Y,.46*i-.68)
+	var bowl := p+Vector3(.025,.0,-.047)
+	bowl.y += _grain_height(i,Vector2(.025,-.047))-.022
+	_f.paint(WOOD,.65,0.,0.,1)
+	_f.ball(bowl,Vector3(.052,.036,.084),10,5,tilt*Basis(X,.66))
+	var hilt := bowl+tilt*Vector3(.011,.173+.023*cos(3.*i),-.189)
+	_f.rod(bowl,hilt,.016,.022,9)
+	_f.paint(SHADE,.71,0.,0.,19)
+	_f.ring(hilt.lerp(bowl,.088),(hilt-bowl).normalized(),.023,.004,10,4)
+
 func _bins() -> void:
 	Goods.runner(_f,Vector3(-.316,.768,.507),4,.607)
 	Goods.parcels(_f,Vector3(-.597,.768,-.373),6)
@@ -317,21 +373,7 @@ func _bins() -> void:
 		_f.pivot = Vector2.INF
 		_rope(p+Y*.24,.233,.012)
 		var c: Color = [Color("d8c580"),Color("e7dfca"),Color("9e3b24"),Color("b18a57")][i]
-		_f.paint(c,.85,0.,0.,31)
-		var first := _f._pos.size()
-		_f.ball(p+Y*.218,Vector3(.226,.121,.226),20,10)
-		for v in range(first,_f._pos.size()):
-			var sample_pt := _f._pos[v]-_f.at*p
-			_f._uv[v] = Vector2(.5,.5)+Vector2(sample_pt.x,sample_pt.z)/.462
-			_f._uv2[v] = Vector2(i,1.)
-		for j in 27:
-			var a := j*2.4
-			var r := .036*sqrt(j)
-			var q := p+Vector3(sin(a)*r,.218+.119*sqrt(1.-r*r/.051),cos(a)*r)
-			_f.paint(c.darkened(.21*absf(sin(j))),.85)
-			_f.ball(q,Vector3(.006,.004,.005),5,3,Basis(Y,a))
-		_f.paint(WOOD,.61,0.,0.,1)
-		_f.rod(p+Y*.276,p+Vector3(.13,.446,-.181),.012,.018,6)
+		_grain_pile(i,p,c)
 
 func _tackle() -> void:
 	Goods.runner(_f,Vector3(-.634,.768,.507),2,.576)
@@ -397,20 +439,57 @@ func _awning(cloth: Color, swatch: int) -> void:
 		for s: int in [-1,1]:
 			_rod(BRASS,p+Y*.237*s,p+Y*.303*s,.106)
 
+# Each knot is shared by the two diagonal cords and follows the weighted
+# hem. The upper edge stays nailed to the crossbar. Leave the diamonds
+# genuinely open, even when viewing the net from behind.
+const HALF_ROWS := 24
+const DIAMONDS := 18
+
+static func _knot(x: int, row: int) -> Vector3:
+	var side := x/float(DIAMONDS)-1.
+	var drop := row/float(HALF_ROWS)
+	var hem := .51+.181*side*side
+	var bend := sin(PI*drop)
+	var width := 2.-.22*drop-.052*bend
+	var sag := .044*bend*(1.-side*side)
+	var belly := .09*drop+.061*bend*sin(side*7.+drop*2.)
+	return Vector3(side*width,lerpf(2.81,hem,drop)-sag,belly)
+
+func _hemp_net() -> void:
+	_f.paint(ROPE.darkened(.19),.84,0.,0.,19)
+	for row in HALF_ROWS+1:
+		for x in range(row%2,2*DIAMONDS+1,2):
+			var knot := _knot(x,row)
+			if row<HALF_ROWS:
+				if x>0: _f.rod(knot,_knot(x-1,row+1),.0052,.0052,4,false)
+				if x<2*DIAMONDS: _f.rod(knot,_knot(x+1,row+1),.0052,.0052,4,false)
+			if x in [0,2*DIAMONDS] and row<HALF_ROWS:
+				_f.rod(knot,_knot(x,row+2),.011,.011,5,false)
+			if row==HALF_ROWS and x<2*DIAMONDS:
+				_f.rod(knot,_knot(x+2,row),.012,.012,6,false)
+			elif row>0:
+				_f.rod(knot-Y*.009,knot+Y*.009,.0094,.008,4,false)
+
 func _net() -> void:
 	for s: int in [-1,1]:
 		_rod(WOOD,X*2.12*s,Vector3(2.12*s,3.14,0),.068)
 	_rod(DARK,Vector3(-2.28,2.83,0),Vector3(2.28,2.83,0),.062)
+	if _photo: _hemp_net()
 	for j in 19:
 		var t := (j-9)/9.
 		var a := Vector3(t*2.,2.81,0)
-		var b := Vector3(t*1.78,.51+.181*t*t,.09)
-		_f.paint(ROPE.darkened(.23))
-		_f.rod(a,b,.012,.012,4,false)
+		if not _photo:
+			var b := Vector3(t*1.78,.51+.181*t*t,.09)
+			_f.paint(ROPE.darkened(.23))
+			_f.rod(a,b,.012,.012,4,false)
 		if j%3 == 0:
+			if _photo:
+				_f.paint(ROPE,.84,0.,0.,19)
+				_f.rod(a,a-Y*.133,.006,.006,5,false)
 			_f.paint(Color("829492"),.41,.48)
 			_f.ball(a-Y*.324,Vector3(.081,.22,.054),7,4)
 			_f.rod(a-Y*.198,a-Y*.084,.019,.095,4)
+	if _photo: return
 	for j in 13:
 		var width := lerpf(1.79,2.,j/12.)
 		var p := Vector3(0,.66+j*.178,.09-j*.0075)

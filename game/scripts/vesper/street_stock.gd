@@ -30,6 +30,7 @@ const LOADS := [preload("res://assets/vesper/plastic_crate_01/plastic_crate_01_1
 var _parts: Dictionary
 var _pieces := PackedInt32Array()
 var _poses: Array[Transform3D] = []
+var _lamp_inks := {}
 var _live := {}
 var _last := Vector3.INF
 
@@ -43,7 +44,8 @@ func setup(parts: Dictionary) -> void:
 				_prepare(kind)
 				break
 
-func mount(kind: int, pose: Transform3D) -> void:
+func mount(kind: int, pose: Transform3D, light_ink:=Color.TRANSPARENT) -> void:
+	if light_ink.a>0.: _lamp_inks[_poses.size()] = light_ink
 	_poses.append(pose)
 	_pieces.append(kind)
 
@@ -70,10 +72,16 @@ func _process(_delta: float) -> void:
 			var mi := MeshInstance3D.new()
 			mi.mesh = _parts[kind][0]
 			mi.material_override = _parts[kind][1]
+			if _lamp_inks.has(i):
+				mi.material_override = _fitting(kind,_lamp_inks[i])
 			mi.transform = pose
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind in [TILL,BROILER,NOODLES,TAPS,COFFEE] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
 			_live[i] = mi
+			if kind==ENTRY:
+				# Both route displays share a single etched cover material.
+				Kit.mi(mi,_parts[kind][2],_parts[kind][3]).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if kind==TILL: preload("res://scripts/vesper/counter_orders.gd").hang(mi)
 			if kind>=CRATE:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				if pose.origin.y < .15:
@@ -117,10 +125,7 @@ func _prepare(kind: int) -> void:
 	var settings := {"wear":.33, "grime":.24, "shop_print":preload("res://assets/ui/prints/counter.png")}
 	if kind >= SASH:
 		lamps = []
-		if kind == SOFFIT:
-			lamps = [[Vector3(-2.4,-.33,1.16),2.31,Color("daebff"),.71],
-				[Vector3(2.4,-.33,1.16),2.31,Color("daebff"),.71]]
-		elif kind == SILL or kind == END_CHANNEL:
+		if kind == SILL or kind == END_CHANNEL:
 			lamps = [[Vector3(.37,.88,.62),2.37,Color("c9ecfd"),.61]]
 		settings.wear = .72
 		settings.grime = .47
@@ -161,6 +166,15 @@ func _prepare(kind: int) -> void:
 		GUARD: _guard(f)
 		STANDARD: _standard(f)
 	var item := [Batch.near_mesh(f), Works.lit(lamps,settings)]
+	if kind==ENTRY:
+		var faces:=F.new()
+		var rake:=Basis(X,.22)
+		for s:float in [-1.,1.]:
+			# Deck directory on the left, transit map on the right.
+			Print.display(faces,7 if s<0. else 9,Vector3(s*2.74,2.98,.409)+rake.z*.089,1.128,.536,rake)
+		item.append(Batch.near_mesh(faces))
+		item.append(Mats.sm("vesper/route_screen",{"panel_faces":preload("res://assets/ui/panel_faces.png")}))
+	if kind in [STANDARD,GUARD,SOFFIT]: item.append({})
 	if kind in [BROILER, NOODLES]:
 		var plume := QuadMesh.new()
 		plume.size = Vector2(.73,1.17)
@@ -168,6 +182,34 @@ func _prepare(kind: int) -> void:
 		item.append(plume)
 		item.append(Mats.sm("relay_steam", {"power":.19,"tint":Color("f8e8c5")}))
 	_parts[kind] = item
+
+func _fitting(kind: int, ink: Color) -> ShaderMaterial:
+	# Local strips follow the stock mesh, including instanced undersides.
+	# Reuse one finish per colour, so a sodium lamp in the harbour never
+	# leaves a blue return on its retaining ring. Only three dies use this.
+	var finishes: Dictionary = _parts[kind][2]
+	if not finishes.has(ink):
+		var strips := []
+		for side: float in [-1.,1.]:
+			if kind == STANDARD:
+				var a := Y*.82+X*.216*side
+				var b := Y*.82+Z*.206*side
+				var pan := Y*6.802+X*.147*side+Z*2.03
+				strips.append([a-Z*.183,a+Z*.183,.029,.32,ink,1.86])
+				strips.append([b-X*.193,b+X*.193,.029,.32,ink,1.86])
+				strips.append([pan-Z*.77,pan+Z*.77,.058,.47,ink,1.83])
+			elif kind == GUARD:
+				for x: float in [-3.1,0.,3.1]:
+					var p := X*x+Y*.82+Z*.088*side
+					strips.append([p-X*.071,p+X*.071,.023,.22,ink,1.65])
+			else:
+				var spot := X*2.4*side-Y*.218+Z*1.16
+				var glass := ink.lerp(Color("ffdbb0"),.18).darkened(.16)
+				strips.append([spot-X*1.56,spot+X*1.56,.061,1.22,glass,1.62])
+				var rim := X*2.45*side-Y*.244+Z*2.022
+				strips.append([rim-X*2.41,rim+X*2.41,.018,.31,ink.darkened(.17),1.56])
+		finishes[ink] = Mats.tubes(_parts[kind][1].duplicate(),strips)
+	return finishes[ink]
 
 # A single fitted wood insert for a whole row. Bake the shaded grain and
 # reduced polish at the fixed bottle feet once, using the same centres as
@@ -263,22 +305,18 @@ static func _till(f: F) -> void:
 			Vector2(.12,.052),Vector2(.071,.024),Vector2(0,.024)],18)
 		f.paint(TEAL,.24)
 		f.ring(p+Y*.047,Y,.121,.004,18,4)
-	# Three slips clipped to the counter edge, each on a different tear.
+	# The rolled pressure jaws pinch the paper against the black rail.
 	f.paint(CHARCOAL,.31,.63)
 	f.bevel(Vector3(.518,-.069,.562),Vector3(.629,.053,.042),Basis.IDENTITY,.008)
 	for j in 3:
 		var clip := Vector3(.339+j*.172,-.069,.585)
-		var turn_paper := Basis(Z,.059*sin(j*4.2))*Basis(X,-.055-.083*j)
-		var height := .161+.06*((j+2)%3)
-		var note := clip-turn_paper.y*height*.5
-		f.paint(CREAM if j!=1 else Color("b7cbcb"),.77)
-		f.box(note,Vector3(.146,height,.002),turn_paper)
-		f.paint(CHARCOAL,.76)
-		for line in 7:
-			var offset := Vector3(-.007,.5*height-.052-line*.013,.002)
-			f.box(note+turn_paper*offset,Vector3(.082+.032*cos(line*3.7),.005,.001),turn_paper)
+		f.paint(CHROME,.26,.72)
+		f.rod(clip-X*.031+Y*.011+Z*.009,clip+X*.031+Y*.011+Z*.009,.008,-1.,10)
 		f.paint(COPPER,.34,.61)
-		f.bevel(clip+Z*.011,Vector3(.043,.061,.022),Basis.IDENTITY,.005)
+		f.bevel(clip+Z*.011,Vector3(.041,.051,.009),Basis(X,.38),.003)
+		f.rod(clip-X*.022-Y*.017+Z*.006,clip+X*.022-Y*.017+Z*.006,.006,-1.,10)
+		for side:float in [-1.,1.]:
+			f.bevel(clip+X*.024*side+Y*.012+Z*.003,Vector3(.006,.017,.021),Basis.IDENTITY,.002)
 	# Porcelain chopstick caddy and lacquered chopsticks behind the trays.
 	var cup := Vector3(.995,0.,-.171)
 	f.paint(TEAL,.21)
@@ -364,7 +402,7 @@ static func _stemware(f: F) -> void:
 		f.bevel(Vector3(s*.912,.278,.031),Vector3(.067,.197,.092),Basis.IDENTITY,.007)
 		_screw(f,Vector3(s*.912,.337,.077),.012,s*.76)
 	f.paint(OAK,.46,0.,0.,F.TIMBER)
-	f.bevel(Vector3(0,.223,.272),Vector3(1.96,.074,.55))
+	f.board(Vector3(0,.223,.272),Vector3(1.96,.074,.55))
 	f.paint(COPPER,.37,.67)
 	for j in 9:
 		var p := Vector3((j-4)*.213,.149,.041)
@@ -652,6 +690,12 @@ static func _guard(f:F) -> void:
 		for h: float in [.761,.886]:
 			f.paint(CHARCOAL,.32,.54)
 			f.bevel(post+Y*h,Vector3(.162,.044,.16),Basis.IDENTITY,.008)
+			f.paint(CHROME,.27,.73)
+			f.box(post+Y*(h+.021*signf(.82-h)),Vector3(.158,.006,.158))
+		for s: float in [-1.,1.]:
+			for t: float in [-1.,1.]:
+				f.paint(CHARCOAL,.4,.42)
+				f.rod(post+Vector3(s*.071,.781,t*.071),post+Vector3(s*.071,.864,t*.071),.009,-1.,6)
 	for s:float in [-1.,1.]:
 		f.paint(CHROME,.38,.71)
 		f.rod(X*s*3.181+Y*1.02,X*s*3.237+Y*1.02,.081,.069,14)
@@ -672,6 +716,44 @@ static func _standard(f:F) -> void:
 	f.rod(Y*.968,Y*1.139,.201,.116,12)
 	f.paint(CHROME,.37,.71)
 	f.rod(Y*1.12,Y*1.21,.124,-1.,12)
+	# Two pressed gaskets, steel corner straps and socket screws hold
+	# the lens clear of the removable access panel under the post.
+	for h: float in [.786,.86]:
+		f.paint(CHARCOAL,.49,.22)
+		f.bevel(Y*h,Vector3(.405,.012,.381),Basis.IDENTITY,.004)
+		f.paint(CHROME,.26,.72)
+		f.box(Y*(h+.006*signf(.82-h)),Vector3(.404,.004,.38))
+	for s: float in [-1.,1.]:
+		for t: float in [-1.,1.]:
+			var corner := Vector3(.191*t,.82,.18*s)
+			f.paint(CHARCOAL,.32,.53)
+			f.bevel(corner,Vector3(.029,.078,.027),Basis.IDENTITY,.006)
+			f.paint(CHROME,.34,.72)
+			f.rod(corner+Y*.039,corner-Y*.039,.011,-1.,8)
+			var pin := Vector3(.178*t,.922,.207*s)
+			f.rod(pin,pin+Z*.006*s,.014,-1.,8)
+			f.paint(CHARCOAL,.51,.41)
+			f.box(pin+Z*.006*s,Vector3(.017,.003,.002),Basis(Z,.27*t-.54*s))
+	# Sealed road optics. The narrow lower rims sit below the diffusers,
+	# with expansion joints between the removable reflector trays.
+	var centre := Y*6.85+Z*2.03
+	for s: float in [-1.,1.]:
+		f.paint(CHARCOAL,.35,.49)
+		f.bevel(centre+X*.202*s,Vector3(.029,.092,1.671),Basis.IDENTITY,.007)
+		f.bevel(centre+Z*.827*s,Vector3(.394,.086,.033),Basis.IDENTITY,.006)
+		f.paint(CHROME,.25,.74)
+		f.box(centre+X*.184*s-Y*.034,Vector3(.023,.017,1.621))
+		for i in 5:
+			var tab := centre+X*.193*s+Z*(i-2)*.402
+			f.paint(CHARCOAL,.31,.52)
+			f.bevel(tab-Y*.046,Vector3(.083,.022,.048),Basis.IDENTITY,.005)
+			f.paint(CHROME,.29,.78)
+			f.rod(tab-Y*.057,tab-Y*.065,.012,-1.,6)
+	for z: float in [-.41,0.,.41]:
+		f.paint(CHARCOAL,.34,.57)
+		f.bevel(centre+Z*z-Y*.032,Vector3(.378,.018,.017),Basis.IDENTITY,.004)
+		f.paint(CHROME,.31,.69)
+		f.box(centre+Z*z-Y*.041,Vector3(.362,.004,.008))
 	for s:float in [-1.,1.]:
 		var p := Z*s*.186+Y*.467
 		f.paint(CHARCOAL,.37,.53)
@@ -681,7 +763,16 @@ static func _standard(f:F) -> void:
 		for i in 4:
 			f.paint(CHARCOAL,.53,.43)
 			f.box(p+Z*s*.035-Y*(.071+.03*i),Vector3(.204,.015,.01))
-		Print.face(f,20,p+Z*s*.036+Y*.084,.156,.173,Basis(Y,0. if s>0 else PI))
+		Print.face(f,53,p+Z*s*.036+Y*.084,.156,.173,Basis(Y,0. if s>0 else PI))
+		var face := Y*.919+Z*.207*s
+		f.paint(Color("293842"),.42,.65)
+		f.bevel(face,Vector3(.273,.063,.013),Basis.IDENTITY,.004)
+		for i in 11:
+			var rib := face+X*((i-5)*.022)+Z*.008*s
+			f.paint(CHARCOAL,.61,.22)
+			f.box(rib,Vector3(.012,.039,.007),Basis(Z,.28))
+			f.paint(Color("626e72"),.41,.61)
+			f.box(rib+X*.005+Z*.003*s,Vector3(.002,.038,.004),Basis(Z,.28))
 	f.paint(CHARCOAL,.49,.26)
 	f.pipe([Y*.961+X*.137, Y*1.34+X*.137,Y*1.44+X*.094,Y*5.89+X*.094],.019)
 	for h:float in [1.52,2.14,3.18,4.11,5.72]:
@@ -875,7 +966,7 @@ static func _pots(f: F, booth := false) -> void:
 				var stud := p+Vector3(s*.209,y,0)
 				f.rod(stud,stud+X*s*.013,.021,-1.,10)
 		f.paint(Color("813916"),.4)
-		f.rod(p+Y*.316,p+Y*.327,.196,-1.,32)
+		f.drink(p+Y*.327,.196,32,F.Drink.BROTH)
 		for j in 15:
 			var t := Basis(Y,2.4*j)
 			f.paint(Color("8bab45") if j%2 else CREAM,.53)
@@ -991,7 +1082,7 @@ static func _lantern(f: F) -> void:
 		if k%2:
 			f.paint(Color("853725"),.6,.02,.45)
 			f.rod(Y*(t*.325-.005),Y*(t*.325+.005),radius+.003,-1.,24,false)
-	f.paint(Color("ff5a24"),.63,.02,2.85)
+	f.paint(Color("ff6129"),.63,.02,1.72)
 	f.turned(Vector3.ZERO,profile,28)
 	f.paint(CHARCOAL,.32,.58)
 	for d: float in [-1.,1.]:
@@ -1031,10 +1122,34 @@ static func _threshold(f: F) -> void:
 		if s>0.:
 			f.bevel(Vector3(2.73,2.16,.238),Vector3(1.56,.526,.015),Basis.IDENTITY,.004)
 		else:
-			f.bevel(Vector3(-2.73,1.86,.239),Vector3(1.096,1.45,.017),Basis.IDENTITY,.004)
-		f.paint(CHARCOAL,.32,.58)
-		f.bevel(Vector3(s*2.74,2.98,.34),Vector3(1.21,.616,.166))
-		Print.display(f,3 if s<0 else 9,Vector3(s*2.74,2.98,.429),1.128,.536)
+			# The left jamb carries a weatherproof speaker, on the same
+			# shared mesh as the conduit. No duplicate entrance icon.
+			var g:=Vector3(-2.53,1.524,.235)
+			f.bevel(g+Z*.042,Vector3(.451,.681,.086),Basis.IDENTITY,.022)
+			f.paint(Color("748086"),.42,.63)
+			f.bevel(g+Z*.091,Vector3(.42,.65,.021),Basis.IDENTITY,.009)
+			f.paint(CHARCOAL,.67,.14)
+			f.box(g+Z*.103,Vector3(.334,.44,.01))
+			f.paint(Color("495359"),.38,.52)
+			for k in 11:
+				f.box(g+Y*(k-5)*.039+Z*.123,Vector3(.326,.013,.042),Basis(X,.31))
+			f.bevel(g+Y*.35+Z*.085,Vector3(.516,.034,.182),Basis(X,.073),.008)
+			for x_side:float in [-1.,1.]:
+				for y_side:float in [-1.,1.]:
+					var pin:=g+Vector3(x_side*.168,y_side*.27,.1)
+					f.rod(pin,pin+Z*.009,.013,.01,8)
+			f.pipe([g-X*.192+Z*.029,g-X*.41+Z*.029,g-X*.41+Z*.029-Y*.81,Vector3(-3.44,.714,.291)],.015,7)
+		# The displays sit above eye level. A downward rake keeps the
+		# reflection of the street-side lamps out of the reading position.
+		var turn := Basis(X,.22)
+		var body := Vector3(s*2.74,2.98,.409)
+		f.paint(CHARCOAL,.39,.56)
+		f.bevel(body-Z*.091+Y*.074,Vector3(1.106,.425,.127))
+		f.bevel(body,Vector3(1.21,.616,.166),turn)
+		f.paint(Color("515c61"),.47,.59)
+		f.bevel(body+Y*.315+Z*.041,Vector3(1.265,.029,.379),Basis(X,.067),.008)
+		f.paint(CHARCOAL,.57,.31)
+		f.bevel(body+Y*.289+Z*.225,Vector3(1.262,.039,.018),Basis.IDENTITY,.005)
 		f.paint(COPPER,.36,.63)
 		f.pipe([Vector3(s*2.74,2.73,.32),Vector3(s*2.74,2.563,.32),Vector3(s*3.44,2.563,.32)],.026,10)
 		for i in 7:

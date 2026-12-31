@@ -44,7 +44,7 @@ func begin(k: Vector3i, grid: PackedVector3Array) -> void:
 		data.set_pixel((i>>2)%64,HEIGHT_ROW+(i>>8),
 			Color(grid[i].y,grid[mini(i+1,624)].y,grid[mini(i+2,624)].y,grid[mini(i+3,624)].y))
 
-func insert(kind: String, style: int, pose: Transform3D, depth_m: float) -> void:
+func insert(kind: String, style: int, pose: Transform3D, depth_m: float, tree_variant := -1) -> void:
 	if count>=MAX_MODELS: return
 	var basis := pose.basis
 	var size := basis.x.length()
@@ -61,7 +61,10 @@ func insert(kind: String, style: int, pose: Transform3D, depth_m: float) -> void
 	var tz := basis.z/(2.*info.y*size*size)
 	var x := (count%20)*3
 	var row := FIRST_ROW+count/20
-	data.set_pixel(x,row,Color(c.x,c.y,c.z,id))
+	# The two scanned root aprons and the three live root fans vary
+	# independently. Preserve the integer horizon layer for all readers.
+	var fan := (1+tree_variant%3)*.125 if id>=13 and id<=15 and tree_variant>=0 else 0.
+	data.set_pixel(x,row,Color(c.x,c.y,c.z,id+fan))
 	data.set_pixel(x+1,row,Color(tx.x,tx.y,tx.z,info.z*size))
 	data.set_pixel(x+2,row,Color(tz.x,tz.y,tz.z,size))
 	count += 1

@@ -1,10 +1,13 @@
 // Street facades, baked in ring space: offices, homes and shopfronts. Frames and floor bands are in front,
 // then glass, then a traced room. Storeys follow the flat deck segments, so they line up with the geometry.
 shader_type spatial;
+#include "res://shaders/finish_detail.gdshaderinc"
+#include "res://shaders/horizon_surface.gdshaderinc"
 #include "res://shaders/relay_precast.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
 #include "res://shaders/relay_room.gdshaderinc"
+#include "res://shaders/window_coverage.gdshaderinc"
 #include "res://shaders/relay_pod.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 uniform float floor_r = 3570.;
@@ -79,13 +82,14 @@ void fragment(){
 		vec2 w=max(vec2(fwidth(axial?local:p.z),fwidth(height)),vec2(1e-4));
 		float side=housing?.145:.07;
 		float sill=housing?.174:.146;
-		float gx=min(at.x,size.x-at.x)-side;
-		if(!housing) gx=min(gx,abs(fract(at.x/2.3+.5)-.5)*2.3-.045);
-		else gx=min(gx,abs(at.x-size.x*.5)-.04);
-		float gy=min(at.y-sill,size.y-.34-at.y);
-		float open=smoothstep(-w.x*.6,w.x*.6,gx)*smoothstep(-w.y*.6,w.y*.6,gy)*front;
-		float far=smoothstep(.22,.8,max(w.x/2.3,w.y/size.y));
-		float pane=mix(open,housing?.42:.66,far)*front;
+		vec2 px=w/size;
+		vec2 gap=window_coverage(g+vec2(0.,(.34-sill)*.5/size.y),
+				vec2(side,(sill+.34)*.5)/size,px);
+		float post=1.-window_coverage(g+.5,vec2(.04/size.x,0.),px).x;
+		if(!housing)post+=1.-window_coverage(g*2.+.5,vec2(.09/size.x,0.),px*2.).x;
+		float open=max(0.,gap.x-post)*gap.y*front;
+		float far=smoothstep(.18,.65,max(w.x/2.3,px.y));
+		float pane=open;
 		float seed=hash12(cell+13.)*97.;
 		// Tenancies run along a floor: vacant, half empty, at work, and a few on a late shift.
 		float let_h=hash12(vec2(floor(cell.x/(housing?3.:4.)),cell.y)+41.);
@@ -101,17 +105,18 @@ void fragment(){
 		vec3 seen=mix(vec3(.007,.009,.012),room*.5,use);
 		float block=hash12(floor(cell/vec2(5.,4.)));
 		// Mid distance: the same rooms without their contents. Further out: points of light.
-		float rows=smoothstep(-w.y*.6,w.y*.6,gy)*mix(1.,.55,step(.5,hash11(seed+8.)));
-		float crowded=smoothstep(.5,1.3,max(w.x/size.x,w.y/size.y)*2.2);
+		float rows=gap.y*mix(1.,.55,step(.5,hash11(seed+8.)));
+		float crowded=smoothstep(.14,.52,max(px.x,px.y));
 		vec3 even=mix(lamp*use*rows*(.07+.13*hash11(seed+3.)),vec3(1.,.82,.6)*far_lights(g,w/size,13.)*.3,crowded);
 		vec3 paint=housing?mix(vec3(.32,.275,.213),vec3(.61,.56,.46),block):vec3(.075,.085,.1)*(.7+.7*block);
 		float ledge=1.-.5*smoothstep(.2,.0,at.y)*(1.-far);
 		solid=1.-pane;
 		ALBEDO=mix(paint*ledge,vec3(.014,.018,.022),pane);
 		METALLIC=mix(housing?.05:.35,0.,pane);
-		ROUGHNESS=mix(.52,.2,pane);
-		SPECULAR=mix(.5,.3,pane);
+		ROUGHNESS=mix(.52,.2+.23*far,pane);
+		SPECULAR=mix(.5,.3,pane)*(1.-.3*far);
 		EMISSION=mix((seen+sheen)*open,even,far)*front;
 	}
 	precast(vec2(axial?local:p.z,height),solid,VERTEX,ALBEDO,NORMAL,ROUGHNESS);
+	horizon_surface(VERTEX,p,0.,NORMAL,ROUGHNESS);
 }

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REDSHIFT · 光源实拍对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c0f12;color:#f2f5f7;font:15px/1.55 "Microsoft Yahei UI",sans-serif;--accent:#99edda;--faint:#98a7b4}
+main{width:min(96%,1710px);margin:auto;padding:18px 0 32px}header,nav,footer,.toolbar,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:14px}h1{font-size:23px;font-weight:550;margin:0}small{color:var(--faint);font-size:13px}b{font:600 13px/1.4 Consolas,monospace;letter-spacing:.21em;margin-right:16px;color:var(--accent)}nav{border-block:1px solid #29323b;gap:6px;padding-block:5px}
+button,select,a{border:0;color:#c1cbd2;font:inherit;border-radius:4px;cursor:pointer;background:transparent;padding:7px 12px;text-decoration:none}a{color:var(--accent);font-size:13px;padding:4px}button:hover,a:hover{background:#232d36;color:white}button[aria-pressed=true]{background:#1c3937;color:#acffe9}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent)}select{background:#191f26;color:#fff;max-width:65vw}option{background:#161b22}button sup{margin-left:6px;opacity:.66;font:12px Consolas,monospace}
+.toolbar{justify-content:space-between;margin:13px 0}.line{gap:6px}#count{font:13px Consolas,monospace;color:var(--faint);margin-left:6px}
+#shot{--x:50%;position:relative;margin:auto;background:#06090b;max-height:73vh;aspect-ratio:5/3;max-width:100%;overflow:hidden;isolation:isolate;user-select:none}
+#shot img{position:absolute;width:100%;height:100%;display:block;inset:0;pointer-events:none}#old{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#edge{position:absolute;left:var(--x);transform:translateX(-50%);height:100%;width:2px;background:#d9fffadb;box-shadow:0 0 5px #060d10}
+#edge::after{content:"‹  ›";position:absolute;display:grid;place-items:center;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:42px;height:42px;font:24px Arial;color:white;border-radius:50%;background:#0b161aeb;border:1px solid #c3fff4}
+#slider{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}#shot:focus-within{outline:1px solid #99edda}
+#shot span{position:absolute;top:14px;background:#080e13cf;padding:3px 12px;border-radius:3px;font-size:13px;pointer-events:none}#before{left:16px}#after{right:16px;color:var(--accent)}
+footer{justify-content:space-between;padding:12px 0;font-size:13px;color:var(--faint)}#tiles{display:flex;overflow:auto;gap:9px;scrollbar-color:#405260 #12181b;padding:3px 1px 10px}#tiles button{width:144px;flex:none;padding:3px;font-size:12px;text-align:left;color:#adb7c1}#tiles img{width:100%;height:80px;object-fit:cover;display:block;margin-bottom:5px}#tiles button[aria-pressed=true]{outline:1px solid var(--accent);color:var(--accent)}#error{color:#ffad8c}
+@media(max-width:740px){h1{font-size:18px}button,select{font-size:13px;padding:6px}nav{gap:2px}main{width:96%}#tiles button{width:106px}#tiles img{height:60px}#shot{width:100%!important}#shot span{top:5px;padding:1px 6px}#count{display:none}}
+</style>
+<main>
+<header><h1><b>REDSHIFT</b>光源实拍对照</h1><a href="全游戏灯光精修对照.html">查看第二轮灯光精修 →</a><small id="total"></small></header>
+<nav id="groups" aria-label="场景分类"></nav>
+<div class="toolbar">
+<div class="line"><button id="back" aria-label="上一个镜头">←</button><select id="views" aria-label="镜头"></select><button id="next" aria-label="下一个镜头">→</button><span id="count"></span></div>
+<div class="line" id="modes"><button data-value="100">改前</button><button data-value="50">拖动对比</button><button data-value="0">改后</button></div>
+</div>
+<div id="shot"><img id="now" alt="改后实拍"><img id="old" alt="改前实拍"><div id="edge"></div><span id="before">改前</span><span id="after">改后</span><input aria-label="调整改前画面占比" id="slider" type="range" min="0" max="100" value="50" step="0.1"></div>
+<div id="error" role="alert"></div>
+<footer><span id="hint"></span><div class="line"><a id="oldLink" target="_blank">打开改前原图 ↗</a><a id="newLink" target="_blank">打开改后原图 ↗</a></div></footer>
+<div id="tiles" aria-label="镜头缩略图"></div>
+<small>左右方向键切换镜头，空格键切换改前与改后。雨滴、人群、灯光脉冲等动态细节会随帧变化。请保留同目录下的 qa 文件夹。</small>
+</main>
+<script id="catalog" type="application/json">[["武器光束","qa/emitters/bench_{}/{}.png",[["beams","侧看光束与立柱遮挡"],["impact","命中点与金属墙"],["end_on","沿射线看束芯"]]],["空间站与飞船 · 近景","qa/evidence/surfaces/led_{}/{}.jpg",[["aperture","通关门灯槽"],["keys","驾驶舱按键"],["ceiling","大厅吊顶"],["customs","安检终端"],["table","航图沙盘"],["marquee","酒吧霓虹"],["footrail","踢脚灯"],["service","船内仪表"],["cargo","货舱灯"],["pod","驾驶舱左屏"],["flight","驾驶舱全景"],["arch","通关门"],["dispatch","调度台"],["listings","公告屏"],["promenade","步道"]]],["维斯珀","qa/vesper/photo/emit_{}/{}.jpg",[["standard","路桩灯与车挡"],["substation","配电柜底座反光"],["alley","雨棚灯"],["arcade","室内灯槽"],["car","车灯及路面反射"],["atrium","大堂吊灯"],["gate","商业街招牌"],["vendor","露天摊点"],["gallery","走廊灯带"],["library","书房"],["rail","高架"],["rain","雨中路口"],["towers","高层外墙"],["skyline","天际线"],["square0","天球广场"],["square1","铸造广场"],["square2","北塔广场"],["square3","脉冲广场"],["square4","林园广场"],["square5","日门广场"],["arrival","落地点"],["commuter","行人"],["counter","柜台"],["crossing","十字路口"],["curb","路沿"],["delivery","配送点"],["door","入户门"],["drain","排水口"],["kerbstone","路缘石"],["railing","护栏"],["sidewalk","人行道"],["street1","街景一"],["street2","街景二"],["street4","街景三"],["view","远景"],["walk","步行视角"],["worktop","店铺操作台"]]],["布雾星","qa/emitters/brume_{}/{}.png",[["mantle","灯芯与玻璃罩"],["trolley","提灯与行李"],["headlamp","车头反光碗"],["street","路灯"],["avenue","大道"],["inspection","检修灯"],["platform","站台"],["plaza","广场"],["parlour","橱窗"],["teashop","茶店"]]],["镜岚","qa/emitters/jing_{}/{}.png",[["bridge","桥灯与栏杆"],["paper","纸灯与檐下照明"],["windows","店面与窗纸"],["paper_day","纸灯日景"],["boat","舟灯"],["market","夜市"],["counter","茶馆柜台"],["gallery","灯廊"],["harbour","港口黄昏"],["tea","茶室"],["vows","祈愿树"]]],["空间站与飞船 · 环境","qa/evidence/lighting/led_{}_{}.jpg",[["bridge","舰桥"],["cabin","客舱"],["hold","货舱"],["hangar","机库"],["hall","大厅"],["pub","酒吧"],["gallery","长廊"],["checkpoint","检查站"],["tea","茶馆"],["street","街区"],["tracks","车轨"]]]]</script>
+<script>
+const $=id=>document.getElementById(id), groups=JSON.parse($('catalog').textContent), slider=$('slider');
+const tips=['使用游戏武器特效的固定曝光测试场。绿色为持续激光，蓝色为轨道炮，橙色为曳光弹。','观察透镜内部、遮光边框、按键和屏幕读数。','观察霓虹在雨中、金属外壳与室内灯槽上的变化。','观察煤气灯芯、玻璃外罩和车头反光碗。','观察纸灯透光、廊柱、栏杆和窗纸。','观察大空间的灯光分布与阴影。'];
+let g=0,i=0;
+$('total').textContent=groups.reduce((n,a)=>n+a[2].length,0)+' 组同机位对照 · Godot 4.8 · Vulkan';
+function file(n,newer){
+ const labels=groups[g][1].includes('led_')?['pre','post']:['before','after'];
+ return groups[g][1].replace('{}',labels[+newer]).replace('{}',groups[g][2][n][0]);
+}
+function show(value){
+ let x=Number(value);slider.value=x;$('shot').style.setProperty('--x',x+'%');
+ $('before').hidden=x<9;$('after').hidden=x>91;$('edge').hidden=x===0||x===100;
+ for(let b of $('modes').children)b.setAttribute('aria-pressed',String(Number(b.dataset.value)===(x>0&&x<100?50:x)));
+}
+function pick(n){
+ const list=groups[g][2]; i=(n+list.length)%list.length;
+ $('views').selectedIndex=i;$('count').textContent=(i+1)+' / '+list.length;
+ $('hint').textContent=tips[g];$('error').textContent='';
+ $('now').src=$('newLink').href=file(i,true);$('old').src=$('oldLink').href=file(i,false);
+ for(const [j,b] of [...$('tiles').children].entries())b.setAttribute('aria-pressed',String(j===i));
+ const b=$('tiles').children[i];$('tiles').scrollLeft=b.offsetLeft-$('tiles').offsetLeft-$('tiles').clientWidth/2+b.clientWidth/2;
+ location.replace('#'+g+'-'+list[i][0]);
+}
+function section(group,n){
+ g=group; $('tiles').replaceChildren();$('views').replaceChildren();
+ for(const [j,b] of [...$('groups').children].entries())b.setAttribute('aria-pressed',String(j===g));
+ groups[g][2].forEach(([id,title],j)=>{
+   $('views').add(new Option(title,id));
+   const b=document.createElement('button'),thumb=new Image();thumb.alt='';thumb.loading='lazy';thumb.src=file(j,true);
+   b.append(thumb,title);b.onclick=()=>pick(j);$('tiles').append(b);
+ });pick(n);
+}
+for(const [j,[name,path,list]] of groups.entries()){
+ const b=document.createElement('button'),count=document.createElement('sup');count.textContent=list.length;
+ b.append(name,count);b.onclick=()=>section(j,0);$('groups').append(b);
+}
+$('now').onload=()=>{let a=$('now').naturalWidth/$('now').naturalHeight;$('shot').style.aspectRatio=String(a);$('shot').style.width=Math.min($('now').naturalWidth,window.innerHeight*.73*a)+'px'};
+window.onresize=()=>$('now').onload();
+$('old').onerror=$('now').onerror=()=>{$('error').textContent='找不到截图，请检查原图路径。'};
+$('back').onclick=()=>pick(i-1);$('next').onclick=()=>pick(i+1);
+$('views').onchange=e=>pick(e.target.selectedIndex);slider.oninput=()=>show(slider.value);
+for(let b of $('modes').children)b.onclick=()=>show(b.dataset.value);
+document.onkeydown=e=>{
+ if(e.target.tagName==='SELECT'||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.code==='Space'){e.preventDefault();show(+slider.value===0?100:0)}
+ else if(e.target!==slider && ['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();pick(i+(e.key==='ArrowRight'?1:-1))}
+};
+let [group,name]=location.hash.slice(1).split('-');g=groups[+group]?+group:0;
+section(g,Math.max(0,groups[g][2].findIndex(x=>x[0]===name)));show(50);
+</script></html>

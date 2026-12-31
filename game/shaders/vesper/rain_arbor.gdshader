@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/vesper/street_air.gdshaderinc"
 
 uniform sampler2D bark : source_color,repeat_enable,filter_linear_mipmap_anisotropic;
 uniform sampler2D bark_n : hint_normal,repeat_enable,filter_linear_mipmap_anisotropic;
@@ -24,24 +25,36 @@ varying vec3 p;
 varying vec3 sky;
 varying flat vec4 climate;
 varying float layer;
+varying flat vec3 eye_in_pass;
 
 void vertex() {
+	eye_in_pass=IN_SHADOW_PASS ? (VIEW_MATRIX*MAIN_CAM_INV_VIEW_MATRIX[3]).xyz : vec3(0.);
 	p=VERTEX;
 	climate=INSTANCE_CUSTOM;
 	dye=pow(COLOR.rgb,vec3(2.2))*mix(vec3(.84,.93,1.),vec3(1.05,1.08,.88),climate.a);
 	float height=smoothstep(.4,7.1,p.y);
 	layer=clamp(.32+.23*height+.31*smoothstep(.3,2.2,length(p.xz))+.28*UV2.y,.3,1.);
-	// The town shifts its origin by multiples of 192 m.
-	vec2 cell=(MODEL_MATRIX*vec4(p,1.)).xz*(TAU/192.);
-	float gust=sin(.91*TIME+dot(cell,vec2(8.,3.)));
-	float fast=sin(2.13*TIME+dot(cell,vec2(37.,21.))+climate.a*TAU);
-	VERTEX.xz+=vec2(1.,.46)*(.051*height*height*gust+.028*fast*UV2.y*(.71+.29*gust));
+	// Everything above a fork inherits its delayed sway. The extra twist
+	// is zero at a leaf's attachment and grows towards the free edge.
+	vec2 world=(MODEL_MATRIX*vec4(p,1.)).xz;
+	vec2 cell=street_phase(world);
+	vec3 flow=air_wind(MODEL_MATRIX[3].xz,TIME-.32-.17*height,3.);
+	float fork=sin(dot(cell,vec2(37.,21.))-TIME*2.58+climate.a*TAU+.37*p.y);
+	float tip=clamp(UV2.y,0.,1.);
+	float flutter=sin(dot(cell,vec2(71.,103.))-TIME*7.29+climate.a*24.+p.y*1.48);
+	float twist=tip*(.26+.74*flow.z)*(.28*fork+.72*flutter);
+	vec2 drift=flow.xy*(.083*height*height+.023*fork*height);
+	vec2 crosswind=vec2(-flow.y,flow.x);
+	VERTEX.xz+=street_plane(MODEL_MATRIX,drift+.032*crosswind*twist);
+	VERTEX.y+=.013*twist;
+	vec2 tilt=street_plane(MODEL_MATRIX,crosswind)*(.21*twist);
+	NORMAL=normalize(NORMAL+vec3(tilt.x*NORMAL.y,-dot(tilt,NORMAL.xz),tilt.y*NORMAL.y));
 	sky=MODELVIEW_NORMAL_MATRIX*NORMAL;
 }
 
 void fragment() {
 	float mode=UV2.x;
-	float d=length(VERTEX);
+	float d=distance(VERTEX,eye_in_pass);
 	vec3 n=normalize(sky);
 	vec3 c=dye;
 	float ao=layer, scatter=0., gloss=.63;
@@ -65,7 +78,8 @@ void fragment() {
 	}else if(mode<3.5){
 		// The mid- and far-field meshes keep a curved spine and forks.
 		// Recover unassociated tint after mip filtering the coverage.
-		vec4 leaf=texture(tufts,UV,-1.08);
+		// Let the anisotropic footprint absorb subpixel twigs in motion.
+		vec4 leaf=texture(tufts,UV,-.28);
 		vec2 edge=abs(fract(UV*4.)-.5)*2.;
 		float coarse=smoothstep(.001,.041,max(fwidth(UV.x),fwidth(UV.y)));
 		if(leaf.a<mix(.55,.29,coarse)+.43*coarse*smoothstep(.68,.97,max(edge.x,edge.y))) discard;
@@ -76,6 +90,37 @@ void fragment() {
 		scatter=.39;
 		fill=.31;
 		gloss=.49;
+	}else if(mode>13.5){
+		if(mode>15.5){
+			// Persistent brown fibres at the base of old palm fronds.
+			vec2 q=UV*vec2(.57,.31)+p.y*.18;
+			c*=.56+texture(pine_bark,q).g*4.;
+			n=relief_normal(VERTEX,n,q,texture(pine_n,q).rg,.72*fine);
+			gloss=.61-.19*wet;
+		}else{
+			bool fan=mode>14.5;
+			// Ginkgo venation splits towards the fan margin. Each segment
+			// of a palm frond has a separate folded, parallel vein field.
+			float s=fan?(UV.x-.5)/max(.048,UV.y):UV.x-.5;
+			float x=s*(fan?17.:8.);
+			float f=fract(x);
+			float rib=(1.-smoothstep(.0,.15,abs(f-.5)))*(1.-smoothstep(.07,.7,fwidth(x)));
+			float bundle=sin(x*14.8+UV.y*1.7)*(1.-smoothstep(.01,.23,fwidth(x)));
+			float dry=smoothstep(.83,1.07,UV.y+.08*sin(p.x*39.)-.13*climate.a);
+			vec2 grain=UV*vec2(.084,.17)+vec2(.058,.13);
+			vec3 veins=texture(single,grain).rgb;
+			c*=.62+.37*UV.y+.23*rib+.052*bundle+.24*veins.r;
+			if(fan){
+				float patina=smoothstep(.074,.18,veins.g)+.47*sin(11.*s+1.48*UV.y);
+				c*=mix(vec3(.71,.84,.83),vec3(1.04,.97,.77),clamp(patina,.0,1.));
+			}
+			c=mix(c,vec3(.49,.259,.06),dry*.44);
+			n=relief_normal(VERTEX,n,grain,texture(single_n,grain).rg,.57*fine);
+			gloss=.47-.24*wet+.16*dry;
+			scatter=fan?.66:.42;
+			fill=fan?.39:.44;
+			ao*=.68+.32*UV.y;
+		}
 	}else if(mode<5.5 || mode>9.5){
 		bool pine=mode<4.5;
 		bool broad=mode>9.5;
@@ -86,7 +131,9 @@ void fragment() {
 		float veins=dot(leaf,vec3(.27,.65,.08));
 		c=mix(c*clamp(.39+veins*(broad?6.:9.),.4,2.2),leaf,pine?.52:.24);
 		c*=.69+.39*layer;
-		n=relief_normal(VERTEX,n,UV,relief,.83*fine);
+		n=relief_normal(VERTEX,n,UV,relief,.99*fine);
+		float ridge=smoothstep(.29,.54,abs(relief.x-.5)+abs(relief.y-.5));
+		c*=1.+.21*ridge*fine;
 		gloss=.49-.28*wet;
 		scatter=.37+.3*smoothstep(.04,.15,veins);
 		fill=.33;

@@ -31,7 +31,10 @@ void fragment(){
 	vec2 wet=street_water(q,pixel);
 	vec2 wave=vec2(vnoise2(q*2.3+vec2(TIME*.6,0.)),vnoise2(q*1.7-vec2(0.,TIME*.5)))-.5;
 	wave*=detail;
-	if(pixel<.052 && wet.y>0.) wave.x+=.38*drop_wave(q*1.84,TIME*1.39)*wet.y*(1.-smoothstep(.012,.052,pixel));
+	if(pixel<.052 && wet.y>0.){
+		vec2 offset=3.6*pool_waves(q,pixel,wet.y).xy;
+		wave+=offset*inversesqrt(1.+dot(offset,offset)/(.53*.53));
+	}
 	float drop=abs(dot(at.xy-d.xy,up));
 	float graze=pow(1.-facing,4.);
 	float keep=mix(.05,.52,graze)*(.085+.18*wet.x+.735*wet.y)*exp(-drop*.020);

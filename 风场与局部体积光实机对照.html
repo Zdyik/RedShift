@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>风场与局部体积光 · REDSHIFT 实机对照</title>
+<style>
+:root{color-scheme:dark;--fg:#eeeade;--dim:#a9b5b1;--deep:#101717;--rule:#32403e;--sun:#f1c787;--jade:#98d1bf;--cut:45%}
+*{box-sizing:border-box}
+body{margin:0;background:var(--deep);color:var(--fg);font:14px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1680px,calc(146vh + 286px));margin:0 auto;padding:22px clamp(14px,3vw,48px) 30px}
+header,.row,.modes,nav,.foot,.bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--rule);padding-bottom:14px;margin-bottom:17px}
+h1,h2,p{margin:0}h1{font:600 24px/1.25 "SimSun",serif;letter-spacing:2px}h2{font-size:18px;font-weight:500}
+.brand{color:var(--sun);font:600 12px monospace;letter-spacing:3px}
+header .row{gap:23px}nav{gap:8px}.modes{gap:4px}
+button,a{color:inherit;background:transparent;font:inherit;cursor:pointer;border:0;text-decoration:none;padding:6px 10px;border-radius:4px}
+button:hover,a:hover{color:var(--sun);background:#ffffff0d}button[aria-pressed=true]{background:#2b3c38;color:#c5f0df}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 224px;gap:20px}.column{min-width:0}
+.bar{justify-content:space-between;min-height:40px;margin-bottom:10px}.bar .no{font:14px monospace;color:var(--sun)}
+#imageBox{aspect-ratio:16/9;position:relative;overflow:hidden;background:#060a0a;isolation:isolate;border-radius:4px;touch-action:pan-y}
+#imageBox img,#motion{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#divider{position:absolute;top:0;bottom:0;left:var(--cut);width:2px;background:#fff9e0;box-shadow:0 0 6px #0007;pointer-events:none}
+#divider span{position:absolute;font:600 19px/31px monospace;letter-spacing:1px;top:50%;transform:translate(-50%,-50%);border-radius:32px;background:#fdf9ed;color:#121919;text-align:center;width:36px;height:32px}
+.cap{position:absolute;top:13px;font-size:12px;background:#101514d9;letter-spacing:.6px;border-radius:3px;padding:5px 9px;pointer-events:none}
+#left{left:12px}#right{right:12px;color:var(--sun)}
+#drag{position:absolute;height:100%;width:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+#imageBox:focus-within{outline:2px solid var(--sun)}
+#motion{background-size:600% 600%;background-repeat:no-repeat;background-color:#050908}
+[hidden]{display:none!important}
+#film,.foot{font-size:13px;color:var(--dim);padding:9px 0;min-height:46px}.foot{justify-content:space-between;gap:8px}
+#film button,.foot a{color:var(--jade)}#film{flex-wrap:nowrap}#timeline{flex:1;min-width:42px;accent-color:var(--jade)}
+#counter{font:13px monospace;color:var(--sun)}
+#note{color:var(--fg);font-size:15px;padding:12px 0 6px;border-top:1px solid var(--rule)}
+#context,footer{font-size:12px;color:var(--dim)}
+#list{display:flex;flex-direction:column;gap:6px;overflow:auto;max-height:calc(100vh - 160px);scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+#list button{display:grid;grid-template-columns:82px 1fr;gap:10px;text-align:left;align-items:center;font-size:13px;flex-shrink:0;padding:6px}
+#list img{width:82px;aspect-ratio:16/9;display:block;object-fit:cover;border-radius:2px}
+#list small{display:block;color:var(--dim);font:11px/1.7 monospace}
+#list button[aria-pressed=true] small{color:var(--sun)}
+aside h3{color:var(--dim);letter-spacing:2px;margin:11px 5px 16px;font-size:12px;font-weight:500}
+footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--rule);padding-top:12px;margin-top:19px}
+footer a{color:var(--sun);padding:0}
+@media(max-width:970px){.layout{display:flex;flex-direction:column;gap:6px}aside{order:2}#list{flex-direction:row;padding-bottom:5px}#list button{display:block;width:138px}#list img{width:126px;margin-bottom:4px}aside h3{margin-bottom:5px}.bar{gap:8px}header{gap:8px;margin-bottom:8px}.brand{letter-spacing:1px;font-size:11px}main{padding-top:14px}nav{gap:2px}button{padding:6px 8px}h1{font-size:21px}}
+#weatherStops{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:0 0 11px;color:var(--dim);font-size:13px}
+#weatherStops button{background:#1e2b29;padding:5px 11px;color:var(--jade);font-variant-numeric:tabular-nums}
+#weatherStops button:hover{color:var(--sun)}
+#weatherStops .current{box-shadow:inset 0 0 0 1px var(--jade)}
+#moment{cursor:pointer}
+#film #speed{min-width:42px}
+#film #counter{font-variant-numeric:tabular-nums}
+@media(max-width:560px){#film{gap:3px}#counter{font-size:11px}.modes{font-size:13px}#weatherStops button{padding:5px 7px}}
+</style>
+</head>
+<body><main>
+<header><div class="row"><span class="brand">REDSHIFT</span><h1>风场与局部体积光</h1></div><nav id="places" aria-label="地点"></nav></header>
+<div class="layout">
+<section class="column">
+<div class="bar"><div class="row"><span id="no" class="no"></span><h2 id="title"></h2></div><div class="modes"><button id="weather" hidden>雾气变化</button><button id="pair" hidden>浓淡对照</button><button id="split">散射对照</button><button id="contact" hidden>草叶受力</button><button id="animate">播放风场</button></div></div>
+<div id="imageBox">
+<img id="after" alt="右侧实机画面"><img id="before" alt="左侧实机画面">
+<div id="divider"><span>‹›</span></div>
+<div class="cap" id="left"></div><div class="cap" id="right"></div>
+<input type="range" id="drag" min="0" max="1000" value="450" aria-label="左右拖动分界线">
+<div id="motion" hidden role="img" aria-label="实机连续帧中央裁切"></div>
+</div>
+<div class="foot" id="static"><span>拖动分界线查看同一机位</span><div><a id="lo" target="_blank" rel="noopener">左图原片 ↗</a><a id="hi" target="_blank" rel="noopener">右图原片 ↗</a></div></div>
+<div class="row" id="film" hidden><button id="toggle">暂停</button><input type="range" id="timeline" aria-label="逐帧查看" min="0" max="35" value="0"><span id="counter"></span><button id="speed">1×</button></div>
+<div id="weatherStops" hidden><span>跳到</span><button id="begin"></button><button id="crest"></button><button id="dry"></button></div>
+<p id="note"></p><p id="context"></p>
+</section>
+<aside><h3 id="index"></h3><div id="list"></div></aside>
+</div>
+<footer><span>Godot 4.8 · Forward+ · 1280 × 720 · 高画质　/　← → 切换镜头　空格播放或暂停</span><a href="LOCAL_AIR.md">验证与复拍说明 ↗</a></footer>
+</main>
+<script>
+const shots=[["jing_fig","榕谷 · 穿林光","看左侧垂根间的亮带和主干背光面。林隙水汽随阵风缓慢漂移，叶缘动作比大枝更快。",1],
+["jing_fern","榕谷 · 林下侧光","从榕树侧面望向林缘，雾的范围止于树间。比较树后亮带、近处叶片和空隙。",1],
+["jing_grass","草坡 · 拨草回弹","冻结日照和自然风，用固定行走轨迹单独检验草叶受力。连续帧中轨迹从左向右穿过，后段松开。",1],
+["jing_pendant","千愿树 · 木牌与穗","观察中间木牌和它在树皮上的影子。绳长控制摆动周期，穗尾相对木牌延迟回摆。",1],
+["jing_pennant","河街 · 布幡","比较固定杆与布幡下摆。褶皱沿布面传播，木杆保持静止。",1],
+["jing_market","灯市 · 城门","拱门内的薄尘让傍晚的斜光显形。观察城门外的天空和街巷纵深。",0],
+["jing_bough","城郊 · 林缘","看逆光处草坡和树冠的变化，留意右侧背光树干能否保持暗部。",1],
+["jing_wish","千愿树 · 树根","远看绳结、花瓣和树根，在林外仍保留山脊轮廓。",1],
+["jing_port","渡口 · 薄暮","沿水线观察水汽、渡船和远山。两侧保留同一套水面反射。",0],
+["brumere_shed","车站 · 玻璃顶棚","观察顶棚下的暖色灯光和立柱间的明暗，窗框后方仍然可见。",1],
+["brumere_canopy","白桦 · 叶簇","看近处叶片怎样跟随枝梢转动，以及不同方向的叶缘怎样单独翻动。",1],
+["brumere_wood","道岔 · 林间逆光","迎着天光看白桦和列车。关闭新增局部散射后，原有的低雾与机车蒸汽仍保留。",1],
+["brumere_meadow","林地 · 蕨类与草尖","观察林下不同高度的叶片和草穗。近处有细颤，低处根部保持稳定。",1],
+["brumere_pier","河口 · 栈桥","比较靠岸水汽、栈桥横梁和水面倒影。",0],
+["brumere_arrival","广场 · 站前远眺","站前看向站房，观察空气散射能否留在建筑附近。",0],
+["station_park","空间站 · 溪谷","沿水道看向居住区。溪流上方有几段局部水汽，注意远处楼体的窗格。",1],
+["station_flag","长街 · 节庆旗","上下横杆固定，风压使布面中段鼓起。可暂停逐帧检查两端有没有脱开。",1],
+["station_lantern","长街 · 悬灯","观察钢索、灯体和灯穗的响应先后。支架保持固定，灯体沿吊点摆动。",1],
+["station_street","商业街 · 灯笼","比较中间灯笼和街面间的空气。远处不在灯光范围内的楼体应保持清晰。",0],
+["station_pond","池边 · 水草","随风动作的是近处草尖和水生植物。离开溪面后，局部雾的影响很小。",1],
+["station_hangar","机库 · 顶灯","观察飞船上方的照明范围和机库梁架，远离灯区的背景仍是冷色。",0],
+["vesper_lamp","雨夜 · 路灯","看茶馆旁路灯下方的雨雾。雾体跟随灯位，雨丝和植物共享主要风向。",1],
+["vesper_verge","高架 · 雨中月季","观察前排花朵和叶片的晃动幅度。花箱和车道边缘保持静止，建议半速播放。",1],
+["vesper_roses","桥侧 · 沿街花箱","沿桥面观察不同距离的花枝，背景车流和雨幕也在运动。",1],
+["vesper_street","街口 · 车流","沿街看数盏灯的照明边界。连续帧也包含车辆和雨滴的运动。",1],
+["vesper_alley","巷口 · 余光","离开路灯中心后，观察灯箱和玻璃橱窗旁的空气、反射与雨线。",1],
+["shafts","实验 · 遮挡验证","黑色背景，画面内只有雾。遮光板位于画面上方，挡住部分平行光。暗带由实时阴影产生。",0]];
+const fronts={"jing_fig":[17,59],"jing_port":[22,62],"brumere_wood":[31,88],"brumere_arrival":[37,86],"brumere_pier":[35,86],"station_park":[38,72],"station_hangar":[35,72],"vesper_lamp":[19,52]};
+const mistFrame=(k,i)=>"qa/evidence/air/front/"+k+"/"+String(i).padStart(3,"0")+".jpg";
+const seconds=i=>(i*.5).toFixed(1)+" 秒";
+let weatherRate=4, cacheFrame=0;
+const names={jing:"镜岚",brumere:"布吕梅尔",station:"空间站",vesper:"维斯珀",shafts:"遮光实验"};
+const $=id=>document.getElementById(id),file=(key,suffix)=>"qa/evidence/air/"+key+"_"+suffix+".png";
+const place=row=>row[0].split("_")[0];
+let current,mode="split",frame=0,timer=0,rate=1,revision=0,cache,ready=false,playing=false;
+function pressed(el,yes){el.setAttribute("aria-pressed",String(yes))}
+function button(parent,label,action){const el=document.createElement("button");el.textContent=label;el.onclick=action;parent.append(el);return el}
+const groups={};
+for(const k of Object.keys(names))groups[k]=button($("places"),names[k],()=>choose(shots.find(row=>place(row)===k&&fronts[row[0]])||shots.find(row=>place(row)===k)));
+function select(row){
+  current=row;
+  const [key,title,note,animate]=row,area=place(row),rows=shots.filter(s=>place(s)===area);
+  for(const k in names)pressed(groups[k],area===k);
+  $("title").textContent=title;
+  $("no").textContent=String(shots.indexOf(row)+1).padStart(2,"0");
+  $("note").textContent=note;
+  $("index").textContent=names[area]+"　/　"+rows.length+" 组";
+  $("animate").hidden=!animate;
+  $("weather").hidden=$("pair").hidden=!fronts[key];
+  $("contact").hidden=key!=="jing_grass";
+  $("split").textContent=key==="shafts"?"遮挡对照":"首版散射";
+  $("list").replaceChildren();
+  for(const s of rows){
+    const b=button($("list"),"",()=>choose(s)),thumb=document.createElement("img"),txt=document.createElement("span"),hint=document.createElement("small");
+    thumb.src=fronts[s[0]]?mistFrame(s[0],fronts[s[0]][1]):file(s[0],s[0]==="shafts"?"bars":"on");thumb.alt="";
+    txt.textContent=s[1].split(" · ").pop();
+    hint.textContent=String(shots.indexOf(s)+1).padStart(2,"0")+(fronts[s[0]]?"   ▶  44 s":s[3]?"   ▶  2.4 s":"   A / B");
+    txt.append(hint);b.append(thumb,txt);pressed(b,s===row);
+    if(s===row)requestAnimationFrame(()=>{if(b.isConnected)b.scrollIntoView({block:"nearest",inline:"nearest"})});
+  }
+}
+function choose(row){
+ const still=["station_lantern","station_flag","vesper_verge","vesper_roses","jing_pendant","brumere_meadow"];
+ route(row,fronts[row[0]]?(mode==="pair"?"pair":"weather"):row[3]&&(mode==="animate"||still.includes(row[0]))?"animate":row[0]==="jing_grass"?"contact":"split")
+}
+function cut(){
+ const v=+$("drag").value/10;
+ $("imageBox").style.setProperty("--cut",v+"%");
+ $("left").hidden=v<21;$("right").hidden=v>79;
+ $("drag").setAttribute("aria-valuetext","左侧 "+Math.round(v)+"%");
+}
+function seek(i){
+ frame=i;
+ $("timeline").value=i;
+ if(mode==="weather"){
+    $("counter").textContent=(i*.5).toFixed(1)+" / 44 s";
+    const key=current[0],marks=fronts[key],id=++cacheFrame;
+    const picture=new Image();
+    picture.onload=()=>{if(id===cacheFrame&&mode==="weather")$("after").src=picture.src};
+    picture.onerror=()=>{if(id!==cacheFrame)return;play(false);$("context").textContent="未能读取天气帧，请保留 qa/evidence/air/front 目录。"};
+    picture.src=mistFrame(key,i);
+    cache=picture;
+    for(const [j,button] of ["begin","crest","dry"].entries()){
+       const tick=[0,...marks][j];
+       $(button).classList.toggle("current",tick===i);
+    }
+    if(i===88)play(false);
+ }else{
+    $("motion").style.backgroundPosition=(i%6)*20+"% "+Math.floor(i/6)*20+"%";
+    $("counter").textContent=String(i+1).padStart(2,"0")+" / 36";
+ }
+}
+function play(on){
+ clearInterval(timer);timer=0;playing=on;
+ const forecast=mode==="weather";
+ if(on&&forecast&&frame>=88)seek(0);
+ $("toggle").textContent=on?"暂停":forecast&&frame===88?"重播":"播放";
+ if(ready&&on)timer=setInterval(()=>seek(forecast?frame+1:(frame+1)%36),forecast?500/weatherRate:1000/(15*rate));
+}
+function route(row,m){
+ const [key,title,note,anim]=row,lab=key==="shafts",seq=m==="animate"&&!!anim,step=m==="contact"&&key==="jing_grass";
+ const marks=fronts[key],forecast=m==="weather"&&!!marks,pair=m==="pair"&&!!marks,moving=seq||forecast;
+ play(false);ready=false;cache=null;const token=++revision;++cacheFrame;
+ mode=forecast?"weather":pair?"pair":seq?"animate":step?"contact":"split";
+ if(row!==current)select(row);
+ history.replaceState(null,"","#"+key+"."+mode);
+ for(const id of ["weather","pair","split","contact","animate"])pressed($(id),id===mode);
+ $("motion").hidden=!seq;
+ $("before").hidden=moving;
+ $("film").hidden=!moving;
+ $("static").hidden=$("drag").hidden=$("divider").hidden=moving;
+ $("weatherStops").hidden=!forecast;
+ $("timeline").max=forecast?88:35;
+ $("speed").textContent=(forecast?weatherRate:rate)+"×";
+ $("motion").style.backgroundImage="none";
+ $("note").textContent=note;
+ if(forecast||pair){
+   const [peak,dry]=marks;
+   $("note").textContent="观察第 "+seconds(peak)+" 的雾气，再看第 "+seconds(dry)+" 的清晰度。"+({
+     jing_port:"先看船帆和岸边的树，再看远处山壁。贴水的雾先退，山间水汽随后变薄。",
+     jing_fig:"观察榕树背后的光束怎样穿过垂根，随后露出更深处的林木。",
+     brumere_wood:"注意车头和后排树干。烟囱排出的蒸汽仍然保留。",
+     brumere_arrival:"观察钟楼下方的窗格、站前灯柱和石板路。",
+     brumere_pier:"比较桥脚附近水面的反光与木梁之间的阴影。",
+     station_park:"比较溪面上方的水汽和远处住宅的窗格。",
+     station_hangar:"进气口和顶灯附近的薄尘逐渐消散，机库其余部位基本不变。",
+     vesper_lamp:"看茶馆旁的路灯和后方车道。雨天的空气仍然略有湿气。"
+   })[key];
+ }
+ if(forecast){
+   $("left").hidden=$("right").hidden=true;
+   const [peak,dry]=marks;
+   for(const [i,id] of ["begin","crest","dry"].entries()){
+     const tick=[0,peak,dry][i];
+     $(id).textContent=["起始","聚雾","消散"][i]+"　"+seconds(tick);
+     $(id).onclick=()=>{play(false);seek(tick)};
+   }
+   $("context").textContent="固定机位，冻结物体与光源，仅推进游戏内的天气时间。每 0.5 秒取一帧，整段 44 秒。下次聚雾的间隔和强度会变化。";
+   ready=true;seek(0);play(true);
+ }else if(seq){
+   $("left").hidden=$("right").hidden=true;
+   $("context").textContent="首版风场实拍，每秒 30 帧运行，每两帧取一帧。这里播放中央 640 × 360 原像素裁切，共 36 帧。循环交界处会回到第一帧。";
+   seek(0);play(true);cache=new Image();
+   cache.onload=()=>{if(token!==revision)return;ready=true;$("motion").style.backgroundImage="url("+file(key,"motion")+")";play(playing)};
+   cache.onerror=()=>{if(token===revision){play(false);$("context").textContent="连续帧加载失败，请保留同目录下的 qa/evidence/air 文件夹。"}};
+   cache.src=file(key,"motion");
+ }else{
+   $("before").src=$("lo").href=pair?mistFrame(key,marks[0]):file(key,lab?"open":step?"released":"off");
+   $("after").src=$("hi").href=pair?mistFrame(key,marks[1]):file(key,lab?"bars":step?"contact":"on");
+   $("left").textContent=pair?"聚雾 · "+seconds(marks[0]):lab?"无遮挡":step?"回弹后":"局部散射关";
+   $("right").textContent=pair?"消散 · "+seconds(marks[1]):lab?"遮光板投影":step?"受力中":"局部散射开";
+   $("context").textContent=pair?"同一次天气过程中的两个时刻，两侧均开启散射。拖动分界线，对比近处和远处的变化。":lab?"仅改变遮光板可见性。另测空场和关闭光源，亮度均为零。":step?"同一时刻的自然风，使用角色拨草程序施加压力。左图为释放 1.17 秒后，右图为轨迹通过时。":"首版存档，冻结场景时间，仅切换局部雾体。查看带 44 s 标记的镜头可观察更新后的天气变化。";
+   cut();
+ }
+}
+function initial(){
+ const [key,m]=location.hash.slice(1).split(".");
+ const row=shots.find(s=>s[0]===key)||shots.find(s=>s[0]==="jing_port");
+ route(row,m||(fronts[row[0]]?"weather":"split"));
+}
+$("drag").oninput=cut;
+for(const id of ["weather","pair","split","contact","animate"])$(id).onclick=()=>route(current,id);
+$("motion").style.pointerEvents="auto";
+$("motion").onclick=$("toggle").onclick=()=>play(!playing);
+$("speed").onclick=()=>{
+ if(mode==="weather"){
+    weatherRate=weatherRate===8?1:weatherRate*2;$("speed").textContent=weatherRate+"×";
+ }else{rate=rate===1 ? .5 : 1;$("speed").textContent=rate+"×"}
+ play(playing)
+};
+$("timeline").oninput=()=>{play(false);seek(+$("timeline").value)};
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&playing)play(false)});
+window.addEventListener("hashchange",initial);
+window.addEventListener("keydown",e=>{
+ if(e.target.tagName==="INPUT"||e.ctrlKey||e.altKey||e.metaKey)return;
+ if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();choose(shots[(shots.indexOf(current)+(e.key==="ArrowRight"?1:-1)+shots.length)%shots.length])}
+ if(e.code==="Space"&&(current[3]||fronts[current[0]])&&e.target.tagName!=="BUTTON"){e.preventDefault();if(mode==="animate"||mode==="weather")play(!playing);else route(current,fronts[current[0]]?"weather":"animate")}
+});
+initial();
+</script></body></html>

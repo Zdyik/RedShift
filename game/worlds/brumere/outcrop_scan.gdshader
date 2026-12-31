@@ -1,7 +1,12 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/water_field.gdshaderinc"
+#include "bank_contact.gdshaderinc"
+#include "root_visibility.gdshaderinc"
+uniform vec2 origin;
 
 uniform sampler2D colour_scan : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -163,10 +168,33 @@ void fragment() {
 	vec3 surface = base*tint*(1.-.16*wet);
 	if(!mineral) surface += vec3(.011,.008,.005)*(1.-.54*occlusion);
 	ALBEDO = mix(surface,soil*vec3(.31,.35,.32),transfer);
+	float gloss = mix(clamp(.17+.75*rough-.17*wet,.38,.96),.77,transfer);
+	if(mineral && fade<1.){
+		vec3 local = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+		float pore = clamp(.82*rough+.38*fibres,.0,1.);
+		float r = distance(CAMERA_POSITION_WORLD.xz,local.xz);
+		local.xz += origin;
+		vec2 flood = bank_contact(local,r,pore);
+		// Thin film smooths only the micro-relief. Exposed ledges retain
+		// their stone colour while porous crevices stay darker for longer.
+		ALBEDO *= 1.-flood.y*(.17+.29*pore)-.13*flood.x;
+		gloss = mix(gloss,min(gloss,.34+.11*pore),.65*flood.y);
+		gloss = mix(gloss,.20+.105*pore,flood.x);
+		n = normalize(mix(n,NORMAL,.28*flood.x));
+		wet = max(wet,flood.x);
+	}
+	if(finish_detail && mineral && fade<1.){
+		vec3 relative=mat3(MODEL_MATRIX)*model;
+		rock_grain(VERTEX,relative+vec3(seed.x,0.,seed.y),normalize(slope),(1.-fade)*(1.-transfer),wet,n,gloss);
+	}
 	NORMAL = n;
-	ROUGHNESS = filtered_roughness(mix(clamp(.17+.75*rough-.17*wet,.38,.96),.77,transfer),n);
+	ROUGHNESS = filtered_roughness(gloss,n);
 	SPECULAR = mix(.27,.42,wet);
 	float seam = (1.-smoothstep(.0,min(.086,wicking*.5),site.z))*(1.-fade);
 	AO = mix(.62,1.,occlusion)*(1.-.14*dirt)*(1.-.24*seam);
+	if(root_contact && support_page && apron && site.z<.128){
+		float facing = dot(normalize(slope),normalize(MODEL_MATRIX[1].xyz));
+		AO = min(AO,root_visibility(site.z,facing,length(VERTEX)));
+	}
 	AO_LIGHT_AFFECT = .21;
 }

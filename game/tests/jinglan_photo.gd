@@ -146,6 +146,21 @@ const DISTANCE := [
 ]
 var nature_folder := ""
 var contact_folder := ""
+# -- photo emitters before   /   -- photo emitters after   /   -- photo emitters fine
+# City-relative positions, exposure periods and order are shared by both runs.
+const EMITTER_VIEWS := [
+	["paper_day",0,Vector3(-13.21,3.63,392.12),Vector3(-16.13,3.24,391.77),43.,0],
+	["paper",0,Vector3(-13.21,3.63,392.12),Vector3(-16.13,3.24,391.77),43.,2],
+	["windows",0,Vector3(-10.34,1.39,407.05),Vector3(-12.32,1.28,404.38),52.,2],
+	["market",0,Vector3(1,2.25,405),Vector3(-6,4.3,378),64.,2],
+	["gallery",0,Vector3(12.8,10.78,477.4),Vector3(7,10.1,473.76),46.,2],
+	["tea",1,Vector3(78.70,1.76,606.34),Vector3(76.36,1.36,603.93),59.,2],
+	["counter",1,Vector3(76.8,1.57,612.94),Vector3(77.26,1.15,611.3),42.,2],
+	["bridge",1,Vector3(3.65,5.76,671.),Vector3(5.07,5.46,668.),45.,2],
+	["boat",1,Vector3(102.76,-1.78,642.),Vector3(106.94,-3.49,640.2),49.,2],
+	["harbour",1,Vector3(92,1.8,617),Vector3(133,3.1,613),57.,1],
+	["vows",5,Vector3(-141,2.3,151),Vector3(-134,5.9,138),61.,2],
+]
 var world
 var camera := Camera3D.new()
 var faults := 0
@@ -204,6 +219,22 @@ func run() -> void:
 		camera.current = true
 		var views := CRAFT if "craft" in args else (TOUR if "tour" in args else (DETAILS if "details" in args else SHOTS))
 		if "all_views" in args: views = SHOTS + DETAILS + TOUR + CRAFT
+		if "river_audit" in args:
+			contact_folder = "res://../qa/liquids2/jing/"+("before/" if "before" in args else "after/")
+			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(contact_folder))
+			RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(),true)
+			views = [
+				["pier",1,Vector3(15,-2.58,671),Vector3(5,-3.46,667),55.,0],
+				["river",1,Vector3(30,1.5,694),Vector3(-13,5.8,640),54.,0],
+				["sundown",1,Vector3(27,-1.86,667),Vector3(-3,-1.01,641),58.,1],
+				["moon",1,Vector3(107.,-2.23,653.),Vector3(119.,-2.,634.),54.,2],
+				["wake",1,Vector3(42.,-.35,667),Vector3(34.,-3.37,656),43.,0],
+				["brook",0,Vector3(-133,96,337),Vector3(-125,91,326),48.,0],
+			]
+		if "liquids" in args:
+			contact_folder = "res://../qa/liquids/"+("before/" if "before" in args else "after/")
+			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(contact_folder))
+			views = SHOTS + DETAILS + TOUR + CRAFT + JOINTS
 		if "patina" in args:
 			contact_folder = "res://../qa/patina/jing/"
 			if "all_views" in args:
@@ -237,6 +268,11 @@ func run() -> void:
 			views = JOINTS.duplicate()
 			for selected in SHOTS+DETAILS+TOUR+CRAFT+ARTISAN:
 				if selected[0] in SEATS: views.append(selected)
+		if "emitters" in args:
+			var pass_name := "fine" if "fine" in args else ("before" if "before" in args else "after")
+			contact_folder = "res://../qa/emitters/jing_"+pass_name+"/"
+			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(contact_folder))
+			views = EMITTER_VIEWS.duplicate()
 		for request in views:
 			if not requested.is_empty() and request[0] not in requested: continue
 			if "quick" in args and not request[0] in ["quay","street","gate","tower","hills"]: continue
@@ -334,8 +370,20 @@ func shoot(mode: String, row: Array) -> void:
 		return
 	var file: String = ZONE_DIR+row[0]+".png" if zones else DIR+id+".png"
 	if not contact_folder.is_empty(): file = contact_folder+row[0]+".png"
+	if "liquids" in OS.get_cmdline_user_args() or "river_audit" in OS.get_cmdline_user_args(): file = contact_folder+id+".png"
 	if not nature_folder.is_empty(): file = nature_folder+row[0]+".png"
 	var err := root.get_texture().get_image().save_png(ProjectSettings.globalize_path(file))
+	var audit := "river_audit" in OS.get_cmdline_user_args()
+	if audit:
+		print(id," GPU ms ",RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
+	if (audit and id in ["pier_photo","brook_photo"]) or (id=="brook_photo" and "movie" in OS.get_cmdline_user_args()):
+		var clip := ProjectSettings.globalize_path(contact_folder+row[0]+"/" if audit else "res://../qa/liquids/motion/falls/")
+		DirAccess.make_dir_recursive_absolute(clip)
+		for frame in 90:
+			await RenderingServer.frame_post_draw
+			if root.get_texture().get_image().save_jpg(clip+str(frame)+".jpg",.93)!=OK:
+				faults += 1
+				break
 	if row[0]=="wake":
 		world.mounts.reset()
 		world.hero.hide()

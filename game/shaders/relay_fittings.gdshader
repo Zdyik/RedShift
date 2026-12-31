@@ -4,13 +4,17 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/edge_finish.gdshaderinc"
+#include "res://shaders/relay_diode.gdshaderinc"
 uniform sampler2D tool_stock : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D gasket : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 finish;
 varying vec3 pigment;
+varying vec3 fitting_point;
 varying vec2 shift;
 void vertex(){
 	finish=CUSTOM0.xyz;
+	fitting_point=VERTEX;
 	pigment=pow(COLOR.rgb,vec3(2.2));
 	shift=hash22(MODEL_MATRIX[3].xy);
 }
@@ -29,7 +33,13 @@ void fragment(){
 	ALBEDO=mix(base,vec3(.38,.39,.41),.57*polished);
 	ROUGHNESS=clamp(finish.x+.18*(.74-v)-.144*polished,.21,.9);
 	METALLIC=mix(finish.y,.82,polished);
-	NORMAL=bump_dd(VERTEX,NORMAL,.021*v-.046*bevel,.77);
+	float nick=edge_finish(fitting_point,d,UV2,px,CUT_ALLOY,.76,ALBEDO,ROUGHNESS);
+	NORMAL=bump_dd(VERTEX,NORMAL,.021*v-.046*bevel+nick,.77);
 	ROUGHNESS=filtered_roughness(ROUGHNESS,NORMAL);
 	EMISSION=finish.z*12.*pigment;
+	if(finish.z>.0 && min(UV2.x,UV2.y)>.001 && max(UV2.x,UV2.y)<500.){
+		vec2 lens=relay_diffuser(UV,UV2,fwidth(UV),clamp(dot(NORMAL,VIEW),0.,1.));
+		EMISSION*=lens.x;
+		ALBEDO=mix(ALBEDO,vec3(.034,.045,.063),lens.y);
+	}
 }

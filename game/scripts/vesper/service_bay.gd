@@ -113,6 +113,19 @@ static func _widths(variant:int) -> int:
 	for i in 3: flags |= int(SLOTS[variant][i])<<i
 	return flags
 
+# The short vented riser carries the small box on a pair of folded
+# channels. Light passes through the seven punched slots to the grout
+# and through the back of the stand. All dimensions are in metres.
+static func _vented_stand(f: F, p: Vector3) -> void:
+	var center := p-Y*.0715
+	for side: float in [-1.,1.]:
+		f.bevel(center+X*.23*side,Vector3(.090,.125,.49),Basis.IDENTITY,.004)
+		f.bevel(center+Y*.047*side,Vector3(.37,.031,.49),Basis.IDENTITY,.003)
+	for i in 6:
+		f.box(center+Vector3((i-2.5)*.056,0.,.237),Vector3(.022,.063,.016))
+	for i in 7:
+		f.box(center+Vector3((i-3)*.056,.031,.249),Vector3(.044,.009,.018),Basis(X,.28))
+
 static func _rack(variant: int) -> Mesh:
 	var f := F.new()
 	_backplate(f,variant)
@@ -139,16 +152,12 @@ static func _rack(variant: int) -> Mesh:
 		# Slotted steel mountings under a separate isolation pad. The top of
 		# each seal is the measured zero of the imported cabinet.
 		f.paint(IRON,.49,.74)
-		f.bevel(Vector3(p.x,(.153+p.y)*.5,p.z),Vector3(w,p.y-.171,.49),Basis.IDENTITY,.005)
+		if large:
+			f.bevel(Vector3(p.x,(.153+p.y)*.5,p.z),Vector3(w,p.y-.171,.49),Basis.IDENTITY,.005)
+		else:
+			_vented_stand(f,p)
 		f.paint(VINYL,.69,.09)
 		f.bevel(p-Y*.0045,Vector3(w-.012,.009,.462),Basis.IDENTITY,.003)
-		if not large:
-			for j in 7:
-				var slat := p+Vector3((j-3)*.056,-.071,.245)
-				f.paint(VINYL,.68,.21)
-				f.bevel(slat,Vector3(.034,.063,.008),Basis.IDENTITY,.003)
-				f.paint(IRON,.41,.61)
-				f.box(slat+Y*.031+Z*.004,Vector3(.044,.009,.018),Basis(X,.28))
 		for s: float in [-1.,1.]:
 			var hole := Vector3(p.x+s*(w*.5-.063),.162,.331)
 			# The folded end of each strap reaches back to the chassis.

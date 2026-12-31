@@ -52,7 +52,7 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	slot = "after" if args.is_empty() else args[-1]
 	# Archived shots remain immutable across later review runs.
-	var photo := slot in ["patina","patina_close","proof","press","medium","low","details","sample","probe"]
+	var photo := slot in ["lens_before","lens_after","emit_before","emit_after","patina","patina_close","proof","press","medium","low","details","sample","probe"]
 	if not photo and slot not in ["before","after","preview"]:
 		printerr("Unrecognised capture folder.")
 		quit(1)
@@ -69,8 +69,9 @@ func _run() -> void:
 	await _settle()
 	print("Ready ",Time.get_ticks_msec()-start," ms")
 	_key(KEY_H)
-	if slot == "patina_close":
-		await _facades()
+	if slot in ["patina_close","lens_before","lens_after"]:
+		if slot == "patina_close": await _facades()
+		else: await _lenses()
 		city.queue_free()
 		for i in 12: await process_frame
 		quit()
@@ -149,7 +150,7 @@ func _run() -> void:
 		if i in [1,2,4]:
 			_look(Vector3(1.,.01,62.),5.,11.)
 			await _snap("street%d"%i)
-	if slot in ["proof","patina"]:
+	if slot in ["proof","patina","emit_before","emit_after"]:
 		city.arrive(Plan.STOPS[0])
 		await _settle()
 		await _details()
@@ -157,6 +158,37 @@ func _run() -> void:
 	city.queue_free()
 	for i in 12: await process_frame
 	quit()
+
+func _lenses() -> void:
+	_look(Vector3(10.48,.14,21.25),53.,-27.)
+	await _settle()
+	await _snap("standard")
+	var lens := Camera3D.new()
+	city.add_child(lens)
+	lens.current = true
+	lens.fov = 45.
+	lens.look_at_from_position(Vector3(9.62,1.12,20.43),Vector3(9.,.94,20.))
+	await _snap("collar")
+	lens.look_at_from_position(Vector3(7.8,5.79,21.49),Vector3(7.09,6.97,20.))
+	await _snap("canopy")
+	lens.look_at_from_position(Vector3(6.09,6.58,35.91),Vector3(7.63,7.1,34.))
+	await _snap("lantern")
+	lens.look_at_from_position(Vector3(-4.69,1.03,40.59),Vector3(-6.56,.85,39.))
+	await _snap("headlight")
+	p.cam.make_current()
+	lens.queue_free()
+	_look(Vector3(6.2,.003,65.),9.,8.)
+	await _snap("gate")
+	_look(Vector3(11.,.14,92.),-31.,4.)
+	await _snap("alley")
+	_look(Vector3(10.61,.14,52.5),-90.,5.,0.)
+	await _snap("door")
+	_key(KEY_F)
+	for i in 23: await process_frame
+	_look(Vector3(16.4,.14,52.5),-90.,10.)
+	await _snap("atrium")
+	_look(Vector3(25.,.14,64.5),-180.,22.)
+	await _snap("arcade")
 
 func _facades() -> void:
 	# The inspection lens can see upper-storey plant from the street side

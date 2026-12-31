@@ -225,9 +225,9 @@ func _map() -> void:
 			_label(label,dest.title,21,IVORY,true,true,true)
 	var extra := left + Vector2(0,374)
 	_label(extra,"6  太虚宫    7  青窑埠    8  问剑崖",17,GOLD)
-	_label(extra+Vector2(0,31),"9  金穗梯田    0  千愿古树",17,GOLD)
+	_label(extra+Vector2(0,31),"9  金穗梯田    0  千愿古树    J  听雨榕谷",17,GOLD)
 	if span > 650:
-		_label(extra+Vector2(0,77),"V  第一人称    F  问候    N  时辰",16,IVORY)
+		_label(extra+Vector2(0,77),"V 第一人称   长按 C 看水下   F 问候   N 时辰",16,IVORY)
 		_label(extra+Vector2(0,106),"H  骑马    B  行舟    R  御剑    K  纸鸢",16,IVORY)
 	var info := left + Vector2(0,maxf(436,span-144))
 	var pinned := hover == INVALID and marker.is_finite()

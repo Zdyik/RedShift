@@ -334,9 +334,17 @@ static func _ceiling(f:F,a:float,b:float,doors:Array,lead:int):
 		f.paint(ALLOY,.4,.48)
 		f.panel(Vector3(x,2.614,0),Vector2(pitch-.216,.316),down)
 		# The diffuser is clipped in two halves for replacement in situ.
-		f.paint(MILK,.45,.02,1.15,F.LAMP)
 		for s:float in [-1.,1.]:
-			f.panel(Vector3(x+s*(pitch-.229)*.25,2.611,0),Vector2((pitch-.269)*.5,.263),down)
+			var lens:=Vector3(x+s*(pitch-.229)*.25,2.611,0)
+			f.paint(MILK if j%5!=1 else Color("ffe4bc"),.37,.04,1.76,F.LAMP)
+			f.panel(lens,Vector2((pitch-.269)*.5,.263),down)
+			f.paint(INK,.45,.25)
+			f.box(Vector3(x,2.601,.147*s),Vector3(pitch-.223,.035,.019))
+			f.paint(ALLOY,.32,.62)
+			f.box(Vector3(x,2.587,.141*s),Vector3(pitch-.244,.009,.015))
+			for dz:float in [-.106,.106]:
+				var pin:=lens+X*s*(pitch-.362)*.25+Z*dz
+				f.rod(pin,pin-Y*.009,.012,-1.,7)
 		f.paint(SLATE,.37,.63)
 		f.box(Vector3(x,2.608,0),Vector3(.022,.008,.323))
 	for s:float in [-1.,1.]:
@@ -367,7 +375,7 @@ static func _ceiling(f:F,a:float,b:float,doors:Array,lead:int):
 		f.box(Vector3(mid,2.602,s*1.011),Vector3(span,.13,.204),tilt)
 		for j in sections:
 			var x:=a+(j+.5)*pitch
-			f.paint(ICE,.34,.04,1.16,F.LAMP)
+			f.paint(ICE,.34,.04,1.34,F.LAMP)
 			f.box(Vector3(x,2.526,s*.988),Vector3(pitch-.053,.031,.105),tilt)
 			f.paint(SLATE,.4,.35)
 			f.box(Vector3(x-pitch*.5+.014,2.479,s*1.225),Vector3(.019,.428,.098),tilt)
@@ -396,7 +404,15 @@ static func _portal(f:F,x:float,i:int):
 	for s:float in [-1.,1.]:
 		var post:=Vector3(x+s*.986,0,-1.279)
 		f.paint(COACH,.5,.18)
-		f.box(post+Y*1.122,Vector3(.213,2.224,.184))
+		f.bevel(post+Y*1.122,Vector3(.213,2.224,.184),Basis.IDENTITY,.012)
+		f.paint(SLATE,.41,.24)
+		f.box(post-X*s*.108+Y*1.114,Vector3(.009,2.162,.131))
+		for j in 3:
+			var insert:=post-X*s*.114+Y*(.38+.72*j)
+			f.paint(INK,.43,.32)
+			f.box(insert,Vector3(.012,.69,.074))
+			f.paint(MILK,.31,.08,1.53,F.LAMP)
+			f.panel(insert-X*s*.0065,Vector2(.036,.636),Basis(Y,-s*PI*.5))
 		f.paint(SLATE,.47,.26)
 		f.box(post+Y*1.162+Z*.104,Vector3(.134,1.18,.038))
 		# Passenger counter uplights and a covered sensor head in the

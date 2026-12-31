@@ -62,7 +62,7 @@ func build(world: Node3D) -> void:
 				facades[index].append(t)
 			for form in 3:
 				if not facades[form].is_empty():
-					_batch(kind,_source.architecture.mesh(kind,1+3*form,0),facades[form],1350.)
+					_batch(kind,_source.architecture.projected(kind,1+3*form),facades[form],0.)
 			continue
 		var mesh := _mesh(kind)
 		if kind in NEAR_GOODS:
@@ -74,7 +74,7 @@ func build(world: Node3D) -> void:
 				cells[cell].append(t)
 			for row in cells.values(): _batch(kind,mesh,row,44.)
 		else:
-			var distance := 1350. if kind in HOUSES or kind in ["deck","pier","kiln","ferry"] else 445.
+			var distance := 0. if kind in HOUSES or kind in ["deck","pier","kiln","ferry"] else 445.
 			_batch(kind,mesh,parts,distance)
 	_draw.clear()
 	_prints.clear()
@@ -101,6 +101,9 @@ func _display_lamp(t: Transform3D) -> void:
 	soft.distance_fade_begin = 26.
 	soft.distance_fade_length = 12.
 	_source._lamps(get_parent()).add_child(soft)
+	# The key illuminates goods on the left. The opposite shade reaches
+	# the return of the awning and the nearest bollard.
+	preload("paper_lights.gd").add(self,t*Vector3(3.58,2.0,1.672),.24)
 
 func _batch(kind: String,mesh: Mesh,parts: Array,distance: float) -> void:
 	var group := MultiMesh.new()
@@ -126,10 +129,12 @@ func _batch(kind: String,mesh: Mesh,parts: Array,distance: float) -> void:
 	if kind in ["grass","lilies","reeds","path","leaves"]:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
+	if kind in HOUSES: preload("casements.gd").submit(self,mesh,parts)
+	if _photo: preload("paper_lights.gd").submit(self,mesh,parts)
 
 func _mesh(kind: String) -> Mesh:
 	if kind in TREES: return _source.garden.mesh(kind,1,0)
-	if kind in HOUSES: return _source.architecture.mesh(kind,1,0)
+	if kind in HOUSES: return _source.architecture.projected(kind,1)
 	if kind.begins_with("s_"): return _source.settlements.mesh(kind,1,0)
 	if kind == "ferry": return _source.ferry.mesh()
 	return _craft.mesh(kind)

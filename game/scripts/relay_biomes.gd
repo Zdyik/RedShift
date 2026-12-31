@@ -3,6 +3,7 @@ extends Node3D
 const L=preload("res://scripts/relay_levels.gd")
 const G=preload("res://scripts/relay_garden.gd")
 const F=preload("res://scripts/relay_forge.gd")
+const Mesa=preload("res://scripts/relay_mesa.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -29,13 +30,20 @@ var active:Dictionary={}
 var board:Control
 var phase:=0.
 var visible_deck:=-1
+var _water_deck := -1
+const Spray = preload("res://scripts/channel_spray.gd")
+var _spray:Spray
 var gates:Array=[]
 var fixtures:Dictionary={}
 var surface:Shader
+var canal_water:Array[ShaderMaterial]=[]
 var sky:Shader
 
 func build(ring:RingCity, loading = null):
 	city=ring
+	_spray=Spray.new()
+	add_child(_spray)
+	city.waves.foot_strike.connect(_strike)
 	hosts[2]=city.canyon
 	hosts[3]=city.terrace
 	surface=load("res://shaders/relay_waterway.gdshader")
@@ -52,7 +60,7 @@ func build(ring:RingCity, loading = null):
 		if loading: await loading.step(base + 0.01)
 		await _venues(deck,host,loading)
 		if loading: await loading.step(base + 0.02)
-		preload("res://scripts/relay_landscapes.gd").build(deck,host,host.get_node("Street"))
+		preload("res://scripts/relay_landscapes.gd").build(deck,host,host.get_node("Street"),canal_water,city.waves,city.st.detail)
 
 func sun(deck:int)->Color:
 	if deck==3:return Color(1.,.84,.644)
@@ -76,7 +84,7 @@ static func at(deck:int,x:float,z:float,up:=0.)->Transform3D:
 func _street(deck:int,host:Node3D,loading = null):
 	var idx:=deck-4
 	var tint:Color=L.HUE[deck]
-	var ground:=F.new(loading,"habitat_ground_%d"%deck)
+	var ground:=F.new(loading,"habitat_basin_4" if deck==4 else "habitat_ground_%d"%deck)
 	var under:=F.new(loading,"habitat_under_%d"%deck)
 	var water:=F.new(loading,"habitat_water_%d"%deck)
 	var ceiling:=F.new(loading,"habitat_ceiling_%d"%deck)
@@ -101,8 +109,16 @@ func _street(deck:int,host:Node3D,loading = null):
 		ceiling.at=tr
 		# A shell, promenade and habitat window span each facet.
 		ground.paint(STONE[idx],.81,.07)
-		ground.box(Vector3(0,-2.96,0),Vector3(w,6.,260.))
-		Kit.box_part(body,tr*Vector3(0,-.96,0),Vector3(w,2.,260.),tr.basis).set_meta(&"impact_surface",["stone","sand","snow"][idx])
+		if deck==4:
+			# Cut the two 12 m channels into the actual walkable slab. Keep
+			# the dry crossings and the promenade at their authored heights.
+			for section in [Vector3(-83.5,.04,93.),Vector3(-31.,-.112,12.),
+					Vector3(0.,.04,50.),Vector3(31.,-.112,12.),Vector3(83.5,.04,93.)]:
+				ground.box(Vector3(0,section.y-3.,section.x),Vector3(w,6.,section.z))
+				Kit.box_part(body,tr*Vector3(0,section.y-1.,section.x),Vector3(w,2.,section.z),tr.basis).set_meta(&"impact_surface",["stone","sand","snow"][idx])
+		else:
+			ground.box(Vector3(0,-2.96,0),Vector3(w,6.,260.))
+			Kit.box_part(body,tr*Vector3(0,-.96,0),Vector3(w,2.,260.),tr.basis).set_meta(&"impact_surface",["stone","sand","snow"][idx])
 		for z in [-67.,0.,67.]:
 			ground.paint(PATH[idx],.52,.21)
 			ground.box(Vector3(0,.07,z),Vector3(w,.06,10.))
@@ -148,7 +164,7 @@ func _street(deck:int,host:Node3D,loading = null):
 		# A shallow runnel in the deck with dry crossings every half block.
 		for side in [-1.,1.]:
 			var z:float=side*(31. if deck!=5 else 36.)
-			water.box(Vector3(0,.055,z),Vector3(w,.014,12.))
+			if deck!=4: water.box(Vector3(0,.055,z),Vector3(w,.014,12.))
 			for s in [-1.,1.]:
 				ground.paint(DARK)
 				ground.box(Vector3(0,.082,z+s*6.04),Vector3(w,.078,.25))
@@ -202,14 +218,55 @@ func _street(deck:int,host:Node3D,loading = null):
 	ground.place(host,"Paving",paving,0.,false,loading)
 	for piece in [under,finish]:piece.place(host,"StreetDetails",mat,0.,false,loading)
 	for group in [[water,surface],[ceiling,sky]]:
+		if group[1]==surface and deck==4:
+			# One indexed ribbon for each lane. The vertex shader maps the
+			# outer columns to facet seams and concentrates samples by the eye.
+			var sheet := PlaneMesh.new()
+			sheet.subdivide_width = 511
+			sheet.subdivide_depth = 159 if city.st.detail>=.9 else 79
+			for lane in [-1.,1.]:
+				var channel := MeshInstance3D.new()
+				var mat_water := preload("res://scripts/relay_finish.gd").material("relay_waterway",deck,{"lane":lane})
+				city.waves.bind(mat_water,.04)
+				canal_water.append(mat_water)
+				channel.mesh = sheet
+				channel.name = "TideglassCanal"
+				channel.material_override = mat_water
+				channel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				channel.custom_aabb = AABB(Vector3(-2100.,419.,430.+lane*31.-6.1),Vector3(4200.,700.,12.2))
+				host.add_child(channel)
+			continue
+		if group[1]==surface and deck==6:
+			var ice:=preload("res://scripts/relay_finish.gd").material("relay_ice",deck)
+			water.place(host,"StreetFinish",ice,0.,false,loading)
+			continue
 		var material:=ShaderMaterial.new()
 		material.shader=group[1]
 		material.set_shader_parameter("region",idx)
 		group[0].place(host,"StreetFinish",material,0.,false,loading)
 	for i in [0,2,3]:
 		var item=[canopy,null,garden,stand][i]
-		F.many(host,"District"+str(i),item.mesh(),mat,spots[i],[],640.,true)
+		var finish_mat:Material=Mesa.material() if deck==5 and i==2 else mat
+		F.many(host,"District"+str(i),item.mesh(),finish_mat,spots[i],[],640.,true)
 	plant_trees(host,deck,spots[1],"District1",410.)
+	# The tide, desert and ice decks share raised sculpture basins, but
+	# receive different understory shapes. All roots lie on the basin cap.
+	var fringe:=[]
+	for i:int in spots[2].size():
+		var centre:Transform3D=spots[2][i]
+		for j in 12:
+			var a:=TAU*j/12.+i*.23
+			var ray:=Vector3(sin(a),0.,cos(a))
+			var s:=.61+.24*cos(j*4.13+i)
+			var root_point:=ray*(1.16+.069*sin(i+4.*j))+Y*.72
+			# Plant inside the flat sandstone cap at the top of Mesa.BASIN.
+			if deck==5:
+				root_point=ray*(.44+.051*sin(i+4.*j))+Y*5.1
+				s*=.81
+			var patch:=Transform3D(Basis(Y,2.397*j+i),root_point)
+			fringe.append(centre*patch.scaled_local(Vector3.ONE*s))
+	var leaf:=G.Canopy.material({"understory":true,"herb_range":28.})
+	F.many(host,"BasinGrowth",G.Nursery.new().bed(G.Nursery.CANAL+idx),leaf,fringe,[],31.,false,.34,19.)
 	# The express boarding floor stays clear all the way to the first bridge.
 	var desk:=at(deck,0.,360.)
 	var fascia:=F.new()
@@ -221,7 +278,7 @@ func _street(deck:int,host:Node3D,loading = null):
 	fascia.box(Vector3(0,5.5,1.93),Vector3(9.37,.13,.21))
 	Kit.mi(host,fascia.mesh(),mat)
 	Kit.label(host,L.label(deck),desk*Vector3(0,4.96,1.924),108,tint,1.,Vector3.ZERO,Kit.Type.DIN,"glass").basis=desk.basis
-	Kit.label(host,"ATRIUM     110 m    >     /     ESCALATORS    +    FLIGHT",desk*Vector3(0,4.54,1.924),48,PALE,1.,Vector3.ZERO,Kit.Type.DIN).basis=desk.basis
+	Kit.label(host,"ATRIUM     110 m EAST     /     ESCALATORS    +    FLIGHT",desk*Vector3(0,4.54,1.924),48,PALE,1.,Vector3.ZERO,Kit.Type.DIN).basis=desk.basis
 
 # Streets and the residential avenues must draw the same two layers at the same distance.
 var climate_trees:Dictionary={}
@@ -233,8 +290,7 @@ func plant_trees(host:Node3D,deck:int,poses:Array,label:String,distance:float):
 		var tint_leaf:Color=[Color("d8ffe4"),Color("ffa45d"),Color("b7dbe0")][deck-4]
 		climate_trees[deck]=[timber.mesh(),crown.mesh(),G.Canopy.material({"tint":tint_leaf})]
 	var tree:Array=climate_trees[deck]
-	F.many(host,label,tree[0],G.bark_material(),poses,[],distance,true)
-	F.many(host,label+"Foliage",tree[1],tree[2],poses,[],distance,true,1.,86.)
+	G.Canopy.paired(host,poses,label,label+"Foliage",tree[0],tree[1],G.bark_material(),tree[2],distance,86.)
 
 func _piece(deck:int,style:int)->F:
 	var f:=F.new()
@@ -258,13 +314,11 @@ func _piece(deck:int,style:int)->F:
 				f.paint(c,.21,.42,.66)
 				f.box(Y*7.,Vector3(.26,.17,11.43))
 		1:
-			f.paint(base.darkened(.39))
-			f.rod(Vector3.ZERO,Y*.72,1.67,1.43,12)
 			if deck==5:
-				for i in 8:
-					f.paint(Color(.64-.033*i,.27+.014*i,.13))
-					f.rod(Y*(.68+i*.55),Y*(1.25+i*.55),1.48-i*.102,1.55-i*.126,8)
+				Mesa.build(f,true)
 			else:
+				f.paint(base.darkened(.39))
+				f.rod(Vector3.ZERO,Y*.72,1.67,1.43,12)
 				for i in 11:
 					f.paint(Color("26797c") if deck==4 else Color("83b3cd"),.27,.3,.19)
 					var v:=Vector3(cos(i*2.4),0,sin(i*2.4))
@@ -289,7 +343,9 @@ func _venues(deck:int,host:Node3D,loading = null):
 		host.add_child(root)
 		root.transform=at(deck,[0.,-93.46,93.46][j],409.)
 		frames.append(root)
-		var f:=F.new(loading,"venue_%d_%d"%[deck,j])
+		var slot:="venue_%d_%d"%[deck,j]
+		if deck==4:slot+="_pier_1"
+		var f:=F.new(loading,slot)
 		f.paint(DARK)
 		f.rod(Vector3.ZERO,Y*.19,8.6,8.2,40)
 		Kit.cylinder_part(root,Y*.095,8.35,.19)
@@ -305,8 +361,9 @@ func _venues(deck:int,host:Node3D,loading = null):
 			f.box(Vector3(side*6.,2.88,-.42),Vector3(.2,4.15,.08))
 		f.paint(DARK)
 		f.box(Y*5.39,Vector3(12.84,.96,1.11))
-		Kit.label(root,SITES[i][j].to_upper(),Vector3(0,5.43,-.559),121,tint,1.,Y*180.,Kit.Type.ROMAN,"glass")
-		Kit.label(root,SITES[i][j].to_upper(),Vector3(0,5.43,.559),121,tint,1.,Vector3.ZERO,Kit.Type.ROMAN,"glass")
+		for side: float in [-1.,1.]:
+			preload("res://scripts/vesper/typecase.gd").raised(root,SITES[i][j].to_upper(),Kit.Type.ROMAN,
+				Vector3(0,5.43,side*.555),PI if side<0. else 0.,Vector2(10.91,.436),.073,tint,.86,true,161.)
 		# Inset console on the approach. Both sides of the plaza stay open.
 		f.paint(PATH[i])
 		f.box(Vector3(0,.68,-4.64),Vector3(2.18,1.,.88))
@@ -314,6 +371,8 @@ func _venues(deck:int,host:Node3D,loading = null):
 		f.paint(tint,.23,.43,.72)
 		f.box(Vector3(0,1.21,-4.64),Vector3(1.97,.061,.79))
 		Kit.label(root,GAMES[i] if not j else "ROTATE   /   0"+str(j),Vector3(0,.93,-5.083),57,DARK,1.,Y*180.,Kit.Type.DIN,"ink")
+		if deck==4:
+			preload("res://scripts/relay_pier.gd").fit(root,f,j,tint)
 		f.place(root,"Venue",W.lit([[Vector3(0,4.96,0),11.,tint,1.4]]),0.,true,loading)
 		var m:=F.new()
 		if deck==4:
@@ -440,9 +499,56 @@ func _finish(success:bool):
 		shore._earn(45)
 	else:shore.hud.show_hint("Course complete" if success else "Trial ended   /   return to the console to retry",2.45)
 
+func _strike(sole: Vector2, direction: Vector2, pace: float) -> void:
+	if _water_deck not in [3,4] or city.st.detail<.65: return
+	var angle := snappedf(asin(sole.x/RingCity.LF),deg_to_rad(RingCity.STEP))
+	var h := .16 if _water_deck==3 else .065
+	var y := RingCity.AY+L.shift(_water_deck).y+(sole.x*sin(angle)+h-RingCity.LF)/cos(angle)
+	_spray.launch(Vector3(sole.x,y,sole.y),Station.ring_basis(angle).y,direction,pace,city.waves.flow)
+
+func _water(dt:float,p:PlayerTP,lp:Vector3,deck:int):
+	# Respect local gravity on the angled facets. Reject elevated shops,
+	# dry bridges, and the sand and ice channels of the other two decks.
+	var market := deck<0 and city.zone_of(lp)=="canyon"
+	var layer := 2 if market else deck
+	if layer!=_water_deck:
+		city.waves.clear()
+		_spray.reset()
+		_water_deck = layer
+	if layer not in [2,3,4]: return
+	var radial := Vector2(lp.x,RingCity.AY+L.shift(layer).y-lp.y)
+	var phi := atan2(radial.x,radial.y)
+	var step_angle := deg_to_rad(RingCity.STEP)
+	var r := RingCity.TF if market else RingCity.LF
+	var h := r-radial.length()*cos(phi-snappedf(phi,step_angle))
+	var at := Vector2(lp.x,lp.z)
+	var contact := false
+	var strength := .024
+	var current := Vector2.ZERO
+	if market:
+		at = Vector2(phi*r,lp.z-430.)
+		contact = absf(h-RingCity.PAVING)<.075 and lp.z>RingCity.TZ0+10. and lp.z<RingCity.TZ1-10.
+		strength = .0075
+	elif layer==3:
+		var x := phi*r
+		var half_width := G.stream_half(x)
+		var across := absf(lp.z-G.stream_z(x))/half_width
+		contact = h<.19 and absf(x)<715. and across<1.
+		current = Vector2(cos(phi),.238*cos(x*.017)+.215*cos(x*.043))*(.84*2.4/half_width)*(1.-.62*across*across)
+		strength = .042
+	else:
+		contact = h<.10 and absf(absf(lp.z-430.)-31.)<6.
+		var across := absf(absf(lp.z-430.)-31.)/6.
+		current = Vector2(signf(430.-lp.z)*.49*cos(phi)*(1.-.62*across*across),0.)
+		strength = .052
+	if contact: city.waves.flow = current
+	city.waves.walk(dt,at,p,contact and p.is_on_floor(),strength)
+	_spray.advance(dt)
+
 func tick(dt:float,p:PlayerTP,lp:Vector3):
 	phase+=dt
 	var deck:=city.residential_deck(lp)
+	_water(dt,p,lp,deck)
 	if deck>3:
 		_walkers(deck)
 		for j in 3:

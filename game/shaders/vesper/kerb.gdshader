@@ -1,4 +1,9 @@
 shader_type spatial;
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/vesper/rain_skin.gdshaderinc"
+#include "res://shaders/vesper/transit_coat.gdshaderinc"
+#include "res://shaders/vesper/rain_contact.gdshaderinc"
 #include "res://shaders/vesper/oxide_runoff.gdshaderinc"
 uniform sampler2D aggregate : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D pore_visibility : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -60,5 +65,13 @@ void fragment(){
 	AO_LIGHT_AFFECT = .21;
 	vec3 tangent = normalize((VIEW_MATRIX*MODEL_MATRIX)[0].xyz);
 	vec3 bitangent = cross(tangent,NORMAL);
+	float top=clamp((mat3(INV_VIEW_MATRIX)*NORMAL).y,.0,1.);
 	NORMAL = normalize(NORMAL+(n.x*tangent+n.y*bitangent)*(.48+.54*knock));
+	float px=.57*length(fwidth(UV));
+	// In the precast mesh V runs *down* over the eased arris. The
+	// unfolded UV keeps each trickle on the same path around that turn.
+	vec2 path=UV*vec2(1.,-1.)+lot_uv.xy;
+	float porous=clamp(.23+.61*dust+.24*knock-.46*painted,.0,1.);
+	float exposed=(1.-.68*shade)*(.71+.29*pore_ao);
+	rain_contact(path,street,tangent,-bitangent,VIEW,mat3(INV_VIEW_MATRIX),px,TIME,exposed,porous,top,ALBEDO,NORMAL,ROUGHNESS,EMISSION);
 }

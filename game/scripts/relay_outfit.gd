@@ -258,8 +258,15 @@ func _scanners(parent):
 		_rib(f,2.47,4.59,.77,s*.83,.89,.21)
 		f.paint(TRIM,.36,.38)
 		_rib(f,2.66,4.8,.88,s*.974,.27,.27)
-		f.paint(BLUE,.3,.22,2.25)
-		_rib(f,2.075,4.18,.67,s*.96,.061,.083,.18)
+		# Black reveal, alloy shoulders and a recessed insert. The side of
+		# the old rectangular strip used to read as a second luminous tube.
+		f.paint(DARK,.43,.52)
+		_rib(f,2.075,4.18,.67,s*.951,.108,.053,.18)
+		for k in [-1.,1.]:
+			f.paint(TRIM,.27,.68)
+			_rib(f,2.075+k*.042,4.18+k*.042,.67+.024*k,s*.979,.012,.024,.18)
+		f.paint(Color("5ed8ef"),.29,.06,2.5)
+		_rib(f,2.075,4.18,.67,s*.982,.054,.012,.18)
 		f.paint(DARK,.3,.47)
 		f.box(Vector3(0,4.62,s*1.001),Vector3(3.35,.66,.27))
 		f.paint(OCHRE,.35,.35)
@@ -293,6 +300,45 @@ func _scanners(parent):
 		for j in 12: f.box(Vector3(1.8*s,.024,-5.5+j),Vector3(.042,.013,.57))
 		f.paint(OCHRE,.39,.32)
 		for j in 5: f.box(Vector3(.4*s,.014,2.3+j*.68),Vector3(.91,.018,.13),Basis(UP,-s*.51))
+	# Six replaceable downlight bays under the gantry. The baffles sit
+	# proud of the opal sheet so they can occlude it at grazing angles.
+	f.paint(GRAY,.39,.64)
+	for j in 6:
+		var x:float=(j-2.5)*.46
+		f.bevel(Vector3(x,4.117,-.012),Vector3(.452,.077,.962),Basis.IDENTITY,.009)
+	f.paint(DARK,.44,.46)
+	for s in [-1.,1.]:
+		f.box(Vector3(0,4.074,s*.424),Vector3(2.78,.023,.075))
+		for k in 12:
+			f.box(Vector3((k-5.5)*.23,4.074,s*.303),Vector3(.153,.011,.017))
+	f.paint(DARK,.44,.57)
+	f.bevel(Vector3(0,4.117,.604),Vector3(2.90,.149,.297),Basis.IDENTITY,.024)
+	for s in [-1.,1.]:
+		f.paint(GRAY,.29,.67)
+		f.bevel(Vector3(0,4.048,.62+s*.102),Vector3(2.835,.067,.045),Basis.IDENTITY,.009)
+		f.paint(TRIM,.25,.61)
+		f.box(Vector3(0,4.019,.62+s*.083),Vector3(2.8,.009,.006))
+		for j in 6:
+			var x:float=(j-2.5)*.46
+			f.paint(DARK,.49,.43)
+			f.box(Vector3(x,4.088,.62+s*.134),Vector3(.384,.044,.007))
+			f.paint(GRAY,.33,.42)
+			for k in 14:
+				f.box(Vector3(x+(k-6.5)*.026,4.09,.62+s*.14),Vector3(.008,.043,.012),Basis(Z,.21))
+	for j in 7:
+		var p:=Vector3((j-3)*.46,4.024,.62)
+		f.paint(GRAY,.3,.65)
+		f.bevel(p,Vector3(.047,.041,.252),Basis.IDENTITY,.006)
+		for s in [-1.,1.]:
+			var q:Vector3=p+Z*s*.093
+			f.paint(DARK,.47,.25)
+			f.rod(q-UP*.019,q-UP*.022,.0135,.0135,12)
+			f.paint(TRIM,.27,.82)
+			f.rod(q-UP*.022,q-UP*.025,.009,.008,6)
+		if j==6: break
+		f.paint(TRIM,.24,.78)
+		for k in 3:
+			f.box(p+X*(k+1)*.115,Vector3(.005,.038,.166))
 	var spots:=[]
 	for i in 3:
 		var x:=float(i-1)*12.
@@ -300,7 +346,12 @@ func _scanners(parent):
 		_sign(n,"0%d   /   CLEARANCE"%(i+1),Vector3(x,4.62,1.139),.318,GREEN)
 		_sign(n,"BAY  03",Vector3(x,4.62,-1.139),.36,GOLD,115.,Vector3(0,180,0))
 		for s in [-1.,1.]: Kit.col_box(n,Vector3(.79,3.7,2.17),Vector3(x+s*2.4,1.85,.05))
-	F.many(n,"BioScanners",f.mesh(),W.lit([[Vector3(0,3.,3.2),6.,BLUE,1.5]]),spots,[],130.,true)
+	var receivers:=W.lit([[Vector3(0,3.,3.2),6.,BLUE,.96]])
+	var lines:=[[Vector3(-1.38,4.015,.62),Vector3(1.38,4.015,.62),.061,1.45,Color("a1edff"),3.25]]
+	for s in [-1.,1.]:
+		lines.append([Vector3(-1.4,4.18,s*1.017),Vector3(1.4,4.18,s*1.017),.031,.77,BLUE,3.85])
+		lines.append([Vector3(s*2.075,.18,1.017),Vector3(s*2.075,3.51,1.017),.028,.68,BLUE,3.65])
+	F.many(n,"BioScanners",f.mesh(),Mats.tubes(receivers,lines),spots,[],130.,true)
 	f=F.new()
 	f.paint(GRAY,.37,.58)
 	f.truss(Vector3(-22,7.,0),Vector3(22,7.,0),.81,.96,.089,27)

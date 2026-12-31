@@ -1,4 +1,10 @@
 shader_type spatial;
+#include "res://shaders/vesper/lamp_return.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/vesper/rain_skin.gdshaderinc"
+#include "res://shaders/vesper/transit_coat.gdshaderinc"
+#include "res://shaders/vesper/rain_contact.gdshaderinc"
 #include "res://shaders/vesper/wear.gdshaderinc"
 #include "res://shaders/vesper/plinth.gdshaderinc"
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -91,4 +97,14 @@ void fragment(){
 		street_plinth(vec2(face.x+half_span.x,elevation-.12),stamp.x,px,end ? az : ax,ay,
 				ALBEDO,ROUGHNESS,METALLIC,NORMAL);
 	}
+	// Exposed folded sheet, bollards and the upper face of outdoor
+	// handrails only. Keep sheltered joinery and the underside dry.
+	if(px<.016 && outdoor_wear>.49 && axis.y>-.18 && wood<.91){
+		vec2 xz=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xz;
+		vec2 cell=abs(mod(xz+96.,192.)-96.);
+		float open_sky=1.-smoothstep(10.68,12.21,min(cell.x,cell.y));
+		float amount=smoothstep(.49,.91,outdoor_wear)*open_sky*(1.-wood)*(1.-.54*hand);
+		rain_contact(coord,xz,end?az:ax,top?az:ay,VIEW,mat3(INV_VIEW_MATRIX),px*.57,TIME,amount,.36,max(.0,axis.y),ALBEDO,NORMAL,ROUGHNESS,EMISSION);
+	}
+	EMISSION+=nearby_strips(VERTEX,VIEW,NORMAL,INV_VIEW_MATRIX,ALBEDO,ROUGHNESS,METALLIC);
 }

@@ -11,6 +11,9 @@ const INK := Color("243442")
 const JADE := Color("54f9dd")
 const FIRE := Color("ff993a")
 const VIOLET := Color("b06aff")
+const COURT_ROWS := [7.,13.,17.,21.]
+const COURT_SIDE := 3.84
+const COURT_WICK := 1.49
 var mat := ShaderMaterial.new()
 var cache := {}
 var walls := {}
@@ -51,6 +54,7 @@ func make(kind: String) -> MeshInstance3D:
 		wall.extra_cull_margin = 1.
 		obj.add_child(wall)
 	if kind in ["aura","sigil","halo"]: obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if kind=="wish": obj.extra_cull_margin = 5.
 	return obj
 
 func _herb(bloom: bool) -> void:
@@ -170,12 +174,34 @@ func _censer() -> void:
 	for side in [-1,1]:
 		f.ring(X*side*.75+U*.99,Z,.215,.059)
 		f.ring(X*side*.9+U*.76,X,.103,.025)
-	f.paint(FIRE,.38,.31,4.3)
+	var photo: bool = mat.get_shader_parameter("photo")==true
+	f.paint(FIRE,.38,.31,4.3,19 if photo else 0)
 	f.rod(U*.99,U*1.11,.523,.527,32)
 	for i in 11:
 		var t := Basis(U,i*2.4)
+		if photo:
+			_flame(i,t)
+			continue
 		f.paint(FIRE.lerp(Color("fff191"),i*.065),.4,.2,3)
 		f.rod(t.z*.32+U*1.08,t.z*.23+U*(1.26+.23*absf(sin(i))),.11,0.,6)
+
+func _flame(i: int, b: Basis) -> void:
+	# Rooted in the coal bed. UV.y measures lift and UV2.x separates the
+	# motion of neighbouring tongues without breaking their shared seams.
+	f.paint(FIRE,.64,.0,3.,18)
+	var height := .18+.23*absf(sin(i))
+	var profile := PackedFloat32Array([.064,.098,.072,.044,.021,.0])
+	for j in 6:
+		var t := j*.2
+		var axis := b.z*(.32-.09*t)+U*(1.08+height*t)+b.x*(.041*sin(t*3.1+i*2.)*t)
+		for k in 8:
+			var u := k/7.
+			var n := b*Vector3(cos(u*TAU),0.,sin(u*TAU))
+			var v := f._pos.size()
+			if j<5 and k<7:
+				f._idx.append_array(PackedInt32Array([v,v+1,v+8]))
+				if j<4: f._idx.append_array(PackedInt32Array([v+1,v+9,v+8]))
+			f._v(axis+n*profile[j],n,Vector2(u,t),Vector2(i,0))
 
 func _disc(kind: String) -> void:
 	var aura := kind!="circle"
@@ -333,27 +359,53 @@ func _isle() -> void:
 func _court() -> void:
 	for j in range(-7,23):
 		for i in range(-2,3):
-			f.paint(Color("91a79f").darkened(.15*absf(sin(i*9+j*4))),.63)
+			f.paint(Color("91a79f").darkened(.15*absf(sin(i*9+j*4))),.63,0.,0.,25)
 			f.box(Vector3(i*1.21,-.07,j),Vector3(1.194,.18,.987))
 		for side in [-1,1]:
 			f.paint(INK,.64,.12)
 			f.box(Vector3(3.19*side,-.05,j),Vector3(.32,.19,.975))
 			f.paint(GOLD,.31,.66,.42)
 			f.box(Vector3(3.19*side,.05,j),Vector3(.043,.015,.95))
-	for z in [7,13,17,21]:
-		for side in [-1,1]:
-			var p := Vector3(3.84*side,0,z)
-			f.paint(BRONZE,.41,.58)
-			f.turned(p,[Vector2(.54,0),Vector2(.53,.18),Vector2(.27,.25),Vector2(.16,1.1),Vector2(.46,1.19),Vector2(.46,1.29)],8)
-			f.paint(JADE,.32,.14,2.3)
-			f.rod(p+U*1.29,p+U*1.76,.31,.31,8)
-			f.paint(INK,.35,.4)
-			f.turned(p,[Vector2(.62,1.74),Vector2(.58,1.81),Vector2(.24,1.94),Vector2(.01,2.22)],8)
-			f.paint(GOLD,.32,.67,.49)
-			f.ring(p+U*1.782,U,.602,.025,16,4)
-			for i in 8:
-				var off := p+Basis(U,TAU*i/8.).z*.316
-				f.rod(off+U*1.25,off+U*1.77,.021,.021,5)
+	for z:float in COURT_ROWS:
+		for side:float in [-1.,1.]:
+			_court_lamp(Vector3(COURT_SIDE*side,0,z))
+
+# The porch lamps share one indexed surface with the paving. Kinds 22–25
+# keep the stone, cast metal, translucent screen and flagstones separate.
+func _court_lamp(p:Vector3) -> void:
+	f.paint(Color("7d817a"),.82,0.,0.,22)
+	f.turned(p,[Vector2(.52,-.06),Vector2(.52,.115),Vector2(.49,.143),
+		Vector2(.37,.155),Vector2(.358,.208),Vector2(.292,.238),
+		Vector2(.257,.282),Vector2(.213,.33),Vector2(.166,1.038),
+		Vector2(.186,1.093),Vector2(.323,1.135),Vector2(.345,1.17)],8)
+	f.paint(BRONZE,.42,.64,0.,23)
+	f.turned(p,[Vector2(.29,1.155),Vector2(.41,1.18),Vector2(.455,1.228),
+		Vector2(.45,1.258),Vector2(.346,1.27),Vector2(.336,1.309),Vector2(.001,1.31)],8)
+	f.paint(Color("324943"),.4,.65,0.,23)
+	f.turned(p,[Vector2(.001,1.726),Vector2(.32,1.726),Vector2(.581,1.765),
+		Vector2(.59,1.79),Vector2(.41,1.818),Vector2(.236,1.897),
+		Vector2(.128,1.978),Vector2(.082,2.045)],8)
+	f.paint(Color("bd9052"),.36,.73,0.,23)
+	for h:float in [.299,1.087,1.242,1.781]:
+		var r:=.448 if h>1.2 else (.239 if h<1. else .185)
+		f.ring(p+U*h,U,.586 if h>1.7 else r,.011,8,5)
+	f.turned(p,[Vector2(.096,2.03),Vector2(.096,2.067),Vector2(.06,2.096),
+		Vector2(.082,2.145),Vector2(.054,2.194),Vector2(.001,2.256)],12)
+	for i in 8:
+		var angle:=TAU*i/8.
+		var v:=Basis(U,angle).z
+		var side:=Basis(U,angle+PI/8.)
+		# A recessed diffuser is held in the rebate behind each pair of ribs.
+		f.paint(JADE,.64,0.,0.,24)
+		f.box(p+U*1.518+side.z*.275,Vector3(.231,.428,.009),side)
+		f.paint(Color("845937"),.43,.69,0.,23)
+		f.rod(p+U*1.261+v*.303,p+U*1.765+v*.303,.021,.018,8)
+		for h:float in [1.338,1.689]:
+			f.box(p+U*h+side.z*.286,Vector3(.235,.012,.014),side)
+		# Folded seams shed water beyond the lamp's lip.
+		f.rod(p+U*1.788+v*.581,p+U*1.825+v*.41,.013,.012,5)
+		f.rod(p+U*1.825+v*.41,p+U*1.902+v*.236,.012,.009,5)
+		f.rod(p+U*1.902+v*.236,p+U*2.046+v*.081,.009,.008,5)
 
 func _lantern() -> void:
 	f.paint(Color("ff9d4a"),.47,.15,2.55,16)

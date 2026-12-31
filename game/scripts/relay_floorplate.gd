@@ -7,6 +7,7 @@ const Z:=Vector3.BACK
 const PLASTER:=Color("c9c0b0")
 const BRONZE:=Color("b69364")
 const PANEL:=Color("525c62")
+const SIDE_LIGHT_INSET:=.57
 var rooms:=[]
 var details:=[]
 var roof_mesh:Mesh
@@ -118,9 +119,15 @@ func _glaze(p:Vector3,w:float,side:bool):
 			surface(INK,c+Y*1.69,axis*.094+Y*3.185+n*.067,false,13)
 			surface(SILVER,c+Y*1.69,axis*.016+Y*3.185+n*.215,false,32)
 
-func _wall(p:Vector3,span:Vector3):
+func _wall(p:Vector3,span:Vector3,lit_side:=0.):
 	if maxf(span.x,span.z)>.25:_screen(p+Y*1.8,(X if span.x>span.z else Z)*(maxf(span.x,span.z)*.5-.055),Y*1.755)
-	surface(PLASTER,p+Y*1.8,span+Y*3.6,true,25)
+	# Side partitions belong to the permanent storey, not to a streamed
+	# furnishing kit. Pack the actual lamp setback and lit face in the two
+	# unused finish channels. A central passage has a lamp on one side only.
+	var inset:=SIDE_LIGHT_INSET-span.x*.5 if span.z>span.x else 0.
+	shell.paint(PLASTER,inset,.5+.5*lit_side,0.,25)
+	shell.box(p+Y*1.8,span+Y*3.6)
+	collider(p+Y*1.8,span+Y*3.6)
 	var across:=X if span.z>span.x else Z
 	var foot:=Vector2(span.x,span.z)+Vector2(across.x,across.z)*.05
 	contact(p,foot,.37,.55,.18)
@@ -197,7 +204,7 @@ func _room(x:float,front:float,w:float,d:float,reverse:=false):
 	shell=structural
 	surface(Color("b3b0a5"),centre+Y*3.572,Vector3(w-.26,.05,d-.26),false,28)
 	for side in [-1.,1.]:
-		var lamp:Vector3=centre+X*side*(w*.5-.57)
+		var lamp:Vector3=centre+X*side*(w*.5-SIDE_LIGHT_INSET)
 		surface(TRIM,lamp+Y*3.51,Vector3(.19,.096,d-.84),false,32)
 		surface(Color("896748"),lamp+Y*3.476+X*side*.248,Vector3(.304,.173,d-.79),false,23)
 		block(IVORY,lamp+Y*3.45,Vector3(.094,.028,d-1.),false,1.1)
@@ -447,5 +454,5 @@ func _suites():
 			for j in count:
 				var edge:float=sign_*(gap+unit*j)
 				if edge!=0. or sign_>0.:
-					_wall(Vector3(edge,0,-centre),Vector3(.16,0,room_depth))
+					_wall(Vector3(edge,0,-centre),Vector3(.16,0,room_depth),sign_ if j==0 and gap>0. else 0.)
 				_room(edge+sign_*unit*.5,front,unit,room_depth)

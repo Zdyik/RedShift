@@ -116,7 +116,7 @@ func _draw() -> void:
 			var a := minf(shown,1.)
 			var p := Vector2(size.x*.5,size.y-57)
 			draw_rect(Rect2(p-Vector2(330,28),Vector2(660,43)),Color(INK,a*.8))
-			_type(p,"WASD   Move      Shift   Sprint      V   View      G   Survey      M   Rail Map",17,Color(PAPER,a),false,true)
+			_type(p,"WASD  Move    Shift  Sprint    V  View    Hold C  Submerge    G  Survey    M  Map",16,Color(PAPER,a),false,true)
 
 func strips_left() -> int:
 	return ceili(float(CHART_SIZE-row)/ROWS)

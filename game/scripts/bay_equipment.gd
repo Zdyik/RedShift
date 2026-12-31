@@ -1,6 +1,7 @@
 extends RefCounted
 ## Reusable hardware for the station's local flight service.
 const F=preload("res://scripts/relay_forge.gd")
+const Impeller=preload("res://scripts/relay_impeller.gd")
 const W=preload("res://scripts/relay_works.gd")
 const DARK:=Color("14222e")
 const STEEL:=Color("637784")
@@ -28,12 +29,9 @@ static func skiff(parent:Node3D,display_only:=false) -> Node3D:
 	for s in [-1.,1.]:
 		var p:=Vector3(s*2.47,1.36,1.15)
 		var rotor:=F.new()
-		rotor.paint(TRIM,.37,.47)
-		rotor.rod(Y*.22,Y*.47,.325,.211,16)
-		for j in 14:
-			var b:=Basis(Y,TAU*j/14.)
-			rotor.box(b*Vector3(.62,.283,0),Vector3(.72,.036,.122),b*Basis(Y,.29))
-		var blades:=rotor.place(n,"RotorPort" if s<0 else "RotorStarboard",W.lit([]),124.)
+		Impeller.blades(rotor,Y*.118,Basis.IDENTITY,.944,13,s)
+		Impeller.hub(rotor,Y*.118,Basis.IDENTITY,.944,TRIM)
+		var blades:=rotor.place(n,"RotorPort" if s<0 else "RotorStarboard",W.lit([[Y*1.5,3.,TRIM,.66]],{"wear":.21}),124.)
 		blades.position=p
 		sign_at(n,"PIPIT   /   03",Vector3(s*1.057,1.205,-.81),.152,Color("202934"),s*90.,36.)
 		if display_only:continue
@@ -82,19 +80,14 @@ static func skiff_hull(finish:Color)->F:
 	f.rod(Vector3(0,2.62,-1.53),Vector3(0,2.667,-.14),.075)
 	for s in [-1.,1.]:
 		f.paint(DARK,.33,.54)
-		f.box(Vector3(s*1.58,1.22,1.04),Vector3(2.83,.35,1.38),Basis(Y,s*-.27))
+		f.bevel(Vector3(s*1.08,1.22,1.12),Vector3(.88,.35,1.14),Basis.IDENTITY,.046)
 		f.paint(TRIM,.33,.45)
-		f.box(Vector3(s*1.52,1.423,1.04),Vector3(2.53,.1,1.24),Basis(Y,s*-.27))
+		f.bevel(Vector3(s*1.08,1.423,1.12),Vector3(.87,.1,1.03),Basis.IDENTITY,.021)
 		f.pipe([Vector3(s*.49,.71,-1.16),Vector3(s*.89,.14,-1.35),Vector3(s*.89,.14,1.58),Vector3(s*.6,.71,1.28)],.082)
 		f.paint(DARK,.38,.51)
 		f.box(Vector3(s*.89,.086,.04),Vector3(.195,.13,3.53))
 		var p:=Vector3(s*2.47,1.36,1.15)
-		f.paint(DARK,.35,.6)
-		f.rod(p-Y*.44,p+Y*.22,1.09,1.13,32)
-		f.paint(finish,.31,.39)
-		f.ring(p+Y*.21,Y,1.055,.125,40)
-		f.paint(ICE,.34,.12,2.8)
-		f.ring(p-Y*.462,Y,.91,.037,36,6)
+		_duct(f,p,finish)
 		f.paint(DARK,.35,.49)
 		f.rod(Vector3(s*.678,1.27,1.46),Vector3(s*.678,1.27,2.82),.52,.461,20)
 		f.paint(TRIM,.32,.6)
@@ -114,6 +107,40 @@ static func skiff_hull(finish:Color)->F:
 	f.paint(AMBER,.29,.2,1.68)
 	for j in 4: f.box(Vector3(0,1.395+j*.115,2.855),Vector3(.56,.052,.048))
 	return f
+
+static func _duct(f:F,p:Vector3,finish:Color):
+	# Fixed intake, lined throat, flared nozzle and load-bearing motor cradle.
+	f.paint(DARK,.41,.61)
+	f.turned(p,[Vector2(.956,-.438),Vector2(1.02,-.422),Vector2(1.082,-.294),
+		Vector2(1.116,-.224),Vector2(1.136,.152),Vector2(1.107,.192)],48)
+	f.paint(STEEL,.32,.64)
+	f.turned(p,[Vector2(.956,-.438),Vector2(.926,-.4),Vector2(.964,.104),Vector2(.966,.204)],48,Basis.IDENTITY,true)
+	f.paint(TRIM,.29,.73)
+	f.ring(p-Y*.416,Y,.961,.023,48,6)
+	f.ring(p-Y*.223,Y,1.113,.019,48,6)
+	f.ring(p+Y*.228,Y,1.004,.033,48,8)
+	f.paint(finish,.32,.37)
+	f.turned(p,[Vector2(1.128,.094),Vector2(1.148,.12),Vector2(1.148,.193),
+		Vector2(1.131,.232),Vector2(1.107,.245),Vector2(1.038,.245),Vector2(.98,.239),Vector2(.966,.204)],48)
+	f.ring(p-Y*.27,Y,1.095,.021,48,6)
+	f.paint(ICE,.34,.12,1.11)
+	f.ring(p-Y*.392,Y,1.04,.014,48,6)
+	f.paint(STEEL,.39,.65)
+	f.rod(p-Y*.39,p-Y*.02,.164,.261,28)
+	for j in 6:
+		var b:=Basis(Y,TAU*j/6.)
+		f.bevel(p+b.x*.573-Y*.186,Vector3(.821,.162,.071),b*Basis(X,.22),.013)
+	for j in 12:
+		var b:=Basis(Y,TAU*(j+.5)/12.)
+		var bolt:=p+b.x*1.074+Y*.244
+		f.paint(DARK,.44,.46)
+		f.rod(bolt,bolt+Y*.005,.026,.025,10)
+		if j%2==0:
+			f.box(p+b.x*1.087+Y*.245,Vector3(.103,.004,.009),b)
+			f.bevel(p+b.x*1.126-Y*.059,Vector3(.036,.306,.083),b,.009)
+		f.paint(TRIM,.31,.73)
+		f.rod(bolt+Y*.005,bolt+Y*.012,.016,.016,6)
+		f.ring(p-Y*.071,Y,1.131,.009,5,5,TAU*j/12.,TAU*(j+.95)/12.)
 
 static func pads(parent:Node3D,spots:Array):
 	var f:=F.new()

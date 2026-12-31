@@ -89,10 +89,18 @@ func verify_interiors(q: int):
 	for panel: AreaLight3D in inside.find_children("*", "AreaLight3D", true, false):
 		check(panel.light_cull_mask == Vessel.OUTSIDE_MASK and not panel.shadow_enabled, "interior strip layers")
 
+func verify_temporal_aa(q: int) -> bool:
+	# The external camera switches to FSR2 once simulation resumes.
+	# While paused a newly selected High preset uses native TAA.
+	var fsr := root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
+	if q < 2: return not fsr and not root.use_taa
+	if fsr: return not root.use_taa and ch._street_mask != null
+	return root.use_taa and ch._street_mask == null
+
 func verify(q: int):
 	var e: Environment = ch.env
 	check(game.quality == q, "menu")
-	check(root.use_taa == (q==2) and root.msaa_3d == (Viewport.MSAA_2X if q==1 else Viewport.MSAA_DISABLED), "antialiasing")
+	check(verify_temporal_aa(q) and root.msaa_3d == (Viewport.MSAA_2X if q==1 else Viewport.MSAA_DISABLED), "antialiasing")
 	check(e.ssao_enabled == (q>0) and e.volumetric_fog_enabled == (q>0), "AO / volume fog")
 	check(e.ssil_enabled == (q==2) and is_equal_approx(e.ssil_radius,4. if q==2 else 2.15), "indirect light")
 	var hybrid: bool = ch.bay and ch.bay.camera == ch.ext_cam
@@ -159,7 +167,7 @@ func verify_streets(cam: Camera3D, initial: int):
 				check(lamp.light_cull_mask==Vessel.OUTSIDE_MASK and lamp.light_indirect_energy==0., "street receiver mask")
 				check(lamp.shadow_enabled==(q==2 and lamp.light_size>0.), "street light preset")
 				check(lamp.distance_fade_enabled and lamp.distance_fade_shadow<lamp.distance_fade_begin,"street fade")
-			check(root.use_taa==(q==2) and ch.env.ssr_enabled==(q==1), "street AA and reflection fallback")
+			check(verify_temporal_aa(q) and ch.env.ssr_enabled==(q==1), "street AA and reflection fallback")
 			check(city.canyon_fill.shadow_enabled==(q==2),"sky vault tier")
 			check((bay.camera==cam)==(q==2) and not bay.effect._failed, "hybrid attaches on street")
 			if q==2 and bay.mirror:

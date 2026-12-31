@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REDSHIFT · 画面巡检</title>
+<style>
+:root{color-scheme:dark;--base:#101316;--muted:#a6b2bf;--line:#313740;--hot:#ffbd81;--ice:#89dace}
+*{box-sizing:border-box}body{margin:auto;background:var(--base);color:#ecf0f3;font:15px/1.7 "Microsoft YaHei UI",system-ui,sans-serif;max-width:1500px;padding:0 5vw 80px}
+a{color:var(--ice);text-decoration:none}a:hover{text-decoration:underline}header,.bar,.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{padding:24px 0;border-bottom:1px solid var(--line);font-size:13px}
+header b{font:bold 15px monospace;letter-spacing:3px;margin-right:auto}h1{font-size:clamp(28px,4vw,48px);line-height:1.2;margin:36px 0 12px;font-weight:600}h2{font-size:23px;margin:30px 0 6px}h3{font-size:19px;margin:.38em 0}p{margin:.5em 0;color:#c2ccd6}small,summary,.sub,figcaption{font-size:13px;color:var(--muted)}
+summary{cursor:pointer;color:var(--ice)}details{padding:10px 0;border-bottom:1px solid var(--line)}
+.table{overflow:auto}table{width:100%;font-variant-numeric:tabular-nums;font-size:14px;text-align:left;border-collapse:collapse}td,th{padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted)}
+button,select,input{padding:10px 12px;border:1px solid #414951;background:#191e24;color:inherit;border-radius:5px;font:inherit;font-size:14px;max-width:100%}button,select{cursor:pointer}button:hover,button[aria-pressed=true],select:focus,input:focus{background:#213b3b;border-color:var(--ice);color:#bafaf1}
+.bar{padding:15px 0;gap:8px;position:sticky;top:0;z-index:1;background:var(--base);border-bottom:1px solid var(--line)}input{min-width:12em;flex:1}
+img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;border-radius:4px;background:#070a0d}img:hover{outline:1px solid var(--ice)}
+article{display:grid;grid-template-columns:38% 1fr;gap:28px;align-items:center;padding:24px 0;border-bottom:1px solid var(--line);scroll-margin-top:138px}
+mark{padding:2px 6px;font:bold 13px monospace;background:#343a42;color:#eee;border-radius:3px}mark.P0{color:#ffb1a8;background:#5b2929}mark.P1{color:var(--hot);background:#3e3022}
+.links{display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:10px;font:12px/1.7 Consolas,monospace}.links a{overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0;min-width:0}figcaption{overflow-wrap:anywhere;margin:6px 0 14px}
+#result{color:var(--hot);font-weight:600}.top{justify-content:space-between;margin:18px 0 4px}.front{color:var(--hot);font-size:17px}.gap{margin:20px 0}.label{color:var(--ice);margin-right:8px}#more{display:block;margin:24px auto}a:focus-visible,button:focus-visible{outline:2px solid white}
+@media(max-width:780px){article,.pair{grid-template-columns:1fr;gap:10px}.bar{position:relative}body{padding:0 16px 40px}select,input{width:100%}}
+.latest{display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap;margin:16px 0;padding:12px 16px;background:#1c2b30;border-left:3px solid var(--hot)}
+.latest b{color:var(--hot);margin-right:auto}.latest a{font-size:15px;font-weight:600}
+</style>
+</head>
+<body>
+<header id="start"><b>REDSHIFT</b><a href="../eg/index.html">E、G 优化前后 ↗</a><a href="../bc/index.html">B、C 优化前后 ↗</a><a href="../ad/index.html">A、D 优化前后 ↗</a><a href="../relief2/review.html">上轮 28 项 ↗</a></header>
+<nav class="latest" aria-label="维斯珀新版本"><b>维斯珀 · 霓虹街景与落地窗</b><a href="../lighting/vesper.html">六区街景 ↗</a><a href="../lighting/vesper.html#glass">落地窗对照 ↗</a><a href="../lighting/crossing.mp4" target="_blank" rel="noopener">新版 24 秒实录 ↗</a></nav>
+<h1>画面巡检与分类清单</h1>
+<div id="summary" class="front"></div>
+<p id="legend"></p>
+<details><summary>维斯珀 · 霓虹街景与落地窗实录</summary><p id="neon"></p>
+<video controls muted playsinline preload="none" poster="../lighting/crossing/cross3.jpg" style="width:100%;aspect-ratio:16/9" src="../lighting/crossing.mp4"></video>
+<p><a href="../lighting/vesper.html#extra">查看路口与沿街新景 ↗</a>　每段先固定三秒，再横移五秒。固定时间步录像不能代表运行帧率。</p>
+<h3>早期版本存档</h3><p><a href="../lighting/vesper.mp4">上轮强内透录像 ↗</a>　<a href="../eg/index.html#neon">灯带版图集 ↗</a>　<a href="../eg/vesper.mp4">36 秒灯带录像 ↗</a>　<a href="afterglow.mp4">18 秒内透录像 ↗</a></p><div id="after"></div></details>
+<details><summary>覆盖范围 · 七层导航点和五座地标逐层记录</summary><div id="scope"></div>
+<p><a href="stops.tsv">83 处坐标</a>　<a href="jing_sites.tsv">镜岚 961 个聚落</a></p></details>
+<details><summary>八类问题在各地图的分布</summary><div id="matrix"></div></details>
+<div class="bar" id="bar">
+<button id="issues" aria-pressed="true">问题清单</button><button id="photos" aria-pressed="false">全部机位</button>
+<select id="area" aria-label="地点"></select><select id="cat" aria-label="问题类别"></select>
+<select id="level" aria-label="优先级"><option value="">所有优先级</option><option>P0</option><option>P1</option><option>P2</option></select>
+<select id="source" aria-label="来源"><option value="">所有记录</option><option>本轮新增</option><option>本轮复现</option><option>改后对照</option><option>上轮待复核</option></select>
+<input id="query" placeholder="搜索地名、物件或机位" aria-label="搜索"><button id="clear">清空</button></div>
+<div class="top"><span id="result"></span><a href="#start">返回顶部 ↑</a></div>
+<main id="list"></main>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id);
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const img=(u,title)=>'<a href="'+esc(u)+'" target="_blank" rel="noopener"><img loading="lazy" decoding="async" alt="'+esc(title)+'" src="'+esc(u)+'"></a>';
+const fig=(u,t)=>'<figure>'+img(u,t)+'<figcaption>'+esc(t)+'</figcaption></figure>';
+const table=(h,rows)=>'<div class="table"><table>'+[h,...rows].map((r,i)=>'<tr>'+r.map(x=>i?'<td>'+esc(x)+'</td>':'<th>'+esc(x)+'</th>').join('')+'</tr>').join('')+'</table></div>';
+for(const k of ['summary','neon','legend'])el(k).textContent=data[k];
+el('matrix').innerHTML=table(['分类','优化方向','合计','维斯珀','镜岚','布吕梅尔','空间站','飞船'],data.matrix);
+el('scope').innerHTML='<p>'+esc(data.limits)+'</p><ul>'+data.scope.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>'+table(['空间站','导航点','截图','生成地址','生成楼层','逐层地标'],data.coverage);
+const pair=(a,b,c,d)=>'<div class="pair">'+fig(a,b)+fig(c,d)+'</div>';
+el('after').innerHTML=['jamb','arch','ledge'].map(k=>pair('../relief2/after/'+k+'.png','改前 · '+k,'neon_after/'+k+'.png','改后 · '+k)).join('')+
+pair('neon_after/vista3.png','Afterglow · 固定镜头','neon_after/later.png','同镜头 · 稍后')+
+'<div class="grid">'+['Glass Market','Kiln Harbour','Zenith','Afterglow','Rain Gardens','Old Brass'].map((t,i)=>fig('neon_after/rise'+i+'.png',t)).join('')+'</div>';
+el('area').innerHTML='<option value="">全部地图</option>'+Object.entries(data.areas).map(([k,t])=>'<option value="'+k+'">'+esc(t)+'</option>').join('');
+el('cat').innerHTML='<option value="">全部类别</option>'+data.matrix.map(([k,t,n])=>'<option value="'+k+'">'+k+' · '+t+' ('+n+')</option>').join('');
+let photos=false,limit=36;
+const isDeck=k=>data.coverage.some(r=>r[0].startsWith(k+' '));
+const where=k=>(isDeck(k)?'空间站 ':'')+data.areas[k];
+function card(r){
+ const batch={A:'ad',D:'ad',B:'bc',C:'bc',E:'eg',G:'eg'}[r.cat];
+ const review=batch?'<a href="../'+batch+'/index.html#'+r.id+'">本轮改动与实机对照 ↗</a>':'';
+ const refs=review+r.urls.map(u=>'<a target="_blank" rel="noopener" href="'+esc(u)+'">'+(u.startsWith('../')?'旧图 · ':'')+esc(u.split('/').pop())+' ↗</a>').join('');
+ return '<article id="'+r.id+'"><div>'+img(r.urls[0],r.title)+'<div class="links">'+refs+'</div></div><div><div class="sub"><mark class="'+r.p+'">'+r.p+'</mark>　<a href="#'+r.id+'">'+r.id+'</a>　'+where(r.area)+'　·　'+r.status+'</div><h3>'+esc(r.title)+'</h3><p>'+esc(r.seen)+'</p><p><span class="label">复核</span>'+esc(r.check)+'</p></div></article>';
+}
+function render(){
+ const a=el('area').value,c=el('cat').value,p=el('level').value,s=el('source').value,q=el('query').value.trim().toLowerCase();
+ const match=(k,body)=>(!a||a===k||(a==='station'&&isDeck(k)))&&(!q||(where(k)+' '+body).toLowerCase().includes(q));
+ for(const name of ['level','source','cat'])el(name).hidden=photos;
+ el('photos').setAttribute('aria-pressed',String(photos));el('issues').setAttribute('aria-pressed',String(!photos));
+ if(photos){
+   const all=data.frames.filter(([k,u,t])=>match(k,u+' '+t));
+   el('result').textContent=all.length+' 个机位 · 已显示 '+Math.min(limit,all.length)+' 个';
+   el('list').innerHTML='<div class="grid">'+all.slice(0,limit).map(([k,u,t])=>fig(u,where(k)+' / '+u.split('/').pop()+' '+t)).join('')+'</div>'+(all.length>limit?'<button id="more">再显示 36 个机位</button>':'');
+   if(el('more'))el('more').onclick=()=>{limit+=36;render()};
+   return;
+ }
+ const all=data.rows.filter(r=>(!p||p===r.p)&&(!s||s===r.status)&&(!c||c===r.cat)&&match(r.area,[r.id,r.title,r.seen,r.check,r.urls.join(' ')].join(' ')));
+ el('result').textContent=all.length+' 项　'+['P0','P1','P2'].map(p=>p+' · '+all.filter(r=>r.p===p).length).join('　');
+ el('list').innerHTML=Object.entries(data.groups).map(([k,[name,hint]])=>{
+  const part=all.filter(r=>r.cat===k).sort((a,b)=>a.p.localeCompare(b.p));
+  return !part.length?'':'<section><h2>'+k+'　'+name+'　<small>'+part.length+' 项</small></h2><p>'+hint+'</p>'+part.map(card).join('')+'</section>';
+ }).join('');
+}
+function update(){limit=36;render();if(el('bar').getBoundingClientRect().top<1)el('bar').scrollIntoView()}
+for(const n of ['area','cat','level','source','query'])el(n).oninput=update;
+el('clear').onclick=()=>{for(const n of ['area','cat','level','source','query'])el(n).value='';update()};
+el('issues').onclick=()=>{photos=false;update()};el('photos').onclick=()=>{photos=true;update()};
+render();
+if(/^#Q\d+$/.test(location.hash))el(location.hash.slice(1))?.scrollIntoView();
+</script>
+</body></html>

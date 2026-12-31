@@ -73,6 +73,7 @@ func _initialize() -> void:
 	cover.publish()
 	_check(cover.field.get_pixel(0,0).a==0.,"stale crown")
 	land.lake.free()
+	land.surf.free()
 	land.free()
 	print("BRUMERE FORESTS ",failures," failures")
 	quit(failures)

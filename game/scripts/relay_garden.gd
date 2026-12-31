@@ -4,8 +4,11 @@ extends RefCounted
 ## Metres from the lift along the ring, station z, like relay_district.gd; the floor here is RingCity.LF.
 ## Kept open: the three walks, the lift doors, the cafe counter, the telescope and Ines's cart.
 const DetailGrid = preload("res://scripts/relay_detail_grid.gd")
+const Air = preload("res://scripts/local_air.gd")
 const Forge = preload("res://scripts/relay_forge.gd")
+const Bank = preload("res://scripts/station_bank.gd")
 const Canopy = preload("res://scripts/relay_canopy.gd")
+const Nursery = preload("res://scripts/relay_nursery.gd")
 const Bakery = preload("res://scripts/meridian_bakery.gd")
 const Furniture = preload("res://scripts/relay_furniture.gd")
 const Works = preload("res://scripts/relay_works.gd")
@@ -24,7 +27,10 @@ const SCOPE_X := -124.6
 const INES_X := 218.
 var root: Node3D
 var arch
+const WaveField = preload("res://scripts/water_field.gd")
+var waves: WaveField
 var detail := 1.
+var _shade: Image
 
 static func spot(x: float, z: float, yaw := 0., up := 0.) -> Transform3D:
 	var j := roundf(x/FACET)
@@ -56,22 +62,25 @@ func build(architecture, terrace: Node3D, detail_ := 1., lawn: ShaderMaterial = 
 	_cafe()
 	if loading: await loading.step()
 	_lookout()
-	# Low pockets of humidity lit through the foliage. Keep the upper
-	# glazing and all neighbouring decks clear.
-	if detail>.8:
-		var mist:=FogMaterial.new()
-		mist.density=.00148
-		mist.albedo=Color(.79,.88,.98)
-		mist.edge_fade=.55
-		mist.height_falloff=.02
-		for i in range(-4,5):
-			var v:=FogVolume.new()
-			v.name="RillAir%d"%i
-			v.size=Vector3(106.,24.,72.)
-			v.transform=spot(i*81.,stream_z(i*81.)-7.,0.,5.)
-			v.material=mist
-			v.add_to_group(&"relay_high_fog")
-			root.add_child(v)
+	if detail>.8:_rill_air()
+
+func _rill_air():
+	# Long axis follows each bend of the stream. Sunlit crowns and bridge
+	# arches cut the direct light, leaving the neighbouring walks clear.
+	for i in range(-4,5):
+		var x:=i*81.
+		var yaw:=-atan2(stream_z(x+20.)-stream_z(x-20.),40.)
+		var v:=Air.pocket(root,Vector3.ZERO,Vector3(68.,10.8,22.),
+			.00155 if absi(i)%2==0 else .00116,Color("cee0e6"),2.,float(i)*.84)
+		v.add_to_group(&"relay_high_fog")
+		v.name="RillAir%d"%i
+		v.transform=spot(x,stream_z(x)-1.3,yaw,4.25)
+	# Moisture stays close to the spillway. No emissive fill is needed
+	# beneath the tree shadows.
+	for x:float in [-28.,47.]:
+		var low:=Air.pocket(root,Vector3.ZERO,Vector3(19.,2.6,8.2),.0031,Color("cddedf"),2.,x*.13)
+		low.add_to_group(&"relay_high_fog")
+		low.transform=spot(x,stream_z(x),0.,1.04)
 
 static func art_mat(lamps: Array, more := {}) -> ShaderMaterial:
 	return Works.lit(lamps,{"art":load("res://assets/ui/signs/sheet_works.png"),"wear":.25,"grime":.45}.merged(more))
@@ -245,39 +254,17 @@ func _shingle(index:int)->ArrayMesh:
 
 func _stream():
 	# One long rill down the park, laid on the lawn between stone lips and planted hard on both sides.
-	var pos := PackedVector3Array()
-	var nor := PackedVector3Array()
-	var uv := PackedVector2Array()
-	var idx := PackedInt32Array()
-	var n := 420
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6
-	for i in n+1:
-		var x := lerpf(-715.,715.,float(i)/n)
-		var z := stream_z(x)
-		var h := stream_half(x)
-		var f := spot(x,z)
-		for j in 5:
-			var s := j/4.*2.-1.
-			pos.append(f*Vector3(0,.16,s*h))
-			nor.append(f.basis.y)
-			uv.append(Vector2(j/4.,x))
-		if i<n:
-			for j in 4:
-				var k := i*5+j
-				idx.append_array(PackedInt32Array([k,k+5,k+1,k+1,k+5,k+6]))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = pos
-	arrays[Mesh.ARRAY_NORMAL] = nor
-	arrays[Mesh.ARRAY_TEX_UV] = uv
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var m := PlaneMesh.new()
+	m.subdivide_width = 1023
+	m.subdivide_depth = 79 if detail>=.9 else 39
 	var mi := MeshInstance3D.new()
 	mi.name = "Stream"
 	mi.mesh = m
-	var mat := preload("res://scripts/relay_finish.gd").material("relay_water",3,{"flow":.55,"lit":.6})
+	mi.custom_aabb = AABB(Vector3(-720.,189.,438.),Vector3(1440.,80.,48.))
+	var mat := preload("res://scripts/relay_finish.gd").material("relay_water",3,{"flow":.84,"lit":.6})
+	if waves: waves.bind(mat,.04)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
@@ -302,13 +289,22 @@ func _stream():
 		x += step*rng.randf_range(.8,1.5)
 	var sets:=[[],[],[]]
 	for j in stones.size():sets[posmod(j*23+j/5,3)].append(stones[j])
-	var shale:=Mats.sm("bank_stone")
-	shale.set_shader_parameter("vein",preload("res://worlds/jing/materials/forest/marble_cliff_03_diff_2k.jpg"))
-	shale.set_shader_parameter("vein_h",preload("res://worlds/jing/materials/forest/marble_cliff_03_disp_2k.jpg"))
+	var profile:=Bank.new(false)
+	var shale:=Bank.shingle(false,waves)
+	var reflection:=Mats.sm("station_edge_echo",{"line":.06})
 	for j in sets.size():
 		var b:=_shingle(j)
 		_stone_surface(b,sets[j])
-		DetailGrid.many(root,"BankStones%d"%j,b,shale,sets[j],[],212.,true,0.,54.)
+		var frames: Array=[]
+		var vertices:PackedVector3Array=b.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for tr:Transform3D in sets[j]:
+			var frame:=Bank.coordinates(tr,3760.)
+			frames.append(frame)
+			profile.stone(vertices,0,18,11,tr,frame,tr.basis.y.length())
+		DetailGrid.many(root,"BankStones%d"%j,b,shale,sets[j],frames,212.,true,0.,54.)
+		if detail>=.65:
+			DetailGrid.many(root,"BankEcho%d"%j,b,reflection,sets[j],[],16.,false,.6,20.)
+	mat.set_shader_parameter("bank_profile",ImageTexture.create_from_image(profile.data))
 	# Footbridges: two boards wide and a handrail, where the paths want to cross.
 	var g := Forge.new()
 	g.paint(TIMBER,.62,0.,0.,Forge.TIMBER)
@@ -376,15 +372,24 @@ static func _collar(f:Forge,lean:Vector3,fork:float,r:float,seed_:int,rng:Random
 		f.rod(heel,kink,r*.183,r*.123,7,false)
 		f.rod(kink.lerp(heel,.09),point,r*.131,r*.032,6,false)
 
-## kind: 0 broad oak, 1 birch, 2 cherry in flower, 3 small orange. Returns the wood and the leaves.
-static func tree(kind: int, seed: int) -> Array:
+## Stock 0–5: oak, birch, cherry, orange, weeping willow, ginkgo.
+static func tree(stock: int, seed: int) -> Array:
+	var kind := stock
+	if stock==Nursery.WILLOW:kind=0
+	if stock==Nursery.GINKGO:kind=1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed*31+kind
 	var f := Forge.new()
 	var bark: Color = [Color(.24,.18,.13),Color(.66,.64,.58),Color(.27,.17,.15),Color(.30,.22,.15)][kind]
+	# Keep the first branch at the exact support but vary crown profile
+	# and the bark tint driving the species-specific white birch shader.
+	if stock==Nursery.GINKGO:bark=Color("605443")
+	elif stock==Nursery.WILLOW:bark=Color("514939")
 	var tall: float = [9.5,12.,5.4,3.8][kind]
 	var fork: float = [.30,.38,.28,.34][kind]*tall
 	var wide: float = [4.6,2.1,3.4,1.7][kind]
+	if stock==Nursery.GINKGO:wide*=1.24
+	if stock==Nursery.WILLOW:wide*=1.07
 	var thick: float = [.42,.17,.24,.11][kind]
 	f.paint(bark,.9)
 	var lean := Vector3(rng.randf_range(-.3,.3),0,rng.randf_range(-.3,.3))
@@ -434,7 +439,13 @@ static func tree(kind: int, seed: int) -> Array:
 	# leaves
 	var count: int = [920,570,920,294][kind]
 	var size: float = [.81,.61,.546,.41][kind]
-	var canopy:=Canopy.new()
+	var canopy:=Nursery.new()
+	if stock==Nursery.WILLOW:
+		count=496
+		for i in blobs.size():canopy.pendants(blobs[i][0],blobs[i][1],i+seed*74)
+	elif stock==Nursery.GINKGO:
+		count=294
+		for i in blobs.size():canopy.spurs(blobs[i][0],blobs[i][1],i+seed*74)
 	# Each parent divides into a handful of short, staggered shoots.
 	# Neighbouring sprays share the nearest fork, not a single radial hub.
 	var forks:=[]
@@ -464,6 +475,8 @@ static func tree(kind: int, seed: int) -> Array:
 		var s := size*rng.randf_range(.68,1.27)
 		var depth := clampf((c-middle).length()/wide,.35,1.15)
 		var tone := Color.from_hsv(hue[0]+rng.randf_range(-.03,.03),hue[1]*rng.randf_range(.85,1.1),hue[2]*(.45+.62*depth)*rng.randf_range(.8,1.15))
+		if stock==Nursery.GINKGO:tone=tone.lerp(Color("aba340"),.72)
+		if stock==Nursery.WILLOW:tone=tone.lerp(Color("718939"),.47)
 		var seed_ := rng.randf()
 		# Connect each scan to its parent instead of hanging an unattached
 		# square in the canopy. A winding stem, bent shoot and translucent
@@ -477,13 +490,13 @@ static func tree(kind: int, seed: int) -> Array:
 			if candidate.distance_squared_to(root)<axis.distance_squared_to(root):axis=candidate
 		canopy.twig(axis,root,s*.0056,bark,seed_)
 		canopy.spray(root,v*s,u*s*.49,n,tone,kind,seed_)
-		if i%3==0:
+		if i%2==0 and stock!=Nursery.GINKGO:
 			var start:=axis.lerp(root,.69)
 			var tip:=start+(d*.19+v*.085)*s
 			var shade:=tone.lerp(Color("91a343"),.28+seed_*.25)
 			canopy.blade(start,tip-start,u*(.065*s),shade,seed_,Canopy.LEAF,i%6==0)
 			canopy.blade(start,(v*.14-u*.24)*s,d*(.072*s),shade.darkened(.19),1.-seed_,Canopy.LEAF)
-			if kind==2 and i%4==0:
+			if kind==2 and i%8==0:
 				canopy.flower(root+v*s*.39,n,seed_,.026+.016*seed_)
 	return [f.mesh(),canopy.mesh(),top,thick]
 
@@ -524,6 +537,7 @@ func _root_map(sorts:Array,lawn:ShaderMaterial):
 					var contact:=1.-smoothstep(.08,r*.41,d)
 					var prev:=field.get_pixel(i,j)
 					field.set_pixel(i,j,Color(maxf(fall,prev.r),maxf(shadow,prev.g),maxf(contact,prev.b)))
+	_shade=field
 	field.generate_mipmaps()
 	lawn.set_shader_parameter("root_map",ImageTexture.create_from_image(field))
 
@@ -559,9 +573,21 @@ func _trees(lawn:ShaderMaterial):
 	if lawn:_root_map(sorts,lawn)
 	_understory(sorts)
 	_litter(sorts)
+	# Reassign above the collar, keeping the original root field, supports,
+	# litter placement and variation index for every individual tree.
+	var groups:=[[],[],[],[],[],[],[],[],[],[],[],[]]
+	for i in sorts.size():
+		for pose:Transform3D in sorts[i]:
+			var x:=atan2(pose.origin.x,3760.-pose.origin.y)*RingCity.LF
+			var z:=pose.origin.z
+			var kind:=Nursery.stock(i/2,x,z,absf(z-stream_z(x))-stream_half(x))
+			groups[kind*2+i%2].append(pose)
+	sorts=groups
 	var bark := bark_material()
-	for k in 4:
+	for k in 6:
 		var leaf := Canopy.material({"petals":.71 if k==2 else 0.,"petal":Color("ffdee7")})
+		if k==Nursery.GINKGO:leaf.set_shader_parameter("tint",Color("ffe050"))
+		if k==Nursery.WILLOW:leaf.set_shader_parameter("tint",Color("d3e9af"))
 		for v in 2:
 			if sorts[k*2+v].is_empty(): continue
 			var t := tree(k,v+1)
@@ -571,7 +597,7 @@ func _trees(lawn:ShaderMaterial):
 				if absf(tr.origin.x)>RingCity.LF*deg_to_rad(RingCity.WALK_L)+5.:continue
 				var rad:float=t[3]*tr.basis.x.length()
 				Kit.rail_part(arch.supports,tr.origin+tr.basis.y.normalized()*rad,tr*t[2],rad)
-			var title: String = ["Oak","Birch","Cherry","Orange"][k]+str(v)
+			var title: String = ["Oak","Birch","Cherry","Orange","Willow","Ginkgo"][k]+str(v)
 			if k==2:petal_drift(root,sorts[k*2+v],v)
 			Forge.many(root,title+"Wood",t[0],bark,sorts[k*2+v],[],600.,true)
 			Forge.many(root,title+"Leaves",t[1],leaf,sorts[k*2+v],[],0.,true,2.,260.)
@@ -708,7 +734,7 @@ func _flowering_banks():
 	var plants:=_spray_material()
 	for k in 2:
 		if not clusters[k].is_empty():
-			DetailGrid.many(root,"Pickerel%d"%k,_spray(k),plants,clusters[k],[],62.,true,.18,23.,&"relay_density")
+			DetailGrid.many(root,"Pickerel%d"%k,_spray(k),plants,clusters[k],[],62.,true,.18,23.,0.,false,&"relay_density")
 
 static func _crossing(x:float,margin:float)->bool:
 	for bx in BRIDGES:
@@ -783,14 +809,13 @@ func _understory(sorts:Array):
 			var s:=rng.randf_range(.58,1.38) if bank else rng.randf_range(.34,.79)
 			var tr:=spot(u,v,rng.randf()*TAU,.035)
 			patches[kind if j%3==0 else 0].append(tr.scaled_local(Vector3(s,s*rng.randf_range(.73,1.16),s)))
-	var green:=Mats.sm("relay_prop",{"grime":.025,"wear":0.})
 	var herbs:=Mats.sm("relay_waterplants",{"sprays":preload("res://assets/botanical/verge.png")})
-	DetailGrid.many(root,"CreekFerns",_spray(2),_spray_material(),patches[0],[],55.,true,.09,19.,&"relay_density")
+	DetailGrid.many(root,"CreekFerns",_spray(2),_spray_material(),patches[0],[],55.,true,.09,19.,0.,false,&"relay_density")
 	for variety in range(1,4):
-		DetailGrid.many(root,"CreekBorder%d"%variety,_spray(variety-1,true),herbs,patches[variety],[],67.,true,.08,27.,&"relay_density")
-	_waterlilies(green,rng)
+		DetailGrid.many(root,"CreekBorder%d"%variety,_spray(variety-1,true),herbs,patches[variety],[],67.,true,.08,27.,0.,false,&"relay_density")
+	_waterlilies(rng)
 
-func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
+func _waterlilies(rng:RandomNumberGenerator):
 	# Pad edges ride the same facet as the nearest water vertex. Leave
 	# the middle of the stream, facet seams and bridge clearances open.
 	var pads:=[[],[]]
@@ -805,6 +830,8 @@ func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
 			if absf(v-stream_z(u))>stream_half(u)-.42:continue
 			var r:=rng.randf_range(.46,1.05)
 			pads[int(k==0 and n>6)].append(spot(u,v,rng.randf()*TAU,.171+.001*k).scaled_local(Vector3(r,1.,r)))
+	var floating:=Mats.sm("station_lotus")
+	if waves: waves.bind(floating,.04)
 	for kind in 2:
 		var g:=Forge.new()
 		var center:=Vector3(0,.001,0)
@@ -819,7 +846,9 @@ func _waterlilies(mat:ShaderMaterial,rng:RandomNumberGenerator):
 		if kind:
 			flower(g,center+Vector3.UP*.018,.11,Color("ffe8ea"),0.)
 			flower(g,center+Vector3.UP*.042,.069,Color("fffbdb"),.78)
-		DetailGrid.many(root,"Lotus%d"%kind,g.mesh(),mat,pads[kind],[],66.,false,.04,27.,&"relay_density")
+		var frames: Array=[]
+		for tr:Transform3D in pads[kind]: frames.append(Bank.coordinates(tr,3760.))
+		DetailGrid.many(root,"Lotus%d"%kind,g.mesh(),floating,pads[kind],frames,66.,false,.1,27.,0.,false,&"relay_density")
 
 static func tuft(blades: int, high: float, spread: float, hue: float, seed: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
@@ -846,7 +875,25 @@ static func tuft(blades: int, high: float, spread: float, hue: float, seed: int)
 		var k := pos.size()
 		# Use a curved profile for close blades and reeds. Thin fillers
 		# keep the cost of the surrounding meadow bounded.
-		var simple:=high<.25 and (high>.11 or i%3==0)
+		if high>.55:
+			for j in 5:
+				var t:=j*.25
+				var wave:=side.rotated(UP,t*(s-.5)*1.9)
+				var axis:=(UP*h*(1.-.42*t)+2.*bend*t).normalized()
+				var face:=axis.cross(wave).normalized()
+				var spine:=at+UP*h*t*(1.-.21*t)+bend*t*t
+				var width:=w*(.082 if j==4 else .83+.17*sin(PI*t))
+				for hand:float in [-1.,0.,1.]:
+					pos.append(spine+wave*width*hand+face*width*.29*(1.-absf(hand)))
+					nor.append((face+UP*.45+wave*hand*.47).normalized())
+					uv.append(Vector2(.5+.5*hand,t))
+					uv2.append(Vector2(s,t*t))
+					col.append(tone)
+				if j:
+					Canopy._quad(idx,k+3*(j-1),3)
+					Canopy._quad(idx,k+3*(j-1)+1,3)
+			continue
+		var simple:=i%3==0
 		for e in ([[-1.,0.],[1.,0.],[0.,1.]] if simple else [[-1.,0.],[1.,0.],[-.75,.5],[.75,.5],[0.,1.]]):
 			pos.append(at+side*w*e[0]+Vector3(0,h*e[1]*(1.-.2*e[1]),0)+bend*e[1]*e[1])
 			nor.append((UP+out*(.19+e[1]*.8)+side*e[0]*.25).normalized())
@@ -902,12 +949,17 @@ func _grass(lawn:ShaderMaterial,loading = null):
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var leaf := Mats.sm("relay_leaf",{"mode":2})
+	leaf.set_shader_parameter("blade_d",preload("res://worlds/jing/materials/botany/grass_medium_01_dry_diff_1k.jpg"))
+	leaf.set_shader_parameter("blade_n",preload("res://worlds/jing/materials/botany/grass_medium_01_nor_gl_1k.jpg"))
 	if lawn:leaf.set_shader_parameter("roots",lawn.get_shader_parameter("root_map"))
 	var short := tuft(130,.164,.89,.264,1)
 	var long := tuft(99,.244,.87,.276,2)
 	var reed := tuft(35,.87,.54,.272,3)
-	var seed_heads:=[]
-	var spray:=_spray_material()
+	var echo:=Mats.sm("station_edge_echo",{"line":.11,"vegetation":true})
+	var colonies:=[[],[],[],[]]
+	var flowers:=[]
+	var samples:=RandomNumberGenerator.new()
+	samples.seed=70189
 	# 2 m turf squares. The close carpet fades under the scattered long
 	# grass. Cardinal rotations maintain coverage across tile seams.
 	if detail>.5:
@@ -929,11 +981,11 @@ func _grass(lawn:ShaderMaterial,loading = null):
 				blades.append(turf)
 		var coords:=_turf_coords(blades)
 		if loading: await loading.step()
-		DetailGrid.many(root,"Sward",mat,leaf,blades,coords,14.,false,.12,6.,&"relay_turf")
+		DetailGrid.many(root,"Sward",mat,leaf,blades,coords,14.,false,.12,6.,0.,false,&"relay_turf")
 		if detail>.8 and lawn:
 			var tips:=Mats.sm("relay_waterplants",{"sprays":preload("res://assets/botanical/verge.png"),
 				"turf":true,"roots":lawn.get_shader_parameter("root_map")})
-			DetailGrid.many(root,"LawnTips",_thatch(),tips,blades,coords,9.,false,.13,6.,&"relay_turf")
+			DetailGrid.many(root,"LawnTips",_thatch(),tips,blades,coords,9.,false,.13,6.,0.,false,&"relay_turf")
 	for b in range(-9,10):
 		if loading: await loading.step()
 		var lo := []
@@ -948,23 +1000,51 @@ func _grass(lawn:ShaderMaterial,loading = null):
 			if not open(x,z,-.8) and not (absf(x)<27. and z>376. and z<396.): continue
 			var t := spot(x,z,rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.8,1.5)),Vector3(0,.04,0))
 			if absf(x-CAFE_X)<12.6 and absf(z-378.2)<11.6:continue
-			if vnoise(x*.092,z*.092)>.58: hi.append(t)
-			else: lo.append(t)
+			var patch:=vnoise(x*.092,z*.092)
+			if patch>.58:hi.append(t)
+			else:lo.append(t)
+			# Sample the same root occlusion field as the ground texture,
+			# before it goes out of scope. Only thin existing turf locations.
+			if detail>.5 and i%2==0 and open(x,z,.24):
+				var shade:=_shade.get_pixel(int((x+512.)*2.),int((z-366.)*2.)).g if _shade else .0
+				var shore:=absf(z-stream_z(x))-stream_half(x)
+				var kind:=Nursery.habitat(shore,shade,patch)
+				if shade>.84 or (kind==Nursery.SHORE and _crossing(x,3.7)):continue
+				if kind==Nursery.TUSSOCK and patch<.68:continue
+				var scale_m:=samples.randf_range(.59,1.22)
+				var pose:=spot(x,z,samples.randf()*TAU,.04).scaled_local(Vector3.ONE*scale_m)
+				if kind==Nursery.SUN and patch>.29 and (i+b)%5==0:
+					flowers.append(pose)
+				else:colonies[kind].append(pose)
 		for i in int(150*maxf(detail,.5)):
 			var x := b*38.+rng.randf_range(-19.,19.)
 			var s := 1. if rng.randf()<.5 else -1.
 			if _crossing(x,2.1):continue
 			wet.append(spot(x,stream_z(x)+s*(stream_half(x)+rng.randf_range(-.4,.8)),rng.randf()*TAU)*Transform3D(Basis.from_scale(Vector3.ONE*rng.randf_range(.55,1.2)),Vector3(0,.05,0)))
-		DetailGrid.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.,&"relay_density")
+			if detail>.5 and i%2==0 and not _crossing(x,3.7):
+				var z:=stream_z(x)+s*(stream_half(x)+samples.randf_range(.19,1.11))
+				var scale_m:=samples.randf_range(.72,1.27)
+				colonies[Nursery.SHORE].append(spot(x,z,samples.randf()*TAU,.04).scaled_local(Vector3.ONE*scale_m))
+		DetailGrid.many(root,"Grass%d" % b,short,leaf,lo,_turf_coords(lo),26.,false,.09,11.,0.,false,&"relay_density")
 		if not hi.is_empty():
-			DetailGrid.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.,&"relay_density")
-			if detail>.5:
-				for i in range(0,hi.size(),3):
-					var p:Vector3=hi[i].origin
-					if vnoise(p.x*.18,p.z*.18)>.57:seed_heads.append(hi[i])
-		DetailGrid.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),96.,false,.12,36.,&"relay_density")
-	if not seed_heads.is_empty():
-		DetailGrid.many(root,"WildOats",_spray(3),spray,seed_heads,[],34.,false,.13,18.,&"relay_density")
+			DetailGrid.many(root,"LongGrass%d" % b,long,leaf,hi,_turf_coords(hi),35.,false,.13,13.,0.,false,&"relay_density")
+		DetailGrid.many(root,"Reeds%d" % b,reed,leaf,wet,_turf_coords(wet),96.,false,.12,36.,0.,false,&"relay_density")
+		if detail>=.65:
+			DetailGrid.many(root,"ReedEcho%d" % b,reed,echo,wet,[],14.,false,1.,18.,0.,false,&"relay_density")
+	_shade=null
+	if not flowers.is_empty():
+		const BOTANY:="res://worlds/jing/materials/botany/"
+		var petals:=Canopy.material({"understory":true,"herb_range":17.})
+		petals.set_shader_parameter("blade_d",preload(BOTANY+"dandelion_01_diff_1k.jpg"))
+		petals.set_shader_parameter("blade_n",preload(BOTANY+"dandelion_01_nor_gl_1k.jpg"))
+		petals.set_shader_parameter("blade_a",preload(BOTANY+"dandelion_01_alpha_1k.jpg"))
+		Forge.many(root,"VergeDandelions",Nursery.new().bed(Nursery.DANDELION),petals,flowers,[],19.,false,.23,10.,&"relay_density")
+	for kind in colonies.size():
+		if colonies[kind].is_empty():continue
+		var radius:float=[12.,22.,33.,17.][kind]
+		var label:String=["Clover","HairGrass","CreekSedges","ShadeHosta"][kind]
+		var leaves:=Canopy.material({"understory":true,"herb_range":radius})
+		Forge.many(root,label,Nursery.new().bed(kind),leaves,colonies[kind],[],radius+1.,false,.21,10.,&"relay_density")
 
 static func vnoise(x: float, y: float) -> float:
 	var h := func(a: float, b: float) -> float: return fposmod(sin(a*127.1+b*311.7)*43758.5453,1.)
@@ -1271,9 +1351,7 @@ static func _cup_and_light()->Mesh:
 	f.paint(Furniture.BRONZE,.34,.53)
 	f.ring(cup+Vector3.UP*.089,Vector3.UP,.0535,.002,28,5)
 	f.paint(Color("723315"),.22)
-	f.pivot=Vector2(-13.,1.)
-	f.rod(cup+Vector3.UP*.072,cup+Vector3.UP*.077,.052,-1.,36)
-	f.pivot=Vector2.INF
+	f.drink(cup+Vector3.UP*.077,.052,28,Forge.Drink.LATTE)
 	var light:=Vector3(-.12,0,-.05)
 	f.paint(Furniture.BRONZE,.37,.69)
 	f.turned(light,[Vector2(.067,0),Vector2(.067,.012),Vector2(.054,.018),
@@ -1286,6 +1364,26 @@ static func _cup_and_light()->Mesh:
 	f.rod(light+Vector3.UP*.106,light+Vector3.UP*.111,.084,-1.,24)
 	Bakery.place_setting(f)
 	return f.mesh()
+
+# Diamond wire infill between the existing end posts of the lookout.
+# The two planes of wire touch at each crossing. Clip at the actual
+# handrail and kick plate so no strand ends in the entrance.
+static func _lookout_wire(f: Forge, left: float, right: float) -> void:
+	var width := right-left
+	var height := 1.15-.237
+	var pitch := .112
+	for sign_x: float in [-1.,1.]:
+		var first := left if sign_x>0. else right
+		var here := Vector3(first,.237,-6.+sign_x*.0038)
+		var across := Vector3.RIGHT*sign_x
+		for i in range(-floori(height/pitch),ceili(width/pitch)):
+			var offset := pitch*i
+			var start := maxf(-offset,0.)
+			var finish := minf(width-offset,height)
+			if finish-start<.014: continue
+			var a := here+across*(offset+start)+Vector3.UP*start
+			var b := here+across*(offset+finish)+Vector3.UP*finish
+			f.rod(a,b,.0041,.0041,5,false)
 
 ## The lookout: a boarded deck by the telescope, with steps to sit on and the whole wheel overhead.
 func _lookout():
@@ -1311,6 +1409,7 @@ func _lookout():
 	var spans:=[[-5.2,.08],[2.68,5.2]]
 	for span in spans:
 		Works.railing(f,Vector3(span[0],.1,-6.),Vector3(span[1],.1,-6.),1.05,1.7)
+		_lookout_wire(f,span[0]+.1,span[1]-.1)
 	f.paint(WARM,.4,0.,1.6,Forge.LAMP)
 	for x in [.08,2.68]:f.ball(Vector3(x,1.17,-6.),Vector3.ONE*.072,8,5)
 	f.paint(IRON,.5,.5)

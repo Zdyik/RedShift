@@ -18,8 +18,10 @@ float air_thick(float dist){
 // decks. These are effective indoor extinction lengths, not outdoor weather.
 // Leave the foreground, sky, cockpit, signs and playable interiors untouched.
 float terrace_transmission(float metres){
-	return .22+.78*exp2(-max(0.,metres-28.)/224.);
+	// One extinction curve across all three representations. Avoid
+	// adding a bright grey pedestal to every layer of unlit windows.
+	return .13+.87*exp2(-max(0.,metres-32.)/486.);
 }
 vec3 terrace_scatter(float transmission){
-	return vec3(.125,.163,.208)*(1.-transmission);
+	return vec3(.063,.091,.124)*(1.-transmission);
 }

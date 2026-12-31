@@ -3,6 +3,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/patina.gdshaderinc"
+#include "res://shaders/vesper/street_air.gdshaderinc"
 uniform sampler2D herbarium : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D mulch : source_color,filter_linear_mipmap_anisotropic,repeat_enable;
 varying flat float narrow;
@@ -11,8 +12,10 @@ varying vec2 metres;
 varying flat float salt;
 varying flat float rise;
 varying flat float side;
+varying flat vec3 eye_in_pass;
 
 void vertex() {
+	eye_in_pass=IN_SHADOW_PASS ? (VIEW_MATRIX*MAIN_CAM_INV_VIEW_MATRIX[3]).xyz : vec3(0.);
 	vec3 size = vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
 	salt = hash13(mod(floor(MODEL_MATRIX[3].xyz*4.+.57),768.))*81.;
 	side = 1.-abs(NORMAL.y);
@@ -22,6 +25,15 @@ void vertex() {
 	if(NORMAL.y>.5) VERTEX.y=.13/size.y-.5;
 	vec3 p = (VERTEX+.5)*size;
 	metres = side<.5 ? p.xz : vec2(abs(NORMAL.x)>.5?p.z:p.x,p.y);
+	// Warp the foliage geometry, keeping the atlas fixed to it. Forward+
+	// can now replay TIME on the previous frame for the velocity buffer.
+	if(side>.5 && p.y>.13){
+		vec2 world=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;
+		vec3 flow=air_wind(world,TIME-.18,3.);
+		float ripple=sin(dot(street_phase(world),vec2(37.,21.))+salt-3.61*TIME);
+		vec2 bend=flow.xy*(.065+.029*ripple);
+		VERTEX.xz+=street_plane(MODEL_MATRIX,bend);
+	}
 }
 
 vec4 spray(vec2 p){
@@ -31,12 +43,13 @@ vec4 spray(vec2 p){
 }
 
 void fragment(){
-	float d=length(VERTEX);
+	float d=distance(VERTEX,eye_in_pass);
 	if(side<.5 || metres.y<.13){
 		vec2 soil=metres*.69+salt;
 		vec3 compost=texture(mulch,soil).rgb;
-		float shade=.57+.34*vnoise2(soil*4.3);
-		ALBEDO=compost*vec3(1.25,1.31,1.28)*shade;
+		float root=1.-smoothstep(.17,.46,abs(fract(metres.x*2.46)-.5)+.14*vnoise2(soil*5.));
+		float shade=.46+.29*vnoise2(soil*4.3)-.129*root;
+		ALBEDO=compost*vec3(1.07,.98,.86)*shade;
 		AO=shade;
 		EMISSION=ALBEDO*vec3(.23,.24,.28);
 		ROUGHNESS=.43;
@@ -44,19 +57,17 @@ void fragment(){
 		// Narrow planters have individual stems and leaves up close.
 		if(narrow>.5 && d<26.) discard;
 		vec2 p=metres/vec2(.88,rise);
-		// Mature plants cling to the wall. Only the original outer sprays sway.
 		vec2 garden=metres*vec2(.81,-.81)+salt;
 		float px=max(length(dFdx(garden)),length(dFdy(garden)));
 		float species=mod(floor(salt*3.71),9.);
 		vec3 leaves=patina_repeat(herbarium,species,garden,px);
 		p.y*=1.+.49*vnoise2(vec2(p.x*.93,salt));
-		float wave=sin(p.x*2.4+salt+TIME*.96)*.025;
-		p.x+=salt+wave*p.y;
+		p.x+=salt;
 		vec4 a=spray(p);
 		vec4 b=spray(vec2(p.x*1.17+.49,p.y*1.09));
 		vec4 leaf=mix(b,a,smoothstep(.08,.5,a.a));
 		float cover=max(a.a,b.a*.94);
-		float fine=1.-smoothstep(49.,282.,length(VERTEX));
+		float fine=1.-smoothstep(49.,282.,d);
 		float tips=.66+.34*smoothstep(.12,.86,p.y);
 		if(cover<tips*mix(.13,.39,fine)) discard;
 		vec3 tint=leaf.rgb/max(.001,leaf.a);

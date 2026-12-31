@@ -8,6 +8,7 @@ uniform float plume_len = 20.;
 uniform float r0 = 1.;
 uniform float throttle = .68;
 uniform float energy = 1.;
+uniform bool recessed=false;
 uniform vec3 col_mid : source_color;
 uniform float seed = 0.;
 uniform int steps = 40;
@@ -92,6 +93,17 @@ void fragment(){
 	// Compress long axial paths so the separate exhaust cones still read from aft.
 	float axial = pow(abs(ray.z),5.);
 	total *= energy*(.46+.08*drive)*heat*smoothstep(.0,.42,power)*(.61+.39*power)/(1.+2.55*axial);
+	// Do not integrate a luminous slab across the whole bell when looking
+	// back along the jet. Preserve the visible wall, narrow axial core
+	// and broad side-on shock cells at the same volumetric sample count.
+	if(recessed){
+		float aperture=length((origin-ray*(origin.z/max(abs(ray.z),.001)*sign(ray.z))).xy)/r0;
+		float aft=smoothstep(.42,.92,-ray.z);
+		float inside=1.-smoothstep(.34,.84,aperture);
+		float gain=mix(.65,.135+.24*inside,aft);
+		total*=gain*vec3(.64,.84,1.)*(.51+.49*drive);
+		total/=1.+.13*total.b;
+	}
 	ALBEDO=total/(1.+total*.052);
 	ALPHA=1.;
 }

@@ -136,9 +136,14 @@ func _cab(forward:bool):
 			var lens:=centre+n*.071+turn.y*(.012-j*.004)
 			f.paint(ALLOY,.245,.7)
 			f.bevel(lens,Vector3(wide*.852,.102,.027),turn,.012)
-			f.paint(hue,.18,.2,1.76 if forward else 1.95)
 			for k:float in [-1.,0.,1.]:
-				f.box(lens+n*.018+turn.x*(k*wide*.268),Vector3(wide*.211,.069,.018),turn)
+				var inset:=lens+n*.017+turn.x*(k*wide*.268)
+				f.paint(RUBBER,.38,.15)
+				f.bevel(inset,Vector3(wide*.244,.083,.021),turn,.006)
+				f.paint(hue,.19,.12,2.25 if forward else 1.89)
+				f.pivot=Vector2(wide*.1055,972.)
+				f.panel(inset+n*.011,Vector2(wide*.211,.069),turn)
+				f.pivot=Vector2.INF
 			f.paint(GOLD if forward else RED,.25,.11,1.39)
 			f.box(centre+n*.066+turn.y*.072,Vector3(wide-.019,.012,.014),turn)
 		# Windshield border, wiper arm, rubber blade and actuator.
@@ -213,7 +218,15 @@ func _route(mid:float,s:float):
 	var p:=Vector3(mid,.328,s*1.502)
 	f.paint(INK,.37,.42)
 	f.bevel(p,Vector3(1.158,.479,.061),turn,.029)
-	_digits(p+turn.z*.035,turn,.353,WHITE)
+	f.paint(GUN,.4,.61)
+	for dy:float in [-.218,.218]:
+		f.box(p+turn.y*dy+turn.z*.032,Vector3(1.103,.026,.033),turn)
+	f.paint(ALLOY,.31,.6)
+	for sx:float in [-.531,.531]:
+		for sy:float in [-.17,.17]:
+			var pin:=p+turn*Vector3(sx,sy,.03)
+			f.rod(pin,pin+turn.z*.009,.012,-1.,7)
+	_digits(p+turn.z*.035,turn,.353,Color("d7eced"))
 	for i in 3:
 		f.paint(GOLD if i==0 else ICE,.29,.23,1.13)
 		f.box(p+turn*Vector3(-.495+i*.05,0,.035),Vector3(.022,.299,.009),turn*Basis(Z,-.18))
@@ -306,8 +319,17 @@ func _door(d:float):
 		f.box(Vector3(d+s*.973,1.172,-1.448),Vector3(.112,2.341,.113))
 		f.paint(FIRE,.36,.18)
 		f.box(Vector3(d+s*.978,1.126,-1.504),Vector3(.068,2.235,.014))
-		f.paint(ICE,.24,.13,1.85)
-		f.box(Vector3(d+s*.448,2.339,-1.569),Vector3(.786,.049,.017))
+		var lintel:=Vector3(d+s*.448,2.339,-1.569)
+		f.paint(INK,.44,.27)
+		f.bevel(lintel,Vector3(.832,.088,.035),Basis.IDENTITY,.009)
+		f.paint(ICE,.28,.09,1.97)
+		for i in 3:
+			f.panel(lintel+X*(i-1)*.263-Z*.018,Vector2(.247,.049),Basis(Y,PI))
+		f.paint(ALLOY,.35,.65)
+		f.box(lintel+Y*.054,Vector3(.863,.018,.062))
+		# Shielded downward illumination on the threshold.
+		f.paint(WHITE,.38,.07,2.32)
+		f.panel(lintel-Y*.046,Vector2(.769,.029),Basis(X,PI*.5))
 		f.pivot=pivot
 		glass.pivot=pivot
 		f.paint(PEARL,.334,.25,0.,F.DOOR)
@@ -436,8 +458,12 @@ func _keel(mid:float,span:float):
 	for s:float in [-1.,1.]:
 		f.paint(BLUE,.35,.28)
 		f.box(Vector3(mid,-.131,s*1.434),Vector3(span,.254,.152))
-		f.paint(ICE,.27,.0,2.3,F.CHASE)
-		f.box(Vector3(mid,-.226,s*1.515),Vector3(span,.045,.019))
+		f.paint(INK,.41,.32)
+		f.box(Vector3(mid,-.226,s*1.516),Vector3(span,.079,.024))
+		f.paint(ICE,.29,.03,1.96,F.CHASE)
+		for k in 9:
+			var light:=Vector3(mid+(k-4)*span/9.,-.226,s*1.53)
+			f.panel(light,Vector2(span/9.-.051,.041),Basis(Y,PI if s<0. else 0.))
 		f.paint(GOLD,.34,.65)
 		f.box(Vector3(mid,-.311,s*1.461),Vector3(span,.049,.084))
 		var pitch:=span/9.

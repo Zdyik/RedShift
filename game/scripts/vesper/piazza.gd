@@ -281,7 +281,7 @@ func _stall(f: F, id: int) -> void:
 		f.paint(PAINT[id].darkened(.26),.32,.04)
 		f.rod(p+Y*(h-.037),p+Y*(h-.023),.069,.071,16,false)
 		f.paint(Color("532d18"),.31)
-		f.rod(p+Y*(h-.024),p+Y*(h-.021),.063,-1.,16)
+		f.drink(p+Y*(h-.021),.0628,16)
 
 func _pumps(f: F) -> void:
 	f.paint(IRON,.53,.51)

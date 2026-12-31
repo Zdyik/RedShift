@@ -4,6 +4,7 @@ extends SceneTree
 ## renderer-only fog, AA and camera attributes, then surface_travel.gd.
 const Water = preload("res://scripts/planet_water.gd")
 const Vesper = preload("res://scripts/vesper/weather.gd")
+const VesperPlan = preload("res://scripts/vesper/plan.gd")
 const Brumere = preload("res://worlds/brumere/weather.gd")
 const Jinglan = preload("res://worlds/jing/daylight.gd")
 var failures := 0
@@ -20,7 +21,11 @@ func check(ok: bool, label: String) -> void:
 	printerr("FAIL ", label)
 
 func sampling() -> Array:
-	return [root.use_taa, root.msaa_3d, root.screen_space_aa, root.mesh_lod_threshold]
+	return [root.use_taa, root.msaa_3d, root.screen_space_aa, root.mesh_lod_threshold,
+		root.scaling_3d_mode,root.scaling_3d_scale,root.fsr_sharpness]
+
+func native_resolve() -> bool:
+	return root.scaling_3d_mode==Viewport.SCALING_3D_MODE_FSR2 and root.scaling_3d_scale==1. and not root.use_taa and root.screen_space_aa==Viewport.SCREEN_SPACE_AA_DISABLED and root.msaa_3d==Viewport.MSAA_DISABLED
 
 func check_environment(e: Environment, steps: int, ssr: bool, indirect: bool) -> void:
 	check(root.world_3d.environment == e, "Active world owns the environment")
@@ -32,11 +37,16 @@ func check_environment(e: Environment, steps: int, ssr: bool, indirect: bool) ->
 func vesper(detail: int) -> void:
 	var weather := Vesper.new()
 	weather.quality = detail
+	# Match City's empty streetscape before the first block streams in.
+	weather.frontages = Image.create(384,72,false,Image.FORMAT_RGBAH)
+	weather.frontages.fill(Color(0,0,0,0))
 	root.add_child(weather)
 	check_environment(weather.env, 90, detail > 0, detail == 2)
 	check(weather.env.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR, "Vesper fill")
 	check(weather.env.ssao_enabled == (detail > 0), "Street occlusion")
-	check(root.use_taa == (detail == 2), "Vesper temporal AA")
+	if detail == 2 and rendered:
+		check(native_resolve(), "Vesper temporal resolve")
+	else: check(root.use_taa == (detail == 2), "Vesper temporal AA")
 	check((root.msaa_3d == Viewport.MSAA_2X) == (detail == 1), "Vesper MSAA")
 	check((root.screen_space_aa == Viewport.SCREEN_SPACE_AA_FXAA) == (detail == 1), "Vesper FXAA")
 	var camera := Camera3D.new()
@@ -45,10 +55,15 @@ func vesper(detail: int) -> void:
 	weather.follow(Vector3(8,0,14), camera, cell, .03, false)
 	var sea := weather.water
 	check(sea.visible and sea.position == Vector3(96,-3,96), "First coastal frame")
-	check(sea.mesh.size.x == 3300. and sea.mesh.subdivide_depth == 240, "Vesper swell geometry")
+	check(sea.mesh.size == Vector2.ONE * (17. * VesperPlan.BLOCK)
+		and sea.mesh.subdivide_depth == 17 * 14 - 1
+		and sea.mesh.subdivide_width == sea.mesh.subdivide_depth, "Vesper swell and immersion use the same grid")
+	check(sea.material_override == sea.mesh.material, "Sea and immersion share the same material")
 	weather.follow(Vector3(-184,0,14), camera, cell + Vector2i.RIGHT, .03, false)
 	var offset: Vector2 = sea.mesh.material.get_shader_parameter("origin")
 	check(offset == Vector2(192,0) and sea.position == Vector3(-96,-3,96), "Wave phase through rebase")
+	check(sea.mesh.material.get_shader_parameter("origin_m") == Vector2(cell + Vector2i.RIGHT) * VesperPlan.BLOCK,
+		"Coast and rain preserve the absolute city grid")
 	weather.free()
 
 func brumere(detail: int) -> void:
@@ -59,7 +74,7 @@ func brumere(detail: int) -> void:
 	check(sky.environment.ssao_enabled and sky.environment.volumetric_fog_enabled == (detail > 0), "Estuary fog")
 	check(sky.key.shadow_enabled and is_equal_approx(sky.key.shadow_bias, .023), "Brumere key")
 	if rendered:
-		check(root.use_taa and root.screen_space_aa == Viewport.SCREEN_SPACE_AA_DISABLED, "Brumere AA")
+		check(native_resolve() if detail==2 else (root.use_taa and root.screen_space_aa == Viewport.SCREEN_SPACE_AA_DISABLED), "Brumere AA")
 		check((sky.camera_attributes == sky.lens) == (detail == 2), "Brumere focus")
 	sky.free()
 
@@ -71,12 +86,18 @@ func jinglan(photo: bool) -> void:
 	check_environment(e, 86 if photo else 56, true, photo)
 	check(e.tonemap_mode == (Environment.TONE_MAPPER_AGX if photo else Environment.TONE_MAPPER_ACES), "Jinglan tone curve")
 	if rendered:
-		check(root.use_taa and root.screen_space_aa == ProjectSettings.get_setting("rendering/anti_aliasing/quality/screen_space_aa"), "Jinglan native AA")
+		check(native_resolve(), "Jinglan native temporal resolve")
+		var passes:=daylight.compositor.compositor_effects
+		check(passes.size()==2 and passes[0] is Jinglan.FarContacts and passes[1].get_script()==preload("res://scripts/micro_response.gd"),"Contacts then one reactive mask pass")
+		check(is_equal_approx(root.mesh_lod_threshold,.72),"Projected mesh threshold")
 	for period in [1,2,3,0]:
 		daylight.set_period(period)
 		var fog: bool = rendered and photo and period in [1,3]
 		check(e.volumetric_fog_enabled == fog, "Jinglan volume schedule")
 		check(daylight.sun.directional_shadow_max_distance == (344. if photo else 355.), "Jinglan cascades")
+		if period in [0,1]:
+			check(daylight.sun.light_angular_distance==0. and daylight.sun.shadow_blur<.5,"Hard sunlight restored")
+			check(absf(daylight.sun.directional_shadow_split_1*daylight.sun.directional_shadow_max_distance-2.25)<.001,"Near cascade in metres")
 	daylight.free()
 
 func receiver(shader: Shader, span: float, depth: float) -> void:
@@ -85,7 +106,9 @@ func receiver(shader: Shader, span: float, depth: float) -> void:
 	var surface := Water.new()
 	var material := ShaderMaterial.new()
 	material.shader = shader
-	surface.install(ground, material, span, 0, depth)
+	var group: StringName = &"brumere_wading_limit" if shader.resource_path.get_file()=="estuary.gdshader" else &""
+	surface.install(ground, material, span, 0, depth, group)
+	check(ground.get_child(1).is_in_group(&"brumere_wading_limit") == (not group.is_empty()), "Only Brumere uses a focus exclusion")
 	check(material.get_shader_parameter("origin") == Vector2.ZERO, "Initial water origin")
 	var anchor := Vector2(1234,23600)
 	surface.centre_on(anchor)
@@ -113,5 +136,7 @@ func run() -> void:
 	receiver(preload("res://worlds/jing/water.gdshader"), 10500., .83)
 	receiver(preload("res://worlds/jing/photo_water.gdshader"), 10500., .83)
 	receiver(preload("res://worlds/brumere/estuary.gdshader"), 11000., .91)
+	receiver(preload("res://worlds/jing/indirect/photo_water.gdshader"), 10500., .83)
+	receiver(preload("res://worlds/brumere/indirect/estuary.gdshader"), 11000., .91)
 	print("PLANET OPTICS ", checks, " checks, ", failures, " failures, rendering device ", rendered)
 	quit(1 if failures else 0)

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/air_field.gdshaderinc"
 uniform sampler2D linen : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 
 uniform sampler2D weave : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -15,14 +16,24 @@ void vertex(){
 	design = int(round(COLOR.a*32.));
 	float t = UV.y;
 	float x = UV.x;
-	float wind = TIME * 1.32 + float(INSTANCE_ID) * 1.37;
-	float phase = x * 18. + t*1.8 + t * sin(wind - t * 3.72);
-	float flutter = cos(x * 4. + wind * 1.3 - t * 5.4);
-	float fold = .074 * sin(phase) + .022 * sin(2. * phase + .6);
-	VERTEX.z += (.32 + t) * fold + .137 * t * flutter;
-	VERTEX.x += t * (.088 + .044 * sin(phase*.4 + wind));
-	VERTEX.y += t * (.035 * flutter + abs(x-.5) * .24);
-	NORMAL = normalize(vec3(-.64*cos(phase)-.22*cos(phase*2.+.6),.12*flutter,1.));
+	// Mesh width and drop vary by station. Convert wind to the sheet's
+	// own axes before adding delayed pressure and the much lighter hem.
+	vec3 flow=air_wind(MODEL_MATRIX[3].xz,TIME-.49*t,1.);
+	vec3 local=transpose(MODEL_NORMAL_MATRIX)*vec3(flow.x,0.,flow.y);
+	float seed=dot(mod(MODEL_MATRIX[3].xz,512.),vec2(81.,43.)*TAU/512.);
+	float wave=TIME*2.27+seed-t*5.6+x*2.3;
+	float phase=x*18.+t*1.8+t*sin(wave);
+	float flutter=TIME*6.21+seed-t*10.62+x*5.4;
+	float fall=t*t;
+	float crest=.21+.79*flow.z;
+	float fold=.082*sin(phase)+.019*sin(2.*phase+.6);
+	VERTEX+=local*(t*(.318+.101*sin(wave)));
+	VERTEX.z+=t*fold+crest*(.128*t*sin(wave)+.073*fall*sin(flutter));
+	VERTEX.y+=fall*(.018*flow.z+abs(x-.5)*.108+.017*crest*cos(flutter));
+	float dx=t*(.082*cos(phase)+.038*cos(2.*phase+.6))*(18.+2.3*t*cos(wave));
+	dx+=crest*(.294*t*cos(wave)+.394*fall*cos(flutter));
+	float dy=fold+crest*(.128*sin(wave)-.717*t*cos(wave)-.775*fall*cos(flutter));
+	NORMAL=normalize(vec3(-dx,dy,1.));
 }
 
 vec3 silk(int page, vec2 p, vec2 dx, vec2 dy){

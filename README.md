@@ -4,6 +4,10 @@ A triple-small-a game by **Emperor of Jiangnan Team (EJT)**.
 
 Pilot a courier ship to Bay 03, explore seven connected decks and meet the residents of a station where every jump costs decades.
 
+Inspect the [direct light and wind tests](直射光微阴影对照.html) or read the [micro-shadow measurements](MICRO_SHADOWS.md). Frame sequences are local QA files.
+
+Compare [local light shafts and wind across four destinations](风场与局部体积光实机对照.html). The [capture notes](LOCAL_AIR.md) cover plant recovery, cloth and lamp anchors, volumetric shadows and water checks.
+
 ## Run Chapter 1
 
 Use **Godot 4.8** with the Forward+ renderer. The repository includes the game assets and native lighting libraries for Windows and Linux x86-64. Windows x86-64 is the reference platform.
@@ -45,6 +49,18 @@ The following standalone entry points remain available for testing.
 | [Brumere](BRUMERE.md) | [Run_Brumere.bat](Run_Brumere.bat) | [brumere.tscn](game/worlds/brumere/brumere.tscn) |
 
 The [natural environment guide](WORLD_NATURE.md) covers all four maps, including the [local capture comparison](全地图自然对照.html) and how to reproduce the views.
+See the [vegetation field guide](WORLD_BOTANY.md) for habitat rules, material sources and [55 local plant views](四地植被对照.html).
+Press **J** on Jinglan to mark the [sheltered grove beyond the bridge](JINGLAN_FOREST.md). Inspect the [forest, stem and photo comparisons](镜岚林地质感对照.html) with **Z**. The [previous grove survey](JINGLAN_MONSOON.md) documents the earlier planting.
+
+While wading waist-deep in Jinglan or Brumere, switch to first person with **V** and hold **C** to look underwater. Release **C** to raise the camera. This leaves the character on the original wading floor. Vesper's seawall remains closed to pedestrians.
+
+The [interactive water review](全地图水效对照.html) opens with eight synchronized comparisons of breaking waves, wading, backwash and boat wakes. Pause to step through the original frames or double-click to magnify a detail. Watch the [side-by-side video](qa/liquids14/REDSHIFT-comparison.mp4) or [full-frame reel](qa/liquids14/REDSHIFT-motion.mp4). The [shot list](WATER_REVIEW_14.md) includes developer references, test results, GPU timings and remaining issues.
+
+The [thirteenth review](全地图水效对照.html?v=13), [16-second reel](qa/liquids13/REDSHIFT-volume.mp4) and [collision notes](WATER_REVIEW_13.md) cover splash thickness, contact and falling spray.
+
+The [twelfth review](全地图水效对照.html?v=12), [22-second reel](qa/liquids12/REDSHIFT-materials.mp4) and [material notes](WATER_REVIEW_12.md) cover lake reflections, shallows, submerged gravel, river foam, harbor swells and rainfall.
+
+The [eleventh review](全地图水效对照.html?v=11) and [18-second reel](qa/liquids11/REDSHIFT-breakup.mp4) cover droplet impacts, Worthington jets, breaking waves and foam. The [tenth review](全地图水效对照.html?v=10) and its [52-second reel](qa/liquids10/REDSHIFT-response.mp4) cover lake entry, crossing ripples, underwater light, a waterfall and tea. The [water notes](WATER.md) cover rendering costs, sources and previous reviews, including [wave impacts](全地图水效对照.html?v=9), [wet materials and underwater gravel](全地图水效对照.html?v=8), [60 fps comparisons](全地图水效对照.html?v=7), [underwater comparisons](全地图水效对照.html?v=6), the [first-person dive](qa/liquids6/REDSHIFT-underwater.mp4), [rapids](qa/liquids5/REDSHIFT-rapids.mp4), [waterlines](qa/liquids4/REDSHIFT-waterline.mp4), [splashes](qa/liquids3/REDSHIFT-splash.mp4) and [open river footage](qa/liquids3/REDSHIFT-gorge.mp4). Footage uses local QA captures.
 
 You can also plan from anywhere on the surface with **P** or **M** → **P**. The local marker points back to the boarding point even if you clear your course. Dismount or leave interiors before boarding.
 

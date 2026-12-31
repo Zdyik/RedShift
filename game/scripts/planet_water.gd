@@ -5,7 +5,7 @@ extends MeshInstance3D
 var _origin := Vector2.ZERO
 
 func install(terrain: Node3D, surface: ShaderMaterial, span: float,
-		segments := 0, wading_depth := 0.) -> void:
+		segments := 0, wading_depth := 0., wading_group: StringName = &"") -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE * span
 	plane.subdivide_width = segments
@@ -17,6 +17,8 @@ func install(terrain: Node3D, surface: ShaderMaterial, span: float,
 	terrain.add_child(self)
 	if wading_depth <= 0.: return
 	var body := StaticBody3D.new()
+	# A submerged camera can ignore this invisible floor while focusing.
+	if not wading_group.is_empty(): body.add_to_group(wading_group)
 	var shape := CollisionShape3D.new()
 	shape.shape = WorldBoundaryShape3D.new()
 	shape.position.y = position.y - wading_depth

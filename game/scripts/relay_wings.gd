@@ -3,6 +3,7 @@ const Cargo=preload("res://scripts/cargo_list.gd")
 ## The six annexes use the same local axes as their deck. Z=0 at the
 ## corridor, negative Z into the room. Thresholds share the walking surface.
 const F=preload("res://scripts/relay_forge.gd")
+const Impeller=preload("res://scripts/relay_impeller.gd")
 const W=preload("res://scripts/relay_works.gd")
 const Bay=preload("res://scripts/bay_dressing.gd")
 const Atlas=preload("res://scripts/atlas_space.gd")
@@ -59,6 +60,7 @@ var readout:Label3D
 var clock:=0.
 var rng:=RandomNumberGenerator.new()
 var accent_lights:=[]
+var instruments:=preload("res://scripts/annex_instruments.gd").new()
 
 static func wall(parent:Node3D,upper:bool,mat:Material):
 	var y:float=-155. if upper else -205.
@@ -119,6 +121,7 @@ func _node(n:Node3D,t:String,at:=Vector3.ZERO)->Node3D:
 
 func build(ri, loading = null):
 	name="StationAnnexes"
+	instruments.attach(self)
 	rng.seed=10837
 	for i in 6:
 		if loading: await loading.step()
@@ -141,7 +144,7 @@ func _portal(ri,i:int):
 	var n:=_node(self,"Entry"+str(i),AT[i])
 	var c:Color=ACC[i]
 	var f:=F.new()
-	ri._door(AT[i]-Z*(.98 if i<2 else .5),2.48,4.52,Mats.solid(NAVY,.31,.51),Mats.std(c*.19,.3,.1,c,1.22))
+	ri._door(AT[i]-Z*(.98 if i<2 else .5),2.48,4.52,Mats.solid(NAVY,.31,.51),ri._emit(c,1.22,Vector3(.12,4.52*.8,.44)))
 	var gate:Dictionary=ri.doors.back()
 	gate.r=7.7
 	for j in 2:
@@ -151,11 +154,25 @@ func _portal(ri,i:int):
 			plate.paint(ALLOY,.38,.59)
 			for k in 6:plate.box(Vector3(0,-1.92+k*.094,s*.219),Vector3(1.81,.047,.045))
 			plate.paint(INK,.31,.38)
-			plate.box(Vector3(0,.12,s*.221),Vector3(1.61,2.15,.046))
-			plate.paint(c,.28,.18,1.28)
-			plate.ring(Vector3(0,.18,s*.255),Z,.52,.019,36,5)
-			plate.box(Vector3(0,-.73,s*.253),Vector3(.91,.033,.031))
-		_label(leaf,("D0" if i<2 else "D1") if j==0 else "%02d"%(i+1),Y*.18+Z*.24445,.464,c)
+			plate.bevel(Vector3(0,.12,s*.221),Vector3(1.61,2.15,.046),Basis.IDENTITY,.016)
+			plate.at=Transform3D(Basis(Y,PI if s<0. else 0.),Vector3.ZERO)
+			for x:float in [-.737,.737]:
+				for y:float in [-.852,1.099]:
+					Detail.bolt(plate,Vector3(x,y,.244),.027)
+			plate.at=Transform3D.IDENTITY
+		# A fixed enamel insert travels with each leaf. Deck on the left,
+		# room number on the right, with a rolled frame and corner fixings.
+		var centre:=Vector3(0,.18,.284)
+		plate.paint(ALLOY,.39,.56)
+		plate.bevel(centre-Z*.022,Vector3(1.13,.711,.05),Basis.IDENTITY,.016)
+		plate.paint(NAVY,.48,.18)
+		plate.bevel(centre,Vector3(1.074,.657,.019),Basis.IDENTITY,.007)
+		for x:float in [-.469,.469]:
+			for y:float in [-.261,.261]:
+				Detail.bolt(plate,centre+Vector3(x,y,.01),.019)
+		var code:=("D0" if i<2 else "D1") if j==0 else "%02d"%(i+1)
+		preload("res://scripts/vesper/typecase.gd").raised(leaf,code,Kit.Type.ADDRESS,
+			centre+Z*.0095,0.,Vector2(.78,.379),.022,Kit.Type.NICKEL,.16,false,64.)
 		plate.place(leaf,"Lock",W.lit([]),87.)
 	for s in [-1.,1.]:
 		f.paint(INK,.35,.48)
@@ -174,19 +191,16 @@ func _portal(ri,i:int):
 		f.paint(COPPER,.31,.48)
 		f.pipe([Vector3(s*3.113,.12,.24),Vector3(s*3.113,4.82,.24),Vector3(s*2.65,5.42,.24)],.071)
 		Kit.col_box(n,Vector3(.77,4.78,.75),Vector3(2.81*s,2.39,.31))
-		for k in 3:
-			f.paint(c,.26,.2,.99)
-			f.box(Vector3(.412*s,.029,1.73+k*.598),Vector3(.919,.018,.092),Basis(Y,-s*.51))
 	f.paint(INK,.31,.46)
 	f.box(Vector3(0,5.374,.546),Vector3(6.48,1.72,.68))
 	f.paint(c,.32,.14,1.36)
 	f.box(Vector3(0,6.209,.88),Vector3(6.41,.062,.069))
 	f.box(Vector3(0,4.56,.532),Vector3(4.36,.091,.151))
-	_label(n,NAMES[i],Vector3(0,5.57,.8866),.686,c,0,130.)
+	_label(n,NAMES[i],Vector3(0,5.57,.8866),.686,Kit.Type.PORCELAIN,0,130.)
 	_label(n,TYPES[i],Vector3(0,4.944,.8866),.26,BONE,0,100.)
 	var exit_face:=Vector3(0,5.,-2.119 if i<2 else -1.119)
 	_plate(f,exit_face,4.85,.704,c,PI)
-	_label(n,"EXIT   /   "+("CONCOURSE" if i<2 else "DOCK CONTROL"),exit_face-Z*.0005,.378,c,180.,78.,"glass",4.42)
+	_label(n,"EXIT   /   "+("CONCOURSE" if i<2 else "DOCK CONTROL"),exit_face-Z*.0005,.378,Kit.Type.PORCELAIN,180.,78.,"glass",4.42)
 	f.place(n,"Jamb",W.lit([[Vector3(0,3.,2.),9.,c,2.2]]),132.)
 	_light(n,Vector3(0,3.8,1.37),c,.85,6.)
 
@@ -259,12 +273,14 @@ func _pad(n:Node3D,at:Vector3,title:String,col:Color,action:Callable,custom:=Cal
 	f.paint(ALLOY,.33,.63)
 	f.box(Vector3(0,1.09,.25),Vector3(1.724,.072,.512))
 	var screen:=Basis(X,-.18)
-	preload("res://scripts/prop_print.gd").display(f,rooms.find(n),Vector3(0,1.466,0)+screen.z*.0955,1.63,.681,screen)
+	var room:=rooms.find(n)
+	var channel:=room
+	if room==4 and not meters.is_empty():channel=5+meters.size()
+	preload("res://scripts/prop_print.gd").display(f,channel,Vector3(0,1.466,0)+screen.z*.0955,1.63,.681,screen)
 	f.paint(col,.29,.19,1.66)
 	for s in [-1.,1.]:
 		f.box(Vector3(s*.384,.625,.223),Vector3(.039,.63,.037))
 	Detail.station(f,col)
-	var room:=rooms.find(n)
 	var legend:=Vector3(0,2.069,-.012)
 	var has_meter:=room==4 or room==5
 	f.paint(NAVY,.39,.54)
@@ -276,7 +292,8 @@ func _pad(n:Node3D,at:Vector3,title:String,col:Color,action:Callable,custom:=Cal
 	if has_meter:_plate(f,Vector3(0,2.512,-.007),1.876 if room==4 else 3.95,.524,col)
 	f.paint(col,.29,.19,1.29)
 	f.ring(Y*.033,Y,1.042,.023,36,5)
-	f.place(n,"Control",W.lit([[Vector3(0,2.,2.),4.,col,1.]])).position=at
+	var face:=W.lit([[Vector3(0,2.,2.),4.,col,1.]],{"panel_faces":instruments.target.get_texture(),"annex_panel":true})
+	f.place(n,"Control",face).position=at
 	var stand:=Kit.collision_body(n,at)
 	Kit.box_part(stand,Y*.16,Vector3(1.35,.32,.96))
 	Kit.box_part(stand,Vector3(0,.832,-.079),Vector3(.82,1.23,.51))
@@ -487,7 +504,8 @@ func _reef(n:Node3D):
 	for k in 164:
 		var p:=o+Vector3(rng.randf_range(-9.1,9.1),rng.randf_range(1.51,7.18),rng.randf_range(-3.9,-.26))
 		f.ball(p,Vector3.ONE*rng.randf_range(.009,.051),6,4)
-	for s in [-1.,1.]:
+	var facing:=[]
+	for s:float in [-1.,1.]:
 		for j in 2:
 			var a:=Vector3(7.36*s,0,-4.33-j*4.03)
 			f.paint(OAK,.43,.19)
@@ -495,13 +513,24 @@ func _reef(n:Node3D):
 			f.paint(Color("932e2b"),.44)
 			for k in 6:
 				var seat:=a+Vector3(.69*s,.816,k*.585-1.47)
-				f.paint(Color("74282a"),.58)
+				var start:=a+Z*(k*.585-1.47)
+				facing.append(Transform3D(Basis(Y,PI if s<0 else 0.),start))
+				f.paint(Color("62272b"),.54)
 				f.bevel(a+Vector3(s*1.47,1.086,k*.585-1.47),Vector3(.446,1.88,.561),Basis(Z,-s*.16),.088)
 				f.bevel(seat,Vector3(1.389,.26,.561),Basis.IDENTITY,.046)
 				f.paint(Color("b55c3b"),.51)
 				f.rod(seat-X*.694*s-Z*.23,seat-X*.694*s+Z*.23,.009,-1.,6)
-				for y in [1.245,1.73]:
-					f.ball(a+Vector3(s*(1.247+.16*(y-1.086)),y,k*.585-1.47),Vector3(.026,.046,.046),8,5)
+				for side:float in [-1.,1.]:
+					var edge:=start+Z*side*.269
+					f.paint(Color("a25442"),.61)
+					f.rod(edge+Vector3(s*1.207,.946,0),edge+Vector3(s*1.378,1.963,0),.009,-1.,7)
+					f.rod(edge+Vector3(s*.048,.927,0),edge+Vector3(s*1.199,.927,0),.009,-1.,7)
+				for y:float in [1.249,1.731]:
+					var button:=start+Vector3(s*(1.205+.16*(y-1.086)),y,0)
+					f.paint(Color("48191b"),.56)
+					f.ball(button,Vector3(.023,.038,.038),10,6)
+					f.paint(COPPER,.29,.58)
+					f.ring(button-X*s*.011,X,.026,.004,12,5)
 			var table:Vector3=a-X*s*.97+Y*1.441
 			f.paint(OAK,.46,0.,0.,F.TIMBER)
 			f.rod(table,table+Y*.018,1.007,-1.,32)
@@ -527,6 +556,7 @@ func _reef(n:Node3D):
 	glass.metallic=.04
 	glass.metallic_specular=.07
 	Kit.solid(n,Vector3(19.91,8.,.059),glass,o+Y*4.,Vector3.ZERO,0.)
+	preload("res://scripts/relay_upholstery.gd").install(n,facing)
 	Optics.strip(n,o+Y*4.12+Z*.55,o+Y*.86+Z*5.6,Vector2(13.2,4.),Color("69dbff"),3.43,10.)
 	f.place(n,"Seabed",W.lit([[o+Y*6.,10.,ICE,3.67]]))
 	var shoal:=[]
@@ -633,10 +663,35 @@ func _clinic(n:Node3D):
 func _plant(n:Node3D):
 	var f:=F.new()
 	var o:=Vector3(0,4.06,-13.48)
+	var axis:=Basis(X,PI*.5)
 	f.paint(INK,.41,.39)
-	f.rod(o-2.*Z,o,3.91,3.91,64)
-	f.paint(COPPER,.31,.73)
-	for r in [1.12,3.14,3.79]:f.ring(o,Z,r,.162,64)
+	f.rod(o-2.*Z,o-Z*.24,3.91,3.91,64)
+	Impeller.blades(f,o+Z*.024,axis,3.12,27,-1.,true)
+	f.paint(NAVY,.34,.57)
+	f.turned(o,[Vector2(3.91,-.24),Vector2(3.9,.34),Vector2(3.78,.49),
+		Vector2(3.66,.542),Vector2(3.23,.542),Vector2(3.12,.506),Vector2(3.09,.462)],72,axis)
+	f.turned(o,[Vector2(3.09,-.24),Vector2(3.09,.462)],72,axis,true)
+	f.paint(ALLOY,.29,.71)
+	f.ring(o+Z*.51,Z,3.15,.055,72)
+	f.ring(o+Z*.54,Z,3.74,.041,72)
+	f.rod(o-Z*.22,o+Z*.29,.84,.81,48)
+	for j in 18:
+		var turn:=Basis(Z,j*TAU/18.)
+		var p:=o+turn.y*3.45+Z*.542
+		f.paint(COPPER,.39,.74)
+		f.bevel(p,Vector3(1.13,.315,.063),turn,.024)
+		f.paint(INK,.52,.43)
+		f.box(p+Z*.037,Vector3(.672,.142,.026),turn)
+		for s in [-1.,1.]:
+			var bolt:Vector3=p+turn.x*s*.458
+			f.rod(bolt+Z*.029,bolt+Z*.081,.057,.049,6)
+		if j%3==0:
+			f.paint(GOLD,.33,.09,1.06)
+			f.box(p+Z*.052,Vector3(.579,.082,.012),turn)
+		else:
+			f.paint(ALLOY,.38,.68)
+			for k in 7:
+				f.box(p+Z*.052+turn.x*(k-3.)*.082,Vector3(.03,.117,.015),turn)
 	for s in [-1.,1.]:
 		for j in 5:
 			var a:=Vector3(s*(8.68-j*.86),.7,-13.62)
@@ -661,18 +716,14 @@ func _plant(n:Node3D):
 	Optics.beam(n,Vector3(-7.16,7.68,-7.7),Vector3(-3.4,1.,-7.),Color("bddfff"),3.55,11.27,41.)
 	f.place(n,"PowerBus",W.lit([[o+Z*3.,12.,RED,3.6]]),0.,true)
 	var g:=F.new()
-	for j in 24:
-		var turn:=Basis(Z,j*TAU/24.)
-		g.paint(ALLOY,.36,.53)
-		g.box(turn.y*2.063,Vector3(.66,2.18,.212),turn*Basis(Y,.64)*Basis(Z,-.23))
-		g.paint(GOLD,.29,.23,2.06)
-		g.box(turn.y*3.45,Vector3(.57,.197,.151),turn)
-	g.paint(RED,.3,.09,1.88,F.PULSE)
-	g.ball(Vector3.ZERO,Vector3(1.14,1.14,.67),32,16)
-	g.paint(INK,.34,.45)
-	g.ring(Z*.59,Z,.732,.174,42)
-	turbine=g.place(n,"Generator",W.lit([[Z*4.,7.,GOLD,2.28]]))
-	turbine.position=o+Z*.422
+	Impeller.blades(g,Vector3.ZERO,axis,3.035,19,1.)
+	Impeller.hub(g,Vector3.ZERO,axis,3.035,COPPER)
+	g.paint(BONE,.47,.19)
+	# A single painted index on the hub makes acceleration legible.
+	g.ring(Z*.704,Z,.182,.018,14,5,.2,2.3)
+	g.box(Vector3(0,.37,.648),Vector3(.064,.184,.032),Basis(X,-.42))
+	turbine=g.place(n,"Generator",W.lit([[Z*4.,7.,Color("ffd6a1"),1.18]],{"wear":.31,"grime":.23}))
+	turbine.position=o+Z*.49
 	for j in 3:
 		var p:=Vector3((j-1)*4.,0,-6.54)
 		_pad(n,p,"BUS   "+["A","B","C"][j],GOLD,_tune.bind(j),_meter.bind(j))
@@ -739,7 +790,7 @@ func _promenade():
 			f.box(o+Y*.72,Vector3(11.23,.071,.49))
 			var text:String=(NAMES[j]+"     /     "+NAMES[j+1]) if upper else TYPES[j]
 			for face in [-1.,1.]:
-				var line:String="<    "+text if side*face<0 else text+"    >"
+				var line:String=("LEFT TO " if side*face<0 else "RIGHT TO ")+text
 				_label(n,line,o+Z*face*.1906,.49,ACC[j],180. if face<0 else 0.,92.,"glass",10.96)
 		f.place(n,"Rails",W.lit([]),109.)
 
@@ -980,6 +1031,7 @@ func tick(dt:float,at:Vector3):
 		if absf(local.x)<2.74 and local.z< -6.86 and local.z> -14.63:
 			if not scan_held:_notice("Scan paused. Step away from the scanner to resume.")
 			scan_held=true
+			instruments.refresh()
 			return # Interlock until the player steps out of the travel path.
 		scan_held=false
 		scanning=maxf(0.,scanning-dt)
@@ -995,3 +1047,4 @@ func tick(dt:float,at:Vector3):
 		speed=move_toward(speed,2.41 if linked else .13+.077*(grid[0]+grid[1]+grid[2]),dt*.67)
 		turbine.rotation.z+=dt*speed
 	if rooms[5].visible:planets[world].get_child(0).rotation.y+=dt*.076
+	instruments.refresh()

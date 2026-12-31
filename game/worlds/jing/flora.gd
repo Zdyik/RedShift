@@ -2,6 +2,8 @@ extends RefCounted
 ## One surface per prototype, shared by all instances in a streamed cell.
 ## Forks are deterministic at all three LODs, including the tree's lean.
 const Sprays := preload("res://worlds/jing/flora_sprays.gd")
+const Native = preload("trees/native_stands.gd")
+var _hardwood: ShaderMaterial
 const WholeTree = preload("trees/whole_tree.gd")
 const Canopy := "res://worlds/brumere/nature/canopy/"
 var bake := false
@@ -23,28 +25,33 @@ var _meta := PackedVector2Array()
 var _indices := PackedInt32Array()
 var _lod: int
 var _style: int
+var _stock: String
 var _photo := false
 
 func set_photo(enabled: bool) -> void:
 	if enabled == _photo: return
 	_photo = enabled
 	_material = null
+	_hardwood = null
 	_cache.clear()
 
 func mesh(kind: String, style: int, lod: int) -> Mesh:
 	_lod = clampi(lod,0,2)
 	_style = posmod(style,3)
+	_stock = kind
 	var key := StringName("%s_%d_%d" % [kind,_style,_lod])
 	if _cache.has(key):
 		return _cache[key]
+	var native := _photo and kind in Native.TYPES
 	var specimen := _photo and kind in WholeTree.SPECIES
-	if _photo and _lod>0 and (specimen or kind in ["sapling","bamboo"]):
+	if _photo and _lod>0 and (specimen or native or kind in ["sapling","bamboo"]):
 		if not _branch_material: _branch_material = Boughs.material()
-		if specimen: WholeTree.new().build(self,kind,_style,_lod)
+		if native: Native.new().build(self,kind,_style,_lod)
+		elif specimen: WholeTree.new().build(self,kind,_style,_lod)
 		elif kind=="bamboo": _bamboo()
 		else: Boughs.sapling(self,_style,_lod)
 		return _finish(key,_branch_material)
-	if specimen and not bake and _lod==0:
+	if (specimen or native) and not bake and _lod==0:
 		var path := WholeTree.path(kind,_style)
 		if ResourceLoader.exists(path):
 			var tree := load(path) as ArrayMesh
@@ -66,16 +73,28 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 			_material.set_shader_parameter("needles",preload("materials/forest/pine_tree_01_twig_diff_1k.jpg"))
 			_material.set_shader_parameter("needles_a",preload("materials/forest/pine_tree_01_twig_alpha_1k.jpg"))
 			_material.set_shader_parameter("needles_n",preload("materials/forest/pine_tree_01_twig_nor_gl_1k.jpg"))
-			_material.set_shader_parameter("leaflet",preload("materials/forest/tree_small_02_leaves_diff_1k.jpg"))
-			_material.set_shader_parameter("leaflet_a",preload("materials/forest/tree_small_02_leaves_alpha_1k.jpg"))
-			_material.set_shader_parameter("leaflet_n",preload("materials/forest/tree_small_02_leaves_nor_gl_1k.jpg"))
+			_material.set_shader_parameter("leaflet",preload("materials/canopy_detail/LeafSet024_2K-JPG_Color.jpg"))
+			_material.set_shader_parameter("leaflet_a",preload("materials/canopy_detail/LeafSet024_2K-JPG_Opacity.jpg"))
+			_material.set_shader_parameter("leaflet_n",preload("materials/canopy_detail/LeafSet024_2K-JPG_NormalGL.jpg"))
+			_material.set_shader_parameter("maple",preload("materials/canopy_detail/LeafSet027_2K-JPG_Color.jpg"))
+			_material.set_shader_parameter("maple_a",preload("materials/canopy_detail/LeafSet027_2K-JPG_Opacity.jpg"))
+			_material.set_shader_parameter("maple_n",preload("materials/canopy_detail/LeafSet027_2K-JPG_NormalGL.jpg"))
 			_material.set_shader_parameter("single",preload("materials/forest/island_tree_02_leaves_diff_1k.jpg"))
 			_material.set_shader_parameter("single_a",preload("materials/forest/island_tree_02_leaves_alpha_1k.jpg"))
 			_material.set_shader_parameter("single_n",preload("materials/forest/island_tree_02_leaves_nor_gl_1k.jpg"))
 		else:
 			_material.shader = preload("res://worlds/jing/flora.gdshader")
 		_material.set_shader_parameter("sprays",Sprays.new().build(_photo))
-	if specimen:
+	if native:
+		Native.new().build(self,kind,_style,_lod)
+		if kind=="hackberry":
+			if not _hardwood:
+				_hardwood = _material.duplicate() as ShaderMaterial
+				_hardwood.set_shader_parameter("single",preload("materials/botany/island_tree_03_leaves_diff_1k.jpg"))
+				_hardwood.set_shader_parameter("single_a",preload("materials/botany/island_tree_03_leaves_alpha_1k.jpg"))
+				_hardwood.set_shader_parameter("single_n",preload("materials/botany/island_tree_03_leaves_nor_gl_1k.jpg"))
+			return _finish(key,_hardwood)
+	elif specimen:
 		WholeTree.new().build(self,kind,_style,_lod)
 	else: _generate(kind)
 	if _v.is_empty(): return null
@@ -286,41 +305,122 @@ func _tree(tile: int) -> void:
 				var fall := minf(q.y-.46,3.55+sin(i*3.+k+seed))
 				_card(Sprays.WILLOW,q,bearing*.23-Y*fall,Y.cross(bearing)*(.31 if _lod==0 else .97),tint.darkened(.13*sin(k)),2.8,.33)
 
-# Curved terminal shoot. Each strip follows a single sprig on the source atlas.
-# Keep the root of each UV band on the petiole, including the tilted pine tip.
+# Calibrated petiole positions inside each of the nine cells on each
+# ambientCG sheet. Match the footprint of the scanned stem to the twig
+# even on blades with an asymmetric margin or a strongly curved stalk.
+const GREEN_BASE := [Vector2(.538,.977),Vector2(.492,.96),Vector2(.478,.964),
+	Vector2(.484,.957),Vector2(.508,.972),Vector2(.527,.978),
+	Vector2(.58,.956),Vector2(.48,.966),Vector2(.466,.97)]
+const MAPLE_BASE := [Vector2(.503,.942),Vector2(.526,.94),Vector2(.467,.96),
+	Vector2(.522,.935),Vector2(.46,.941),Vector2(.535,.952),
+	Vector2(.529,.95),Vector2(.618,.946),Vector2(.476,.973)]
+
+func _blade(origin:Vector3, delta:Vector3, wing:Vector3, shade:Color, phase:float, flex:float, curved:bool, specimen:=false) -> void:
+	var maple := _stock=="maple"
+	var pick := posmod(roundi(phase*27.23),9)
+	var cell := Vector2(pick%3,floorf(pick/3.))
+	var heel: Vector2 = MAPLE_BASE[pick] if maple else GREEN_BASE[pick]
+	var length_m := delta.length()
+	var length_axis := delta.normalized()
+	var span := wing.slide(length_axis).normalized()
+	var normal := span.cross(length_axis)
+	if normal.y<0.: normal=-normal
+	# Thin hanging blades, broader orchard shoots and fan-shaped maples.
+	var width := (.99 if maple else (.31 if _stock=="willow" else .79))
+	width *= length_m*(.95+.105*cos(phase*1.7))
+	var rows := 3 if specimen else (2 if curved else 1)
+	var columns := 3 if specimen else 2
+	var mode := (10.16 if specimen else 5.)+(.21 if maple else 0.)
+	var stain := shade.darkened(.051+.14*sin(phase))
+	for j in rows+1:
+		var t := j/float(rows)
+		var s := sin(PI*t)
+		var across := span.rotated(length_axis,t*.68*sin(phase*2.31))
+		var bow := origin+delta*t+normal*length_m*.124*s
+		var bend := normal+length_axis*.32*(2.*t-1.)+Y*.18
+		for k in columns:
+			if j<rows and k+1<columns: _join(_v.size(),columns)
+			var x := float(k)/(columns-1)
+			var local_uv := Vector2(lerpf(.032,.968,x),lerpf(heel.y,.008,t))
+			var lateral := local_uv.x-lerpf(heel.x,.5,t)
+			var p := bow+across*width*lateral-normal*width*absf(lateral)*.19*s
+			var n := bend+across*(lateral*.86+.13*sin(phase+t))
+			_point(p,n,stain,(cell+local_uv)/3.,mode,flex+.15*t)
+
+# Each broadleaf shoot has a live twig with alternating leaves. Rotated
+# insertion points reveal the lower surfaces at oblique canopy angles.
+func _sprig(root:Vector3,shoot:Vector3,wing:Vector3,tint:Color,twist:float,initial:float,flex:float) -> void:
+	var axis := shoot.normalized()
+	var side := wing.slide(axis).normalized()
+	var normal := side.cross(axis)
+	if normal.y<0.: normal=-normal
+	var length_m := shoot.length()
+	var phase := root.dot(Vector3(17.17,7.31,13.91))+twist*6.7
+	var fork := root+shoot*.37+normal*length_m*.048
+	var tip := root+shoot*.745
+	for j in 3:
+		if j<2: _join(_v.size(),2)
+		var anchor := root if j==0 else (fork if j==1 else tip)
+		for sign_x:float in [-1.,1.]:
+			_point(anchor+side*sign_x*(.0044-.00139*j),normal+side*sign_x*.6,
+				tint,Vector2(sign_x,.5*j),5.44,lerpf(initial,flex,j*.37))
+	var count := 5 if _lod==0 else 3
+	for i in count:
+		var step := i/float(count-1)
+		var t := lerpf(.13,1.,step)+.054*sin(phase+i*4.4)*(1.-step)
+		var petiole := root.lerp(fork,2.*t) if t<.5 else fork.lerp(tip,2.*t-1.)
+		var angle := phase+GOLDEN*i
+		var spiral := side.rotated(axis,.96*twist*t+.57*sin(angle))
+		var lateral := (1. if i%2 else -1.)*(1.-.37*step)
+		var dir := axis*(.33+.35*step)+spiral*lateral+normal*(.28*cos(angle))
+		if i==count-1: dir=axis+spiral*.27*sin(phase)
+		if _stock=="willow": dir-=Y*.33
+		var size := clampf(length_m*(.337+.067*sin(angle)),.103,.259)
+		if _stock=="willow": size*=1.21
+		if _stock=="maple": size*=1.12
+		var tilt := normal.cross(dir).rotated(dir.normalized(),.64*sin(phase+i))
+		_blade(petiole,dir.normalized()*size,tilt,tint,angle,
+			lerpf(initial,flex,t*.74),_lod==0 and (i==0 or i==count-1))
+
+# A pine spray follows its original bent shoot and photographed needle mask.
 func _shoot(pine: bool, root: Vector3, shoot: Vector3, wing: Vector3, tint: Color, twist: float, lateral := false,
 		initial := .07,flex := .91) -> void:
+	if not pine:
+		_sprig(root,shoot,wing,tint,twist,initial,flex)
+		return
 	var axis := shoot.normalized()
 	var across := wing.slide(axis).normalized()
 	var normal := across.cross(axis)
 	if normal.y < 0.: normal = -normal
-	# Save the extra fold for primary shoots. Secondary pine sprays are
-	# short and oblique, with one end already turned around the branch.
-	var segments := 2 if _lod==0 and not lateral else 1
+	# The oblique scan turns through a tighter bend than the upright spray.
+	# Keep an intermediate pair on both so no triangle crosses the opaque
+	# extrusion around the top edge of the needles on the source atlas.
+	var segments := 2 if _lod==0 else 1
 	for i in segments+1:
 		var f := i/float(segments)
 		var p := root+shoot*f+normal*shoot.length()*.061*sin(PI*f)
 		var side := across.rotated(axis,twist*(f-.42))
 		var n := (Y*.71+normal.rotated(axis,twist*(f-.42))*.59+axis*(f-.23)*.42).normalized()
 		# Two different sprays on the pine scan. The second grows sideways.
-		# Taper the broadleaf strip at its root to exclude the opaque UV
-		# padding to the right of the stem on the tree_small_02 atlas.
-		var centre := Vector2(.702-.020*f-.016*sin(PI*f),lerpf(.655,.039,f))
-		var edge := Vector2(.037+.088*f+.083*sin(PI*f),0.)
-		var span := .616
-		if pine and lateral:
-			centre = Vector2(lerpf(.657,.941,f),lerpf(.467,.407,f))
-			edge = Vector2(0.,.031+.081*f)
-			span = .287
-		elif pine:
-			centre = Vector2(lerpf(.135,.129,f),lerpf(.443,.042,f))
-			edge = Vector2(.041+.037*f+.043*sin(PI*f),0.)
-			span = .401
+		var centre := Vector2(lerpf(.135,.129,f),lerpf(.438,.042,f))
+		var edge := Vector2(.021+.073*f+.037*sin(PI*f),0.)
+		var span := .396
+		var offset := 0.
+		if lateral:
+			# Asymmetric silhouette. The first stem crosses y=.470, while
+			# the available transparent gutter extends mostly above it.
+			var k := roundi(f*2.)
+			var low: float = [.417,.339,.343][k]
+			var high: float = [.484,.524,.518][k]
+			centre = Vector2([.657,.774,.938][k],(low+high)*.5)
+			edge = Vector2(0.,(high-low)*.5)
+			offset=centre.y-[.470,.438,.415][k]
+			span = .281
 		if i < segments: _join(_v.size(),2)
 		for sign_x: float in [-1.,1.]:
-			var reach := edge.length()*shoot.length()/span
-			_point(p+side*sign_x*reach,n+side*sign_x*.29,tint.darkened(.16*(1.-f)),
-					centre+edge*sign_x,4. if pine else 5.,lerpf(initial,flex,f))
+			var reach := (offset+edge.length()*sign_x)*shoot.length()/span
+			_point(p+side*reach,n+side*sign_x*.29,tint.darkened(.16*(1.-f)),
+					centre+edge*sign_x,4.,lerpf(initial,flex,f))
 
 # Individual needles radiate from the same curved internode as each
 # photographed spray. Their tips give volume when seen edge-on at eye level.
@@ -488,15 +588,19 @@ func _meadow(reeds: bool) -> void:
 				_point(top,Y+radial*.27,c,Vector2(.5,.5),1.,.69)
 				_indices.append_array(PackedInt32Array([k,k+2,k+1]))
 				continue
-			var elbow := foot.lerp(top,.53)+Y*h*.19-radial*.096
-			var curl := side.rotated(radial,.89*sin(i+_style))*.73
-			_join(k,2)
-			_point(foot-side,Y,c.darkened(.54),Vector2.ZERO,1.)
-			_point(foot+side,Y,c.darkened(.54),Vector2.ZERO,1.)
-			_point(elbow-curl,Y+radial,c,Vector2(.4,.25),1.,.22)
-			_point(elbow+curl,Y-radial,c,Vector2(.6,.25),1.,.22)
-			_point(top,Y,c,Vector2(.5,.5),1.,.69)
-			_indices.append_array(PackedInt32Array([k+2,k+4,k+3]))
+			for j in 6:
+				var t := j*.2
+				var spine := foot.lerp(top,t)+(Y*h*.29-radial*.103)*sin(t*PI)
+				var curl := side.rotated(radial,t*1.26*sin(i+_style))*(1.-.73*t*t)
+				k=_v.size()
+				if j==5:
+					_point(spine,Y+radial*.3,c,Vector2(.5,.5),1.,.69)
+					_indices.append_array(PackedInt32Array([k-2,k,k-1]))
+				else:
+					if j<4: _join(k,2)
+					for edge: float in [-1.,1.]:
+						var n := Y+radial*(1.-t)+curl.normalized()*edge*.42
+						_point(spine+curl*edge,n,c.darkened(.54*(1.-t)),Vector2(.5+.41*edge,t*.5),1.,t*t*.69)
 		if not reeds or _lod==2: return
 		for i in (3 if _lod==0 else 1):
 			var d := _radial(i*GOLDEN+_style)

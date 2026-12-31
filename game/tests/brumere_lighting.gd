@@ -58,7 +58,17 @@ func run() -> void:
 	cam.position = Vector3(-22.42,47.79,60.93)
 	cam.look_at(Vector3(-23,47.65,59.09))
 	world.sky.track(world.offset,world.atlas,cam)
-	check(cam.far>750. and cam.far<1600.,"Ground visibility")
+	if world.sky.quality>=2:
+		check(cam.far>=3050. and cam.far<=3300.,"Ground view contains far rail spans")
+		var normal_fov:=cam.fov
+		cam.fov=12.
+		world.sky.track(world.offset,world.atlas,cam)
+		check(cam.far>=4200. and cam.far<=4500.,"Optical view includes station and airship")
+		cam.fov=normal_fov
+		world.sky.track(world.offset,world.atlas,cam)
+		check(cam.far<=3300.,"Clip budget restored after zoom")
+	else:
+		check(cam.far>750. and cam.far<1600.,"Ground visibility")
 	var live = world.fixtures
 	for quality in [2,1,0,2]:
 		live.tick_scene(world,cam,.3,quality)

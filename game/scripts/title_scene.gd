@@ -15,7 +15,9 @@ var tt := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_orbit()
-	ship = Vessel.make(game, false)
+	# The orbit shot never boards the ship. Skip its walkable collision mesh.
+	ship = Vessel.new()
+	ship.build(game, false, null, false)
 	ship.rotation_degrees = Vector3(-9.5, -10, 0)
 	ship.set_interior_lights(false)
 	ship.set_physics_process(false)
@@ -52,8 +54,7 @@ func _orbit() -> void:
 	env.glow_hdr_threshold = 1.7
 	env.glow_bloom = 0.006
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	for i in 7:
-		env.set_glow_level(i, [0.0, 0.6, 0.8, 1.0, 0.8, 0.5, 0.0][i])
+	Mats.lens_response(env)
 	# Camera-local environment also works on the frame we return from a chapter.
 	cam.environment = env
 

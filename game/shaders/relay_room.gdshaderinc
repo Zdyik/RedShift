@@ -110,15 +110,15 @@ vec3 shop_view(vec2 at, vec3 size, vec3 ray, float seed, vec3 brand){
 	return c*lamp;
 }
 
-// Windows too far off to draw one by one. Cells double in size as they shrink on screen, so each stays about
-// two pixels: a wall of rooms turns into points of light, never into flat patches.
+// Fix lighting clusters to the building. Growing the pixel footprint
+// continuously suppresses detail; no LOD boundary assigns new tenants.
 float far_lights(vec2 g, vec2 px, float seed){
-	vec2 lod=max(vec2(0.),log2(max(px*2.2,vec2(1e-4))));
-	vec2 a=exp2(floor(lod));
-	vec2 b=a*2.;
-	float f=max(fract(lod.x),fract(lod.y));
-	float p0=hash12(floor(g/a)+seed);
-	float p1=hash12(floor(g/b)+seed);
-	p0*=p0; p1*=p1;
-	return mix(p0*p0*p0,p1*p1*p1,f);     // mean 1/7
+	float width=max(px.x,px.y);
+	float room=hash12(floor(g)+seed);
+	room*=room;
+	float group=vnoise2(g*vec2(.32,.49)+seed);
+	// Preserve the original 1/7 mean of the sixth-power distribution.
+	float density=(.32+1.36*group)/7.;
+	return mix(mix(room*room*room,density,smoothstep(.125,.56,width)),
+		1./7.,smoothstep(.62,2.6,width));
 }

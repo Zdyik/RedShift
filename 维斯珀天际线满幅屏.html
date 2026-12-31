@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 天际线满幅屏 | REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0f13;color:#ecf1f5;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;--hot:#ff97c6;--line:#293139;--cool:#abb9c4}main{width:min(94%,max(950px,138vh),1600px);margin:auto;padding:24px 0 55px}
+header,.bar,.actions,nav,.intro{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}small,.counter,.meta{font:12px/1.6 Consolas,monospace;color:var(--cool);letter-spacing:.09em}
+em{font-style:normal;color:var(--hot)}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.035em;font-weight:560}h2{font-size:18px;font-weight:520}
+button,a{color:inherit;font:inherit;cursor:pointer;border:1px solid #3c4852;background:transparent;padding:6px 14px;border-radius:5px;white-space:nowrap;text-decoration:none}button:hover,a:hover,button:focus-visible,a:focus-visible{color:var(--hot);border-color:var(--hot)}
+button[aria-pressed=true]{color:#15181b;background:var(--hot);border-color:var(--hot)}.play{color:var(--hot)}.bar{margin:16px 0 12px}.actions{gap:5px;font-size:13px}
+.frame{background:#12181f;position:relative;aspect-ratio:16/9;overflow:hidden;--cut:50%;isolation:isolate}
+.frame img,.frame input{width:100%;height:100%;position:absolute;inset:0;display:block;object-fit:contain;margin:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;z-index:4;touch-action:pan-y}
+.frame:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rule{position:absolute;inset:0 auto 0 var(--cut);background:#f3f5f4;width:2px;transform:translateX(-1px);box-shadow:0 0 16px #111}
+#rule::after{content:"‹  ›";text-align:center;line-height:36px;position:absolute;width:36px;top:50%;border-radius:50%;font-size:22px;background:#f3f5f4;color:#222;transform:translate(-47%,-50%);box-shadow:0 0 12px #0008}
+#was,#now{position:absolute;top:15px;background:#060b10c9;padding:4px 10px;font-size:13px;border-radius:3px}#was{left:15px}#now{right:15px;color:var(--hot)}
+nav{gap:6px}nav button{font-size:19px;padding:4px 15px}.intro{margin:14px 0 16px}.intro p{color:#ccd6dc;max-width:76ch}.counter{min-width:67px;text-align:center}
+#roll{display:flex;gap:10px;overflow-x:auto;scrollbar-color:#475668 transparent;padding-bottom:10px}
+#roll button{padding:0;border-radius:3px;font-size:12px;text-align:left;overflow:hidden;flex:none;line-height:2.3;color:var(--cool);border-color:var(--line)}#roll button[aria-current=true]{border-color:var(--hot);color:var(--hot)}#roll img{width:164px;display:block;aspect-ratio:16/9}#roll span{padding:0 8px}#roll b{font:11px Consolas,monospace;color:#85939e;margin-right:7px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;color:var(--cool);font-size:14px}summary{cursor:pointer;color:#e3e9ec}details p{margin:9px 0}details a{border:0;padding:0;color:#ff97c6}dialog{background:#080c10;color:white;width:min(96%,155vh,1600px);border:1px solid #38444c;padding:10px}dialog::backdrop{background:#04070cef}video{width:100%;display:block;max-height:78vh}dialog .bar{margin:0 0 10px}
+@media(max-width:720px){main{padding:12px 0 32px;width:96%}small,.meta{font-size:10px}.bar,.intro{flex-wrap:wrap}.actions button{padding:5px 11px}h1{font-size:19px}h2{font-size:16px}#roll img{width:136px}header button{font-size:13px;padding:7px 9px}.intro p{font-size:14px}#now,#was{font-size:11px;padding:2px 6px;top:6px}#now{right:6px}#was{left:6px}nav{margin:auto}}
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}.more a{padding:0;overflow:hidden;font-size:13px;display:block}.more img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover}.more span{display:block;padding:5px 9px}.jump{display:flex;gap:7px;margin:0 0 11px;flex-wrap:wrap}.jump button{font-size:13px;padding:3px 10px}.jump button[aria-current=true]{border-color:#ff97c6;color:#ff97c6}.jump button:last-child{margin-left:auto}.jump span{flex:1}h3{font-size:16px;font-weight:500;margin:18px 0 9px}.more{grid-template-columns:repeat(4,minmax(0,1fr))}.more a{white-space:normal;border-color:#34404c}.more a:hover{border-color:var(--hot)}.reels img{aspect-ratio:1}.extra{border-top:1px solid var(--line);margin:22px 0;padding-top:6px}.extra p{color:var(--cool);margin-bottom:15px;font-size:14px}@media(max-width:760px){.more{grid-template-columns:repeat(2,minmax(0,1fr))}.actions{flex-wrap:wrap}}.density{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 20px}.density div{border-top:1px solid var(--line);padding-top:10px;font-size:14px;color:var(--cool)}.density b{display:block;color:#ff97c6;font:500 clamp(24px,3vw,38px)/1.4 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}@media(max-width:630px){.density{grid-template-columns:1fr}.density div{display:flex;align-items:center;justify-content:space-between;gap:10px}.density b{font-size:20px;margin-left:auto}}</style></head>
+<body><main>
+<header><div><small><em>REDSHIFT</em>　 /　 VESPER　 /　 SKYLINE</small><h1>维斯珀 · 天际线满幅屏</h1></div><button class="play" id="play">▶　六区实拍　00:29</button></header>
+<div class="bar"><div><small id="where"></small><h2 id="title"></h2></div>
+<div class="actions"><button data-cut="100">改前</button><button data-cut="50">拖动对比</button><button data-cut="0">改后</button><a id="full" target="_blank" rel="noopener">改后原图 ↗</a></div></div>
+<div class="jump"><button data-jump="rise2">六区天际线</button><button data-jump="curve0">屏幕形态</button><button data-jump="avenue0">街面与高架</button><button data-jump="extra">高空与 60 张广告 ↓</button></div><div class="frame" id="stage"><img id="new" alt="改后实机截图"><img id="old" alt="改前实机截图"><span id="was">改前</span><span id="now">改后</span><div id="rule"></div><input type="range" id="cut" min="0" max="100" value="50" aria-label="调整改前画面的可见比例"></div>
+<div class="intro"><p id="comment" aria-live="polite"></p><nav><button id="prev" aria-label="上一组">←</button><span class="counter" id="count"></span><button id="next" aria-label="下一组">→</button></nav></div>
+<div id="roll" aria-label="选择机位"></div>
+<section id="extra" class="extra"><h3>高塔与远景</h3><p>优先选取高出周围屋顶的楼，在连续的墙面上铺满整幅广告。六区广场周边共抽查 1,652 栋建筑，安装高楼大屏的比例随楼高变化。</p>
+<div class="density"><div>低于 140 米<b>2.7%</b>21 / 770 栋</div><div>140 米至不足 200 米<b>40.0%</b>96 / 240 栋</div><div>200 米及以上<b>82.9%</b>532 / 642 栋</div></div>
+<p>上方对照使用同一机位。两次拍摄的车流、空中投影和广告轮播时刻稍有不同。下方图片可点击查看原图。</p><div class="more"><a href="qa/vesper/roads/span_hi/peak0.jpg" target="_blank" rel="noopener"><img alt="玻璃市场 · 斜顶塔" loading="lazy" src="qa/vesper/roads/span_hi/peak0.jpg"><span>玻璃市场 · 斜顶塔</span></a>
+<a href="qa/vesper/roads/span_hi/summit0.jpg" target="_blank" rel="noopener"><img alt="玻璃市场 · 远眺楼冠" loading="lazy" src="qa/vesper/roads/span_hi/summit0.jpg"><span>玻璃市场 · 远眺楼冠</span></a>
+<a href="qa/vesper/roads/span_hi/terrace1.jpg" target="_blank" rel="noopener"><img alt="窑港 · 厂区上空" loading="lazy" src="qa/vesper/roads/span_hi/terrace1.jpg"><span>窑港 · 厂区上空</span></a>
+<a href="qa/vesper/roads/span_hi/high1.jpg" target="_blank" rel="noopener"><img alt="窑港 · 高低错落的楼群" loading="lazy" src="qa/vesper/roads/span_hi/high1.jpg"><span>窑港 · 高低错落的楼群</span></a>
+<a href="qa/vesper/roads/span_hi/high2.jpg" target="_blank" rel="noopener"><img alt="天顶区 · 高空主屏" loading="lazy" src="qa/vesper/roads/span_hi/high2.jpg"><span>天顶区 · 高空主屏</span></a>
+<a href="qa/vesper/roads/span_hi/airway2.jpg" target="_blank" rel="noopener"><img alt="天顶区 · 圆塔和支架" loading="lazy" src="qa/vesper/roads/span_hi/airway2.jpg"><span>天顶区 · 圆塔和支架</span></a>
+<a href="qa/vesper/roads/span_hi/gallery2.jpg" target="_blank" rel="noopener"><img alt="天顶区 · 穿过塔群" loading="lazy" src="qa/vesper/roads/span_hi/gallery2.jpg"><span>天顶区 · 穿过塔群</span></a>
+<a href="qa/vesper/roads/span_hi/rooftop3.jpg" target="_blank" rel="noopener"><img alt="霓虹广场 · 俯瞰站区" loading="lazy" src="qa/vesper/roads/span_hi/rooftop3.jpg"><span>霓虹广场 · 俯瞰站区</span></a>
+<a href="qa/vesper/roads/span_hi/rooftop4.jpg" target="_blank" rel="noopener"><img alt="雨中花园 · 低楼与高塔" loading="lazy" src="qa/vesper/roads/span_hi/rooftop4.jpg"><span>雨中花园 · 低楼与高塔</span></a>
+<a href="qa/vesper/roads/span_hi/high4.jpg" target="_blank" rel="noopener"><img alt="雨中花园 · 沿街远望" loading="lazy" src="qa/vesper/roads/span_hi/high4.jpg"><span>雨中花园 · 沿街远望</span></a>
+<a href="qa/vesper/roads/span_hi/row5.jpg" target="_blank" rel="noopener"><img alt="旧城 · 屋顶上方" loading="lazy" src="qa/vesper/roads/span_hi/row5.jpg"><span>旧城 · 屋顶上方</span></a>
+<a href="qa/vesper/roads/span_hi/high5.jpg" target="_blank" rel="noopener"><img alt="旧城 · 广场背面" loading="lazy" src="qa/vesper/roads/span_hi/high5.jpg"><span>旧城 · 广场背面</span></a></div>
+<h3>60 张原创广告</h3><p>共 24 张横版、36 张竖版。前两组为本轮新增的 12 张横版广告。</p><div class="more reels"><a href="game/assets/vesper/adverts/sky_chroma.png" target="_blank" rel="noopener"><img alt="炫彩与竞技 · 新增" loading="lazy" src="game/assets/vesper/adverts/sky_chroma.png"><span>炫彩与竞技 · 新增</span></a>
+<a href="game/assets/vesper/adverts/sky_horizon.png" target="_blank" rel="noopener"><img alt="极限与出行 · 新增" loading="lazy" src="game/assets/vesper/adverts/sky_horizon.png"><span>极限与出行 · 新增</span></a>
+<a href="game/assets/vesper/adverts/sky_kiln.png" target="_blank" rel="noopener"><img alt="汽车与深空旅行" loading="lazy" src="game/assets/vesper/adverts/sky_kiln.png"><span>汽车与深空旅行</span></a>
+<a href="game/assets/vesper/adverts/sky_meridian.png" target="_blank" rel="noopener"><img alt="轨道与物流" loading="lazy" src="game/assets/vesper/adverts/sky_meridian.png"><span>轨道与物流</span></a>
+<a href="game/assets/vesper/adverts/sky_velvet.png" target="_blank" rel="noopener"><img alt="光与香氛" loading="lazy" src="game/assets/vesper/adverts/sky_velvet.png"><span>光与香氛</span></a>
+<a href="game/assets/vesper/adverts/sky_pulse.png" target="_blank" rel="noopener"><img alt="音乐与消费品" loading="lazy" src="game/assets/vesper/adverts/sky_pulse.png"><span>音乐与消费品</span></a>
+<a href="game/assets/vesper/adverts/sky_nocturne.png" target="_blank" rel="noopener"><img alt="远行与生物科技" loading="lazy" src="game/assets/vesper/adverts/sky_nocturne.png"><span>远行与生物科技</span></a>
+<a href="game/assets/vesper/adverts/sky_aurora.png" target="_blank" rel="noopener"><img alt="太空与运动" loading="lazy" src="game/assets/vesper/adverts/sky_aurora.png"><span>太空与运动</span></a>
+<a href="game/assets/vesper/adverts/sky_mist.png" target="_blank" rel="noopener"><img alt="航空与时装" loading="lazy" src="game/assets/vesper/adverts/sky_mist.png"><span>航空与时装</span></a>
+<a href="game/assets/vesper/adverts/sky_delta.png" target="_blank" rel="noopener"><img alt="演出与度假" loading="lazy" src="game/assets/vesper/adverts/sky_delta.png"><span>演出与度假</span></a></div></section>
+</main>
+<dialog id="screen"><div class="bar"><small>VESPER　 /　 9 个移动镜头　 ·　 无声</small><button id="close">关闭 ×</button></div><video id="movie" controls playsinline preload="none" poster="qa/vesper/roads/span_hi/high2.jpg" src="qa/vesper/roads/span.mp4"></video></dialog>
+<script>
+const shots=[["rise2","ZENITH　／　天顶区","塔群之间","左侧楼层的暗窗重新露出。中间的高塔加上竖屏，广告从一侧楼角铺到另一侧。"],["rise0","GLASS MARKET　／　玻璃市场","广场上空","圆塔和右侧大楼换成实体屏，楼层横梁不再切过画面。广场上方的游鱼和人像仍然透光。"],["wide3","AFTERGLOW　／　霓虹广场","双塔之间","右侧的主屏沿着楼面的宽度放大。高架上方依旧留有视线通道，可以看到后排的圆塔。"],["wide1","KILN HARBOUR　／　窑港","烟囱后的塔楼","厂房保留窗灯和管线。沿屋顶向后看，远处突出天际线的塔楼上也能找到竖屏。"],["rise4","RAIN GARDENS　／　雨中花园","花园入口","右侧的广告铺满整段外墙。中间一排较矮的楼保留连续的窗格，露出后面的高塔。"],["hero5","OLD BRASS　／　旧城","拱门上方","拱门上方的楼顶留出空白，两侧高塔承接大幅竖屏。"],["curve0","GLASS MARKET　／　玻璃市场","环绕圆塔","同一张跑车广告沿圆塔展开 150°。屏幕由 60 段弧面组成，车头和字标顺着墙面转向。"],["hero1","KILN HARBOUR　／　窑港","从窗间到墙外","原先横梁和窗格盖住了部分画面。现在广告装在楼面外侧，屏幕下方能看到支撑结构。"],["vista2","ZENITH　／　天顶区","从高处看竖屏","左侧大楼的竖屏扩大到整段立面的宽度。右侧的空中人像保留原来的半透明效果。"],["avenue0","GLASS MARKET　／　玻璃市场","站在街口","从行人视角看，两块弧屏藏在高架与广场装置后方，仍能看到主要图案。"],["pass3","AFTERGLOW　／　霓虹广场","沿高架进城","前方右侧的楼面留给窗灯，沿路望去，视线落在远处的圆塔和广场上。"],["sweep5","OLD BRASS　／　旧城","越过低屋顶","近处保留层层退台，远处加上了两块竖屏。沿高架向右看，能看到广告落在不同高度。"]];
+const el=id=>document.getElementById(id), roll=el('roll'), cut=el('cut'), screenBox=el('screen'),movie=el('movie');
+const pad=n=>String(n).padStart(2,'0'), path=(id,step='after')=>{
+ const dir=step==='before'?'sky_after':'span_hi';
+ return 'qa/vesper/roads/'+dir+'/'+id+'.jpg'
+};
+let index=0;
+function slide(v){
+ cut.value=v;el('stage').style.setProperty('--cut',v+'%');
+ el('was').hidden=v<18;el('now').hidden=v>82;el('rule').hidden=v===0||v===100;
+ document.querySelectorAll('[data-cut]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.cut===50?v>0&&v<100:+b.dataset.cut===v));
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [id,where,title,note]=shots[index];
+ const group=index<6?'rise2':index<9?'curve0':'avenue0';
+ document.querySelectorAll('[data-jump]').forEach(b=>b.setAttribute('aria-current',b.dataset.jump===group));
+ el('old').src=path(id,'before');el('new').src=path(id);el('full').href=path(id);
+ el('where').textContent=where;el('title').textContent=title;el('comment').textContent=note;
+ el('count').textContent=pad(index+1)+' / '+shots.length;
+ Array.from(roll.children).forEach((b,j)=>b.setAttribute('aria-current',index===j));
+ const b=roll.children[index];roll.scrollLeft=b.offsetLeft-roll.offsetLeft-(roll.clientWidth-b.offsetWidth)/2;
+ if(location.hash!=='#'+id)location.replace('#'+id);
+}
+function fromHash(){show(Math.max(0,shots.findIndex(s=>s[0]===location.hash.slice(1))))}
+shots.forEach(([id,where,title],i)=>{
+ const b=document.createElement('button');b.innerHTML='<img alt="" loading="lazy" src="'+path(id)+'"><span><b>'+pad(i+1)+'</b>'+title+'</span>';
+ b.onclick=()=>show(i);roll.append(b);
+});
+cut.oninput=()=>slide(+cut.value);
+document.querySelectorAll('[data-cut]').forEach(b=>b.onclick=()=>slide(+b.dataset.cut));
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{screenBox.showModal();movie.play().catch(()=>{})};
+el('close').onclick=()=>screenBox.close();screenBox.onclose=()=>movie.pause();
+window.onhashchange=fromHash;
+window.onkeydown=e=>{
+ if(screenBox.open || e.target===cut || e.ctrlKey || e.altKey || e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+};
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{
+ if(b.dataset.jump==='extra'){el('extra').scrollIntoView({behavior:'smooth'});return}
+ show(shots.findIndex(s=>s[0]===b.dataset.jump))
+});
+slide(0);fromHash();
+</script></body></html>

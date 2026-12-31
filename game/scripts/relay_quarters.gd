@@ -71,15 +71,11 @@ static func _arrows(f:F,at:Vector3,direction:float):
 
 const WEST_FAR:=-506.
 var west:=[]
-var groups:={}
 var street_props:={}
-var last_sector:=Vector3i(-999,-999,-999)
 var labels:={}
 var hubs:={}
-var facades:Material
 var mat:Material
 var city
-var box:=BoxMesh.new()
 
 static func frame(deck:int,x:float,z:float,yaw:=0.)->Transform3D:
 	if deck<2:return Transform3D(Basis(Y,yaw),Vector3(x,L.LANDINGS[deck],z))
@@ -93,9 +89,7 @@ func build(b, loading = null):
 	for channel in ROAD_SCAN:
 		city.M["floor"].set_shader_parameter(channel,ROAD_SCAN[channel])
 		city.M["deckway"].set_shader_parameter(channel,ROAD_SCAN[channel])
-	box.size=Vector3.ONE
 	mat=Mats.sm("relay_prop")
-	facades=Mats.sm("relay_residence",{"office_bays":preload("res://assets/exterior/city.png")})
 	for deck in 2:
 		if loading: await loading.step()
 		var host:=Node3D.new()
@@ -215,7 +209,7 @@ func _west(host:Node3D,deck:int):
 	f.place(body,"Arcade",mat)
 	floor_mesh.place(body,"Paving",Finish.material("relay_concourse",deck,{"upper":deck==1}))
 
-func view(eye:Vector3,zone:String,tier:int):
+func view(eye:Vector3,_zone:String,_tier:int):
 	# The first outer street begins at z=697, the first side shops at
 	# z=732. Allow 176 m and 219 m respectively including range margins.
 	for level in street_props:
@@ -229,20 +223,6 @@ func view(eye:Vector3,zone:String,tier:int):
 	for d in 2:
 		var approach:=absf(eye.y-L.LANDINGS[d])<13. and eye.x<42. and absf(eye.z-199.)<96.
 		west[d].visible=deck==d or approach
-	if zone=="canyon":deck=2
-	elif zone=="terrace":deck=tier
-	if deck<2:return
-	var k:=roundi(rad_to_deg(atan2(eye.x,Station.AY+L.shift(deck).y-eye.y))/RingCity.STEP)
-	var sector:=Vector3i(deck-2,k,roundi(eye.z/48.))
-	if sector==last_sector:return
-	last_sector=sector
-	for key in groups:
-		if key.x!=sector.x:continue
-		var pair:Array=groups[key]
-		var span:=absf((key.z+.5)*298.-sector.z*48.)
-		var near:bool=absi(key.y-sector.y)<=5 and span< (646. if pair[0].visible else 588.)
-		pair[0].visible=near
-		pair[1].visible=not near
 
 # Short-range details share a mesh. The two faces read from either
 # direction and the number of inlaid bars identifies the inhabited deck.
@@ -294,7 +274,7 @@ static func _banners(host:Node3D,deck:int,poles:Array):
 		var page:int=collection if i%4!=1 else (collection+1)%3
 		prints.append(Color(page,0,0,0))
 	var textile:=Mats.sm("relay_banner",{"artwork":preload("res://assets/ui/signs/festival.png")})
-	DetailGrid.many(host,"FestivalTextiles",f.mesh(),textile,poles,prints,146.,false,0.,151.)
+	DetailGrid.many(host,"FestivalTextiles",f.mesh(),textile,poles,prints,146.,true,.18,151.)
 
 # The planted benches share the line of the lamp posts. The path through
 # the middle, the two taxi lanes and the shop entrances remain continuous.
@@ -531,30 +511,6 @@ static func _seat(deck:int)->Mesh:
 			f.box(diffuser+X*.405*side,Vector3(.011,.034,.017))
 	return f.mesh()
 
-# A low-poly continuation of the street beyond the detailed tree LOD.
-# The stepped canopy breaks up the long unshadowed run under the skylight.
-static func _avenue_distance(w:float)->Mesh:
-	var f:=F.new()
-	f.paint(Color("3b4347"),.87,.02)
-	f.box(Vector3(0,.078,0),Vector3(w,.061,8.81))
-	f.paint(Color("746458"),.88,.06)
-	f.box(Vector3(1.7,.118,0),Vector3(5.39,.048,17.86))
-	for s in [-1.,1.]:
-		f.paint(Color("21373a"),.9,.01)
-		f.box(Vector3(0,.036,10.92*s),Vector3(w,.04,3.88))
-		f.paint(Color("54504a"),.81,.02)
-		f.box(Vector3(0,.025,6.98*s),Vector3(w,.045,3.624))
-		var t:=Vector3(15.5*s,0,13.86*s)
-		f.paint(DARK)
-		f.rod(t,t+Y*4.8,.492,.31,6)
-		f.rod(t,t+Y*.89,3.06,3.26,9)
-		for j in 3:
-			f.paint(Color("885053").lightened(j*.07))
-			var p:=t+Vector3((j-1)*1.98,3.85+(j%2)*1.12,sin(j)*1.33)
-			f.rod(p-Y*.762,p+Y*.87,1.84,2.19,6,false)
-			f.rod(p+Y*.87,p+Y*1.74,2.19,.51,6)
-	return f.mesh()
-
 # A folded timber shade marks each district crossing. Suspended signs sit
 # below the arch but well above the footpath. Express cars fly above 17 m.
 static func _crossing(deck:int)->Mesh:
@@ -672,17 +628,14 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 	var trees:=[]
 	var portals:=[]
 	var beds:=[]
-	var lines:=F.new(loading,"boulevard_lines_%d"%deck)
+	# Retain the cast lane and raised docking guides. Paint goes directly
+	# on the scanned asphalt, so colour coverage is stable at a grazing angle.
+	var lines:=F.new()
 	var runs:=[]
 	for s in [-1.,1.]:
 		for x in CAB_STOPS:_bay(lines,Vector3(x,0,s*19.2),colour)
-		for x in [-30.,0.,30.]:_arrows(lines,Vector3(x,.046,s*11.05),-s)
 		lines.paint(Color("37424a"),.43,.16)
 		lines.box(Vector3(0,.017,s*11.05),Vector3(w,.026,3.08))
-		lines.paint(Color("b1b3ac"),.43,.17)
-		lines.box(Vector3(0,.04,s*9.57),Vector3(w,.013,.078))
-		for j in 16:
-			lines.box(Vector3(((j+.5)/16.-.5)*w,.039,s*12.52),Vector3(2.46,.014,.098))
 	# Both rows of drains repeat at exactly the same offsets on each facet.
 	# Keep their original local coordinates and share the road transforms.
 	var grates:=F.new(loading,"boulevard_grates_%d"%deck)
@@ -795,8 +748,8 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 				details.paint(colour,.29,.24,.65)
 				details.box(Vector3(9.4,3.71,0.),Vector3(6.18,.07,.28))
 				var front:Vector3=details.at*Vector3(9.4,4.29,-.164)
-				var toward:=Kit.label(body,NAMES[deck].to_upper()+"   >" if z<640. else (LANDMARKS[deck-2].to_upper() if z>=991. else "SKYLINE   ROW"),front,87,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
-				var back:=Kit.label(body,"<   RING EXPRESS",front+details.at.basis.z*.328,82,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+				var toward:=Kit.label(body,"RIGHT TO "+NAMES[deck].to_upper() if z<640. else (LANDMARKS[deck-2].to_upper() if z>=991. else "SKYLINE   ROW"),front,87,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+				var back:=Kit.label(body,"LEFT TO RING EXPRESS",front+details.at.basis.z*.328,82,colour,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
 				toward.basis=details.at.basis*Basis(Y,PI)
 				back.basis=details.at.basis
 				toward.visibility_range_end=80.
@@ -814,13 +767,21 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 				details.at=frame(deck,0.,float(z))
 				details.paint(colour,.37,.18,.46)
 				details.box(Vector3(9.4,.039,0.),Vector3(.14,.028,2.24))
-	var stone_mat:=Finish.material("relay_clad",deck)
+	var stone_mat:=Finish.material("relay_clad",deck,{"street_region":deck})
 	if loading: await loading.step()
 	street.place(host,"CourtStone",stone_mat,0.,false,loading)
 	F.many(host,"CourtGrates",grates.mesh(),stone_mat,runs,[],0.,false,0.,240.)
-	paving.place(host,"Cycleway",Mats.sm("relay_cycleway",ROAD_SCAN.merged({"rain_street":deck==2})),0.,false)
+	var cycle_mat:=Mats.sm("relay_cycleway",ROAD_SCAN.merged({"rain_street":deck==2}))
+	if deck==6:
+		cycle_mat.set_shader_parameter("polar",true)
+		Finish.winter(cycle_mat)
+	paving.place(host,"Cycleway",cycle_mat,0.,false)
+	var lane_mat:=Mats.sm("relay_lane",{"facet_width":w,
+		"tar":cycle_mat.get_shader_parameter("asphalt_01_d"),
+		"grains":cycle_mat.get_shader_parameter("asphalt_01_n"),
+		"binder":cycle_mat.get_shader_parameter("asphalt_01_r")})
 	var lane_mesh:=lines.mesh()
-	DetailGrid.many(host,"StreetLanes",lane_mesh,mat,runs,[],290.,false,0.,195.)
+	DetailGrid.many(host,"StreetLanes",lane_mesh,lane_mat,runs,[],290.,false,0.,195.,.30)
 	if loading: await loading.step()
 	details.place(host,"StreetLighting",mat,0.,false,loading)
 	if loading: await loading.step()
@@ -912,7 +873,12 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 					_fixed_box(body,planter*Vector3(0,.278,-.458),Vector3(4.81,.556,.566),planter.basis)
 				var q:=Vector3(15.5*s,0,s*13.86)
 				beds.append(tr.translated_local(q))
-				trees.append(tr.translated_local(q+Y*.73).rotated_local(Y,k*.84+s*1.7))
+				var tree:=tr.translated_local(q+Y*.73).rotated_local(Y,k*.84+s*1.7)
+				if deck==3:
+					var age:float=k*2.47+z*.381+s*1.97
+					tree=tree.rotated_local(Y,age*.21).scaled_local(Vector3(
+							1.+.105*sin(age),1.+.125*cos(age*1.71),1.+.11*sin(age*1.3)))
+				trees.append(tree)
 				_fixed_cylinder(body,tr*(q+Y*.44),3.36,.89,tr.basis)
 				_fixed_cylinder(body,tr*(q+Y*2.82),.55,4.4,tr.basis)
 				for x in [-36.,-10.,19.,36.]:
@@ -928,9 +894,13 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 						lamp_tint,power,11.6,56.,.14,.067 if deck==2 else .014)
 					if not garden or x!=-36.:
 						_fixed_box(body,tr*(stem+Y*2.81),Vector3(.31,5.62,.31),tr.basis,true)
-	DetailGrid.many(host,"OuterLanes",lane_mesh,mat,avenues,[],360.,false,0.,144.)
+	if deck==6:preload("res://scripts/relay_snowbanks.gd").install(nearby,runs,avenues)
+	# The continuous scanned cycleway is already in the street mesh. Keep
+	# its own crossing and lane markings visible through the lens instead
+	# of laying solid boxes over the road beyond a camera-distance cut.
+	DetailGrid.many(host,"OuterLanes",lane_mesh,lane_mat,avenues,[],360.,false,0.,144.,.30)
 	DetailGrid.many(nearby,"AvenueGrates",_walk_markings(w),mat,avenues,[],139.,false,0.,110.)
-	DetailGrid.many(nearby,"BenchFrames",_seat(deck),Finish.material("relay_clad",deck),islands,[],163.,true,0.,92.,&"street_reflector")
+	DetailGrid.many(nearby,"BenchFrames",_seat(deck),Finish.material("relay_clad",deck),islands,[],163.,true,0.,92.,0.,false,&"street_reflector")
 	preload("res://scripts/relay_bench.gd").install(nearby,islands,deck)
 	DetailGrid.many(nearby,"PlantedBenches",_planter(deck),mat,islands,[],101.,true,0.,69.)
 	var rubber:=PlaneMesh.new()
@@ -955,31 +925,31 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 			petals.panel(Vector3(x,rng.randf_range(.006,.013),z),Vector2(.034,.049)*rng.randf_range(.55,1.23),tilt)
 		DetailGrid.many(nearby,"PetalDrifts",petals.mesh(),Mats.sm("relay_blossom"),islands,[],36.,false,0.,89.)
 	F.many(host,"MarketCrossings",_crossing(deck),mat,crossings,[],1710.,true,0.,280.)
-	if deck==3:
-		var first:=host.get_child_count()
-		F.many(host,"DistantAvenues",_avenue_distance(w),mat,avenues,[],2680.,false,0.,225.)
-		for index in range(first,host.get_child_count()):
-			var distant:=host.get_child(index) as MultiMeshInstance3D
-			distant.visibility_range_begin=427.
-			distant.visibility_range_begin_margin=25.
-	DetailGrid.many(host,"AvenueLights",lamps.mesh(),mat,poles,[],288.,true,0.,96.,&"street_reflector")
+	DetailGrid.many(host,"AvenueLights",lamps.mesh(),mat,poles,[],288.,true,0.,96.,.26,false,&"street_reflector")
 	DetailGrid.many(nearby,"AvenueMarkers",_avenue_detail(deck),mat,poles,[],146.,true,0.,114.)
 	_banners(nearby,deck,poles)
 	var broadsides:=[]
 	preload("res://scripts/relay_orangery.gd").build(host,body,deck,winter_gardens,broadsides)
 	_banners(nearby,deck,broadsides)
 	var garland:=preload("res://scripts/relay_promenade.gd").festoon(deck)
-	DetailGrid.many(nearby,"MarketLanterns",garland,mat,spans,[],175.,false,0.,128.,&"street_reflector")
-	DetailGrid.many(host,"CourtyardSeats",bed.mesh(),mat,beds,[],310.,true)
+	var paper:=Mats.sm("relay_exchange_lantern",{"festoon":true,"fibre":preload("res://assets/surfaces/rough_linen_diff_1k.jpg")})
+	DetailGrid.many(nearby,"MarketLanterns",garland,paper,spans,[],175.,false,.24,128.,0.,false,&"street_reflector")
+	if deck==3:
+		F.many(host,"CourtyardSeats",bed.mesh(),mat,beds,[],2680.,true,0.,186.)
+	else:
+		DetailGrid.many(host,"CourtyardSeats",bed.mesh(),mat,beds,[],310.,true)
 	if loading: await loading.step()
 	if deck==3:G.spring_walk(host,body,runs,w,beds)
 	if deck>=4:
-		city.districts.plant_trees(host,deck,trees,"AvenueTrees",510.)
+		city.districts.plant_trees(host,deck,trees,"AvenueTrees",1060.)
 	else:
 		var branch:=G.tree(0 if deck==2 else 2,48+deck)
 		var leaf:=G.Canopy.material({"tint":Color("83a990") if deck==2 else Color("9eb653"),"petals":.77 if deck==3 else .023,"petal":Color("ffc8d6")})
-		F.many(host,"AvenueTrunks",branch[0],G.bark_material(),trees,[],445.,true)
-		F.many(host,"AvenueCanopy",branch[1],leaf,trees,[],445.,true)
+		# The authored leaf mesh keeps the same sprays and wind phases in
+		# its coarser index buffers. Use short cells for frustum rejection.
+		var reach:=2680. if deck==3 else 1060.
+		var cell:=186. if deck==3 else 116.
+		G.Canopy.paired(host,trees,"AvenueTrunks","AvenueCanopy",branch[0],branch[1],G.bark_material(),leaf,reach,cell)
 	var arch:=F.new()
 	for s in [-1.,1.]:
 		arch.paint(DARK)
@@ -1001,25 +971,7 @@ func _boulevard(host:Node3D,deck:int,span:int,w:float,loading = null):
 	for side in [-1.,1.]:
 		arch.paint(STEEL)
 		arch.box(Vector3(0,8.48,side*7.9),Vector3(11.33,.83,.69))
-	DetailGrid.many(host,"FoldedPergola",arch.mesh(),mat,portals,[],680.,true,0.,146.,&"street_reflector")
-
-# Distant buildings retain their real footprint and floor count. Only the
-# timber, vents, individual shades and room lighting swap to a cheaper skin.
-func silhouette(key:Vector3i,row:Array,near_node:Node3D):
-	if key.x<0:return
-	var deck:=key.x+2
-	var poses:=[]
-	var codes:=[]
-	for d in row:
-		var h:float=d.n*3.8
-		poses.append(d.frame.translated_local(Vector3(0,h*.5,-d.size.y*.5)).scaled_local(Vector3(d.size.x,h,d.size.y)))
-		var shade:Color=enamel(d)
-		# Keep the same style index when a whole street switches to boxes.
-		codes.append(Color(shade.r,shade.g,shade.b,d.n*32+(d.id%4)*8+d.style+1))
-	var far:=F.many(near_node.get_parent(),"Skyline",box,facades,poses,codes,0.,false,0.,8000.)
-	near_node.visible=absi(key.y)<=5
-	far.visible=not near_node.visible
-	groups[key]=[near_node,far]
+	DetailGrid.many(host,"FoldedPergola",arch.mesh(),mat,portals,[],680.,true,0.,146.,0.,false,&"street_reflector")
 
 # The rain screen is independent of interior streaming. It remains in place
 # while glass, hall doors and the actual stairwell replace the distant skin.
@@ -1052,7 +1004,7 @@ func dress(plots:Array, loading = null):
 		belt.box(Vector3(0.,-.31,.065),Vector3(15.4,.153,.145))
 		belt.paint(colour,.31,.29,.14)
 		belt.box(Vector3(0.,-.36,-11.53),Vector3(15.24,.064,.05))
-		DetailGrid.many(host,"Cornices",belt.mesh(),frame_mat,belts,[],495.,false,0.,133.)
+		DetailGrid.many(host,"Cornices",belt.mesh(),frame_mat,belts,[],495.,false,0.,133.,.41)
 		for index in 3:
 			var cap:=F.new()
 			# Antenna plinths sit on the two existing roof fan housings.
@@ -1082,7 +1034,9 @@ func dress(plots:Array, loading = null):
 						cap.rod(v+Y*2.1,v+Y*5.32,.16,.062,7)
 						cap.paint(colour,.23,.33,1.2)
 						cap.rod(v+Y*5.32,v+Y*5.86,.084,.084,7)
-			if not caps[index].is_empty():DetailGrid.many(host,"RoofPlant",cap.mesh(),mat,caps[index],[],662.,false,0.,142.)
+			# Roof plant and masts are silhouettes. Retain the actual solid
+			# profiles on all storeys, culled spatially by the renderer.
+			if not caps[index].is_empty():F.many(host,"RoofPlant",cap.mesh(),mat,caps[index],[],0.,false,0.,268.)
 
 static func roof_collision(root:StaticBody3D,d:Dictionary):
 	var form:int=d.id%3

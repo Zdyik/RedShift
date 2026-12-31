@@ -7,9 +7,11 @@ The [Poly Haven asset license](https://polyhaven.com/license) releases the origi
 | [White Plaster 02](https://polyhaven.com/a/white_plaster_02) | Interior walls, accent returns and suspended gypsum ceilings | Colour, OpenGL normal, roughness |
 | [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | Parquet insets and contrasting perimeter borders | Colour, OpenGL normal, roughness |
 | [Marble 01](https://polyhaven.com/a/marble_01) | Honed stone floors, commercial counters and sideboards | Colour, OpenGL normal, roughness |
-| [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) | Cabin upholstery and console | Colour, OpenGL normal, roughness |
+| [Snow 02](https://polyhaven.com/a/snow_02) | Aurora Vale snowpack, cycleway edges and thawing footpaths | Colour, OpenGL normal, roughness |
+| [Worn Rock Natural 01](https://polyhaven.com/a/worn_rock_natural_01) | Ember Mesa outcrops and planted sandstone basins | Colour, OpenGL normal, roughness |
+| [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) | Cabin upholstery, console and Aqua Club seating | Colour, OpenGL normal, roughness |
 | [Metal Plate](https://polyhaven.com/a/metal_plate) | Service craft and fleet hulls | Colour, OpenGL normal, roughness |
-| [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Secondary wear on fleet hulls | Colour, OpenGL normal, roughness |
+| [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Fleet hull wear and Tideglass rail fittings | Colour, OpenGL normal, roughness |
 | [Concrete Floor](https://polyhaven.com/a/concrete_floor) | Aggregate on the station concourse, paving and creek stones | Colour, OpenGL normal, roughness |
 | [Sparse Grass](https://polyhaven.com/a/sparse_grass) | Fine detail on the planted decks | Colour, OpenGL normal, roughness |
 | [Asphalt 01](https://polyhaven.com/a/asphalt_01) | Exposed dry surfaces between wet areas on the trade deck | Colour, OpenGL normal, roughness |

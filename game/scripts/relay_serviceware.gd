@@ -52,9 +52,14 @@ func build(parent:Node3D,stock:Array):
 		finish.paint(Color("c18c5a"),.64,0.,0.,24)
 		finish.ring(p+Y*.777,Y,.311,.004,36,4)
 	# Walnut tambour with a brass kick plate under the serving ledge.
-	finish.paint(WOOD.lightened(.17),.48,0.,0.,23)
 	for k in 172:
-		finish.box(Vector3(.709,.713,(k-85.5)*.173),Vector3(.027,.72,.149))
+		var r:=sin(k*4.136)
+		finish.paint(WOOD.lightened(.153+.036*r),.48,0.,0.,23)
+		var rib:=Vector3(.71+.0017*r,.713,(k-85.5)*.173)
+		finish.bevel(rib,Vector3(.032,.72,.157),Basis.IDENTITY,.009+.002*r)
+		if k%5==0:
+			finish.paint(WOOD.lightened(.176),.45,.0,0.,23)
+			finish.rod(rib+Vector3(.012,-.356,-.069),rib+Vector3(.012,.356,-.069),.012,-1.,8)
 	finish.paint(METAL,.27,.73,0.,32)
 	for h in [.098,1.079]:finish.box(Vector3(.715,h,0),Vector3(.044,.044,29.92))
 	# Continuous foot rail on cast brackets beneath the serving ledge.
@@ -154,7 +159,7 @@ func build(parent:Node3D,stock:Array):
 			f.paint(GOLD,.29,.14,2.67)
 			f.rod(o+Y*2.349,o+Y*2.37,.443,-1.,24)
 			tables.append([o+Y*1.5,4.85,GOLD,1.72])
-			for side in [-1.,1.]:
+			for side:float in [-1.,1.]:
 				# Three piped seat pads butt up against the channelled back.
 				# The old bench has a 515 mm seat and shares the NPC anchor.
 				var base:=Vector3(x,.081,z+side*1.726)
@@ -179,7 +184,14 @@ func build(parent:Node3D,stock:Array):
 				var place:=o+Vector3(.44*side,0,.758*side)
 				loose.append([Cargo.TEA,place])
 				loose.append([Cargo.PLATE if side>0. else Cargo.MEAL,place-X*.51*side])
-				_cutlery(finish,place-X*.264*side,side)
+				# Do not move any cargo anchors. Turn the spoon and folded
+				# linen as one unit, or collect them with the used service.
+				if x==19. and z<0.:continue
+				var yaw:float=0. if x==10. and z>0. else (.27 if z>0. else -.21)*side
+				var pull:float=.0 if yaw==0. else .067*side
+				finish.at=Transform3D(Basis(Y,yaw),place-X*.264*side+Z*pull)
+				_cutlery(finish,Vector3.ZERO,side)
+				finish.at=Transform3D.IDENTITY
 			loose.append([Cargo.BOTTLE,o-X*.88])
 			_table_lamp(finish,o)
 			loose.append([Cargo.TABLET,o+X*.71,.32])

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 高架桥下与护栏 | REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0f13;color:#ecf1f5;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;--hot:#ffc17f;--line:#293139;--cool:#abb9c4}main{width:min(94%,max(950px,138vh),1600px);margin:auto;padding:24px 0 55px}
+header,.bar,.actions,nav,.intro{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}small,.counter,.meta{font:12px/1.6 Consolas,monospace;color:var(--cool);letter-spacing:.09em}
+em{font-style:normal;color:var(--hot)}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.035em;font-weight:560}h2{font-size:18px;font-weight:520}
+button,a{color:inherit;font:inherit;cursor:pointer;border:1px solid #3c4852;background:transparent;padding:6px 14px;border-radius:5px;white-space:nowrap;text-decoration:none}button:hover,a:hover,button:focus-visible,a:focus-visible{color:var(--hot);border-color:var(--hot)}
+button[aria-pressed=true]{color:#15181b;background:var(--hot);border-color:var(--hot)}.play{color:var(--hot)}.bar{margin:16px 0 12px}.actions{gap:5px;font-size:13px}
+.frame{background:#12181f;position:relative;aspect-ratio:16/9;overflow:hidden;--cut:50%;isolation:isolate}
+.frame img,.frame input{width:100%;height:100%;position:absolute;inset:0;display:block;object-fit:contain;margin:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;z-index:4;touch-action:pan-y}
+.frame:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rule{position:absolute;inset:0 auto 0 var(--cut);background:#f3f5f4;width:2px;transform:translateX(-1px);box-shadow:0 0 16px #111}
+#rule::after{content:"‹  ›";text-align:center;line-height:36px;position:absolute;width:36px;top:50%;border-radius:50%;font-size:22px;background:#f3f5f4;color:#222;transform:translate(-47%,-50%);box-shadow:0 0 12px #0008}
+#was,#now{position:absolute;top:15px;background:#060b10c9;padding:4px 10px;font-size:13px;border-radius:3px}#was{left:15px}#now{right:15px;color:var(--hot)}
+nav{gap:6px}nav button{font-size:19px;padding:4px 15px}.intro{margin:14px 0 16px}.intro p{color:#ccd6dc;max-width:76ch}.counter{min-width:67px;text-align:center}
+#roll{display:flex;gap:10px;overflow-x:auto;scrollbar-color:#475668 transparent;padding-bottom:10px}
+#roll button{padding:0;border-radius:3px;font-size:12px;text-align:left;overflow:hidden;flex:none;line-height:2.3;color:var(--cool);border-color:var(--line)}#roll button[aria-current=true]{border-color:var(--hot);color:var(--hot)}#roll img{width:164px;display:block;aspect-ratio:16/9}#roll span{padding:0 8px}#roll b{font:11px Consolas,monospace;color:#85939e;margin-right:7px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;color:var(--cool);font-size:14px}summary{cursor:pointer;color:#e3e9ec}details p{margin:9px 0}details a{border:0;padding:0;color:#ffca93}dialog{background:#080c10;color:white;width:min(96%,155vh,1600px);border:1px solid #38444c;padding:10px}dialog::backdrop{background:#04070cef}video{width:100%;display:block;max-height:78vh}dialog .bar{margin:0 0 10px}
+@media(max-width:720px){main{padding:12px 0 32px;width:96%}small,.meta{font-size:10px}.bar,.intro{flex-wrap:wrap}.actions button{padding:5px 11px}h1{font-size:19px}h2{font-size:16px}#roll img{width:136px}header button{font-size:13px;padding:7px 9px}.intro p{font-size:14px}#now,#was{font-size:11px;padding:2px 6px;top:6px}#now{right:6px}#was{left:6px}nav{margin:auto}}
+</style></head>
+<body><main>
+<header><div><small><em>REDSHIFT</em>　 /　 VESPER　 /　 INFRASTRUCTURE</small><h1>维斯珀 · 桥下与护栏</h1></div><button class="play" id="play">▶　实拍 00:27</button></header>
+<div class="bar"><div><small id="where"></small><h2 id="title"></h2></div>
+<div class="actions"><button data-cut="100">改前</button><button data-cut="50">拖动对比</button><button data-cut="0">改后</button><a id="full" target="_blank" rel="noopener">改后原图 ↗</a></div></div>
+<div class="frame" id="stage"><img id="new" alt="改后实机截图"><img id="old" alt="改前实机截图"><span id="was">改前</span><span id="now">改后</span><div id="rule"></div><input type="range" id="cut" min="0" max="100" value="50" aria-label="调整改前画面的可见比例"></div>
+<div class="intro"><p id="comment" aria-live="polite"></p><nav><button id="prev" aria-label="上一组">←</button><span class="counter" id="count"></span><button id="next" aria-label="下一组">→</button></nav></div>
+<div id="roll" aria-label="选择机位"></div>
+<details><summary>拍摄条件与性能记录</summary>
+<p>这里选了 20 组同机位实拍。相机位置、朝向、视野和高画质设置相同，路上车辆、列车和雨滴随模拟时间变化。桥面和街面有人眼高度的视角，也有靠近结构的检查镜头。左右方向键切换机位，分界线获得焦点后，方向键微调分界线。</p>
+<p>Godot 4.8 · Forward+ · RTX 5070 Ti Laptop。1600 × 900 下，每个固定机位取 20 帧的中位帧耗时。36 个机位的平均 GPU 耗时由 <a href="qa/vesper/soffit_before.log">5.91 毫秒</a> 变为 <a href="qa/vesper/soffit_after.log">6.17 毫秒</a>，增加约 0.26 毫秒。</p>
+<p>1920 × 1080 下沿三条路线各走 5 秒。<a href="qa/vesper/soffitPerf.log">首轮</a>桥下、广场、上层主路分别平均 44.6、59.5、61.2 帧/秒，结束后显卡占用仍达 99%。等到显卡空闲后<a href="qa/vesper/soffitPerf_alone.log">复测</a>，分别为 95.5、119.7、122.0 帧/秒。视频以固定 30 帧/秒录制。</p>
+<p>匝道遮雨按约 33 厘米一格采样。桥缘可能有半格左右的偏差。远处会简化细小的螺栓、管线和灯罩，保留桥体轮廓。</p>
+</details>
+</main>
+<dialog id="screen"><div class="bar"><small>VESPER　 /　 7 个移动镜头　 ·　 无声</small><button id="close">关闭 ×</button></div><video id="movie" controls playsinline preload="none" poster="qa/vesper/roads/soffit_after/low03.jpg" src="qa/vesper/roads/soffit.mp4"></video></dialog>
+<script>
+const shots=[["low03","街面 · 低层桥","斜看梁底","钢梁下缘有厚度，横梁之间能看到管线、吊架和检修灯。沿着灯罩边缘看，光落在近处的漆面上，梁槽里仍然保留暗部。"],["low02","街面 · 低层桥","站在桥下抬头","观察两排检修灯之间的区域。原先的整块底板分成了不同深度的梁腔，水管与电缆托架从横梁之间穿过。"],["haunch","街面 · 承托","梁端与墩帽","沿着转角看主梁在墩帽上落座的位置。压暗接触面，保留了边缘反光和雨水在接缝两侧留下的锈色。"],["low01","街面 · 低层桥","驶入玻璃市场","从街口看高架轮廓。检查低层桥的侧缘、限高牌和车流之间的尺度，以及灯光在湿路面上的反射。"],["rib02","桥面 · 吊索","索脚与护栏","近处的吊索座加了压板、垫圈和固定螺母，索头用套环收口。看右侧护栏接进索座的地方。"],["guard01","桥面 · 快速路","扶手与防撞墙","沿左下角看圆管接头、支脚和螺栓。下方的混凝土墙有斜面和压边，灯具嵌在路肩一侧。"],["guard03","桥侧 · 快速路","外侧灯具与檐口","三格灯罩、金属折边和收水管分开建模。下方侧板上的暖色光斑跟随检修灯，接头下方留下水迹。"],["guard02","桥面 · 快速路","沿北向车道看远处","检查管状扶手在远处的连续性、弯臂路灯的剪影和路肩灯在湿路面上的短反光。"],["edge02","桥侧 · 横向快速路","上下两层的受力节点","左侧箱梁下方有成对的管线、纵向肋和横隔板。右侧桥墩的支撑按坡度找正，斜撑落到带抱箍的支座上。"],["soffit02","桥下 · 横向快速路","沿着检修走道看","门形墩上的走道增加了钢管扶手、支架和检修灯。看上方桥底与横梁接合处的阴影。"],["edge04","桥下 · 并行匝道","两股车道交错处","路幅收窄时，底板随匝道边缘一起弯曲。横向接头和灯具按路程布置，弯道过渡处仍能辨认。"],["edge03","街面 · 主线交汇","抬头看主线交叉","观察几层桥面的明暗关系，尤其是侧向见光的钢板和朝下的内凹底板。"],["retail","街面 · 接入匝道","贴着管线看弯道","沿匝道下方的管线向远处看。检修灯向侧墙投下局部暖光，底板接缝与横梁沿曲线排列。"],["elbow","街面 · 玻璃市场","环匝道下的天际线","检查仰视时弯道下缘能否连续读出，以及横梁、压边和柱头在背光处的轮廓。"],["coil","桥侧 · 双层螺旋","上下两圈的净空","这段把构件收进原有梁高，去掉下突的检修灯。外沿仍有独立的警示灯、压边与支架。"],["rail01","街面 · 城市轨道","轨道横梁正下方","底板分成检修舱，灯槽嵌入梁内。留意两侧斜撑的表面和横梁交接处。"],["rail02","街面 · 城市轨道","沿线仰视","从路边观察旧线的灯具间隔、管线吊架与梁底的长距离连续性。"],["rail04","高处 · 快速轨道","轨道检修平台","修正轨道弯曲段表面朝向，平台下方有分舱、金属护边和灯具，侧缘的暖光和中心冷光分别照亮附近构件。"],["rail03","街面 · 快速轨道","高处的轨道剪影","从地面看检修平台和桥身。细小的结构在这个距离合并成几组较大的明暗层次。"],["inside2","街面 · 玻璃市场","从广场回望立交","保留正常车流、雨夜和建筑照明，检查远景下新增的结构与城市整体的比例。"]];
+const el=id=>document.getElementById(id), roll=el('roll'), cut=el('cut'), screenBox=el('screen'),movie=el('movie');
+const pad=n=>String(n).padStart(2,'0'), path=(id,step='after')=>'qa/vesper/roads/soffit_'+step+'/'+id+'.jpg';
+let index=0;
+function slide(v){
+ cut.value=v;el('stage').style.setProperty('--cut',v+'%');
+ el('was').hidden=v<18;el('now').hidden=v>82;el('rule').hidden=v===0||v===100;
+ document.querySelectorAll('[data-cut]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.cut===50?v>0&&v<100:+b.dataset.cut===v));
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [id,where,title,note]=shots[index];
+ el('old').src=path(id,'before');el('new').src=path(id);el('full').href=path(id);
+ el('where').textContent=where;el('title').textContent=title;el('comment').textContent=note;
+ el('count').textContent=pad(index+1)+' / '+shots.length;
+ Array.from(roll.children).forEach((b,j)=>b.setAttribute('aria-current',index===j));
+ const b=roll.children[index];roll.scrollLeft=b.offsetLeft-roll.offsetLeft-(roll.clientWidth-b.offsetWidth)/2;
+ if(location.hash!=='#'+id)location.replace('#'+id);
+}
+function fromHash(){show(Math.max(0,shots.findIndex(s=>s[0]===location.hash.slice(1))))}
+shots.forEach(([id,where,title],i)=>{
+ const b=document.createElement('button');b.innerHTML='<img alt="" loading="lazy" src="'+path(id)+'"><span><b>'+pad(i+1)+'</b>'+title+'</span>';
+ b.onclick=()=>show(i);roll.append(b);
+});
+cut.oninput=()=>slide(+cut.value);
+document.querySelectorAll('[data-cut]').forEach(b=>b.onclick=()=>slide(+b.dataset.cut));
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{screenBox.showModal();movie.play().catch(()=>{})};
+el('close').onclick=()=>screenBox.close();screenBox.onclose=()=>movie.pause();
+window.onhashchange=fromHash;
+window.onkeydown=e=>{
+ if(screenBox.open || e.target===cut || e.ctrlKey || e.altKey || e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+};
+slide(50);fromHash();
+</script></body></html>

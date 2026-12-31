@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/emitter.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/prop_print.gdshaderinc"
 #include "res://shaders/relay_reflect.gdshaderinc"
@@ -9,13 +10,18 @@ shader_type spatial;
 #include "res://shaders/relay_wear.gdshaderinc"
 #include "res://shaders/relay_kitchen.gdshaderinc"
 uniform bool room_capture=false;
+uniform int street_region=-1;
 #include "res://shaders/relay_quartz.gdshaderinc"
 #include "res://shaders/relay_masonry.gdshaderinc"
 #include "res://shaders/relay_envelope.gdshaderinc"
 uniform bool building_envelope=false;
+// Used only on facade-mounted screens and rooftop air conditioners.
+uniform float mount_inverse_range=0.;
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/edge_finish.gdshaderinc"
 #include "res://shaders/relay_mill.gdshaderinc"
 #include "res://shaders/relay_quarry.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 uniform sampler2D provision_art : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D woven_art : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D red_brick_03_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -102,6 +108,16 @@ void vertex(){
 		NORMAL=normalize(NORMAL-vec3(dx,0.,dz)/.018);
 	}
 	point=VERTEX;
+	if(mount_inverse_range>0.){
+		// Local +Z is the outward normal of every attachment. Return
+		// pieces to their own wall inside the subpixel range. Using the
+		// main eye here keeps the depth and shadow silhouettes aligned.
+		float ratio=distance(MODEL_MATRIX[3].xyz,MAIN_CAM_INV_VIEW_MATRIX[3].xyz)*mount_inverse_range;
+		float end=.958+.042*fract((float(INSTANCE_ID)+.5)*.618034);
+		float amount=smoothstep(end-.16,end,ratio);
+		VERTEX.z=mix(VERTEX.z,-.08,amount);
+		if(ratio>=end)VERTEX=vec3(0.);
+	}
 	side=NORMAL;
 	paint=COLOR.rgb;
 	finish=int(CUSTOM0.w*32.+.5);
@@ -158,11 +174,19 @@ void fragment(){
 	float pores=0.;
 	float depth_scale=0.;
 	vec2 projection=p;
-	float micro_fade=1.-smoothstep(.002,.018,length(fwidth(point)));
+	float pixel_span=length(fwidth(point));
+	float micro_fade=1.-smoothstep(.002,.018,pixel_span);
 	float finish_ao=1.;
 	float metal=.58;
 	float rough=.235;
-	if(finish==0 && abs(UV2.x-982.)<.125){
+	bool liquid=finish==17 && is_drink(UV2);
+	if(liquid){
+		metal=0.;
+		bump=0.;
+		vessel_surface(UV,UV2,0.,VERTEX,VIEW,NORMAL,c,rough);
+		vec3 reflected=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,NORMAL));
+		glow=skylight(reflected,1.5)*(.018+.095*arch_fresnel(dot(NORMAL,VIEW)));
+	}else if(finish==0 && abs(UV2.x-982.)<.125){
 		// Ink pressed into matte paper. The stock curves around each can,
 		// and is lit by the same shelf strip as the faces behind it.
 		float px=max(length(dFdx(UV)),length(dFdy(UV)));
@@ -367,10 +391,18 @@ void fragment(){
 		float paper=texture(white_plaster_02_d,projection).g-.246;
 		float pulp=vnoise2(UV*vec2(19.,116.))-.5;
 		float warp=abs(n.y);
-		float joint=1.-smoothstep(.002,.031,abs(sin(UV.x*7.41)));
-		float transmission=(.86+.84*paper+.124*pulp)*(1.-.124*joint);
+		// Stay in the local lamp frame. The sphere chart has a seam on
+		// the meridian and compresses to a point at each end.
+		float azimuth=atan(n.z,n.x+.000001);
+		float fibre=texture(rough_linen_d,UV*vec2(1.28,2.44)).g-.41;
+		float resolved=1.-smoothstep(.002,.013,pixel_span);
+		float joint=(1.-smoothstep(.02,.135,abs(sin(azimuth*4.))))*(1.-warp*warp);
+		float mu=clamp(dot(NORMAL,VIEW),.0,1.);
+		// A short, offset filament diffused through overlapping layers.
+		float heat=exp(-6.1*(n.y+.113)*(n.y+.113))*(.46+.54*mu);
+		float transmission=(.79+.88*paper+.19*pulp+.68*fibre*resolved)*(1.-.23*joint);
 		transmission*=1.-.49*warp*warp-.17*smoothstep(.86,.97,warp);
-		glow=c*vec3(1.,.88,.71)*1.93*transmission;
+		glow=c*mix(vec3(1.,.61,.32),vec3(1.,.93,.77),heat)*(.86+1.72*heat)*max(.0,transmission);
 		c*=.19;
 		bump+=.00039*pulp-.00046*joint;
 		metal=0.;
@@ -768,7 +800,14 @@ void fragment(){
 					bump+=.009*bead-.004*recess-.003*joint+.013*rail;
 					finish_ao=1.-.24*shadow-.19*recess;
 				}
-				glow+=c*vec3(1.,.566,.228)*(.85*track+.14*lower);
+				// Only suite partitions carry a physical lamp offset. The
+				// door returns and passage faces retain their own wash.
+				if(abs(n.x)>.99 && detail.x>.48 && detail.x<.50 && (2.*detail.y-1.)*n.x>-.5){
+					vec3 wash=suite_wall_wash(detail.x,point.y,UV.x,UV2.x);
+					glow+=c*wash*finish_ao;
+				}else{
+					glow+=c*vec3(1.,.566,.228)*(.85*track+.14*lower);
+				}
 			}
 			rough=.79;
 		}else if(suite_type==1 && finish==26 && abs(detail.x-.26)<.005 && abs(UV2.y-.0585)<.0001){
@@ -1017,6 +1056,30 @@ void fragment(){
 			rough+=.18*grit+.08*(hue-.5)-.079*track*tread;
 			bump-=.005*cut+.0028*bevel;
 			finish_ao=clamp(1.-.54*dirt-.49*cut-.18*grit,.18,1.);
+			if(street_region>=2){
+				// Work in the paving chart, not a global horizontal plane.
+				// Water settles at joints, grit is pushed out of the footpath.
+				float band=abs(UV.y)+.24*(track-.5)+.064*fleck.a;
+				float edge_zone=smoothstep(.54,.94,band/max(.25,UV2.y));
+				float heel=1.-smoothstep(.062,.36,abs(band-.27));
+				float basin=smoothstep(.41,.64,vnoise2(p*vec2(.39,1.7))+.11*track);
+				float wet=(.13+.61*basin)*(.23+.64*edge_zone+.25*heel);
+				c*=1.-.31*wet-.126*heel;
+				rough=mix(rough,.29,wet);
+				if(street_region==6){
+					// Avoid repeated stripes down the five stone panels.
+					// The plough covers the whole walk, leaving the outer
+					// curb and scattered patches in the joints unswept.
+					float walk_d=abs(point.z-640.);
+					float kerb=smoothstep(6.45,8.17,walk_d);
+					float wind=vnoise2(point.xz*vec2(.16,.73));
+					float sheltered=mix(.35*edge_zone,kerb,1.-smoothstep(8.37,9.,walk_d));
+					float pack=smoothstep(.4,.97,.66*sheltered+.26*basin+.23*track+.13*fleck.a+.73*(wind-.32));
+					c=mix(c,vec3(.47,.57,.685)*(.78+.28*track+.23*fleck.a),pack*.89);
+					rough=mix(rough,.79,pack);
+					bump+=pack*(.009+.012*track);
+				}
+			}
 		}
 		glow=c*(abs(n.y)>.6?.077:.123)+skylight(r,2.4+rough*3.3)*(.011+.078*glancing);
 		scanned=texture(white_plaster_02_n,p*.73).rg-vec2(.008,.007);
@@ -1034,7 +1097,8 @@ void fragment(){
 		rough=.127+.23*dust;
 		glow=skylight(r,1.31+far_*2.7+dust)*vec3(.46,.66,.74)*(.74+glancing)+vec3(.038,.034,.03)*dust;
 	}else if(finish==1 || finish==2){
-		glow=c*min(2.,detail.z*12.);
+		glow=led_lens(c*min(2.4,detail.z*12.),UV,UV2,pixel_span*.71,dot(NORMAL,VIEW),paint.g);
+		c*=.24;
 		metal=.25;
 		rough=.33;
 	}else if(finish==13 && abs(UV2.x-981.)<.125){
@@ -1110,6 +1174,14 @@ void fragment(){
 		glow=vec3(0.);
 		depth_scale=0.;
 		bump=ink_layer.z;
+	}
+	// No interior seams on laid floors, upholstery, glass or print.
+	if(pixel_span<.047){
+		int edge_type=0;
+		if(finish==23 || finish==21)edge_type=CUT_WOOD;
+		else if(finish==27 || finish==3 || finish==4 || finish==5)edge_type=CUT_STONE;
+		else if(finish==32 || finish==0)edge_type=CUT_ALLOY;
+		if(edge_type>0)bump+=edge_finish(point,lip,UV2,pixel_span,edge_type,.85,c,rough);
 	}
 	NORMAL=bump_dd(VERTEX,NORMAL,bump,1.-far_);
 	NORMAL=relief_normal(VERTEX,NORMAL,projection,scanned,depth_scale*(1.-far_));
@@ -1207,7 +1279,7 @@ void fragment(){
 	}
 	AO=finish_ao;
 	AO_LIGHT_AFFECT=.32;
-	SPECULAR=(finish==24 || finish==14)?.27:.46;
+	SPECULAR=liquid ? .36 : ((finish==24 || finish==14)?.27:.46);
 	ALBEDO=c;
 	METALLIC=metal;
 	ROUGHNESS=filtered_roughness(clamp(rough+pores*(1.-far_)*.94,.08,1.),NORMAL);

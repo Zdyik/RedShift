@@ -133,7 +133,7 @@ func _build(id: String) -> void:
 		Kit.box(J.chest, Vector3(0.34, 0.42, 0.18) * k, dark, Vector3(0, 0.06, 0.2) * k, Vector3.ZERO, 0.04)
 		Kit.box(J.chest, Vector3(0.28, 0.12, 0.16) * k, am, Vector3(0, 0.28, 0.2) * k, Vector3.ZERO, 0.03)
 		Kit.box(J.hips, Vector3(0.36, 0.08, 0.24) * k, dark, Vector3(0, 0.05, 0) * k, Vector3.ZERO, 0.02)
-		Kit.mi(J.chest, Geo.rbox(Vector3(0.03, 0.03, 0.01) * k, 0.005), Mats.std(Color(0.2, 0.8, 0.9), 0.3, 0.0, Color(0.3, 0.9, 1.0), 6.0), Vector3(-0.12, 0.2, -0.14) * k)
+		Kit.mi(J.chest, Geo.rbox(Vector3(0.03, 0.03, 0.01) * k, 0.005), Mats.fixture(Color(0.2, 0.8, 0.9), 0.3, 0.0, Color(0.3, 0.9, 1.0), 6.0), Vector3(-0.12, 0.2, -0.14) * k)
 	if spec.get("backpack", false):
 		Kit.box(J.chest, Vector3(0.3, 0.38, 0.16) * k, Mats.std(Color(0.08, 0.085, 0.09), 0.7), Vector3(0, 0.06, 0.18) * k, Vector3.ZERO, 0.04)
 		Kit.box(J.chest, Vector3(0.24, 0.12, 0.1) * k, Mats.std(Color(0.15, 0.13, 0.1), 0.8), Vector3(0, -0.09, 0.26) * k, Vector3.ZERO, 0.03)
@@ -159,7 +159,7 @@ func _build(id: String) -> void:
 	if spec.get("helmet", false):
 		var hm := SphereMesh.new(); hm.radius = 0.15 * k; hm.height = 0.3 * k
 		Kit.mi(J.head, hm, dark, Vector3(0, 0.11, 0.01) * k, Vector3.ZERO, Vector3(0.95, 1.0, 1.05))
-		Kit.mi(J.head, Geo.tbox(0.06 * k, 0.2 * k, 0.07 * k, 0.17 * k, 0.05 * k), Mats.std(spec.get("visor", Color(0.6, 0.05, 0.03)), 0.15, 0.5, spec.get("visor", Color(0.6, 0.05, 0.03)), 3.0), Vector3(0, 0.12, -0.13) * k, Vector3(0, 180, 0))
+		Kit.mi(J.head, Geo.tbox(0.06 * k, 0.2 * k, 0.07 * k, 0.17 * k, 0.05 * k), Mats.fixture(spec.get("visor", Color(0.6, 0.05, 0.03)), 0.15, 0.5, spec.get("visor", Color(0.6, 0.05, 0.03)), 3.0), Vector3(0, 0.12, -0.13) * k, Vector3(0, 180, 0))
 	else:
 		_hair(spec.get("hair", "short"), spec.get("hair_col", Color(0.05, 0.04, 0.035)), k)
 	# rifle prop

@@ -123,7 +123,7 @@ func build(ring:RingCity, loading = null) -> void:
 			var band:=floori(plot.z/298.) if key.x>=0 else 0
 			if not bands.has(band):bands[band]=[]
 			bands[band].append(plot)
-		for band in bands:_batch(Vector3i(key.x,key.y,band),bands[band])
+		for band in bands:_batch(bands[band])
 	await _courts(loading)
 	if loading: await loading.step(0.50)
 	await _skywalks(loading)
@@ -240,7 +240,7 @@ func _plot(home:bool,k:int,x:float,z:float,yaw:float,n:int,up:=0.,size:=FULL,the
 	if not streets.has(key): streets[key]=[]
 	streets[key].append(d)
 
-func _batch(key:Vector3i,row:Array) -> void:
+func _batch(row:Array) -> void:
 	# Group the storeys in one depth band in a single draw.
 	var home:bool=row[0].home
 	var deck:int=row[0].deck
@@ -273,8 +273,10 @@ func _batch(key:Vector3i,row:Array) -> void:
 			if (d.id*7+i*3)%11<4:tint=tint.darkened(.56)
 			# Float custom data, exact integer fields. Preserve the storey
 			# and service alignment when a live room returns to its proxy.
-			var service:bool=d.n>9 and i>2 and i<d.n-1 and (i+d.id%4)%6==0
+			var service:=Architecture.service(d,i)
 			tint.a=d.style+1+8*(i%4)+32*int(i==0)+64*int(i==d.n-1)+128*int(service)
+			# Keep the address stable at all distances and during room streaming.
+			tint.a+=256*(i+64*d.n+4096*(d.id%8))
 			mm.set_instance_custom_data(index,tint)
 			index+=1
 	var inst:=MultiMeshInstance3D.new()
@@ -282,7 +284,6 @@ func _batch(key:Vector3i,row:Array) -> void:
 	inst.material_override=curtain[deck]
 	inst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	city.districts.hosts[deck].add_child(inst)
-	neighbourhoods.silhouette(key,row,inst)
 
 func _far(d:Dictionary,i:int) -> Transform3D:
 	return d.frame.translated_local(Vector3.UP*i*H).scaled_local(Vector3(d.size.x/FULL.x,1.,d.size.y/FULL.y))
@@ -477,9 +478,9 @@ func _suite_kind(d:Dictionary,i:int,j:int)->int:
 	var selection:=[0,2,1,3,4,6,7,5] if d.home else [7,5,6,2,1,4,3]
 	return selection[posmod(seed_id+j*3,selection.size())]
 
-func _suite(deck:int,kind:int):
-	var key:=Vector2i(deck,kind)
-	if not furniture.has(key):furniture[key]=Suite.new().furnish(deck,kind)
+func _suite(deck:int,kind:int,work:=0):
+	var key:=Vector3i(deck,kind,work)
+	if not furniture.has(key):furniture[key]=Suite.new().furnish(deck,kind,work)
 	return furniture[key]
 
 # Ceiling wash in the local frame of a suite. Lights stream with the unit
@@ -527,7 +528,13 @@ func _furnish(r:Dictionary,pt:Vector3):
 			continue
 		if dist>20.*20.:continue
 		var kind:=_suite_kind(r.d,r.i,j)
-		var deco=_suite(r.d.deck,kind)
+		# Seven floors repeat the zoning. Use three independent, cached work
+		# states so the next studio in the same stack has a different task.
+		var work:=0
+		if kind==6:
+			var exposure:=roundi(atan2(t.basis.z.x,t.basis.z.z)*2./PI)
+			work=posmod(r.d.id*2+r.d.deck+r.i+j*2+exposure,3)
+		var deco=_suite(r.d.deck,kind,work)
 		var unit:=StaticBody3D.new()
 		unit.name="Suite_%d_%d_%d"%[r.d.id,r.i,j]
 		r.node.add_child(unit)
@@ -583,37 +590,55 @@ func _spawn(d:Dictionary,i:int,id:Vector2i) -> void:
 		if state.has("scars"):Relief.new().rebuild(r.pane.get_node("GlassSheet"),state.scars)
 		for scar in state.get("scars",[]):
 			Fracture.Web.new().mount(r.pane.get_node("GlassSheet"),scar,false)
+	const Letters=preload("res://scripts/vesper/typecase.gd")
 	if not kit.compact:
-		Kit.label(node,"%02d"%(i+1),Vector3(6.21,2.1,.31 if ground else .347),132 if ground else 100,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
-		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.31),53,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
-		Kit.label(node,"LIFT   /   STAIRS    >",Vector3(ENTRY,3.06,-5.467),54,ICE,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+		# The elevator number and the landing ID are mechanically attached
+		# to the two different faces of the modular backing.
+		Letters.raised(node,"%02d"%(i+1),Kit.Type.DATA,Vector3(6.21,2.1,.306 if ground else .344),
+			0.,Vector2(.81,.408) if ground else Vector2(.49,.324),.019,Kit.Type.NICKEL,0.,false,50.)
+		if ground:Kit.label(node,d.address,Vector3(6.21,1.51,.308),52,Kit.Type.PORCELAIN,1.,Vector3.ZERO,Kit.Type.ADDRESS,"glass")
+		Letters.raised(node,"LIFT AND STAIRS",Kit.Type.ADDRESS,Vector3(-1.03,3.06,-5.47),
+			0.,Vector2(2.22,.193),.018,Kit.Type.PORCELAIN,.18,false,51.)
 		r.shutter=_leaf(node,"gate")
-		Kit.label(node,"LIFT    %02d  /  %02d"%[i+1,d.n],Vector3(CAR,3.17,-8.037),50,ICE,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
+		Kit.label(node,"LIFT    %02d  /  %02d"%[i+1,d.n],Vector3(CAR,3.17,-8.037),50,Kit.Type.PORCELAIN,1.,Vector3.ZERO,Kit.Type.ADDRESS,"glass")
 		if exits:
-			var sign_text:=("<   " if exits&1 else "")+"SKYWALK"+("   >" if exits&2 else "")
-			Kit.label(node,sign_text,Vector3(-1.3,2.32,-11.196),62,GOLD,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
-		Kit.label(node,"%02d"%(i+1),Vector3(4.24,1.83,-.172),112,Storey.IVORY,1.,Vector3(0,180,0),Kit.Type.DIN,"glass")
-		Kit.label(node,"STAIRS",Vector3(4.24,1.37,-.172),44,Storey.IVORY,1.,Vector3(0,180,0),Kit.Type.DIN,"glass")
+			# The sign faces the approaching passenger. The bridge mask
+			# records left and right in this same local frame.
+			var sign_text:="SKYWALK   BOTH WAYS" if exits==3 else ("LEFT TO SKYWALK" if exits==1 else "RIGHT TO SKYWALK")
+			var legend:=Kit.label(node,sign_text,Vector3(-1.3,2.32,-11.196),62,Kit.Type.BRASS,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
+			legend.pixel_size=minf(legend.pixel_size,2.32/legend.font.get_string_size(sign_text,HORIZONTAL_ALIGNMENT_LEFT,-1,62).x)
+		Letters.raised(node,"%02d"%(i+1),Kit.Type.DATA,Vector3(4.24,1.83,-.169),PI,
+			Vector2(.68,.341),.019,Kit.Type.NICKEL,0.,false,42.)
+		Kit.label(node,"STAIRS",Vector3(4.24,1.37,-.172),44,Kit.Type.PORCELAIN,1.,Vector3(0,180,0),Kit.Type.ADDRESS,"glass")
+	var face:=Letters.Fonts.shop(kit.title)
+	var brand_name:=Letters.Fonts.wordmark(kit.title,face)
 	if ground:
 		if d.style>=0:
 			var awning:bool=d.style in [0,1]
-			var fascia:=Vector3(-2.782,3.023 if awning else 3.191,1.869 if awning else 2.299)
-			var title:String=kit.title.to_upper() if not d.home else Architecture.TYPES[d.style].to_upper()
-			Kit.label(node," ".join(title.split("")),fascia,46,Storey.IVORY,1.,Vector3.ZERO,Ui.head)
-			Kit.label(node,d.address,fascia+Vector3.RIGHT*6.766,39,GOLD,1.,Vector3.ZERO,Ui.head)
+			# Seat the metal backs at the actual outer face of the folded
+			# roof valance, including the sloping canvas on lofts.
+			var reach:=1.45 if awning else 1.87
+			var fascia:=Vector3(-2.782,3.191,.34+reach*.5+.0735)
+			fascia+=Basis(Vector3.RIGHT,.231 if awning else 0.).z*(reach*.5)
+			var title:String=brand_name if not d.home else Architecture.TYPES[d.style].to_upper()
+			Letters.raised(node,title,face if not d.home else Ui.head,fascia,0.,Vector2(5.02,.157),.032,
+				Storey.IVORY,.0 if d.home else .59,true,74.)
+			Letters.raised(node,d.address,Kit.Type.ADDRESS,fascia+Vector3.RIGHT*6.766,0.,Vector2(2.13,.138),.026,Kit.Type.BRASS,.0,false,65.)
 			if d.style in [0,1,5]:
 				for side in [-1.,1.]:
-					Kit.label(node,d.address,Vector3(6.618+side*.059,2.871,1.178),47,GOLD,1.,Vector3(0,90.*side,0),Ui.head)
-		var nameplate:=Kit.label(node,kit.title.to_upper(),Vector3(-3.5,2.12,.253),88,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.ROMAN if d.home else Kit.Type.DIN,"glass")
-		nameplate.pixel_size=minf(.00258,1.94/maxf(1.,nameplate.font.get_string_size(nameplate.text,HORIZONTAL_ALIGNMENT_LEFT,-1,88).x))
-		Kit.label(node,"%s   /   %02d F"%( [d.address,d.n] ),Vector3(-3.5,1.78,.253),34,GOLD,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
+					Kit.label(node,d.address,Vector3(6.618+side*.059,2.871,1.178),47,Kit.Type.BRASS,1.,Vector3(0,90.*side,0),Kit.Type.ADDRESS,"brass")
+		Letters.raised(node,brand_name,face,Vector3(-3.5,2.115,.25),0.,
+			Vector2(2.04,.246 if face in [Letters.Fonts.BRUSH,Letters.Fonts.ITALIC,Letters.Fonts.SCRIPT] else .206),
+			.039,Storey.IVORY.lerp(kit.accent,.18),.54 if d.home else .74,false,58.)
+		Letters.raised(node,"%s     %02d F"%[d.address,d.n],Kit.Type.ADDRESS,
+			Vector3(-3.5,1.78,.266),0.,Vector2(1.32,.105),.012,Color("f1dfba"),.19,false,46.)
 	else:
 		Kit.label(node,kit.title.to_upper(),Vector3(ENTRY,3.,-5.798),43,Storey.IVORY,1.,Vector3(0,180,0),Kit.Type.DIN,"glass")
 	if not d.home:
 		Kit.label(node,"OPEN    /    "+kit.title.to_upper(),kit.desk+Vector3(0,1.563,.237),33,Storey.IVORY,1.,Vector3.ZERO,Kit.Type.DIN,"glass")
-		var tariff:=Kit.label(node,"WORKBENCH     /     F" if Works.index(r)>=0 else "08 CR     /     DISPATCH   +28",kit.desk+Vector3(0,-.06,.619),60,ICE,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
+		var tariff:=Kit.label(node,"WORKBENCH     /     F" if Works.index(r)>=0 else "08 CR     /     DISPATCH   +28",kit.desk+Vector3(0,-.06,.619),60,Kit.Type.NICKEL,1.,Vector3.ZERO,Kit.Type.DATA,"glass")
 		tariff.pixel_size=.00132
-	var brand:=Kit.label(node,kit.title,kit.desk+Vector3(-.29,-.50,.592 if d.home else .585),64,Color("312820"),1.,Vector3.ZERO,Kit.Type.ROMAN,"ink")
+	var brand:=Kit.label(node,brand_name,kit.desk+Vector3(-.29,-.50,.592 if d.home else .585),64,Color("312820"),1.,Vector3.ZERO,face,"ink")
 	brand.pixel_size=minf(.00144,.439/maxf(1.,brand.font.get_string_size(brand.text,HORIZONTAL_ALIGNMENT_LEFT,-1,64).x))
 	if ground and d.home and not state.locked and d.id%2==1:
 		r.npc=Actor.make("Tenant"+str(d.id),{"resident":true,"female":d.id%4==1,"top":kit.accent,"pants":INK})

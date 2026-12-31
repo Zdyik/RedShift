@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水面观察 · REDSHIFT</title>
+<style>
+@font-face{font-family:Barlow;src:url(game/assets/fonts/barlowc_600.woff2)}
+:root{color-scheme:dark;--ink:#eef6f4;--mute:#9fb5ba;--ice:#8fe1d6;--hair:#2c424a;--gold:#f9d39a}
+*{box-sizing:border-box}
+body{margin:0;background:#0c181e;color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{width:min(96%,1700px,calc((100svh - 265px)*16/9 + 295px));min-width:min(96%,950px);margin:auto;padding:0 0 24px}
+h1,h2,p,figure{margin:0}
+button,a{color:inherit;font:inherit;text-decoration:none;cursor:pointer}
+button{background:none;padding:0;border:0}
+a:hover,button:hover{color:var(--ice)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+header,.title,.tools,footer,.cap,.side,.arrow{display:flex;align-items:center}
+header,.title,.cap,footer,.side{justify-content:space-between}
+header{height:59px;border-bottom:1px solid var(--hair);font-size:13px;color:var(--mute)}
+.logo{font:21px Barlow;letter-spacing:.16em;color:var(--ink);display:flex;align-items:center;gap:14px}
+.mark{display:inline-block;width:23px;height:16px;background:repeating-linear-gradient(90deg,var(--ice) 0 5px,transparent 5px 9px);transform:skew(-22deg)}
+.title{padding:18px 0;gap:12px}
+h1{font-size:clamp(22px,2vw,32px);font-weight:600;letter-spacing:.08em}
+h1 small{margin-left:18px;letter-spacing:.14em;color:var(--mute);font:16px Barlow}
+.film{display:flex;align-items:center;gap:12px;font-weight:600;font-size:14px;background:var(--ice);color:#0c252a;padding:10px 17px;border-radius:3px}
+.film:hover{background:var(--ink);color:#0c252a}
+.film span{font:16px Barlow;opacity:.74}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 266px;gap:26px}
+.stage{aspect-ratio:16/9;position:relative;background:#040c10;overflow:hidden;user-select:none;--split:43%}
+.stage img,.stage video,.stage input,.stage canvas{position:absolute;inset:0;width:100%;height:100%;margin:0;display:block}
+.review-links{display:flex;flex-wrap:wrap;gap:10px 14px}
+.review-links a[aria-current=page]{color:var(--ice);box-shadow:0 2px var(--ice)}
+#timeline{display:flex;align-items:center;gap:10px;margin-top:13px}
+#timeline button{height:32px;min-width:48px;flex:none;color:var(--ice);font-size:14px;border:1px solid var(--hair);border-radius:3px}
+#timeline button:hover{border-color:var(--ice)}
+#timeline button:disabled{opacity:.4;cursor:default}
+#timeline #speed{min-width:61px;font:17px Barlow}
+#seek{width:100%;min-width:0;accent-color:var(--ice);cursor:pointer}
+#clock{font:16px Barlow;white-space:nowrap;color:var(--mute);min-width:124px;text-align:center;font-variant-numeric:tabular-nums}
+nav button em{font-size:10px;font-style:normal;color:var(--ice);margin-left:.5em}
+body:has(#timeline:not([hidden])) main{width:min(96%,1700px,calc((100svh - 310px)*16/9 + 295px))}
+.stage img{pointer-events:none;object-fit:contain}
+#after{clip-path:inset(0 0 0 var(--cut,var(--split)))}
+.magnify :is(#after,#before,#sync){transform-origin:var(--zx) var(--zy);transform:scale(2)}
+#zoom{color:var(--ice);padding:6px 9px;border:1px solid var(--hair);border-radius:2px;font-size:13px}
+#zoom[aria-pressed="true"]{color:var(--ink);border-color:var(--ice)}
+#bar{position:absolute;left:var(--split);top:0;bottom:0;width:2px;background:white;box-shadow:0 0 8px #10202bb0;transform:translateX(-50%)}
+#bar b{display:grid;place-items:center;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;width:44px;height:44px;background:#f1faf7;color:#112631;box-shadow:0 2px 12px #00192466}
+.tag{position:absolute;top:16px;left:16px;color:#fff;background:#071218ce;padding:5px 11px;font-size:13px}
+.right{left:auto;right:16px;color:var(--ice)}
+.stage:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
+.stage input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+[hidden]{display:none!important}
+.cap{padding:16px 0;gap:12px}
+h2{font-size:19px;font-weight:600;line-height:1.4}
+#at{color:var(--ice);padding-right:.72em;font-size:14px;vertical-align:2px}
+#desc{color:var(--mute);margin-top:6px;font-size:14px}
+.tools{gap:8px;flex:none}
+.tools a{font-size:13px;margin-right:9px}
+.arrow{border:1px solid var(--hair);height:36px;width:36px;justify-content:center;font-size:18px;border-radius:2px}
+.arrow:hover{border-color:var(--ice)}
+aside{position:relative;min-width:0}
+.side{font-weight:600;font-size:14px;line-height:24px}
+#number{color:var(--gold);font:17px Barlow;letter-spacing:.09em}
+nav{position:absolute;inset:36px 0 0;overflow:auto;scrollbar-width:thin;scrollbar-color:#39535d transparent;padding-right:6px}
+nav button{display:flex;width:100%;gap:13px;align-items:center;text-align:left;padding:10px 7px;border-bottom:1px solid var(--hair);font-size:14px}
+nav img{width:87px;aspect-ratio:16/9;object-fit:cover}
+nav small{display:block;font-size:12px;color:var(--mute);margin-bottom:1px}
+nav [aria-current=true]{background:#1b363d;color:var(--ice);box-shadow:inset 3px 0 var(--ice)}
+footer{margin-top:4px;border-top:1px solid var(--hair);padding-top:13px;gap:10px;color:var(--mute);font-size:12px}
+footer span:last-child{font:15px Barlow;letter-spacing:.08em}
+@media(max-width:940px){
+ .review-links{gap:12px;font-size:12px}.logo{gap:7px;font-size:17px}
+ body:has(#timeline:not([hidden])) main{width:94%}
+ main{width:94%;min-width:0} .layout{display:block} aside{margin:10px 0 18px}
+ nav{position:static;display:flex;gap:6px;padding:8px 0;scroll-snap-type:x proximity}
+ nav button{flex:none;display:block;width:140px;padding:6px 6px 10px;scroll-snap-align:start}
+ nav img{width:100%} nav small{margin:4px 0 0}
+ .cap{align-items:flex-start;flex-wrap:wrap}.tools{width:100%;justify-content:flex-end}.tools a{margin-right:auto}
+ header{height:48px}h1 small,footer span:last-child{display:none}.tag{top:8px;left:8px;padding:3px 8px}.right{right:8px;left:auto}
+ .film{padding:8px 12px;gap:8px;font-size:13px}#bar b{width:34px;height:34px}
+}
+@media(max-width:600px){
+ header{height:auto;min-height:48px;gap:8px;flex-wrap:wrap;padding:9px 0}
+ .review-links{gap:9px;flex-wrap:wrap}
+ .logo{font-size:15px;letter-spacing:.1em}
+ .title{gap:6px}.film{gap:5px;padding:8px}
+ #timeline{gap:5px;flex-wrap:wrap;justify-content:space-between}
+ #timeline button{min-width:38px;font-size:12px}
+ #timeline #speed{min-width:46px}
+ #clock{font-size:14px;min-width:100px}
+ #seek{order:-1;width:100%;min-width:0;height:24px}
+}
+</style>
+<main>
+ <header><span class="logo"><i class="mark"></i>REDSHIFT</span><div class="review-links"><a id="version" href="?v=1">第一轮</a><a id="archive" href="?v=2">第二轮</a><a href="?v=3">第三轮</a><a href="?v=4">第四轮</a><a href="?v=5">第五轮</a><a href="?v=6">第六轮</a><a href="?v=7">第七轮</a><a href="?v=8">第八轮</a><a href="?v=9">第九轮</a><a href="?v=10">第十轮</a><a href="?v=11">第十一轮</a><a href="?v=12">第十二轮</a><a href="?v=13">第十三轮</a><a href="?v=14">第十四轮</a><a id="checklist" href="WATER_REVIEW_12.md">差距清单 ↗</a><a href="WATER.md">技术记录 ↗</a></div></header>
+ <div class="title"><h1>水面观察<small>WATER STUDIES</small></h1>
+ <button class="film" id="film">▶　实机片段 <span>00:15</span></button></div>
+ <div class="layout">
+  <figure>
+   <div class="stage" id="stage">
+    <img id="before" alt="改动前"><img id="after" alt="改动后">
+    <canvas width="1600" height="900" id="sync" hidden aria-label="同一帧前后对照"></canvas>
+    <div id="compare">
+     <span class="tag">改前</span><span class="tag right">改后</span>
+     <div id="bar"><b><svg viewBox="0 0 26 18" width="26" aria-hidden="true"><path d="m9 4-5 5 5 5m8-10 5 5-5 5" stroke="currentColor" fill="none" stroke-width="2"/></svg></b></div>
+     <input type="range" min="0" max="100" value="43" id="split" aria-label="改前画面占比">
+    </div>
+    <video controls playsinline preload="none" id="player" hidden src="qa/liquids/REDSHIFT-water.mp4" aria-label="五段游戏内水面实录，无声"></video>
+   </div>
+   <div id="timeline" hidden>
+    <button id="play" aria-label="播放或暂停" title="播放或暂停（空格）">播放</button>
+    <button id="frameBack" title="上一帧（逗号键）" aria-keyshortcuts=",">上一帧</button>
+    <button id="frameNext" title="下一帧（句号键）" aria-keyshortcuts=".">下一帧</button>
+    <input type="range" id="seek" step="1" min="0" max="89" value="0" aria-label="逐帧定位">
+    <span id="clock"></span>
+    <button id="speed" title="切换原速、半速、四分之一速">1×</button>
+   </div>
+   <figcaption class="cap">
+    <div aria-live="polite"><h2><span id="at"></span><span id="name"></span></h2><p id="desc"></p></div>
+    <div class="tools"><button id="zoom" aria-pressed="false" hidden>放大细节</button><a id="full" target="_blank" rel="noopener">查看原图 ↗</a>
+    <button class="arrow" id="prev" aria-label="上一张">←</button><button class="arrow" id="next" aria-label="下一张">→</button></div>
+   </figcaption>
+  </figure>
+  <aside><div class="side">镜头目录<span id="number"></span></div><nav id="list" aria-label="选择镜头"></nav></aside>
+ </div>
+ <footer><span id="hint">拖动分界线对照，或用方向键微调。按 Home 和 End 查看单侧全图。</span><span>GODOT 4.8　 /　 FORWARD+　 /　 1600 × 900</span></footer>
+</main>
+<script>
+const requested=new URLSearchParams(location.search).get('v');
+const revision=['1','2','3','4','5','6','7','8','9','10','11','12','13'].includes(requested)?requested:'14';
+const oldStudy=revision==='1',splash=revision==='3',edges=revision==='4',rapids=revision==='5';
+const motion=revision==='14',volume=revision==='13'||motion,materials=revision==='12',breakup=revision==='11',response=revision==='10',impact=revision==='9',wet=revision==='8',fidelity=revision==='7',fps=(fidelity||breakup||materials||volume)?60:30;
+const dive=revision==='6',sequences=splash||edges||rapids||dive||fidelity||wet||impact||response||breakup||materials||volume;
+const shots=motion?[
+ ['vesper/wall/63.jpg','维斯珀','海浪撞堤与回落','看堤脚的水头沿墙爬升。贴壁的水先流下，外翻的水团稍后落回海面，激起第二次飞溅。',false,'wall'],
+ ['brumere/splash/22.jpg','布鲁梅尔','水冠拉开和断裂','放慢两倍。湖面定点施加一次入水冲量，观察水冠边缘连到水珠的细水束如何变细、断开，再看水下散开的气泡。',false,'splash'],
+ ['brumere/walk/28.jpg','布鲁梅尔','从浅滩跑入湖中','首个落脚点只有约 2.8 厘米深。看鞋边贴地向前散开的水花，再看水深及腰时绕身体两侧向后流的水。',false,'walk'],
+ ['brumere/pile/82.jpg','布鲁梅尔','贴桩水和残沫','看桩脚铁箍上的水先抬高、再分流。浪头离开后，贴着桩的泡沫继续下滑并散入周围水中。',false,'pile'],
+ ['brumere/shore/63.jpg','布鲁梅尔','退浪留下的泡沫','先看第 30 帧附近的碎浪，再看第 60 到 90 帧。水线退回湖中时，浅滩上还留着上一股水推上去的碎沫。',false,'shore'],
+ ['jing/rock/46.jpg','镜岚','急流冲过岩石','比较水头绕过石角时的断面、向外分离的水珠和岩石背水面的回流。',false,'rock'],
+ ['jing/wake/73.jpg','镜岚','沿航迹流动的尾沫','快船以每秒 12 米航行。沿船尾的两条浪脊向后看，比较泡团的位置、翻卷和向内汇合的过程。',false,'wake'],
+ ['vesper/crest/73.jpg','维斯珀','交叉浪与白沫','风浪叠加处的浪唇沿坡面弯折。看空中的飞沫和已经离开波峰的白沫如何分开运动。',false,'crest']
+]:volume?[
+ ['vesper/wall/61.jpg','维斯珀','海浪迎面撞堤','从堤脚向上看。迎水面压厚后越过浪头，背面卷回，近处的水团遮住后排飞沫。',false,'wall'],
+ ['brumere/splash/27.jpg','布鲁梅尔','水冠崩开与回落','放慢两倍。从侧面追踪同一次入水冲量。看内外水壁分开、粗水束断裂、下落的泡团沿水面铺开。',false,'splash'],
+ ['brumere/walk/28.jpg','布鲁梅尔','从浅滩跑入湖中','先看靴子入水时的第一股水花，再看腰侧的弓形波。角色停下后，身后的泡沫继续散开。',false,'walk'],
+ ['brumere/pile/75.jpg','布鲁梅尔','浪头绕过桥桩','看铁箍前被挤高的水头，沿桩体两侧分开，外缘拉成水束后落回湖里。',false,'pile'],
+ ['brumere/shore/32.jpg','布鲁梅尔','浅岸碎浪','水面高度观察冲上石滩的浪头。近处泡团随坡面抬升、回落，在后方留下散开的白沫。',false,'shore'],
+ ['jing/rock/23.jpg','镜岚','急流撞石','盯住迎水面的石角。水股遇阻后抬升、拉长、缩颈，断开的水珠和水下气泡分离。',false,'rock'],
+ ['jing/wake/94.jpg','镜岚','船舷与尾浪','看船舷旁隆起的水团、向两侧抛出的水珠和尾沫。录制期间船桨模型也有更新，桨的位置略有差别。',false,'wake'],
+ ['vesper/crest/55.jpg','维斯珀','卷浪破碎','沿浪脊看向防波堤。比较卷边迎光面和下方的暗部，再看脱离浪峰的细沫。',false,'crest']
+]:materials?[
+ ['brumere/lake/84.jpg','布鲁梅尔','湖面的风纹','平视湖面，跟着远岸缓慢横移。看细波怎样切碎天空的倒影，再把视线移到近处的长浪上。',false,'lake'],
+ ['brumere/return/56.jpg','布鲁梅尔','落回湖面的水滴','放慢四倍。看水冠向内收拢、射流顶端缩颈，水珠脱离时，背后的浅滩在珠内倒转。',false,'jet'],
+ ['brumere/shallows/24.jpg','布鲁梅尔','水波穿过浅滩','两次扰动先后经过石滩。注意波谷里的暗弧、被波峰切开的高光，以及水下石头的轮廓。',false,'shallows'],
+ ['brumere/pier/60.jpg','布鲁梅尔','栈桥下的天光','沿栈桥观察桩脚与水面的交接。桥下保留阴影，桩间的天空和岸灯随着水面起伏。',false,'pier'],
+ ['brumere/dive/60.jpg','布鲁梅尔','从水下看石滩','看近处卵石的受光面和石缝，再看远处逐渐消失在水色里的坡底。',false,'dive'],
+ ['jing/channel/60.jpg','镜岚','石桥下的回流','从桥拱倒影看向桥墩下游。流速改变时，碎沫沿着水流的弯道散开。',false,'channel'],
+ ['jing/brook/60.jpg','镜岚','穿过乱石的急流','顺着水流看向前景。急流翻过坡面后，留意泡沫的长短、间隙和露出的水色。',false,'brook'],
+ ['vesper/harbor/96.jpg','维斯珀','夜港的灯影','沿左侧防波堤看向远处。橙色灯带在浪面上断开，远处逐渐过渡到夜空的颜色。',false,'harbor'],
+ ['vesper/swell/53.jpg','维斯珀','浪尖与背光面','贴着波峰看浪尖透光和背光面的交替。泡沫下方能看到暗一些的波谷。',false,'swell'],
+ ['vesper/road/45.jpg','维斯珀','雨街的积水','看路缘附近的几圈细波。随雨点落下，路面的窗光短暂弯曲，再慢慢恢复。',false,'road'],
+ ['vesper/bead/50.jpg','维斯珀','路缘的水珠','放慢十倍。看水柱下方的倒影，再逐帧看小水珠脱离时，波峰与波谷反光怎样变化。',false,'bead']
+]:breakup?[
+ ['vesper/gutter/50.jpg','维斯珀','雨滴与沃辛顿射流','路缘积水，放慢十倍。先看水冠张开，再看中央水柱收细，顶端水珠脱离后落回原处。',false,'gutter'],
+ ['brumere/return/55.jpg','布鲁梅尔','落回湖面的重滴','放慢四倍。固定一次涉水冲量，追踪从浪缘飞出的第二颗大水滴。落点会随水位起伏。',false,'lake'],
+ ['vesper/jet/20.jpg','维斯珀','薄水膜上的溅落','放慢十倍。与第一个路缘落点对照，浅薄水膜的回弹更低，细滴从不等高的水冠上飞出。',false,'jet'],
+ ['vesper/crest/78.jpg','维斯珀','浪峰开裂','贴近海面看前缘从浪坡上卷起，再沿着起伏的浪脊散开。',false,'crest'],
+ ['vesper/breaker/80.jpg','维斯珀','撞堤与回落','跟住堤面前的一排飞沫，看哪些被风带走，哪些又落进下一道浪。',false,'breaker'],
+ ['brumere/lip/35.jpg','布鲁梅尔','浅滩卷浪','水膜在变薄处撕开。看浪沿向岸边翻卷、下压和散开的过程。',false,'lip'],
+ ['brumere/pile/80.jpg','布鲁梅尔','桩脚碎浪','立体泡团从浪头和桩侧飞出，落回海面时压扁，沿退浪漂散。',false,'pile'],
+ ['jing/wake/102.jpg','镜岚','尾浪翻白','船尾水沫沿行船轨迹向两侧展开。看白沫如何在外侧隆起，分成大小不一的团块。',false,'wake'],
+ ['jing/whitewater/60.jpg','镜岚','溪石旁的白水','注意迎水面和石头下游的变化。水沫离开障碍物后继续随流线弯曲。',false,'whitewater']
+]:response?[
+ ['brumere/impact/37.jpg','布鲁梅尔','跳入湖中','看第一步触水时的水冠和飞沫，再看角色冲进深水后身体两侧的浪脊。',false,'impact'],
+ ['brumere/cross/30.jpg','布鲁梅尔','双波源干涉','湖面同时受到两次相同的下压。跟住两圈细浪，看它们相交、继续传播和消退。',false,'cross'],
+ ['brumere/wind/44.jpg','布鲁梅尔','贴水看风浪','压低视角看近处的起伏，注意短波如何沿较宽的波坡移动，以及天空倒影怎样变化。',false,'wind'],
+ ['brumere/spray/108.jpg','布鲁梅尔','浪头撞桩','最后一秒慢放，观察水膜在金属箍边外翻、破碎和喷离桩面的过程。',false,'spray'],
+ ['brumere/dive/60.jpg','布鲁梅尔','潜入浅海','双击近处卵石，比较移动的亮斑、背光面和头顶水面的倒影。',false,'dive'],
+ ['jing/river/60.jpg','镜岚','行船尾浪','跟住船尾转向的弧线，看迎风侧波峰如何穿过船留下的两列白沫。',false,'river'],
+ ['jing/fall/52.jpg','镜岚','瀑口水帘','从崖顶边缘向下看，观察水束如何加速、收窄，再逐渐分成小股和飞沫。',false,'fall'],
+ ['jing/rock/48.jpg','镜岚','山溪击石','慢放看石头的迎水面，留意水膜怎样回落，以及细滴落入溪流后的位置。',false,'rock'],
+ ['vesper/port/50.jpg','维斯珀','近海风浪','从低机位看几列不同方向的波峰交叠，比较波谷的明暗与浪尖碎沫。',false,'port'],
+ ['vesper/wall/42.jpg','维斯珀','海堤回卷','看浪头碰上墙壁后的外翻，注意飞沫越过浪尖、落回海面时的遮挡。',false,'wall'],
+ ['vesper/rain/67.jpg','维斯珀','雨落街面','放大近处积水，观察落雨处的小水冠、向外传开的细纹和仍然连贯的街灯倒影。',false,'rain'],
+ ['station/canal/35.jpg','空间站','水渠涟漪','沿水流方向看水纹的变化，比较桥洞倒影、落点周围的亮边和细波。',false,'canal'],
+ ['station/cup/17.jpg','空间站','杯中回波','茶杯按相同轨迹短暂移动。看茶汤先倾斜后回荡，停下时再看杯沿湿线和瓶颈液位。',false,'cup']
+]:impact?[
+ ['brumere/bow/61.jpg','布鲁梅尔','迎浪撞桩','看金属箍正下方。来浪在桩前堆高，破开的水沿两侧甩出，回落时桩脚露出。',false,'bow'],
+ ['brumere/side/56.jpg','布鲁梅尔','沿桩绕流','从侧面看浪头到达桩身两侧的先后，留意较重的水珠回落后的小水花。',false,'side'],
+ ['brumere/swash/76.jpg','布鲁梅尔','碎浪上滩','顺着深色砾滩看。碎浪在变浅的位置卷起，退水时海面留下散开的碎沫。',false,'swash'],
+ ['gorge/shoulder/42.jpg','布鲁梅尔','急流撞石','跟着迎水面的积水向岩肩看，比较白水分开的位置和抛出方向。',false,'shoulder'],
+ ['gorge/split/42.jpg','布鲁梅尔','峡口急流','看两块石头之间的收窄处，飞沫沿石面偏转，落水后随流向下游移动。',false,'narrows'],
+ ['jing/strike/48.jpg','镜岚','山溪拍石','盯住第一块石头的上游面，观察急流顶起、破碎和拍回水面的过程。',false,'strike'],
+ ['jing/split/58.jpg','镜岚','岩间分流','观察两侧水花的方向和高度差，留意碎沫经过石缝后的轨迹。',false,'fork'],
+ ['vesper/breaker/42.jpg','维斯珀','海浪拍堤','从侧面看水舌沿堤爬升，向外翻卷，边缘撕开后水珠继续上冲。',false,'breaker'],
+ ['vesper/wash/67.jpg','维斯珀','回浪入海','慢放观察浪头落回海面时的凹陷与反弹，以及白沫如何离开墙脚。',false,'wash']
+]:wet?[
+ ['bed/stone/0.jpg','布鲁梅尔','水下卵石','从上一轮最后一个机位开始。观察近处卵石的轮廓、底部阴影和远处的水色。',false,'stone'],
+ ['bed/shingle/45.jpg','布鲁梅尔','贴近海床','双击石缝放大，观察相机移动时小石子之间的遮挡和砂砾明暗。',false,'shingle'],
+ ['jing/gravel/45.jpg','镜岚','河底浅滩','沿水底横移，观察石群的高度差与石缝里的细砂。',false,'gravel'],
+ ['jing/shore/45.jpg','镜岚','睡莲岸石','沿着睡莲旁的石头看水线，留意潮湿区域与干燥石面之间的过渡。',false,'shore'],
+ ['jing/spray/45.jpg','镜岚','溪石飞沫','观察迎着急流的一侧，水滴和岩石的反光怎样变化。',false,'spray'],
+ ['brumere/collar/56.jpg','布鲁梅尔','铁桩挂水','在浪头退下后观察抱箍、铆钉下沿和桩身的水滴。',false,'collar'],
+ ['brumere/deck/64.jpg','布鲁梅尔','栈桥湿木','看灯下木板的缝隙和钉头，慢放观察滴水落在木板上的瞬间。',false,'deck'],
+ ['vesper/kerb/60.jpg','维斯珀','雨街路缘','比较湿润的路缘石、金属篦子与低处积水的反光。',false,'kerb'],
+ ['vesper/taxi/30.jpg','维斯珀','车窗雨珠','放大侧窗，跟随一颗水珠观察霓虹倒影和玻璃后景的变化。',false,'taxi'],
+ ['vesper/pane/30.jpg','维斯珀','高楼玻璃','透过挂着雨珠的玻璃看远处灯光，观察水滴下滑的轨迹。',false,'pane']
+]:fidelity?[
+ ['brumere/lake/30.jpg','布鲁梅尔','湖面日光','放大水面的高光，观察它怎样被短波打散。沿树干往下看倒影的完整度。',false,'lake'],
+ ['brumere/pier/64.jpg','布鲁梅尔','栈桥倒影','看木桩与水面交界处的波纹，以及桥下暗部和远处水面的细节。',false,'pier'],
+ ['brumere/rapid/80.jpg','布鲁梅尔','峡谷急滩','跟着石缝中的白水向下游看，观察水面粗糙程度随流速变化。',false,'rapid'],
+ ['jing/river/60.jpg','镜岚','石桥与河面','对照桥拱在河面的倒影，观察远岸波纹是否稳定。',false,'river'],
+ ['jing/wake/60.jpg','镜岚','船尾白水','观察船桨两侧的泡沫。慢放可以追踪泡沫中的空隙和水纹。',false,'wake'],
+ ['jing/brook/60.jpg','镜岚','山溪碎沫','放大石头之间的急流，看水舌和细小气泡怎样分离。',false,'brook'],
+ ['vesper/harbor/60.jpg','维斯珀','港口灯带','水面从下方映出堤墙与灯带，留意反光在波峰间的断续。',false,'harbor'],
+ ['vesper/wall/45.jpg','维斯珀','海堤破浪','对照贴近堤墙的白沫、水滴和回卷的水面。',false,'wall'],
+ ['dive/window/30.jpg','布鲁梅尔','水下仰望','水面下方向上看，观察桥底横梁怎样随细小波纹弯折。',false,'window'],
+ ['dive/stone/57.jpg','布鲁梅尔','水底焦散','观察碎石上的亮纹随波浪移动的方向和宽度。',false,'stone']
+]:dive?[
+ ['jing/up/71.jpg','镜岚','船底仰望','看船底两边的水面。近乎垂直时能看见天空，斜向看时会映出水下景物。',false,'hull'],
+ ['jing/enter/39.jpg','镜岚','桥墩入水','在第 40 帧暂停，观察石桥、水面和水下桥墩在同一个画面中的衔接。',false,'arch'],
+ ['jing/bed/49.jpg','镜岚','河床与水草','沿着河床斜坡前进，观察近处的砂脊、草叶与远处的桥影。',false,'riverbed'],
+ ['brumere/enter/49.jpg','布鲁梅尔','穿过水线','切到四分之一速，看水线扫过镜头时，栈桥的木桩如何从空气进入水里。',false,'inlet'],
+ ['brumere/bed/40.jpg','布鲁梅尔','近岸石滩','比较近处石砾和远处斜坡的清晰度。水面下方可以看到海床的倒影。',false,'shingle'],
+ ['brumere/up/40.jpg','布鲁梅尔','栈桥底部','沿木桩往上看，观察桥底横梁在水面起伏时怎样变形。',false,'trestle'],
+ ['vesper/enter/49.jpg','维斯珀','穿过堤浪','从海堤外侧入水，看雨丝、浪花和堤墙在水面上下的变化。',false,'quay'],
+ ['vesper/bed/48.jpg','维斯珀','堤脚照明','顺着堤墙向下，观察水下灯光在碎石间留下的阴影。',false,'seabed'],
+ ['vesper/up/54.jpg','维斯珀','水下霓虹','从水下仰视高架，追踪一道有颜色的灯带随波浪弯折的过程。',false,'neon']
+]:rapids?[
+ ['spring/run/46.jpg','镜岚','山溪贴水','贴近水面，选一小片白沫，看它经过石缝后往哪里走。',false,'run'],
+ ['spring/race/58.jpg','镜岚','水过河石','从上方看水流在石前分开。慢放，比较两侧水流通过狭缝的速度。',false,'race'],
+ ['spring/brink/64.jpg','镜岚','越过瀑口','沿瀑口的轮廓，看水面在哪一段开始向下弯，水舌怎样离开石沿。',false,'brink'],
+ ['spring/fall/50.jpg','镜岚','空中分股','把播放速度调到四分之一，跟随一股水往下看，留意水帘分叉与细滴散开的位置。',false,'fall'],
+ ['gorge/reach/42.jpg','布鲁梅尔','峡谷急滩','沿河道看远近两处急流，比较泡沫在深水和浅滩上的走向。',false,'reach'],
+ ['gorge/stone/51.jpg','布鲁梅尔','浅滩石头','观察水流爬上迎水面又绕过石头的过程，留意背水一侧的碎波。',false,'stone'],
+ ['gorge/ford/62.jpg','布鲁梅尔','涉水处','从浅滩贴水看向河心，比较碎石间的水流与远处波峰的移动。',false,'ford'],
+ ['jing/pier/44.jpg','镜岚','桥墩分流','用桥墩作参照，追踪两侧水纹与白沫，观察它们在下游怎样汇合。',false,'pier'],
+ ['jing/wake/75.jpg','镜岚','船尾波纹','从船尾向后看，比较贴着船身的水花和已经离开船尾的波纹。',false,'wake'],
+ ['jing/river/53.jpg','镜岚','河心流动','挑一处清晰的反光，观察水面起伏与水流前进的方向。',false,'river']
+]:edges?[
+ ['brumere/stone/15.jpg','布鲁梅尔','潮水与岸石','看石头下缘的凹槽。浪爬上石面，退去后能看到湿痕、水下石面和破碎的倒影。',false,'rock'],
+ ['brumere/pier/75.jpg','布鲁梅尔','桩脚绕流','看桩脚右侧和锈蚀的铁箍下方。来浪沿弧面抬高，退去后水下的轮廓随折射摆动。',false,'jetty'],
+ ['brumere/shingle/15.jpg','布鲁梅尔','碎石滩退水','浪头在砾石前碎开。拖动到退水时，看下方透出的浅滩和石块周围的深色湿痕。',false,'shingle'],
+ ['brumere/reeds/15.jpg','布鲁梅尔','香蒲根部','看水线如何穿过细茎，倒影如何破碎。随着水位回落，部分根茎会露出。',false,'rush'],
+ ['brumere/shore/45.jpg','布鲁梅尔','河口滩地','沿斜岸观察浪的进退和退水后的湿润带，留意水花集中在哪段坡面。',false,'flats'],
+ ['lake/reeds/84.jpg','低地湖','湖岸透底','同一条镜头从贴水转为俯视。留意树木倒影和湖底碎石的可见度变化。',false,'lake'],
+ ['lake/wade/94.jpg','低地湖','穿衣涉水','观察水下的靴子、没入水中的衣摆、深浅变化和抬脚后散开的波纹。',false,'wade'],
+ ['jing/hull/54.jpg','镜岚','船壳吃水线','沿深色舷板观察船底的阴影、细波和反光，尤其留意水线拐弯处。',false,'hull'],
+ ['jing/pier/43.jpg','镜岚','桥脚与拱影','看石墩的潮痕与倒影在何处相接，拱下水面如何随水流明暗交替。',false,'pier'],
+ ['jing/bank/45.jpg','镜岚','急流贴石','看水舌经过两侧岩石时的飞沫和石头上的浸湿范围。',false,'brook'],
+ ['jing/shore/45.jpg','镜岚','荷塘石岸','近看荷叶边缘、石脚和安静浅水里的投影。',false,'lily'],
+ ['station/canal/62.jpg','空间站','浅渠收边','观察水面与石头、渠壁和草茎相交的三个位置，沿水线看浅底。',false,'canal'],
+ ['station/pond/62.jpg','空间站','花园池岸','看树林倒影和水下石块的过渡，留意近岸水流的变化。',false,'pond'],
+ ['station/reed/62.jpg','空间站','睡莲与茎叶','留意浮叶在水面的起伏、茎叶的倒影和叶下的暗部。',false,'reed'],
+ ['station/crossing/62.jpg','空间站','过桥近景','沿人行平台下缘看水流通过遮蔽区域，以及离开阴影后的反光。',false,'crossing']
+]:splash?[
+ ['jing/wake/28.jpg','镜岚','船艏破水','从船艏移到船尾，观察翻开的水舌、离开水面的水滴和两侧尾浪。',false,'wake'],
+ ['lake/entry/38.jpg','布鲁梅尔','跃入湖中','约 1.1 秒入水。看脚边的水片破开，冲刺时水花向身侧甩出，停步后细波继续扩散。',false,'entry'],
+ ['jing/pier/15.jpg','镜岚','桥墩迎流','沿石墩下缘看水面抬高，水流在墩尖分开，碎沫随水向下游走。',false,'pier'],
+ ['jing/brook/15.jpg','镜岚','石间跌水','留意水越过岩石时的分叉，以及跌水两侧从水舌分离的细滴。',false,'brook'],
+ ['lake/shore/33.jpg','布鲁梅尔','林间浅岸','静水湖的浪比河口小。看草根前水线进退和阳光倒影的断续变化。',false,'lake'],
+ ['brumere/shore/48.jpg','布鲁梅尔','河口拍岸','观察浪头何时抬起、破碎，以及水退去时露出的湿岸。',false,'shore'],
+ ['brumere/pier/56.jpg','布鲁梅尔','浪撞桩脚','波峰经过时，迎浪的一面先扬起，碎水分向桩的两侧。',false,'jetty'],
+ ['brumere/piles/65.jpg','布鲁梅尔','栈桥下方','顺着一排支柱看过去，同一组来浪先后抵达不同的桩脚。',false,'piles'],
+ ['vesper/harbor/27.jpg','维斯珀','海堤回浪','海侧机位。近看破碎的浪尖、飞出墙面的水滴和回落后的白沫。',false,'harbor'],
+ ['vesper/breakwater/41.jpg','维斯珀','防波堤外','海侧机位。沿墙看撞击点移动，以及反射浪与新一轮来浪交会。',false,'wall']
+]:oldStudy?[
+ ['canal.jpg','空间站','上层浅渠','看近处石床上的亮纹，再看远岸楼影被水波打散的位置。'],
+ ['pool.jpg','空间站','夜市积水','沿六角砖缝比较水洼边缘，留意暖色灯光在湿砖上拉出的倒影。'],
+ ['night.jpg','空间站','雨夜摊市','从街对面看霓虹反射的范围和明暗。'],
+ ['drain.jpg','空间站','排水格栅','细水沿着沟槽流动，雨滴落在彩色倒影上。'],
+ ['rill.jpg','空间站','草岸溪流','比较石头、芦苇与浅水相接的边缘。'],
+ ['rain.jpg','维斯珀','长街落雨','灯光下的雨丝与路面落点共用一组时间和位置。'],
+ ['crossing.jpg','维斯珀','街口灯影','沿路面白线看雨滴打散橱窗的反光。'],
+ ['curb.jpg','维斯珀','路缘汇水','雨水流进路缘的低洼处，积到一定深度后沿沟排走。'],
+ ['gutter_impact.jpg','维斯珀','鞋底入水','对照压下水面的脚印和向外扩散的波峰。'],
+ ['gutter_trail.jpg','维斯珀','脚步过后','同一段路缘，观察脚印消退时仍在传播的涟漪。'],
+ ['river_photo.png','镜岚','拱桥下游','比较桥洞阴影、桥墩后的水纹和远岸倒影。'],
+ ['wake_photo.png','镜岚','乌篷船尾流','船身两侧的水花和后方展开的尾迹随航速变化。'],
+ ['brook_photo.png','镜岚','泉水出崖','沿着崖口看水帘破碎成细流和水雾。'],
+ ['tower_photo.png','镜岚','悬山飞瀑','拉远看多股水帘，在屋顶上方逐渐散成雾。'],
+ ['tideline.png','布鲁梅尔','栈桥潮线','看桩脚附近的碎浪与桥底的暗色倒影。'],
+ ['swell.png','布鲁梅尔','湾口长浪','低机位看远处浪脊与近处灯影。'],
+ ['tea_table_photo.png','镜岚','青瓷茶席','对照杯内的茶色、釉面边缘和茶汤反光。'],
+ ['tea.jpg','空间站','杯沿近景','注意杯边窄亮的弧线和靠近内壁的茶色变化。',true],
+ ['brew.jpg','空间站','柱式泡茶器','气泡和悬浮茶球内部可见不同深度的对流。',true],
+ ['shore.png','布鲁梅尔','浅滩','从水面看湿泥滩和拍岸的薄层白沫。',true],
+ ['stride.jpg','空间站','涉水','玩家通过浅渠后，水纹仍然向四周传播。',true]
+]:[
+ ['jing/pier_photo.png','镜岚','桥墩分流','看浮沫沿桥墩两侧分开，在背水面卷回。播放时可拖动分界线。',false,'pier'],
+ ['vesper/rings.jpg','维斯珀','格栅前的水流','沿白线追踪泡沫和泥沙。水流在格栅前转弯，雨滴波纹可以穿过相邻落点。',false,'drain'],
+ ['pair/33.jpg','空间站','双波源干涉','在实景水渠里同时施加两次扰动。观察交会处的明暗条纹，以及波圈中心向右漂移。',false,'pair'],
+ ['step/18.jpg','空间站','涉水与飞溅','脚踏入渠床，水珠向前溅起。角色离开后，波纹继续向下游移动。',false,'step'],
+ ['jing/wake/17.jpg','镜岚','转弯与停船','船头推开河水，已经形成的白沫会沿水流漂走。',false,'wake'],
+ ['jing/brook_photo.png','镜岚','泉水落差','看水流从崖口向下加速，在岩石之间破碎。',false,'brook'],
+ ['vesper/gutter_impact.jpg','维斯珀','雨街踩水','鞋底激起的水纹与雨滴交叠。比较脚步离开后路面反光的变化。',false,'rain'],
+ ['canal.jpg','空间站','水底与倒影','从近处渠底的石缝看到远处建筑的倒影，比较水深、折射和波峰。'],
+ ['surface.jpg','空间站','贴水视角','贴近水面观察反光被波峰遮断的位置。'],
+ ['rill.jpg','空间站','草岸溪流','观察浅水和岸石相接的边缘。'],
+ ['brumere/tideline.png','布鲁梅尔','桩脚碎浪','看木桩迎水面的白沫与背流处的碎浪。'],
+ ['brumere/shore.png','布鲁梅尔','浅滩回水','沿着湿泥和水面相接的轮廓看潮水。'],
+ ['brumere/offshore.png','布鲁梅尔','外海涌浪','低处看波峰之间的遮挡与透光。'],
+ ['jing/sundown_photo.png','镜岚','落日水光','比较低角度光线打在波峰和波谷时的亮度。'],
+ ['jing/moon_photo.png','镜岚','夜间水面','看碎波对长条灯影的切割。'],
+ ['vesper/reflections.jpg','维斯珀','路面反射','检查湿痕范围与反射的明暗。'],
+ ['vesper/crossing.jpg','维斯珀','雨夜街口','远处仍保留湿地面与招牌倒影。'],
+ ['pool.jpg','空间站','夜市积水','沿砖缝看水洼边缘，比较灯光在湿石板上的反射。'],
+ ['drain.jpg','空间站','夜市排水口','比较格栅周围的干湿过渡和招牌倒影。'],
+ ['night.jpg','空间站','雨夜摊市','退到街对面，检查整片地面的亮度与反光。']
+];
+const $=id=>document.getElementById(id),base='qa/liquids'+(oldStudy?'':revision)+'/',player=$('player'),split=$('split'),list=$('list');
+document.querySelector('.review-links a[href="?v='+revision+'"]').setAttribute('aria-current','page');
+if(motion){
+ document.title='水花与回流 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水花与回流<small>SPRAY &amp; BACKWASH</small>';
+ $('checklist').href='WATER_REVIEW_14.md';
+ $('film').innerHTML='▶　实机片段 <span>00:16</span>';
+ player.src=base+'REDSHIFT-motion.mp4';
+ player.setAttribute('aria-label','第十四轮撞击、飞溅与回流，第二段慢放两倍，无声');
+ split.value=42;
+}else if(volume){
+ document.title='水花与碰撞 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水花与碰撞<small>IMPACT &amp; FOAM</small>';
+ $('checklist').href='WATER_REVIEW_13.md';
+ $('film').innerHTML='▶　实机片段 <span>00:16</span>';
+ player.src=base+'REDSHIFT-volume.mp4';
+ player.setAttribute('aria-label','第十三轮水花碰撞与碎浪，第二段慢放两倍，无声');
+ split.value=39;
+}else if(materials){
+ document.title='水的质感 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水的质感<small>WATER &amp; LIGHT</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:22</span>';
+ player.src=base+'REDSHIFT-materials.mp4';
+ player.setAttribute('aria-label','第十二轮湖岸、江流与雨夜实录，第二段和末段慢放，无声');
+ split.value=42;
+}else if(breakup){
+ document.title='射流与破浪 · REDSHIFT';
+ document.querySelector('h1').innerHTML='射流与破浪<small>JETS &amp; WHITEWATER</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:18</span>';
+ player.src=base+'REDSHIFT-breakup.mp4';
+ player.setAttribute('aria-label','第十一轮雨滴、湖水及破浪实录，前三段慢放，无声');
+ split.value=32;
+}else if(response){
+ document.title='水波与飞溅 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水波与飞溅<small>WAVES &amp; SPRAY</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:52</span>';
+ player.src=base+'REDSHIFT-response.mp4';
+ player.setAttribute('aria-label','第十轮湖面、飞溅、水下、瀑布、夜港、雨街与茶杯实录，无声');
+ split.value=42;
+}else if(impact){
+ document.title='浪头与冲击 · REDSHIFT';
+ document.querySelector('h1').innerHTML='浪头与冲击<small>WAVE IMPACTS</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:36</span>';
+ player.src=base+'REDSHIFT-impact.mp4';
+ player.setAttribute('aria-label','第九轮撞桩、上滩、撞石与拍堤实机录像，无声');
+ split.value=42;
+}else if(wet){
+ document.title='水底与水珠 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水底与水珠<small>WET SURFACES</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:30</span>';
+ player.src=base+'REDSHIFT-wet.mp4';
+ player.setAttribute('aria-label','第八轮水下石子、湿润表面与水滴实拍，无声');
+ split.value=42;
+}else if(fidelity){
+ document.title='水面细节 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水面细节<small>60 FPS</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:20</span>';
+ player.src=base+'REDSHIFT-water-60.mp4';
+ player.setAttribute('aria-label','第七轮十组水面细节实拍，每秒六十帧，无声');
+ split.value=43;
+}else if(dive){
+ document.title='水下视角 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水下视角<small>UNDERWATER</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:31</span>';
+ player.src=base+'REDSHIFT-underwater.mp4';
+ player.setAttribute('aria-label','水下九个机位和第一人称探水实录，无声');
+ split.value=40;
+}else if(rapids){
+ document.title='山溪与急流 · REDSHIFT';
+ document.querySelector('h1').innerHTML='山溪与急流<small>RAPIDS</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:40</span>';
+ player.src=base+'REDSHIFT-rapids.mp4';
+ player.setAttribute('aria-label','第五轮山溪、瀑布、峡谷与河面实机片段，无声');
+ split.value=45;
+}else if(edges){
+ document.title='水与岸线 · REDSHIFT';
+ document.querySelector('h1').innerHTML='水与岸线<small>WATERLINE</small>';
+ $('film').innerHTML='▶　实机片段 <span>01:00</span>';
+ player.src=base+'REDSHIFT-waterline.mp4';
+ player.setAttribute('aria-label','第四轮十五段水线实机近景，无声');
+ split.value=42;
+}else if(splash){
+ document.querySelector('h1').innerHTML='水流与飞溅<small>WAVES & SPRAY</small>';
+ const gorge=document.createElement('a');
+ gorge.href=base+'REDSHIFT-gorge.mp4';gorge.textContent='峡谷实机 ↗';gorge.target='_blank';gorge.rel='noopener';
+ document.querySelector('.review-links').append(gorge);
+ $('film').innerHTML='▶　实机片段 <span>00:40</span>';
+ player.src=base+'REDSHIFT-splash.mp4';
+ player.setAttribute('aria-label','第三轮湖河与海岸实机片段，无声');
+ split.value=38;
+}else if(!oldStudy){
+ document.querySelector('h1').innerHTML='水流与波纹<small>WATER IN MOTION</small>';
+ $('film').innerHTML='▶　实机片段 <span>00:24.5</span>';
+ player.src=base+'REDSHIFT-flow.mp4';
+ player.setAttribute('aria-label','第二轮水效实机片段，无声');
+ document.querySelector('.tag').textContent='上一版';
+ document.querySelector('.right').textContent='这次改进';
+ split.value=36;
+}
+function src(file,after){
+ const dir=after?'after/':'before/';
+ if(oldStudy)return base+dir+file;
+ if(/^(jing|vesper|brumere|lake|station|spring|gorge|dive|bed)\//.test(file))return base+file.replace('/', '/'+dir);
+ return base+(after?'new/':'prior/')+file;
+}
+const reel=document.createElement('video'),screenCanvas=$('sync'),brush=screenCanvas.getContext('2d',{alpha:false});
+const seek=$('seek');
+let stoppedFrame=null,rate=1,magnified=false,zx=50;
+function divider(){return magnified?(Number(split.value)+zx)*.5:Number(split.value)}
+function magnify(on,x=50,y=68){
+ magnified=on;zx=x;
+ $('zoom').setAttribute('aria-pressed',String(on));
+ $('zoom').textContent=on?'恢复全景':'放大细节';
+ $('stage').classList.toggle('magnify',on);
+ $('stage').style.setProperty('--zx',x+'%');
+ $('stage').style.setProperty('--zy',y+'%');
+ divide();
+}
+$('zoom').onclick=()=>magnify(!magnified);
+split.ondblclick=e=>{
+ if(!fidelity&&!wet&&!impact&&!response&&!breakup&&!materials&&!volume)return;
+ const r=split.getBoundingClientRect();
+ magnify(!magnified,100*(e.clientX-r.left)/r.width,100*(e.clientY-r.top)/r.height);
+};
+const frames=sequences?Object.fromEntries(shots.map(s=>[s[5],s[0].slice(0,s[0].lastIndexOf('/'))])):{
+ pier:'jing/pier',drain:'vesper/drain',pair:'pair',step:'step',
+ wake:'jing/wake',brook:'jing/brook',rain:'vesper/motion'
+};
+reel.loop=true;reel.muted=true;reel.playsInline=true;
+function frameFile(n){return frames[shots[index][5]]+'/'+n+'.jpg'}
+function captureHz(i){
+ if(volume&&i===1)return 120;
+ if((breakup&&i<3)||(materials&&(i===1||i===10)))return i===1?240:600;
+ return fps;
+}
+function locate(n){
+ const last=Number(seek.max);
+ seek.value=Math.min(last,Math.max(0,n));
+ const frame=Number(seek.value);
+ $('frameBack').disabled=frame===0;
+ $('frameNext').disabled=frame===last;
+ const slow=captureHz(index)!==fps;
+ const elapsed=slow?Math.round(frame*1000/captureHz(index))+' ms':(frame/fps).toFixed(2)+' s';
+ $('clock').textContent=elapsed+'　'+String(frame+1).padStart(3,'0')+' / '+(last+1);
+ seek.setAttribute('aria-valuetext','第 '+(frame+1)+' 帧，共 '+(last+1)+' 帧');
+ $('full').href=src(frameFile(frame),true);
+}
+function paint(){
+ if(stoppedFrame!==null||reel.readyState<2||reel.seeking||$('timeline').hidden)return;
+ const cut=Math.round(screenCanvas.width*divider()/100);
+ const width=screenCanvas.width;
+ if(cut)brush.drawImage(reel,0,0,cut,900,0,0,cut,900);
+ if(cut<width)brush.drawImage(reel,cut,900,width-cut,900,cut,0,width-cut,900);
+ screenCanvas.hidden=false;
+ const frame=Math.floor(reel.currentTime*fps);
+ if(frame!==Number(seek.value))locate(frame);
+}
+let repaint=0;
+function playback(){
+ cancelAnimationFrame(repaint);
+ paint();
+ if(!reel.paused)repaint=requestAnimationFrame(playback);
+}
+reel.onloadeddata=paint;reel.onseeked=paint;
+reel.onplay=()=>{$('play').textContent='暂停';playback()};
+reel.onpause=()=>{$('play').textContent='播放'};
+reel.onerror=()=>{
+ if($('timeline').hidden)return;
+ $('play').disabled=$('speed').disabled=true;
+ $('hint').textContent='当前视频无法播放。可以用上帧、下帧或时间条对照原始画面。';
+ inspectFrame(Number(seek.value));
+};
+$('play').onclick=()=>{
+ if(!reel.paused){inspectFrame(Number(seek.value));return}
+ if(stoppedFrame!==null){
+  reel.currentTime=(stoppedFrame+.1)/fps;
+  stoppedFrame=null;
+ }
+ reel.play().catch(()=>{});
+};
+$('speed').onclick=()=>{
+ rate=rate===1 ? .5 : rate===.5 ? .25 : 1;
+ reel.defaultPlaybackRate=reel.playbackRate=rate;
+ $('speed').textContent=rate+'×';
+};
+function inspectFrame(n){
+ reel.pause();
+ locate(n);
+ stoppedFrame=Number(seek.value);
+ const name=frameFile(stoppedFrame);
+ // Swap only when both original JPEGs are ready, even on a rapid scrub.
+ const pair=[false,true].map(after=>{
+  const image=new Image();
+  image.src=src(name,after);
+  return image;
+ });
+ const current=()=>stoppedFrame!==null&&frameFile(stoppedFrame)===name;
+ Promise.all(pair.map(image=>image.decode())).then(()=>{
+  if(!current())return;
+  $('before').src=pair[0].src;
+  $('after').src=pair[1].src;
+  screenCanvas.hidden=true;
+ }).catch(()=>{
+  if(current())$('hint').textContent='此帧的原图未能载入，请选择相邻帧。';
+ });
+}
+seek.oninput=()=>inspectFrame(Number(seek.value));
+$('frameBack').onclick=()=>inspectFrame(Number(seek.value)-1);
+$('frameNext').onclick=()=>inspectFrame(Number(seek.value)+1);
+function stopClip(){reel.pause();stoppedFrame=null;$('timeline').hidden=true;screenCanvas.hidden=true}
+const help=$('hint').textContent,filmLabel=$('film').innerHTML,pad=n=>String(n).padStart(2,'0');
+let index=0;
+shots.forEach(([file,area,title],i)=>{
+ const btn=document.createElement('button');
+ btn.innerHTML='<img alt="" loading="lazy" src="'+src(file,true)+'"><span><small>'+area+(shots[i][5]?'<em>▶</em>':'')+'</small>'+title+'</span>';
+ btn.onclick=()=>show(i);list.append(btn);
+});
+function divide(){
+ $('stage').style.setProperty('--split',($('compare').hidden?0:split.value)+'%');
+ $('stage').style.setProperty('--cut',($('compare').hidden?0:divider())+'%');
+ split.setAttribute('aria-valuetext','改前 '+split.value+'%');
+ paint();
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [file,place,title,note,single,clip]=shots[index];
+ stopClip();
+ player.pause();player.hidden=true;$('film').innerHTML=filmLabel;
+ $('compare').hidden=$('before').hidden=!!single;
+ $('zoom').hidden=!fidelity&&!wet&&!impact&&!response&&!breakup&&!materials&&!volume;
+ if(!single)$('before').src=src(file,false);
+ $('after').src=$('full').href=src(file,true);
+ $('after').alt=place+' · '+title+' 改后';$('before').alt=place+' · '+title+' 改前';
+ $('name').textContent=title;$('at').textContent=place;$('desc').textContent=note;
+ $('hint').textContent=clip?'拖动分界线对照。点倍速切换半速或四分之一速，按逗号、句号键逐帧查看原图。':single?'补拍近景，仅有改后画面。':help;
+ $('full').textContent=single?'查看原图 ↗':'改后原图 ↗';
+ if(fidelity||wet||impact||response||breakup||materials||volume)$('hint').textContent='拖动分界线，双击画面放大局部。按空格暂停，按逗号、句号逐帧对照。';
+ if(captureHz(index)!==fps)$('hint').textContent='计时显示游戏内经过的毫秒数。双击放大，按空格暂停，逗号和句号逐帧查看。';
+ $('number').textContent=pad(index+1)+' / '+pad(shots.length);
+ [...list.children].forEach((b,j)=>b.setAttribute('aria-current',String(j===index)));
+ const active=list.children[index];
+ if(active.offsetTop<list.scrollTop||active.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight)
+   list.scrollTop=active.offsetTop;
+ if(active.offsetLeft<list.scrollLeft||active.offsetLeft+active.offsetWidth>list.scrollLeft+list.clientWidth)
+   list.scrollLeft=active.offsetLeft;
+ divide();
+ if(clip){
+  $('timeline').hidden=false;seek.max=((sequences&&!dive&&!wet)||['step','pair'].includes(clip))?119:89;
+  locate(0);
+  $('play').disabled=$('speed').disabled=false;
+  $('speed').textContent=rate+'×';$('play').textContent='播放';
+  reel.src=base+clip+'.mp4';reel.playbackRate=rate;
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)reel.play().catch(()=>{});
+ }
+}
+split.oninput=divide;
+$('prev').onclick=()=>show(index-1);$('next').onclick=()=>show(index+1);
+$('film').onclick=()=>{
+ if(!player.hidden){show(index);return}
+ stopClip();
+ player.hidden=false;player.currentTime=0;player.play().catch(()=>{});
+ $('film').textContent='返回对照';$('at').textContent='四地实录';$('name').textContent='水面的运动';
+ $('zoom').hidden=true;
+ if(volume){$('at').textContent='八组实录';$('name').textContent=motion?'水花、碎浪与回流':'撞击、破碎与回落'}
+ else if(materials){$('at').textContent='十一组实录';$('name').textContent='湖岸、江流与雨夜'}
+ else if(breakup){$('at').textContent='九组实录';$('name').textContent='从一滴水到一排浪'}
+ else if(response){$('at').textContent='十三组实录';$('name').textContent='从湖面到杯中'}
+ else if(impact){$('at').textContent='九组实录';$('name').textContent='从栈桥到夜港'}
+ else if(wet){$('at').textContent='十组实录';$('name').textContent='从水下石滩到雨夜街头'}
+ else if(fidelity){$('at').textContent='十组实录';$('name').textContent='从湖面到水底'}
+ else if(dive){$('at').textContent='九个机位与玩家实测';$('name').textContent='从船底到夜港'}
+ else if(rapids){$('at').textContent='十段实录';$('name').textContent='从山溪到河心'}
+ else if(edges){$('at').textContent='十五段实录';$('name').textContent='岸石、船身与浅水'}
+ else if(splash){$('at').textContent='十段实录';$('name').textContent='从湖岸到外海'}
+ $('desc').textContent=volume?'00:00 撞堤　00:02 水冠　00:04 涉水　00:06 绕桩　00:08 浅岸　00:10 撞石　00:12 船尾　00:14 卷浪':
+  materials?'00:00 湖面　00:02 重滴　00:04 浅滩　00:06 栈桥　00:08 水底　00:10 石桥　00:12 山溪　00:14 海港　00:16 近浪　00:18 雨街　00:20 雨滴':
+  breakup?'00:00 雨滴　00:02 湖面　00:04 薄膜　00:06 浪峰　00:08 拍堤　00:10 浅滩　00:12 桩脚　00:14 尾浪　00:16 急流':
+  response?'00:00 入水　00:04 干涉　00:08 湖面　00:12 撞桩　00:16 潜水　00:20 尾浪　00:24 瀑布　00:28 击石　00:32 海浪　00:36 拍堤　00:40 雨街　00:44 水渠　00:48 茶杯':
+  impact?'00:00 撞桩　00:04 绕流　00:08 上滩　00:12 撞石　00:16 峡口　00:20 山溪　00:24 分流　00:28 拍堤　00:32 回浪':
+  wet?'00:00 卵石　00:03 海床　00:06 河底　00:09 岸石　00:12 山溪　00:15 铁桩　00:18 木板　00:21 路缘　00:24 车窗　00:27 高楼':
+  fidelity?'00:00 湖面　00:02 栈桥　00:04 急滩　00:06 石桥　00:08 船尾　00:10 山溪　00:12 港口　00:14 堤浪　00:16 水下　00:18 焦散':
+  dive?'00:00 船底　00:03 石桥　00:06 河床　00:09 入海　00:12 石滩　00:15 栈桥　00:18 堤浪　00:21 堤脚　00:24 夜港　00:27 第一人称探水':
+  rapids?'00:00 山溪　00:04 河石　00:08 瀑口　00:12 分股　00:16 急滩　00:20 浅滩　00:24 涉水处　00:28 桥墩　00:32 船尾　00:36 河心':
+  edges?'00:00 岸石　00:04 桩脚　00:08 浅滩　00:20 低地湖　00:24 涉水　00:28 船壳　00:32 石桥　00:36 急流　00:40 荷塘　00:44 空间站':splash?'00:00 入湖　00:04 行船　00:08 桥墩　00:12 跌水　00:16 湖岸　00:20 河口　00:24 栈桥　00:32 海堤':oldStudy?'00:00 雨街　00:03 涉水　00:06 船尾浪　00:09 瀑布　00:12 潮水':
+  '00:00 汇流　00:03 桥墩　00:06 双波源　00:10 涉水　00:14 船浪　00:17 瀑布　00:20 雨街　00:23 潮水';
+ $('full').href=player.src;$('full').textContent='打开视频 ↗';
+ $('hint').textContent=volume?'水冠镜头放慢两倍，其余正常速度。全片每秒 60 帧，无声。':materials?'湖面重滴放慢四倍，最后的雨滴放慢十倍。其余正常速度，无声。':breakup?'前六秒依次放慢十倍、四倍、十倍，之后为正常速度。全片每秒 60 帧，无声。':dive?'在镜岚或布鲁梅尔的深水处按 V 切换第一人称，按住 C 探入水下，松开浮出。':'游戏内连续帧，每秒 '+fps+' 帧播放。无声，未插帧。';
+};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!player.hidden)show(index);
+ if($('timeline').hidden||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.code==='Comma'||e.code==='Period'){
+  e.preventDefault();
+  $(e.code==='Comma'?'frameBack':'frameNext').click();
+ }else if(e.code==='Space'&&!e.repeat&&!e.target.closest?.('a,button')){
+  e.preventDefault();$('play').click();
+ }
+});
+show(0);
+</script>
+</html>

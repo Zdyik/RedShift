@@ -6,7 +6,6 @@ const SCANS := {
 	"clumps":preload("nature/meadow/grass_medium_01_diff_1k.jpg"),
 	"clumps_cut":preload("nature/meadow/grass_medium_01_alpha_1k.jpg"),
 	"blades":preload("nature/meadow/grass_medium_02_diff_1k.jpg"),
-	"blades_cut":preload("nature/meadow/grass_medium_02_alpha_1k.jpg"),
 	"dock":preload("nature/meadow/weed_plant_02_diff_1k.jpg"),
 	"dock_cut":preload("nature/meadow/weed_plant_02_alpha_1k.jpg"),
 }
@@ -27,6 +26,96 @@ var roots := PackedVector2Array()
 var weights := PackedColorArray()
 var faces := PackedInt32Array()
 
+# Per-cell weights describe habitat. They travel in the three unused bits
+# above plant size in the instance buffer and share a single grass draw.
+enum { PASTURE, WOOD, RIDGE, SHORE }
+
+static func habitat(height:float, pitch:float, shade:float, variation:float) -> int:
+	if height<4.8+variation*3.1: return SHORE
+	if pitch>.27+variation*.16 or height>108.+variation*52.: return RIDGE
+	if shade>.22+.13*variation: return WOOD
+	return PASTURE
+
+func _point(root:Vector2,p:Vector3,n:Vector3,chart:Vector2,mode:int,t:float) -> void:
+	vertices.append(p)
+	normals.append(n.normalized())
+	tex.append(chart)
+	roots.append(root)
+	weights.append(Color(mode/8.,t,1.))
+
+# Sample two measured leaf interiors in grass_medium_02. Along the blade
+# UV.x carries signed distance across the crease; the two charts alternate
+# in UV.y. The silhouette comes from the mesh, including the rolled tip.
+func _blade(root:Vector2,a:float,height:float,reach_out:float,width:float,curl:float,chart:int) -> void:
+	var ray:=Vector3(cos(a),0,sin(a))
+	var side:=Vector3.UP.cross(ray)
+	var seed:=ray*(width*.36)
+	var base:=vertices.size()
+	for j in 5:
+		var t:float=[0.,.28,.56,.8,1.][j]
+		var central:=seed+ray*(reach_out*t*t)+Vector3.UP*(height*t+curl*t*(1.-t))
+		var axis:=(ray*(2.*reach_out*t)+Vector3.UP*(height+curl*(1.-2.*t))).normalized()
+		var wing:=side.rotated(axis,(t*t-.26)*sin(a*7.31+root.x*15.)*1.27)
+		var normal:=axis.cross(wing)
+		if normal.y<0.:normal=-normal
+		normal+=Vector3.UP*.73
+		var span:float=width*[.63,1.,.81,.54,.07][j]
+		if j<4:
+			for sign_:float in [-1.,1.]:
+				_point(root,central+wing*span*sign_,normal+wing*sign_*.58,Vector2(sign_,chart),1,t)
+		else:
+			_point(root,central,normal,Vector2(0.,chart),1,t)
+	for i in [base,base+2,base+4]:
+		faces.append_array(PackedInt32Array([i,i+2,i+1,i+1,i+2,i+3]))
+	faces.append_array(PackedInt32Array([base+6,base+8,base+7]))
+
+func _stem(root:Vector2,start:Vector3,end:Vector3,side:Vector3,mode:int,low:float,high:float) -> void:
+	var k:=vertices.size()
+	for sign_:float in [-1.,1.]:
+		_point(root,start+side*sign_,Vector3.UP,Vector2(sign_,0.),mode,low)
+	for sign_:float in [-1.,1.]:
+		_point(root,end+side*sign_*.63,Vector3.UP,Vector2(sign_,0.),mode,high)
+	faces.append_array(PackedInt32Array([k,k+2,k+1,k+1,k+2,k+3]))
+
+# A leaning culm with spiralling spikelets. The final awns are geometry.
+func _oat(root:Vector2,a:float,height:float) -> void:
+	var dir:=Vector3(cos(a),0,sin(a))
+	var wing:=Vector3.UP.cross(dir)
+	var knee:=dir*.055+Vector3.UP*height*.71
+	var tip:=dir*.179+Vector3.UP*height
+	_stem(root,Vector3.ZERO,knee,wing*.0035,4,0.,.71)
+	_stem(root,knee,tip,wing*.0027,4,.71,1.)
+	for j in 10:
+		var f:=j*.094
+		var ray:=dir.rotated(Vector3.UP,j*2.4)
+		var axis:=knee.lerp(tip,f)
+		var reach:=ray*(.037-.021*f)+Vector3.UP*(.051-.019*f)+dir*.014
+		var span:=Vector3.UP.cross(ray)*.0046
+		var start:=vertices.size()
+		var t:=.71+.29*f
+		_point(root,axis,ray,Vector2(0.,.0),4,t)
+		for s:float in [-1.,1.]:
+			_point(root,axis+reach*.49+span*s,ray+Vector3.UP,Vector2(s,.51),4,t+.028)
+		_point(root,axis+reach,Vector3.UP,Vector2(0.,1.),4,t+.045)
+		faces.append_array(PackedInt32Array([start,start+1,start+2,start+1,start+3,start+2]))
+
+# Three paired, notched leaflets on a single woodland sorrel petiole.
+func _sorrel(root:Vector2,a:float,size:float) -> void:
+	var ray:=Vector3(cos(a),0,sin(a))
+	var tip:=(Vector3.UP*.117+ray*.073)*size
+	_stem(root,Vector3.ZERO,tip,Vector3.UP.cross(ray)*.002,5,0.,.76)
+	for j in 3:
+		var d:=ray.rotated(Vector3.UP,j*TAU/3.)
+		var wing:=Vector3.UP.cross(d)
+		for sign_:float in [-1.,1.]:
+			var u:=wing*sign_
+			var start:=vertices.size()
+			for q:Vector3 in [Vector3.ZERO,Vector3(.56,.07,.48),Vector3(.97,.23,.32),
+					Vector3(1.,.27,.14),Vector3(.78,.19,0.)]:
+				var offset:=(d*q.x+u*q.z+Vector3.UP*(q.y+.13*sin(j+a)*q.x))*.061*size
+				_point(root,tip+offset,Vector3.UP+u*.46-d*q.y,Vector2(q.z,q.x),5,.76+.24*q.x)
+			for i in 3:faces.append_array(PackedInt32Array([start,start+i+1,start+i+2]))
+
 # The guide is the centre vein of a leaf, from stem to tip. A bent strip
 # takes its texture along this vein (some scanned leaves lie sideways).
 func _strip(root: Vector2, direction: float, width: float, height: float,
@@ -43,7 +132,7 @@ func _strip(root: Vector2, direction: float, width: float, height: float,
 			vertices.append(base+right*(lateral*width*taper))
 			normals.append((Vector3.UP+right*lateral+along*(.28+.55*t)).normalized())
 			roots.append(root)
-			weights.append(Color(family/3.,t,1.))
+			weights.append(Color(family/8.,t,1.))
 			if family==2:
 				tex.append(Vector2(lerpf(rect.x,rect.z,t),lerpf(rect.y,rect.w,side)))
 			else:
@@ -68,19 +157,23 @@ func build(full: bool) -> void:
 			_strip(root,a+s*1.49,w,h*(1.-.1*s),.11,.03,0,CLUMPS[rng.randi()%5],1)
 		accents.append(Vector4(root.x,root.y,a,h))
 	_finish(crowns)
-	# A second, much shorter visibility range keeps curved individual
-	# leaves out of distant and sun passes without regenerating any roots.
+	# A second, much shorter visibility range bounds both the colour
+	# and shadow cost of the individual curved leaves.
 	for j in accents.size():
 		var marker := accents[j]
 		var root := Vector2(marker.x,marker.y)
 		var a := marker.z
 		var h := marker.w
-		if j%6==0:
-			_strip(root,a+.7,.118,h*1.62,.087,.05,3,Vector4(.496,.307,.578,.594),3)
-		if full and j%3==0:
-			for leaf in 5:
-				var area := Vector4(.017,.25,.087,.969) if leaf%2 else Vector4(.897,.167,.995,.991)
-				_strip(root,a+leaf*2.4,.032,h*rng.randf_range(.6,1.34),rng.randf_range(.06,.27),.22,1,area,2)
+		if j%8==0:
+			_strip(root,a+.7,.094,h*1.6,.087,.05,3,Vector4(.496,.307,.578,.594),3)
+		if full and j%9==0:_oat(root,a,.33+.62*h)
+		if full and j%11==0:_sorrel(root,a,.81+.81*h)
+		if full and j%2==0:
+			for leaf in 6:
+				var extent:=h*rng.randf_range(.63,1.41)
+				var bend:=rng.randf_range(.063,.27)
+				_blade(root,a+leaf*2.4,extent,bend,rng.randf_range(.0041,.0091),
+					.13+.19*cos(a*3.+leaf)+.7*bend,leaf%2)
 	for j in (8 if full else 4):
 		var root := Vector2(rng.randf(),rng.randf())
 		var a := rng.randf()*TAU
@@ -108,7 +201,8 @@ func _finish(prototype: ArrayMesh) -> void:
 	faces.clear()
 
 func plant(parent: Node3D, atlas: Atlas, corner: Vector2, grid: int, step: float,
-		points: PackedVector3Array, masks: PackedVector2Array, fields: PackedVector2Array, breaks: PackedVector2Array) -> void:
+		points: PackedVector3Array, masks: PackedVector2Array, fields: PackedVector2Array, breaks: PackedVector2Array,
+		coverage:=PackedColorArray()) -> void:
 	# A fallen branch suppresses growth around it. Pass the nearest bare
 	# spot per cell to the vertex stage, including across cell boundaries.
 	var sparse := {}
@@ -140,7 +234,10 @@ func plant(parent: Node3D, atlas: Atlas, corner: Vector2, grid: int, step: float
 					if atlas.urban_distance(local+delta,city)<Atlas.RADIUS[city]+75.: continue
 					var p := corner+delta
 					var basin := p-Atlas.PIER
-					if absf(basin.x)<26. and basin.y>=-28. and basin.y<=148.: continue
+					# Preserve the approach and abutments. Leave the two
+					# exposed slopes available to nonblocking grass tufts.
+					if absf(basin.x)<26. and basin.y>=-28. and basin.y<=148.:
+						if absf(basin.x)<9. or basin.y<7. or basin.y>21.: continue
 					var yard := p-Atlas.SWITCH
 					if absf(yard.x+1.)<10. and absf(yard.y-13.)<8.: continue
 					var edge := minf(minf(masks[k].x,masks[k+1].x),minf(masks[k+stride].x,masks[k+stride+1].x))
@@ -159,7 +256,19 @@ func plant(parent: Node3D, atlas: Atlas, corner: Vector2, grid: int, step: float
 					var bare := Vector2.ZERO
 					if sparse.has(k): bare = sparse[k]*.5+Vector2(.5,.5)
 					clearings.append(bare)
-					slopes.append(Color(dx,dz,d-dx-dz,s))
+					var community:=habitat(pt.y,pitch/(step*step),.25*cover.y,
+						atlas.woods.get_noise_2d(p.x*5.47+13.,p.y*5.47))
+					slopes.append(Color(dx,dz,d-dx-dz,s+3.*community))
+					if not coverage.is_empty():
+						# Populate a stationary, area-weighted mix at the same four
+						# corners. Empty clearings and rail beds contribute nothing.
+						var area:=minf(1.,s*.96)*(.73 if sparse.has(k) else 1.)
+						for vertex:int in [k,k+1,k+stride,k+stride+1]:
+							var weight:=coverage[vertex]
+							var half_x:=vertex%stride==0 or vertex%stride==grid
+							var half_z:=vertex<stride or vertex>=grid*stride
+							weight[community]+=area*(.5 if half_x else .25)*(2. if half_z else 1.)
+							coverage[vertex]=weight
 					low = minf(low,pt.y+minf(minf(0.,d),minf(dx,dz)))
 					high = maxf(high,pt.y+maxf(maxf(0.,d),maxf(dx,dz)))
 			if starts.is_empty(): continue
@@ -194,6 +303,7 @@ func plant(parent: Node3D, atlas: Atlas, corner: Vector2, grid: int, step: float
 				Vector3(GROUP*step+2.,high-low+2.,GROUP*step+2.))
 			var draw := MultiMeshInstance3D.new()
 			draw.multimesh = mm
+			draw.set_instance_shader_parameter("patch_corner",corner)
 			var radius_m := .5*mm.custom_aabb.size.length()
 			draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			draw.visibility_range_end = reach+radius_m
@@ -204,6 +314,7 @@ func plant(parent: Node3D, atlas: Atlas, corner: Vector2, grid: int, step: float
 				# they reach any of the sun's four cascade passes.
 				var caster := MultiMeshInstance3D.new()
 				caster.multimesh = mm
+				caster.set_instance_shader_parameter("patch_corner",corner)
 				caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 				caster.visibility_range_end = 32.+radius_m
 				parent.add_child(caster)
@@ -217,6 +328,7 @@ func plant(parent: Node3D, atlas: Atlas, corner: Vector2, grid: int, step: float
 			fine.custom_aabb = mm.custom_aabb
 			var detail := MultiMeshInstance3D.new()
 			detail.multimesh = fine
-			detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			detail.visibility_range_end = reach*.46+radius_m
+			detail.set_instance_shader_parameter("patch_corner",corner)
+			if not shadows: detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			detail.visibility_range_end = reach*.30+radius_m
 			parent.add_child(detail)

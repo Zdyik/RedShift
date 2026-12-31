@@ -1,6 +1,8 @@
 extends Control
 ## Covers chapter startup until the opening view has rendered. Staging uses
 ## the normal game loop so input, window events and the mixer keep running.
+signal staging_finished
+
 const ART := preload("res://assets/ui/ch01.jpg")
 const Cache = preload("res://scripts/chapter_cache.gd")
 const Kits = preload("res://scripts/crew_kit.gd")
@@ -70,6 +72,7 @@ func _prepare() -> void:
 	cache.configure(Kits.MODELS)
 	await _stage(RESOURCES + Kits.MODELS)
 	prepared = true
+	staging_finished.emit()
 
 func _stage(models: Array) -> void:
 	cache.select_preset(quality)

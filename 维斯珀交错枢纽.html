@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 交错枢纽 | REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0f13;color:#ecf1f5;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;--hot:#ffc17f;--line:#293139;--cool:#abb9c4}main{width:min(94%,max(950px,138vh),1600px);margin:auto;padding:24px 0 55px}
+header,.bar,.actions,nav,.intro{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}small,.counter,.meta{font:12px/1.6 Consolas,monospace;color:var(--cool);letter-spacing:.09em}
+em{font-style:normal;color:var(--hot)}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.035em;font-weight:560}h2{font-size:18px;font-weight:520}
+button,a{color:inherit;font:inherit;cursor:pointer;border:1px solid #3c4852;background:transparent;padding:6px 14px;border-radius:5px;white-space:nowrap;text-decoration:none}button:hover,a:hover,button:focus-visible,a:focus-visible{color:var(--hot);border-color:var(--hot)}
+button[aria-pressed=true]{color:#15181b;background:var(--hot);border-color:var(--hot)}.play{color:var(--hot)}.bar{margin:16px 0 12px}.actions{gap:5px;font-size:13px}
+.frame{background:#12181f;position:relative;aspect-ratio:16/9;overflow:hidden;--cut:50%;isolation:isolate}
+.frame img,.frame input{width:100%;height:100%;position:absolute;inset:0;display:block;object-fit:contain;margin:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;z-index:4;touch-action:pan-y}
+.frame:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rule{position:absolute;inset:0 auto 0 var(--cut);background:#f3f5f4;width:2px;transform:translateX(-1px);box-shadow:0 0 16px #111}
+#rule::after{content:"‹  ›";text-align:center;line-height:36px;position:absolute;width:36px;top:50%;border-radius:50%;font-size:22px;background:#f3f5f4;color:#222;transform:translate(-47%,-50%);box-shadow:0 0 12px #0008}
+#was,#now{position:absolute;top:15px;background:#060b10c9;padding:4px 10px;font-size:13px;border-radius:3px}#was{left:15px}#now{right:15px;color:var(--hot)}
+nav{gap:6px}nav button{font-size:19px;padding:4px 15px}.intro{margin:14px 0 16px}.intro p{color:#ccd6dc;max-width:76ch}.counter{min-width:67px;text-align:center}
+#roll{display:flex;gap:10px;overflow-x:auto;scrollbar-color:#475668 transparent;padding-bottom:10px}
+#roll button{padding:0;border-radius:3px;font-size:12px;text-align:left;overflow:hidden;flex:none;line-height:2.3;color:var(--cool);border-color:var(--line)}#roll button[aria-current=true]{border-color:var(--hot);color:var(--hot)}#roll img{width:164px;display:block;aspect-ratio:16/9}#roll span{padding:0 8px}#roll b{font:11px Consolas,monospace;color:#85939e;margin-right:7px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;color:var(--cool);font-size:14px}summary{cursor:pointer;color:#e3e9ec}details p{margin:9px 0}details a{border:0;padding:0;color:#ffca93}dialog{background:#080c10;color:white;width:min(96%,155vh,1600px);border:1px solid #38444c;padding:10px}dialog::backdrop{background:#04070cef}video{width:100%;display:block;max-height:78vh}dialog .bar{margin:0 0 10px}
+@media(max-width:720px){main{padding:12px 0 32px;width:96%}small,.meta{font-size:10px}.bar,.intro{flex-wrap:wrap}.actions button{padding:5px 11px}h1{font-size:19px}h2{font-size:16px}#roll img{width:136px}header button{font-size:13px;padding:7px 9px}.intro p{font-size:14px}#now,#was{font-size:11px;padding:2px 6px;top:6px}#now{right:6px}#was{left:6px}nav{margin:auto}}
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}.more a{padding:0;overflow:hidden;font-size:13px;display:block}.more img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover}.more span{display:block;padding:5px 9px}.jump{display:flex;gap:7px;margin:0 0 11px;flex-wrap:wrap}.jump button{font-size:13px;padding:3px 10px}.jump button[aria-current=true]{border-color:#ffc17f;color:#ffc17f}.jump button:last-child{margin-left:auto}.jump span{flex:1}h3{font-size:16px;font-weight:500;margin:18px 0 9px}</style></head>
+<body><main>
+<header><div><small><em>REDSHIFT</em>　 /　 VESPER　 /　 INTERCHANGE</small><h1>维斯珀 · 交错枢纽</h1></div><button class="play" id="play">▶　实拍 00:34</button></header>
+<div class="bar"><div><small id="where"></small><h2 id="title"></h2></div>
+<div class="actions"><button data-cut="100">改前</button><button data-cut="50">拖动对比</button><button data-cut="0">改后</button><a id="full" target="_blank" rel="noopener">改后原图 ↗</a></div></div>
+<div class="jump"><button data-jump="front">01　跨线桥</button><button data-jump="exit">02　路牌</button><button data-jump="web">03　桥底与支撑</button><button data-jump="localglass">04　空车厢</button><button data-jump="extra">海岸与细节 ↓</button></div><div class="frame" id="stage"><img id="new" alt="改后实机截图"><img id="old" alt="改前实机截图"><span id="was">改前</span><span id="now">改后</span><div id="rule"></div><input type="range" id="cut" min="0" max="100" value="50" aria-label="调整改前画面的可见比例"></div>
+<div class="intro"><p id="comment" aria-live="polite"></p><nav><button id="prev" aria-label="上一组">←</button><span class="counter" id="count"></span><button id="next" aria-label="下一组">→</button></nav></div>
+<div id="roll" aria-label="选择机位"></div>
+<details><summary>路网、实测数据与拍摄说明</summary>
+<p>2,352 座枢纽增加两条相反方向的上层跨线匝道，分别从南行转东、北行转西。城市四岸有 678 条分层回转车道。逐条检查了 281,512 段高架车道的 297,486 处连接，未发现断头、无入口车道或汇入配对错误，接缝处车身位置的最大差值约 1.56 厘米。<a href="qa/vesper/plait_network.log">路网记录 ↗</a></p>
+<p>两条新匝道在 180 秒内分别有 22 辆和 20 辆车从头驶到尾。四岸各选一处回转桥，120 秒内 548 辆车完成回转。四个地面街角经过交替放行调整，180 秒内共完成 111 次转弯，16 条进路均有车驶出。动态测试覆盖选定路段和时段，未模拟全城车辆同时运行或任意两点之间的导航。<a href="qa/vesper/plait_motorways.log">汇流 ↗</a>　<a href="qa/vesper/plait_quay_flow.log">海岸 ↗</a>　<a href="qa/vesper/plait_corners.log">四角 ↗</a></p>
+<p>Godot 4.8 · RTX 5070 Ti Laptop · 1920 × 1080 · 高画质 · 关闭垂直同步。下层、广场、36 米桥面、南北上层和东西上层各移动采样 5 秒，各段平均帧率分别为 98.7、103.6、104.5、106.1、111.1，最慢 1% 帧率为 79.8 至 88.9。<a href="qa/vesper/braidFPS.log">性能记录 ↗</a></p>
+<p>选中“拖动对比”可左右移动分界线。方向键切换机位。截图取自相同位置，车辆、雨点和列车时刻可能不同。影片使用游戏内自由机位，以每秒 30 帧固定步进录制，共 9 个镜头。车窗对比左侧保留旧版人影，右侧展示本次空车厢。<a href="qa/vesper/plait_rolling_stock.log">列车检查 ↗</a></p>
+</details>
+<h3 id="extra">海岸回转 · 选择图片查看原图</h3><div class="more"><a href="qa/vesper/roads/braid_after/sea.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/sea.jpg" alt="双层回转桥"><span>双层回转桥</span></a><a href="qa/vesper/roads/braid_after/advisory.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/advisory.jpg" alt="弯前建议时速"><span>弯前建议时速</span></a><a href="qa/vesper/roads/braid_after/bend.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/bend.jpg" alt="反光诱导标"><span>反光诱导标</span></a><a href="qa/vesper/roads/braid_after/return.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/return.jpg" alt="上层转弯"><span>上层转弯</span></a><a href="qa/vesper/roads/braid_after/coastal.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/coastal.jpg" alt="层间支承"><span>层间支承</span></a><a href="qa/vesper/roads/braid_after/quay.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/quay.jpg" alt="从陆侧看海湾"><span>从陆侧看海湾</span></a></div><h3>分流指示与钢构近景</h3><div class="more"><a href="qa/vesper/roads/braid_after/eastbound.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/eastbound.jpg" alt="西行转北"><span>西行转北</span></a><a href="qa/vesper/roads/braid_after/turnoff.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/turnoff.jpg" alt="北行转西"><span>北行转西</span></a><a href="qa/vesper/roads/braid_after/southbound.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/southbound.jpg" alt="南行转东"><span>南行转东</span></a><a href="qa/vesper/roads/braid_after/seal.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/seal.jpg" alt="点阵车道灯"><span>点阵车道灯</span></a><a href="qa/vesper/roads/braid_after/shield.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/shield.jpg" alt="主路标志"><span>主路标志</span></a><a href="qa/vesper/roads/braid_after/braided.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/braid_after/braided.jpg" alt="广场俯瞰"><span>广场俯瞰</span></a><a href="qa/vesper/roads/support_frame/through.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/support_frame/through.jpg" alt="进入桁架"><span>进入桁架</span></a><a href="qa/vesper/roads/support_frame/leg.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/support_frame/leg.jpg" alt="广场独柱"><span>广场独柱</span></a><a href="qa/vesper/roads/support_frame/shoulder.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/support_frame/shoulder.jpg" alt="侧梁与护栏"><span>侧梁与护栏</span></a><a href="qa/vesper/roads/support_frame/elevation.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/support_frame/elevation.jpg" alt="钢桁架立面"><span>钢桁架立面</span></a><a href="qa/vesper/roads/support_finish/upper.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/support_finish/upper.jpg" alt="斜撑与支座"><span>斜撑与支座</span></a><a href="qa/vesper/roads/support_finish/base.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/support_finish/base.jpg" alt="柱脚与箍板"><span>柱脚与箍板</span></a></div></main>
+<dialog id="screen"><div class="bar"><small>VESPER　 /　 9 个移动镜头　 ·　 无声</small><button id="close">关闭 ×</button></div><video id="movie" controls playsinline preload="none" poster="qa/vesper/roads/braid_after/braided.jpg" src="qa/vesper/roads/braid.mp4"></video></dialog>
+<script>
+const shots=[["front","01　 /　 MERIDIAN","跨线匝道从右侧抬升","沿北行主线向前看。右侧分出的单车道沿红色钢桁架抬升，越过主线后向西汇入。"],
+["delta","01　 /　 MERIDIAN","两条对向跨线桥","从主塔西北侧俯看，可以顺着两条红色桁架辨认南行转东、北行转西的路线。"],
+["above","01　 /　 MERIDIAN","从主塔上空看分流","沿标线从直行车道追踪到高架弯道。最上方的跨线桥路面升到 54.45 米，转弯后逐渐下降。"],
+["six","01　 /　 MERIDIAN","六车道上层主桥","双向各三条车道分置于中央隔离带两侧。分流匝道在主桥右侧独立上升。"],
+["hub","01　 /　 MERIDIAN","另一座枢纽","前景有轨道横穿，车流从塔柱两侧通过。两条新跨线桥沿对角方向跨过主线。"],
+["orb","01　 /　 MERIDIAN","透过斜拉索看塔身","站在广场仰望，查看锚固点、桥侧封板和跨越广场的曲线。"],
+["exit","02　 /　 WAYFINDING","西行直走，北行靠右","绿牌标明直行的 W29，蓝牌指向分流的 N46。两块标牌下方的点阵箭头分别对准车道。"],
+["north","02　 /　 WAYFINDING","主线车道指示","驶过分岔后，三个独立箭头对应三条北行车道。"],
+["board","02　 /　 WAYFINDING","玻璃市场方向牌","近看路名、路线编号和独立照明。牌面有雨痕和磨损，外圈由金属框包边。","viaduct"],
+["lead","02　 /　 WAYFINDING","地面驶近路口","沿地面车道观察远处的路名、灯光和桥下净空。","viaduct"],
+["height","02　 /　 WAYFINDING","下穿限高","黑底黄字和两侧斜纹标记 5 米限高，薄灯罩与吊架在上沿投下阴影。","viaduct"],
+["backs","02　 /　 WAYFINDING","门架背面","检查背板、支承构件和连接件在车流反方向的轮廓。","viaduct"],
+["web","03　 /　 STRUCTURE","桥侧腹板","顺着花箱下方看，灯罩照出金属接缝、横肋和边缘的雨水痕迹。","viaduct"],
+["joint","03　 /　 STRUCTURE","腹板接缝和螺栓","拼接板沿真实的梁段布置，螺栓和折边在斜视时仍有厚度。","viaduct"],
+["girder","03　 /　 STRUCTURE","梁底与排水口","从下往上检查纵梁、横隔板和排水部件之间的遮挡。","viaduct"],
+["soffit02","03　 /　 STRUCTURE","横梁与斜撑","视线顺着桥底延伸。柱头托住横梁，斜撑连接到两侧支座。"],
+["curb","03　 /　 STRUCTURE","弯桥侧缘","从街沿看弯桥的边梁、灯带与桥柱连接。"],
+["localglass","04　 /　 VESPER RAIL","透过近侧车窗","旧画面里的人影已移除。隔着车窗可以看到空座、拉环、扶杆和对街灯光。","coach"],
+["meridianside","04　 /　 VESPER RAIL","M7 客室侧面","沿车厢从侧面看，窗框后的座椅有独立深度，车门处留出通道。","coach"],
+["meridiandoor","04　 /　 VESPER RAIL","M7 车门","门窗使用独立玻璃，保持客室的暖色照明。","coach"],
+["local","04　 /　 VESPER RAIL","市内线整列","银色车身经过沿街支架，侧窗后方可以看见沿线楼房。","coach"],
+["meridian","04　 /　 VESPER RAIL","快线经过弯道","检查整列车辆沿曲线行驶时的窗带、车身和轨道关系。","coach"]];
+const el=id=>document.getElementById(id), roll=el('roll'), cut=el('cut'), screenBox=el('screen'),movie=el('movie');
+const pad=n=>String(n).padStart(2,'0'), path=(id,step='after')=>{
+ const key=shots.find(s=>s[0]===id)[4]||'braid';
+ const dir=key==='coach'?(step==='before'?'coach_after':'coach_empty'):key+'_'+step;
+ return 'qa/vesper/roads/'+dir+'/'+id+'.jpg'
+};
+let index=0;
+function slide(v){
+ cut.value=v;el('stage').style.setProperty('--cut',v+'%');
+ el('was').hidden=v<18;el('now').hidden=v>82;el('rule').hidden=v===0||v===100;
+ document.querySelectorAll('[data-cut]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.cut===50?v>0&&v<100:+b.dataset.cut===v));
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [id,where,title,note]=shots[index];
+ const group=index<6?'front':index<12?'exit':index<17?'web':'localglass';
+ document.querySelectorAll('[data-jump]').forEach(b=>b.setAttribute('aria-current',b.dataset.jump===group));
+ el('old').src=path(id,'before');el('new').src=path(id);el('full').href=path(id);
+ el('where').textContent=where;el('title').textContent=title;el('comment').textContent=note;
+ el('count').textContent=pad(index+1)+' / '+shots.length;
+ Array.from(roll.children).forEach((b,j)=>b.setAttribute('aria-current',index===j));
+ const b=roll.children[index];roll.scrollLeft=b.offsetLeft-roll.offsetLeft-(roll.clientWidth-b.offsetWidth)/2;
+ if(location.hash!=='#'+id)location.replace('#'+id);
+}
+function fromHash(){show(Math.max(0,shots.findIndex(s=>s[0]===location.hash.slice(1))))}
+shots.forEach(([id,where,title],i)=>{
+ const b=document.createElement('button');b.innerHTML='<img alt="" loading="lazy" src="'+path(id)+'"><span><b>'+pad(i+1)+'</b>'+title+'</span>';
+ b.onclick=()=>show(i);roll.append(b);
+});
+cut.oninput=()=>slide(+cut.value);
+document.querySelectorAll('[data-cut]').forEach(b=>b.onclick=()=>slide(+b.dataset.cut));
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{screenBox.showModal();movie.play().catch(()=>{})};
+el('close').onclick=()=>screenBox.close();screenBox.onclose=()=>movie.pause();
+window.onhashchange=fromHash;
+window.onkeydown=e=>{
+ if(screenBox.open || e.target===cut || e.ctrlKey || e.altKey || e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+};
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{
+ if(b.dataset.jump==='extra'){el('extra').scrollIntoView({behavior:'smooth'});return}
+ show(shots.findIndex(s=>s[0]===b.dataset.jump))
+});
+slide(0);fromHash();
+</script></body></html>

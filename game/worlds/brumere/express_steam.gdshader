@@ -32,8 +32,8 @@ void vertex() {
 		soot = clamp(.986 - .34 * a + .061 * sin(2. * spin), .34, 1.);
 	} else {
 		p = vec3(side * (1.293 + age * 1.19), .59 + .231 * a, -4.423);
-		p.z += (pace + 1.1) * age * .628;
-		size = .23 + (1.04 + .52 * seed) * a;
+		p.z += (pace + 1.1) * age * .424;
+		size = .19 + (.79 + .49 * seed) * a;
 		soot = .08;
 	}
 	local = VERTEX.xy * 2.;
@@ -54,5 +54,5 @@ void fragment() {
 	vec3 vapour = mix(vec3(.74, .782, .78), vec3(.016, .014, .013), dark);
 	ALBEDO = vapour * (.67 + n * .51);
 	EMISSION = vapour * (.134 + .071 * (1. - d));
-	ALPHA = d * (.33 + .485 * soot);
+	ALPHA = d * (.147 + .68 * soot);
 }

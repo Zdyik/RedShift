@@ -3,12 +3,14 @@ extends Node3D
 const Atlas = preload("atlas.gd")
 const Bridge = preload("bridge.gd")
 const Realm = preload("realm.gd")
+const Rainforest = preload("rainforest.gd")
 const VIEWS := {6:"太虚宫",7:"青窑埠",8:"问剑崖",9:"金穗梯田",10:"千愿古树"}
 const KEYS := {"f": KEY_W, "b": KEY_S, "l": KEY_A, "r": KEY_D,
 	"sprint": KEY_SHIFT, "down": KEY_CTRL, "jump": KEY_SPACE}
 
 var atlas := Atlas.new()
 var ground := preload("terrain.gd").new()
+var entry := preload("res://scripts/water_entry.gd").new()
 var district := preload("districts.gd").new()
 var overlay := preload("travel.gd").new()
 var daylight := preload("daylight.gd").new()
@@ -41,6 +43,7 @@ var headless := DisplayServer.get_name() == "headless"
 @export var first_person_start := false
 # The middle pass of the comparison changes only the environment lighting.
 var light_test := false
+var bounce:=preload("res://scripts/surface_bounce.gd").new()
 
 func _ready() -> void:
 	daylight.photo = photo or light_test
@@ -60,9 +63,12 @@ func _ready() -> void:
 		if not InputMap.action_has_event(action, e): InputMap.action_add_event(action, e)
 	add_child(sfx)
 	add_child(daylight)
+	bounce.watch(self,daylight.environment,daylight.sun,photo,false)
 	add_child(mist)
-	ground.setup(atlas)
+	ground.setup(atlas,bounce.enabled())
 	add_child(ground)
+	add_child(entry)
+	entry.setup(ground.current.waves,.125,Vector2.INF,photo)
 	district.atlas = atlas
 	district.ground = ground
 	add_child(district)
@@ -81,6 +87,9 @@ func _ready() -> void:
 	for module in [realm,folk,mounts,skylife]:
 		add_child(module)
 		module.setup(self)
+	if bounce.enabled():
+		daylight.bind_water_sky(ground.water.mesh.material)
+		daylight.bind_water_sky(realm.mist)
 	hero = folk.hero()
 	add_child(hero)
 	var arrival := 0
@@ -90,6 +99,7 @@ func _ready() -> void:
 	add_child(preload("res://scripts/surface_port.gd").new(preload("boarding.gd")))
 
 func _exit_tree() -> void:
+	bounce.close()
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func take_mouse() -> Vector2:
@@ -146,8 +156,11 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	elif not precinct or site.city < 0:
 		target.y += 512.0 if site.city >= 0 else 58.0
 	arriving = true
+	bounce.suspend()
 	skylife.set_kite(false)
 	mounts.reset()
+	ground.current.clear()
+	entry.reset()
 	ground.pressure.lift()
 	hero.hide()
 	active_site = key
@@ -181,6 +194,7 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 			walker.rotation_degrees.y = 40.
 	walker.cam.far = 5100
 	walker.cam_dist = 3.45
+	walker.enable_water_view(0.)
 	walker.fov0 = 65.0
 	if first_person_start:
 		walker.first_person = 1.
@@ -222,6 +236,7 @@ func _advance(budget: int) -> void:
 		overlay.queue_redraw()
 		if todo == 0:
 			arriving = false
+			bounce.settled()
 			walker.process_mode = Node.PROCESS_MODE_INHERIT
 			overlay.loading = false
 			overlay.reveal()
@@ -244,6 +259,22 @@ func _physics_process(dt: float) -> void:
 	if p.distance_squared_to(last_plan) > 24 * 24:
 		_plan(p)
 		_update_region()
+	# _sail advances the same clock for a boat. Outside the boat let its
+	# waves run out and add separate impulses for entries, boots and hooves.
+	if not paused_play() and mounts.mode=="boat":
+		entry.advance(dt,p,offset,0.,0.,false,false,Vector2.ZERO)
+	if not paused_play() and mounts.mode=="boat" and overhead:
+		# Survey view holds the hull still. Existing waves and foam keep
+		# spreading until we resume the stored sailing speed.
+		ground.current.sail(dt,p,Vector2.ZERO,0.,0.)
+	elif not paused_play() and mounts.mode!="boat":
+		var river := walker.position.y<.01
+		var field := photo and (walker.is_on_floor() or mounts.mode=="horse") and atlas.flooded(p)
+		var grounded := mounts.mode in ["foot","horse"]
+		if river: ground.centre_water(p)
+		var flow := ground.current.velocity(p) if river else Vector2.ZERO
+		entry.advance(dt,p,offset,-walker.position.y,walker.velocity.y,river and grounded,mounts.mode=="horse",flow)
+		ground.current.wade(dt,p,field and not river and grounded,mounts.mode=="horse",walker.velocity.y,true)
 	if photo and not paused_play():
 		var on_foot := mounts.mode=="foot" and walker.mantle_t<0.
 		var planted := on_foot and walker.is_on_floor() and not walker.air
@@ -269,6 +300,7 @@ func _update_region() -> void:
 func _landmark() -> String:
 	var site: Dictionary = atlas.sites[overlay.here]
 	var q: Vector2 = at() - site.pos
+	if Rainforest.humidity(at(),site)>.42 and walker.position.y<72.: return "听雨榕谷"
 	match site.city:
 		0:
 			if walker.position.y > 59. and q.distance_to(Vector2(Realm.SHRINE.x,Realm.SHRINE.z-54)) < 133.: return "太虚宫"
@@ -355,6 +387,10 @@ func _input(e: InputEvent) -> void:
 				return
 			KEY_9:
 				_mark(Atlas.PADDY,false,false,9)
+				return
+			KEY_J:
+				overlay.mark(Rainforest.MARK,"听雨榕谷")
+				if overlay.show_map: _toggle_map()
 				return
 			KEY_0:
 				_mark(Atlas.TREE_SITE,false,false,10)

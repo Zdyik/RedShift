@@ -25,6 +25,9 @@ uniform sampler2D insignia : source_color, filter_linear_mipmap, repeat_disable;
 uniform mat4 world_to_bay = mat4(1.0);
 uniform bool relay = false;
 uniform bool bay_coat = false;
+uniform vec4 orbital_body=vec4(0.);
+uniform vec3 orbital_key=vec3(0.,1.,0.);
+uniform int orbital_destination=-1;
 varying vec3 object_axis;
 varying vec3 local_pos;
 varying vec3 bay_pos;
@@ -67,6 +70,40 @@ vec3 bay_light(vec3 p, vec3 r, float blur) {
 	light += ice * span * (rail + .38 * post) * (1.2 - .76 * blur);
 	light += gold * (.91 * arc + span * exp(-abs(side.y + 195.) * .27));
 	return light;
+}
+
+// Ray/sphere intersection in planet radii, keeping the discriminant
+// well-conditioned at the limb. Use the orbit shader's cloud domain
+// at lower bandwidth: the smoked laminate blurs the fine weather.
+vec3 reflected_world(vec3 origin,vec3 ray,float smear) {
+	vec3 eye=(origin-orbital_body.xyz)/max(1.,orbital_body.w);
+	float along=-dot(eye,ray);
+	float h=1.-dot(eye,eye)+along*along;
+	float cone=.004+min(.04,fwidth(h))+.019*smear;
+	vec3 space=vec3(.017,.028,.052);
+	if(along<=0. || h< -cone)return space;
+	vec3 hit=normalize(eye+ray*(along-sqrt(max(h,0.))));
+	float day=smoothstep(-.12,.34,dot(hit,orbital_key));
+	vec3 advected=hit*vec3(16.,23.,30.)+vec3(TIME*.002,1.6,4.3);
+	advected.xz+=vec2(1.8,.66)*(fbm3(advected*.46,3)-.5);
+	float cloud=smoothstep(.417,.711,fbm3(advected,4));
+	vec3 weather=mix(vec3(.022,.112,.225),vec3(.69,.77,.86),cloud);
+	vec3 limb=vec3(.12,.32,.61);
+	// Keep the colour of the destination in a port-to-port flight.
+	// Small-scale terrain and cloud shadows are below the glass blur.
+	if(orbital_destination==0){
+		float latitude=dot(hit,vec3(-.292,.909,.286));
+		weather=mix(vec3(.033,.12,.214),vec3(.76,.82,.77),.6*cloud+.2+.19*sin(81.*latitude+cloud));
+	}else if(orbital_destination==1){
+		weather=mix(vec3(.012,.24,.22),vec3(.73,.87,.86),cloud);
+		limb=vec3(.063,.526,.58);
+	}else if(orbital_destination==2){
+		weather=mix(vec3(.24,.087,.041),vec3(.85,.69,.43),cloud);
+		limb=vec3(.74,.431,.114);
+	}
+	float air=exp2(-6.*sqrt(max(.0,h)));
+	vec3 planet=weather*(.10+.98*day)+limb*air*(.42+day);
+	return mix(space,planet,smoothstep(-cone,cone,h));
 }
 
 void fragment() {
@@ -113,6 +150,7 @@ void fragment() {
 	float softbox = pow(max(0., dot(r, normalize(vec3(0.37,0.82,-0.45)))), 12.0);
 	vec3 ambient = mix(vec3(0.038,0.044,0.064),vec3(0.31,0.43,0.61),sky);
 	ambient += vec3(0.59,0.7,0.83) * horizon + vec3(0.94,0.89,0.76) * softbox;
+	float dock_reflection = 0.;
 	float coat = 0.;
 	vec3 varnish = vec3(0.);
 	if (relay && bay_pos.z < 910. && bay_pos.z > 200. && abs(bay_pos.x) < 160. && abs(bay_pos.y + 140.) < 80.) {
@@ -121,6 +159,7 @@ void fragment() {
 		// One ray for both layers, including the sharper coated panels.
 		float blur=(finish==1 || finish==5) ? .053 : (finish==0 && bay_coat ? .238 : .62)+scatter*.78;
 		vec3 reflected = bay_light(bay_pos,ray,blur);
+		dock_reflection = inside;
 		ambient = mix(ambient, reflected, inside);
 		if (bay_coat && finish == 0) {
 			coat = inside * smoothstep(205.,245.,bay_pos.z);
@@ -243,6 +282,23 @@ void fragment() {
 		float packing=inlay(abs(fract(bay)-.5)-.449,.006);
 		EMISSION*=1.-.35*packing;
 		ROUGHNESS=.117+.12*packing;
+		if (!crew && orbital_body.w>0. && dock_reflection<1.) {
+			// Trace both interfaces of the pressure glass. The inner reflection
+			// shifts independently of the console silhouettes behind the glass.
+			vec2 glass_uv=vec2(local_pos.z*.16,atan(local_pos.x,(local_pos.y-5.1)*1.3)*1.48);
+			float haze=clamp(texture(metal_plate_02_r,glass_uv).r-.59,0.,.23);
+			vec3 pos=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+			vec3 bounced=reflected_world(pos,r,haze);
+			vec3 facing=normalize(mat3(INV_VIEW_MATRIX)*n);
+			float inner=smoothstep(.003,.08,abs(dot(facing,r)));
+			vec3 wedge=normalize((VIEW_MATRIX*MODEL_MATRIX*vec4(.47,-.68,.35,0.)).xyz);
+			vec3 ghost=reflect(-VIEW,normalize(n+.024*wedge));
+			vec3 second=reflected_world(pos,mat3(INV_VIEW_MATRIX)*ghost,haze+.32);
+			vec3 coating=mix(vec3(.56,.83,.91),vec3(.92,.78,.645),rim);
+			vec3 reflection=mix(bounced,second,.153*inner)*coating*(.125+.63*rim)+vec3(.003,.008,.014);
+			EMISSION=mix(reflection*(1.-.84*haze)*(1.-.35*packing),EMISSION,dock_reflection);
+			ROUGHNESS+=.39*haze*(1.-dock_reflection);
+		}
 		EMISSION+=vec3(1.,.422,.101)*(crew ? 1.6 : .17)*interior*(1.-rim);
 	} else if (finish==6) {
 		ALBEDO=vec3(.55,.223,.096)*(1.+patina);

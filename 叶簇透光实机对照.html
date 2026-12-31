@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>叶簇与透光实机对照</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;flex-wrap:wrap;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+[hidden]{display:none!important}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#zoom{border:1px solid #557365;color:#bed5c0;padding:4px 11px}
+#zoom[aria-pressed=true]{background:#c1dec2;color:#142820}
+#lens{position:absolute;top:0;left:0;pointer-events:none;width:min(39%,320px);aspect-ratio:1;border-radius:50%;border:2px solid #eadfbf;background-color:#142820;background-repeat:no-repeat;box-shadow:0 5px 22px #000b}
+figure.inspection,figure.inspection #split{cursor:crosshair;touch-action:none}
+#player{display:flex;align-items:center;margin-top:7px;gap:10px}
+#play,select{background:#263833;border:1px solid #496258;color:var(--paper);font:inherit;padding:6px 9px}
+#frame{font-variant-numeric:tabular-nums;color:var(--gold)}
+#scrub{flex:1;min-width:36px;accent-color:var(--gold)}
+#now,#past{object-fit:contain}
+#strip button[aria-current=true]{border-color:var(--gold)}
+@media(max-width:640px){#player{font-size:12px;gap:5px}select{max-width:85px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>叶簇与透光</h1><small>Godot 实机　/　双星实景　/　六组光照开关　/　120 帧风动</small></div>
+<a href="直射光微阴影对照.html#wood">上轮 · 直射光微阴影 ↗</a></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="35" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence 目录。</div>
+<div id="lens" hidden aria-hidden="true"></div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="tools"><button type="button" id="zoom" aria-pressed="false">放大镜　Z</button>
+<div class="switch"><button data-show="100">调整前</button><button data-show="42">滑动对照</button><button data-show="0">本轮</button></div></div>
+</div>
+<div id="player" hidden><button id="play">播放</button><input id="scrub" type="range" min="0" max="119" value="0" aria-label="视频帧"><output id="frame"></output><select id="rate" aria-label="播放速度"><option value="1">原速</option><option value=".5" selected>半速</option><option value=".25">四分之一速</option></select></div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动比较　·　A / D 切换机位　·　1 – 5 切换分组　·　Z 放大镜</span>
+<span>放大镜按原图像素显示指针所在一侧</span>
+</footer>
+<small>新旧实景分两次运行，风、云和列车位置可能不同。叶间投影组提取同一棵白桦并冻结风场，左右只改变标注的光照选项。风动帧是 1920 × 1080 实机画面中连续裁取的 960 × 672 区域。　<a href="CANOPY_REACH.md">查看测量记录 ↗</a></small>
+</main>
+<script>
+const frames = [
+ ["sunward","迎光的枝梢","先看左上方的圆叶。横跨叶脉的阴影来自上方的枝叶。再看右侧，细枝两边的叶子朝向各异，叶柄之间能透出天空。","布吕梅尔 · 白桦","pair"],
+ ["leaflight","树干旁的垂枝","同一棵白桦，从铁轨旁向树冠内看。原来的大片扇面已拆开，细枝上能分辨叶片的疏密和前后关系。","布吕梅尔 · 白桦","pair"],
+ ["wood","铁路旁的白桦","从之前的铁路机位重拍，镜头离树干约 7 米。树干位置和铁路线没有变。","布吕梅尔 · 白桦","pair"],
+ ["bough","枝领与小侧枝","留意主枝分叉处的弯折和从内侧伸出的短梢。","布吕梅尔 · 白桦","pair"],
+ ["silk","抬头看树梢","仰视树冠，观察下垂的末梢和叶隙。","布吕梅尔 · 白桦","pair"],
+ ["spray","向光的叶背","右侧的嫩枝伸向亮处。叶片背光时也会受到其他叶子的遮挡。","布吕梅尔 · 白桦","pair"],
+ ["drape","车厢上方","以车厢为背景，观察浅色树干两侧的细枝。","布吕梅尔 · 白桦","pair"],
+ ["lowview","树下仰视","较低的镜头能看到叶簇之间从近到远的间隙。","布吕梅尔 · 白桦","pair"],
+ ["overlap","同一树冠内的投影","只保留铁路旁这一棵白桦，固定风和镜头。左侧关闭太阳投影，右侧开启。左上方有片亮叶，横穿叶脉的暗影只在右侧出现。拖到左边后按 Z 检查叶缘。","叶间投影","bench"],
+ ["view6","距取景中心 6 米","同树、同风相位，开关太阳投影。以 6 米为镜头到树冠取景中心的距离，随距离缩窄视野，方便检查同一组枝叶。","叶间投影","bench"],
+ ["view16","距取景中心 16 米","同树、同风相位，开关太阳投影。以 16 米为镜头到树冠取景中心的距离，随距离缩窄视野，方便检查同一组枝叶。","叶间投影","bench"],
+ ["view32","距取景中心 32 米","同树、同风相位，开关太阳投影。以 32 米为镜头到树冠取景中心的距离，随距离缩窄视野，方便检查同一组枝叶。","叶间投影","bench"],
+ ["view60","距取景中心 60 米","同树、同风相位，开关太阳投影。以 60 米为镜头到树冠取景中心的距离，随距离缩窄视野，方便检查同一组枝叶。这里使用约 4.68° 的长焦视野，正常步行时叶片会小得多。","叶间投影","bench"],
+ ["sky","天光被遮挡的程度","两侧都开着实时太阳投影。右侧加入从 96 个方向估算的天光遮挡。变化较轻，主要看枝间暗部和外缘透光叶的差别。","叶间投影","bench"],
+ ["across","对岸白桦","从树下越过铁路向山坡看。重点看右边树冠，原先发亮的大片伞状轮廓变成了分散的小枝梢。","铁轨对岸","pair"],
+ ["stands","林缘与山雾","同一地点放宽视野，检查林缘和雾中的远树。","铁轨对岸","pair"],
+ ["gold","退到车厢另一边","以松枝为前景，观察铁路边白桦的树冠轮廓。","铁轨对岸","pair"],
+ ["crown18","针叶与阔叶交叠","沿铁路后退时会经过其他树冠。这个视角保留了前景针叶，不作为白桦距离标尺。","铁轨对岸","pair"],
+ ["shoot","密枝之间","俯看阳光照入的树冠。观察叶片正反面与遮挡较多的枝心。","镜岚 · 乔木","pair"],
+ ["inner","榕树内部","迎着亮天空看枝干交叠处。树冠内层保留了枝条间的光隙。","镜岚 · 乔木","pair"],
+ ["east","贴近叶背","同一片榕树林，从另一侧观察叶背的透光和相互遮挡。","镜岚 · 乔木","pair"],
+ ["banyan12","榕树全冠","从林下后退，检查高低枝层和气生根。","镜岚 · 乔木","pair"],
+ ["banyan25","雾中的榕树","侧光、雾和多层树冠同时出现。","镜岚 · 乔木","pair"],
+ ["hackberry","朴树树冠","看天空衬托出的细枝、单叶轮廓和密叶处的明暗。","镜岚 · 乔木","pair"],
+ ["twigs","枝杈特写","近处针叶与阔叶交错，检查细长叶缘和树干交界处。","镜岚 · 乔木","pair"],
+ ["arch","树荫下","另一处林下的树冠开口。叶面朝向不一致，背光和受光区同时可见。","镜岚 · 乔木","pair"],
+ ["branch","枝头与天际","逆着天空看中景树冠，检查纤细末梢。","镜岚 · 乔木","pair"],
+ ["grove","林地全景","回到完整场景看林缘。极远景仍以简化的枝组控制绘制开销。","镜岚 · 乔木","pair"],
+ ["clip_wind","枝叶在风中交错","同一棵白桦的右侧叶簇。观察窄叶影怎样扫过叶脉。原生渲染 120 帧，默认半速，可暂停后用左右方向键逐帧查看。","风中叶影","motion"]
+]
+const base='qa/evidence/reach/'
+const el=id=>document.getElementById(id)
+const nav=document.querySelector('nav'),panel=el('strip'),slider=el('split')
+let current=0,group='',playing=false,bank=[],generation=0,idx=0
+const motionPath=(id,n)=>base+id.slice(5)+'/'+String(n).padStart(3,'0')+'.jpg'
+function path(version,id){
+ if(id.startsWith('clip_'))return motionPath(id,0)
+ if(['overlap','sky','view6','view16','view32','view60'].includes(id)) version=version==='before'?'disabled':'enabled'
+ return base+version+'/'+id+'.jpg'
+}
+const pause=()=>{
+ playing=false
+ el('play').textContent='播放'
+}
+function seek(n){
+ idx=n
+ el('scrub').value=n
+ el('frame').textContent=String(n+1).padStart(3,'0')+' / 120'
+ el('now').src=el('right').href=motionPath(frames[current][0],n)
+}
+el('play').onclick=async()=>{
+ if(playing){pause();generation++;return}
+ const ticket=generation
+ playing=true
+ el('play').textContent='加载中'
+ if(!bank.length)bank=Array.from({length:120},(_,n)=>{
+   const image=new Image()
+   image.src=motionPath(frames[current][0],n)
+   return image
+ })
+ try{await Promise.all(bank.map(im=>im.decode()))}catch(e){
+  if(ticket===generation){pause();el('problem').hidden=false}
+  return
+ }
+ if(ticket!==generation||!playing)return
+ el('play').textContent='暂停'
+ let start=performance.now(),first=idx
+ function tick(t){
+  if(!playing||ticket!==generation)return
+  const step=1000/(60*Number(el('rate').value))
+  const next=first+Math.max(0,Math.floor((t-start)/step))
+  if(next>=120){seek(119);pause();return}
+  if(next!==idx)seek(next)
+  requestAnimationFrame(tick)
+ }
+ if(idx===119){seek(0);first=0}
+ requestAnimationFrame(tick)
+}
+el('scrub').oninput=()=>{pause();generation++;seek(el('scrub').valueAsNumber)}
+el('rate').onchange=()=>{if(playing){pause();generation++;el('play').click()}}
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:42))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ el('lens').hidden=true
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,mode]=frames[current]
+ const single=mode!=='pair'&&mode!=='bench'
+ const label=mode==='bench'?(id==='sky'?'原天光':'关闭投影'):'上轮'
+ const right=mode==='bench'?(id==='sky'?'分层天光':'开启投影'):'本轮'
+ document.querySelector('[data-show="0"]').textContent=right
+ const movie=mode==='motion'
+ document.querySelector('figure').style.aspectRatio=movie?'960/672':'16/9'
+ generation++
+ pause()
+ bank=[]
+ el('player').hidden=!movie
+ el('lt').textContent=label
+ el('left').textContent=label+'原图 ↗'
+ el('right').textContent=movie?'当前帧 ↗':right+'原图 ↗'
+ slider.setAttribute('aria-label',label+'画面占比')
+ document.querySelector('[data-show="100"]').textContent=label
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('problem').hidden=true
+ el('past').hidden=el('left').hidden=slider.hidden=document.querySelector('.switch').hidden=!!single
+ if(single){
+  el('lt').hidden=el('handle').hidden=true
+  el('rt').hidden=false
+  el('rt').textContent=movie?'连续帧':'本轮'
+ }else{
+  el('rt').textContent=right
+  compare(mode==='bench'?50:slider.valueAsNumber)
+ }
+ for(const [key,link,version] of [['past','left','before'],['now','right','after']]){
+  if(single && key==='past')continue
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?label:right)
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ if(movie)seek(0)
+ el('timing').textContent=category+'　·　'+(movie?'120 帧　/　60 Hz · 原像素裁切':single?'实机补拍':'同机位对照')
+}
+const fig=document.querySelector('figure'), lens=el('lens'), zoom=el('zoom')
+let magnifying=false
+function examine(event){
+ if(!magnifying)return
+ const r=fig.getBoundingClientRect()
+ const x=event?(event.clientX-r.left)/r.width:.5, y=event?(event.clientY-r.top)/r.height:.5
+ const past=!slider.hidden&&x*100<slider.valueAsNumber
+ const source=el(past?'past':'now')
+ const imageX=x
+ if(!source.naturalWidth)return
+ lens.hidden=false
+ const diameter=lens.offsetWidth
+ const left=Math.min(r.width-diameter,Math.max(0,x*r.width-diameter*.5))
+ const top=Math.min(r.height-diameter,Math.max(0,y*r.height-diameter*.5))
+ lens.style.transform='translate('+left+'px,'+top+'px)'
+ lens.style.backgroundImage='url("'+source.src+'")'
+ lens.style.backgroundPosition=(x*r.width-left-imageX*source.naturalWidth-2)+'px '+(y*r.height-top-y*source.naturalHeight-2)+'px'
+}
+zoom.onclick=()=>{
+ magnifying=!magnifying
+ zoom.setAttribute('aria-pressed',String(magnifying))
+ fig.classList.toggle('inspection',magnifying)
+ lens.hidden=true
+ if(magnifying)examine()
+}
+fig.addEventListener('pointermove',examine)
+fig.addEventListener('pointerdown',event=>{if(magnifying){event.preventDefault();examine(event)}})
+fig.addEventListener('pointerleave',()=>lens.hidden=true)
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(!el('player').hidden && (e.key==='ArrowLeft'||e.key==='ArrowRight')){
+  e.preventDefault();pause();generation++;seek((idx+120+(e.key==='ArrowRight'?1:-1))%120);return
+ }
+ if(e.key.toLowerCase()==='z')zoom.click()
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(/^[1-5]$/.test(e.key))nav.querySelectorAll('button')[Number(e.key)-1].click()
+})
+compare(38)
+display()
+</script>
+</body>
+</html>

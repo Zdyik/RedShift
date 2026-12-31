@@ -28,7 +28,7 @@ func record(key: Vector2i,batches: Dictionary) -> void:
 	var layer: Image
 	for group: Array in batches.values():
 		var kind: String = group[0]
-		if kind not in ["pine","willow","maple","blossom","jl_tree","bamboo","sapling","rock"]: continue
+		if kind not in ["banyan","dawn_redwood","hackberry","juniper","pine","willow","maple","blossom","jl_tree","bamboo","sapling","rock"]: continue
 		for pose: Transform3D in group[2]:
 			if not layer: layer = Image.create(WIDTH,WIDTH,false,Image.FORMAT_RGBA8)
 			var size := pose.basis.y.length()

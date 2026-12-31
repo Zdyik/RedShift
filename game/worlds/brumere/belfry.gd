@@ -1,47 +1,204 @@
 extends RefCounted
 ## Patterns are shared across the station, including all four faces of the clock.
 const Forge = preload("res://scripts/relay_forge.gd")
+const Slate = preload("rook_slate.gd")
+const Copper = preload("belfry_copper.gd")
+const Batch = preload("batch.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
+const BOTH := [-1.,1.]
+
+class SlateGate extends Node:
+	# Projected courses keep the standing seams in a distant zoom. The
+	# matching solid, textured support remains present at every scale.
+	var group:Node3D
+	var extent:=0.
+	var course_pixels:=0.
+	func _ready()->void:
+		group=get_parent() as Node3D
+		for child in group.get_children():
+			if child is MultiMeshInstance3D:
+				var scale_m:Vector3=child.multimesh.get_instance_transform(0).basis.get_scale()
+				child.lod_bias=maxf(scale_m.x,scale_m.y)
+		_process(0.)
+
+	func _process(_dt:float)->void:
+		var lens:=get_viewport().get_camera_3d()
+		if not lens:return
+		var f:=get_viewport().get_visible_rect().size.y*.5*lens.get_camera_projection().y.y
+		var z:float=-lens.to_local(group.global_position).z
+		var depth:=1. if lens.projection==Camera3D.PROJECTION_ORTHOGONAL else maxf(.01,z-extent*.52)
+		course_pixels=Slate.EXPOSURE*f/depth
+		group.visible=z>-extent and course_pixels>=(1.45 if group.visible else 1.85)
 
 static func roofs(stock: Dictionary) -> void:
 	if stock.has("tower_slate"): return
 	var slate := ShaderMaterial.new()
-	slate.shader = preload("tower_slate.gdshader")
-	slate.set_shader_parameter("mineral",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
+	slate.shader = preload("belfry_copper.gdshader")
+	slate.set_shader_parameter("scale_map",stock.surface.get_shader_parameter("flaking"))
+	slate.set_shader_parameter("pits",stock.surface.get_shader_parameter("flaking_n"))
+	slate.set_shader_parameter("residue",stock.surface.get_shader_parameter("deposits"))
 	stock.tower_slate = slate
-	# Flared sprockets at the eaves, a lead roll at the change of pitch,
-	# and an upper cap that seats the spindle of the weather finial.
-	var f := Forge.new()
-	f.turned(Vector3.ZERO,[
-		Vector2(0,0),Vector2(.516,0),Vector2(.528,.008),Vector2(.527,.019),
-		Vector2(.49,.036),Vector2(.453,.064),Vector2(.419,.1),Vector2(.372,.18),
-		Vector2(.277,.371),Vector2(.271,.385),Vector2(.284,.387),Vector2(.283,.403),
-		Vector2(.265,.411),Vector2(.239,.442),Vector2(.186,.52),Vector2(.134,.62),
-		Vector2(.076,.774),Vector2(.046,.88),Vector2(.041,.892),Vector2(.051,.896),
-		Vector2(.05,.913),Vector2(.032,.921),Vector2(.019,.976),Vector2(0,1.)],32)
-	stock.meshes.tower_roof = f.mesh()
-	stock.meshes.oxeye = _oxeye()
+	stock.meshes.tower_roof = Copper.new().skin(Copper.TOWER)
+	stock.meshes.hip_roof = Copper.new().skin(Copper.HIP)
+	stock.meshes.crown_pane = stock.meshes.box
+	stock.meshes.copper_hood = Copper.new().dormer()
+	stock.meshes.long_hood = Copper.new().dormer(3.27)
+	stock.meshes.blind_lancet = Copper.new().lancet()
+	stock.meshes.rail_crown = Copper.new().cresting()
+	stock.meshes.crown_pin = Copper.new().spindle()
+	stock.meshes.pier_tip = Copper.new().pinnacle()
+	stock.meshes.oxeye = preload("foundry/oxeye.res")
+	stock.meshes.weather_tip = preload("foundry/weather_tip.res")
 
-static func _oxeye() -> ArrayMesh:
-	# Hooded attic vent. The tapered sleeve passes through the roof slope,
-	# with the blades recessed behind a rolled zinc surround.
-	var f := Forge.new()
-	f.paint(Color("47645e").srgb_to_linear())
-	f.rod(-Z*1.85,-Z*.14,.76,.95,20)
-	f.paint(Color("141c20").srgb_to_linear())
-	f.rod(-Z*.15,Z*.01,.86,.82,20)
-	f.paint(Color("b58c5c").srgb_to_linear())
-	f.ring(Vector3.ZERO,Z,.83,.099,24,6)
-	f.ring(-Z*.13,Z,.98,.09,14,6,PI,TAU)
-	f.bevel(-Y*.91-Z*.29,Vector3(1.65,.14,1.13),Basis.IDENTITY,.04)
-	f.paint(Color("708077").srgb_to_linear())
-	for i in range(-2,3):
-		var y := i*.245
-		f.box(Y*y+Z*.086,Vector3(2.*sqrt(.55-y*y),.085,.16),Basis(X,.39))
-	f.rod(Y*.92-Z*.12,Y*1.33-Z*.12,.16,.022,8)
-	return f.mesh()
+static func _courses(b:Batch,p:Vector3,size:Vector3,profile:Array,label:String,pose:=Basis.IDENTITY,tint:=Copper.LIP)->void:
+	var edge := label+"_hip"
+	if not b.palette.meshes.has(edge):
+		b.palette.meshes[edge]=Copper.new().folds(size,profile,false)
+		b.palette.meshes[label]=Copper.new().folds(size,profile,true)
+	b.part(edge,p,Vector3.ONE,tint,"brass",pose)
+	var detail:Batch=b.detail(p+Y*size.y*.42,0.)
+	var gate := SlateGate.new()
+	gate.extent=maxf(size.x,maxf(size.z,size.y))
+	detail.root.add_child(gate)
+	detail.part(label,p,Vector3.ONE,tint,"iron",pose)
+
+static func _hood(b:Batch,p:Vector3,face:Basis,scale_m:float,vent:bool)->void:
+	b.part("copper_hood",p,Vector3.ONE*scale_m,Color.WHITE,"iron",face)
+	if vent:
+		b.part("oxeye",p+face.z*.116*scale_m,Vector3.ONE*scale_m,Color.WHITE,"brass",face)
+	else:
+		b.part("blind_lancet",p+face.z*.054*scale_m,Vector3.ONE*scale_m,Color.WHITE,"iron",face)
+
+static func _crest(b:Batch,p:Vector3,face:Basis,length:float,height:float)->void:
+	var count := maxi(3,roundi(length/height))
+	var pitch := length/count
+	for i in count:
+		var x := (i+.5)*pitch-length*.5
+		b.part("rail_crown",p+face.x*x,Vector3(pitch,height,height),Color.WHITE,"iron",face)
+
+static func pinnacle(b:Batch,p:Vector3,dia:float,h:float)->void:
+	roofs(b.palette)
+	b.part("pier_tip",p,Vector3(dia,h,dia),Color.WHITE,"iron")
+	var tip := p+Y*h*.856
+	b.part("weather_tip",tip,Vector3.ONE*clampf(h*.249,.29,1.38),Copper.LIP,"brass")
+
+static func _tower_size(dia:float,h:float)->Vector3:
+	# The inner pair flanks the entrance. The broader turrets beside
+	# the clock are lower so that the side dial clears their coping.
+	var rise := h
+	if dia>13.: rise=17.46
+	elif dia<6.: rise=h*1.219
+	elif dia>10.: rise=9.41
+	return Vector3(dia,rise,8.23 if dia<6. else dia)
+
+static func courses(b:Batch,p:Vector3,dia:float,h:float,colour:Color)->void:
+	var size := _tower_size(dia,h)
+	var id := Slate.SIZES.find(Vector2(dia,h))
+	var label := "slate_%d"%id if id>=0 else "sheets_"+str(size)
+	_courses(b,p,size,Copper.TOWER,label,Basis.IDENTITY,colour.lerp(Copper.LIP,.87))
+
+static func tower(b:Batch,p:Vector3,dia:float,h:float,colour:Color)->void:
+	roofs(b.palette)
+	var clock := dia>13.
+	var corner := dia<6.
+	var size := _tower_size(dia,h)
+	var rise := size.y
+	b.part("tower_roof",p,size,colour.lerp(Copper.INK,.79),"tower_slate")
+	courses(b,p,dia,h,colour)
+	for trim:Vector3 in [Vector3(1.065,-.071,.181),Vector3(1.014,-.243,.183),
+			Vector3(.467,rise-.107,.244),Vector3(.486,rise+.027,.095)]:
+		b.box(p+Y*trim.y,Vector3(size.x*trim.x,trim.z,size.z*trim.x),Copper.LIP if trim.x>1.05 else Copper.INK,"iron")
+	var cap := p+Y*(rise+.056)
+	var finial := 4.41 if clock else (2.13 if corner else 2.69)
+	for i in 4:
+		var face := Basis(Y,i*PI*.5)
+		var depth := size.z if i%2==0 else size.x
+		var span := size.x if i%2==0 else size.z
+		var scale_m := minf(1.61,minf(rise*.119,span*.13))
+		var centre := p+Y*rise*.243+face.z*(depth*.421+.329*scale_m)
+		_hood(b,centre,face,scale_m,not corner or i==0)
+		_crest(b,cap+face.z*depth*.209,face,span*.418,minf(1.31,dia*.121))
+		var post := cap+face.z*depth*.209+face.x*span*.209
+		var mast := finial*(1. if i%2==0 else .817)
+		b.part("crown_pin",post,Vector3(.756,mast,.756),Color.WHITE,"iron")
+		if clock:
+			for s:float in BOTH:
+				_hood(b,centre+face.x*s*3.719-Y*.97+face.z*.271,face,.784,false)
+	var boss := Vector3(1.,finial*1.014,1.)
+	b.part("crown_pin",cap,boss,Color.WHITE,"iron")
+	b.part("weather_tip",cap+Y*boss.y*.841,Vector3.ONE*(1.43 if clock else .843),Copper.LIP,"brass")
+
+static func _wing(b:Batch,p:Vector3,size:Vector3,pose:Basis,colour:Color,label:String)->void:
+	b.part("hip_roof",p,size,colour.lerp(Copper.INK,.72),"tower_slate",pose)
+	_courses(b,p,size,Copper.HIP,label,pose)
+	b.part("box",p+Y*.031,Vector3(size.x*1.024,.183,size.z*1.058),Copper.INK,"iron",pose)
+	b.part("box",p+Y*size.y,Vector3(size.x*.684,.188,size.z*.067),Copper.LIP,"iron",pose)
+	_crest(b,p+Y*(size.y+.048),pose,size.x*.637,.873)
+	for j in range(-1,2):
+		var hood := p+pose.x*(j*size.x*.237)+Y*size.y*.376+pose.z*size.z*.437
+		var scale_m := .986 if j==0 else .724
+		b.part("long_hood",hood,Vector3.ONE*scale_m,Color.WHITE,"iron",pose)
+		b.part("blind_lancet",hood+pose.z*.055*scale_m,Vector3.ONE*scale_m,Color.WHITE,"iron",pose)
+	for s:float in BOTH:
+		var pin := p+Y*size.y+pose.x*(size.x*.324*s)
+		b.part("crown_pin",pin,Vector3(.652,2.417,.652),Color.WHITE,"iron")
+
+static func wings(b:Batch,city:int,colour:Color)->void:
+	roofs(b.palette)
+	for s:float in BOTH:
+		_wing(b,Vector3(s*20.56,17.35,17.4),Vector3(15.49,5.24,11.12),Basis.IDENTITY,colour,"fore_hip")
+		if city==0:
+			_wing(b,Vector3(s*24.79,20.41,-22.2),Vector3(15.97,5.09,9.48),Basis(Y,s*PI*.5),colour,"rear_hip")
+
+static func corner_base(b:Batch,p:Vector3)->void:
+	b.box(p+Y*1.146,Vector3(4.96,2.419,7.718),Copper.INK,"iron")
+	b.box(p+Y*2.058,Vector3(5.332,.279,8.084),Copper.STONE,"stone")
+	for i in 4:
+		var face:=Basis(Y,PI*i*.5)
+		var m:=p+face.z*(3.897 if i%2==0 else 2.509)
+		var count:=3 if i%2==0 else 5
+		for j in count:
+			var q:=m+face.x*(j-(count-1)*.5)*1.283+Y*.993
+			b.part("crown_pane",q,Vector3(.739,1.333,.12),Color("68553e"),"leaded",face)
+			b.part("box",q+face.z*.089,Vector3(.069,1.431,.112),Copper.INK,"iron",face)
+			b.part("box",q+face.x*.631,Vector3(.207,1.963,.254),Copper.STONE,"stone",face)
+		b.part("box",m+Y*.214,Vector3(count*1.29,.143,.297),Copper.LIP,"iron",face)
+
+static func buttress(b:Batch,corner:Vector3,out:Vector3)->void:
+	# The outer shafts stand just proud of the original bonded masonry.
+	# They stop outside the corner spandrels and the clock hand envelope.
+	for d:Vector3 in [X*out.x,Z*out.z,out*.813]:
+		var axis:=corner+d*.616
+		b.rod(axis-Y*9.396,axis+Y*9.449,.214,Copper.STONE,"stone")
+		for h:float in [-7.206,7.204]:
+			b.rod(axis+Y*h,axis+Y*(h+.26),.319,Copper.LIP,"iron")
+	b.box(corner+Y*9.968,Vector3(1.777,1.287,1.777),Copper.STONE,"stone")
+	b.box(corner+Y*10.415,Vector3(2.129,.191,2.129),Copper.LIP,"iron")
+
+static func gallery(b:Batch,p:Vector3,face:Basis)->void:
+	var foot:=p+face.z*6.034+Y*9.537
+	_crest(b,foot+face.z*1.133,face,13.752,1.162)
+	# Each corner key bonds two returns of the lantern. Brace the
+	# projecting copper eaves but keep daylight through the gallery.
+	var key:=foot+face.x*6.034
+	b.box(key+Y*2.347,Vector3(.759,4.892,.759),Copper.STONE,"stone")
+	for h:float in [.231,3.054,4.489]:
+		b.box(key+Y*h,Vector3(.953,.217,.953),Copper.LIP,"iron")
+	for direction:Vector3 in [face.x,face.z]:
+		var shaft:=key+direction*.379
+		b.rod(shaft-Y*.089,shaft+Y*3.154,.142,Copper.STONE,"stone")
+		b.beam(shaft+Y*2.972,shaft+direction*1.203+Y*4.829,.172,.238,Copper.LIP,"iron")
+		b.beam(shaft+Y*3.647,shaft+direction*1.568+Y*4.816,.126,.21,Copper.INK,"iron")
+	for j in range(-2,3):
+		var head:=foot+face.x*(j*2.5)+Y*3.967
+		for s:float in BOTH:
+			var point:=head+face.x*(s*.804)
+			b.beam(point-Y*4.046,point,.186,.191,Copper.STONE,"stone")
+			b.beam(point,head+Y*.758,.182,.212,Copper.STONE,"stone")
+			b.part("box",point,Vector3(.327,.17,.328),Copper.LIP,"iron",face)
+		b.part("box",head+Y*.69,Vector3(.289,.292,.35),Copper.STONE,"stone",face)
 
 static func spandrel() -> ArrayMesh:
 	# One quarter of the dial frame, in metres, centred on the clock arbor.

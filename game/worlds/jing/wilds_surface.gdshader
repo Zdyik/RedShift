@@ -1,18 +1,20 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap;
+#include "res://shaders/local_air.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D moss : source_color, repeat_enable, filter_linear_mipmap;
 uniform bool photo = false;
+uniform sampler2D stone_bed : hint_default_white, repeat_enable, filter_linear;
 uniform float colony_reach = 57.;
 uniform sampler2D fern : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D fern_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D fern_a : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D fern_n : hint_normal, filter_linear_mipmap, repeat_disable;
 uniform sampler2D broad : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D broad_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D broad_a : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D broad_n : hint_normal, filter_linear_mipmap, repeat_disable;
 uniform sampler2D twig : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D twig_a : filter_linear_mipmap, repeat_disable;
+uniform sampler2D twig_a : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D twig_n : hint_normal, filter_linear_mipmap, repeat_disable;
 uniform sampler2D twig_arm : filter_linear_mipmap, repeat_disable;
 varying flat int finish;
@@ -20,6 +22,7 @@ varying vec3 dye;
 varying vec3 local;
 varying vec3 hemisphere;
 varying flat float seed;
+varying vec3 eye_ray;
 
 void vertex() {
 	finish = int(COLOR.a*255.+.5);
@@ -42,10 +45,8 @@ void vertex() {
 	}
 	if (finish == 1 || finish == 5) tint = pow(INSTANCE_CUSTOM.rgb,vec3(2.2));
 	dye = pow(COLOR.rgb,vec3(2.2))*tint;
-	// Blow in atlas-aligned bands. Their periods divide a 512 m rebase.
-	vec2 p = MODEL_MATRIX[3].xz*vec2(.09817477,.06135923);
-	float pulse = .56 + .35*sin(TIME*.83+p.x+p.y);
-	float wave = sin(1.73*TIME+p.x*2.-p.y+seed*5.)+.21*sin(4.31*TIME+seed+p.y);
+	vec3 flow=air_wind(MODEL_MATRIX[3].xz,TIME-.12*max(0.,VERTEX.y),0.);
+	float wave=sin(2.36*TIME+seed*TAU-1.8*VERTEX.y)+.24*sin(5.3*TIME+VERTEX.x+seed*4.);
 	if (finish==8) {
 		VERTEX += vec3(sin(TIME*.9+12.*local.y),.74*wave,cos(TIME+local.x*7.))*.144;
 	} else if (finish != 3) {
@@ -64,18 +65,26 @@ void vertex() {
 			VERTEX = mix(VERTEX,vec3(0.,-.12,0.),fade);
 		}
 		float reach = max(VERTEX.y,0.);
-		vec2 movement = vec2(1.,.58)*wave*pulse*reach*reach*.12;
-		if (photo) {
-			// Convert the same gust to the clump's frame without squaring
-			// instance scale on the tallest reeds. Roots remain fixed.
-			vec3 wind = vec3(movement.x,0.,movement.y)*.69;
-			VERTEX.xz += vec2(dot(wind,normalize(MODEL_MATRIX[0].xyz)),dot(wind,normalize(MODEL_MATRIX[2].xyz)));
-		} else {
-			VERTEX.xz += vec2(dot(movement,MODEL_MATRIX[0].xz),dot(movement,MODEL_MATRIX[2].xz));
+		vec2 movement=flow.xy*(.082+.041*wave)*reach*min(reach,1.4);
+		if(underwood || companion || finish==12){
+			movement+=air_wake3(MODEL_MATRIX[3].xyz,TIME).xz*.46*min(reach,.81);
 		}
-		if (finish==4 || finish==5) VERTEX.y += .009*wave;
+		vec3 wind=vec3(movement.x,0.,movement.y);
+		VERTEX.xz+=vec2(dot(wind,normalize(MODEL_MATRIX[0].xyz)),dot(wind,normalize(MODEL_MATRIX[2].xyz)));
+		if (finish==4 || finish==5) VERTEX.y+=.009*wave*min(1.,reach);
+		// A tall shoot may come from the adjoining 64 m tile. Sample its
+		// root once for the entire clump, including shadow and wind passes.
+		if(photo){
+			float dist = distance(MODEL_MATRIX[3].xyz,MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+			if(dist<43.){
+				vec2 root_uv = MODEL_MATRIX[3].xz/256.+vec2(.5/1024.);
+				float stone = 1.-smoothstep(.51,.97,textureLod(stone_bed,root_uv,0.).a);
+				VERTEX = mix(VERTEX,vec3(0.,-.12,0.),stone*(1.-smoothstep(26.,43.,dist)));
+			}
+		}
 	}
 	hemisphere = MODELVIEW_NORMAL_MATRIX*NORMAL;
+	eye_ray = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz-MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
 }
 
 void fragment() {
@@ -84,10 +93,11 @@ void fragment() {
 	vec3 emission = vec3(0.);
 	float transmission = .35;
 	float rough = .69;
-	float close = 1.-smoothstep(9.,42.,length(VERTEX));
+	float close = 1.-smoothstep(9.,42.,length(eye_ray));
 	if (finish==12) {
 		float fold = exp(-abs(UV.x)*9.);
-		c *= .78+.24*UV.y+.12*fold+.12*seed;
+		float strand=.064*cos(28.*UV.x+UV.y*4.)*close*(1.-smoothstep(.03,.28,fwidth(UV.x)));
+		c *= .64+.31*UV.y+.17*fold+.09*seed+strand;
 		transmission = .37;
 		rough = .71;
 	} else if (finish == 13) {
@@ -101,6 +111,12 @@ void fragment() {
 		n = relief_normal(VERTEX,n,UV,pores,.68*close);
 		rough = filtered_roughness(.43+.27*response.y,n);
 		transmission = .53;
+	} else if (finish==15) {
+		vec3 flower=texture(broad,UV).rgb;
+		c=flower*.79+vec3(.095,.038,.003);
+		n=relief_normal(VERTEX,n,UV,texture(broad_n,UV).rg,.71*close);
+		rough=.62;
+		transmission=.58;
 	} else if (finish >= 9) {
 		bool frond = finish == 9;
 		float mask = frond ? texture(fern_a,UV,-.32).r : texture(broad_a,UV,-.34).r;
@@ -113,8 +129,10 @@ void fragment() {
 			rough = .82;
 			transmission = .06;
 		} else {
-			c = c*mix(scan,vec3(luma),.19)*1.41+scan*.13;
-			transmission = frond?.55:.39;
+			c = c*mix(scan,vec3(luma),.19)*1.42+scan*(frond?.24:.32);
+			if(finish==10 && colony_reach<32.) c+=scan*.49+vec3(.008,.014,.003);
+			c*=mix(vec3(.82,.93,.97),vec3(1.21,1.09,.84),smoothstep(.035,.28,luma));
+			transmission = frond?.55:.62;
 			if (finish==14) {
 				c *= vec3(.83,1.27,.99);
 				transmission = .66;

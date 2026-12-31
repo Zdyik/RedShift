@@ -143,6 +143,75 @@ func soft_box(centre:Vector3,size:Vector3,radius:float,turn:=Basis.IDENTITY):
 				else:
 					_idx.append_array(PackedInt32Array([a,a+4,a+1,a+1,a+4,a+5]))
 
+## A sawn length along local X. Only the shoulders recede. The bearing
+## faces, axes of fasteners and the overall stock envelope stay put.
+## Each pair of adjacent faces repeats exactly the same half-round sample
+## with a separate metre chart. End caps have their own cross-cut chart.
+func board(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.009,exposure:=1.) -> void:
+	if _cached:return
+	var h:=size*.5
+	var r:=minf(radius,minf(h.y,h.z)*.39)
+	if h.x<.17 or r<.0006:
+		bevel(centre,size,turn,radius)
+		return
+	var grain:=centre.dot(Vector3(4.341,79.481,23.575))+size.x*3.73
+	var phase:=sin(grain)*.5+.5
+	var cut:=h.x*lerpf(-.68,.65,phase)
+	var dx:=minf(h.x*.17,.038+phase*.046)
+	var end:=r*.42
+	var stations:=[-h.x,-h.x+end,cut-dx,cut-.31*dx,cut+.11*dx,cut+dx,h.x-end,h.x]
+	var strength:=clampf(exposure,0.,1.)
+	var first:=_pos.size()
+	var front:=1. if cos(1.71*grain)>.0 else -1.
+	var ends:=PackedVector2Array()
+	for row in stations.size():
+		var x:float=stations[row]
+		var tip:=row==0 or row==stations.size()-1
+		var inset:=end if tip else 0.
+		var wear:=strength*(1. if row==3 else (.63 if row==4 else .0))
+		var crush:=r*wear*(.57+.75*phase)
+		# top, front, underside, rear in order around the grain
+		for face in 4:
+			var n:Vector3=[Vector3.UP,Vector3.BACK,Vector3.DOWN,Vector3.FORWARD][face]
+			var t:=Vector3.RIGHT.cross(n)
+			var limit:=absf(t.dot(h))
+			for k in 4:
+				var side:=t*(-1. if k<2 else 1.)
+				var corner:=n+side
+				var hit:=corner.y>0. and corner.z==front
+				var wave:=sin(grain+corner.z*4.1+corner.y+x*5.32)
+				var wobble:=strength*(.19*wave+.12*corner.y)
+				var fillet:=r*(1.+wobble)+(crush if hit else 0.)
+				var radial:=corner.normalized() if k==0 or k==3 else n
+				var pt:=Vector3.RIGHT*x+corner*(h-Vector3.ONE*(fillet+inset))+radial*fillet
+				# One steep split face and one longer planed shoulder.
+				if hit and k in [0,3]:
+					pt-=corner*(.31*crush)
+				var normal:=radial
+				if tip:normal+=Vector3.RIGHT*signf(x)*.72
+				elif hit and k in [0,3]:normal.x=wear*(.18 if row==3 else -.24)
+				if tip and k<3:ends.append(Vector2(pt.z,pt.y))
+				var uv:=Vector2(x,pt.dot(t))
+				_v(centre+turn*pt,turn*normal.normalized(),uv,Vector2(h.x,limit))
+				if row>0 and k>0:
+					var a:=_pos.size()-18
+					_idx.append_array(PackedInt32Array([a,a+16,a+1,a+1,a+16,a+17]))
+	for cap in 2:
+		var offset:=first+cap*(stations.size()-1)*16
+		var sign_x:=1. if cap else -1.
+		var axis:=turn*Vector3.RIGHT*sign_x
+		var mid:=centre+axis*h.x
+		var hub:=_pos.size()
+		_v(mid,axis,Vector2.ZERO,Vector2(h.z,h.y))
+		for arc in 12:
+			var src:=offset+int(arc/3)*4+arc%3
+			# Copy final positions to avoid a second application of at.
+			_v(mid,axis,ends[cap*12+arc],Vector2(h.z,h.y))
+			_pos[-1]=_pos[src]
+			var a:=hub+1+arc
+			var b:=hub+1+(arc+1)%12
+			_idx.append_array(PackedInt32Array([hub,b,a] if cap else [hub,a,b]))
+
 ## Milled casing. Keep the outer span, pivot and paint of box(). Six flats,
 ## twelve tangent strips and eight corner cuts. Only used on close fittings.
 func bevel(centre:Vector3,size:Vector3,turn:=Basis.IDENTITY,radius:=.018):
@@ -240,6 +309,33 @@ func rod(a: Vector3, b: Vector3, r0: float, r1 := -1., segs := 10, caps := true)
 			if e[1]==d: _idx.append_array(PackedInt32Array([k,k+2+j,k+1+j]))
 			else: _idx.append_array(PackedInt32Array([k,k+1+j,k+2+j]))
 	_tag = 0.
+
+## Open liquid in the same batch as its vessel. UV is the distance in
+## metres from the centre, UV2 carries the finish, phase and inner radius.
+## The last 4.2 mm climb the wall. No underside or doubled centre faces.
+enum Drink { TEA = 970, COFFEE, LATTE, BROTH }
+func drink(centre: Vector3, radius: float, segs: int, style := Drink.COFFEE) -> void:
+	if _cached: return
+	var saved := pivot
+	var phase := fposmod((at*centre).dot(Vector3(2.715,7.51,3.94)),1.)
+	pivot = Vector2(float(style)+.125+.75*phase,radius)
+	var hub := _pos.size()
+	_v(centre,Vector3.UP,Vector2.ZERO,pivot)
+	var rings := [Vector3(radius*.58,0.,0.),Vector3(radius-.0042,0.,.024),
+			Vector3(radius-.0012,.00052,.37),Vector3(radius,.00148,1.08)]
+	for ring: Vector3 in rings:
+		var start := _pos.size()
+		for i in segs:
+			var radial := Vector2.from_angle(TAU*i/segs)
+			var side := Vector3(radial.x,0.,radial.y)
+			_v(centre+side*ring.x+Vector3.UP*ring.y,Vector3.UP-side*ring.z,radial*ring.x,pivot)
+			var a := start+i
+			var b := start+(i+1)%segs
+			if start==hub+1:
+				_idx.append_array(PackedInt32Array([hub,a,b]))
+			else:
+				_idx.append_array(PackedInt32Array([a-segs,a,b,a-segs,b,b-segs]))
+	pivot = saved
 
 func pipe(path: Array, r: float, segs := 8):
 	if _cached: return

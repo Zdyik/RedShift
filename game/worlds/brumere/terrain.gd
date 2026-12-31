@@ -6,18 +6,41 @@ const N := 24
 const STRIDE := N+1
 const EDGE := 96
 const ROOT := EDGE*16
+const TIDE := Vector2(-.40,-.64)
+const RIVER_SPEED := 1.24 # m/s along the south axis of the gorge
+const Gorge = preload("gorge.gd")
+const RAPIDS: Image = preload("nature/outcrop/rapid_field.res")
+var _current := ImageTexture.create_from_image(RAPIDS)
+const BubbleBatch = preload("river_bubbles.gd")
+var _bubbles: BubbleBatch
 var atlas: Atlas
 var origin := Vector2.ZERO
 var tiles := {}
 var wanted := {}
 var pending: Array[Vector3i] = []
 var surface := ShaderMaterial.new()
+var bounce_ground:ShaderMaterial
 var high_detail := true
 var lake := preload("res://scripts/planet_water.gd").new()
+var surf := preload("surf.gd").new()
+var _survey := Vector2.INF
+var waves := preload("res://scripts/water_field.gd").new()
+# Reuse the innermost 4 m collision lattice for the riverbed. A ring of
+# 8 x 8 tiles exceeds the diameter of the fine terrain streaming radius.
+const DEPTH_SIZE := 8*N
+var _depth := Image.create(DEPTH_SIZE,DEPTH_SIZE,false,Image.FORMAT_RF)
+var _soundings: ImageTexture
+var _depth_dirty := false
 var flora := preload("woodland.gd").new()
+var _bank_materials: Array[ShaderMaterial] = []
 const Cover = preload("crown_cover.gd")
+const Species = preload("forest_species.gd")
 var crowns: Cover
+const Grove = preload("res://scripts/grove_light.gd")
+var grove: Grove
 var outcrops := preload("outcrops.gd").new()
+var shingle := preload("shingle.gd").new()
+var _ground_zoom:=1.
 var contacts := preload("contact_pages.gd").new()
 var sward := preload("understory.gd").new()
 var faces := PackedInt32Array()
@@ -27,9 +50,14 @@ var fringe := PackedInt32Array()
 func _ready() -> void:
 	sward.build(high_detail)
 	surface.shader = preload("moor.gdshader")
+	surface.set_shader_parameter("jetty",Atlas.PIER)
+	surface.set_shader_parameter("tide",TIDE)
+	surface.set_shader_parameter("rapid_field",_current)
 	flora.high_detail=high_detail
 	if high_detail:
 		crowns=Cover.new()
+		if RenderingServer.get_rendering_device() and "grove=off" not in OS.get_cmdline_user_args():
+			grove=Grove.new()
 		surface.set_shader_parameter("crown_mask",crowns.texture)
 	contacts.bind(surface,high_detail)
 	if contacts.enabled: outcrops.pages = contacts.pages
@@ -51,19 +79,119 @@ func _ready() -> void:
 		var b := STRIDE*STRIDE+j
 		skirt.append_array(PackedInt32Array([fringe[i],a,b,fringe[i],b,fringe[j]]))
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("estuary.gdshader")
+	mat.shader = preload("indirect/estuary.gdshader") if bounce_ground else preload("estuary.gdshader")
+	if RenderingServer.get_rendering_device():
+		mat.set_shader_parameter("froth_map",ImageTexture.create_from_image(preload("froth.res")))
+		mat.set_shader_parameter("dive_flux",load("res://assets/water/ripple_focus.res"))
+	preload("res://scripts/ripple_spectrum.gd").bind(mat)
+	# Draw after opaque scenery and before clear spray and airborne sheets.
+	mat.render_priority = -20
+	mat.set_shader_parameter("reflection_steps",20 if high_detail else 13)
+	if contacts.enabled:
+		mat.set_shader_parameter("fine_contacts",true)
+		mat.set_shader_parameter("contact_index",contacts.pages)
+		mat.set_shader_parameter("sections",ImageTexture.create_from_image(
+			preload("nature/outcrop/water_sections.res")))
 	mat.set_shader_parameter("jetty",Atlas.PIER)
-	lake.install(self, mat, 11000., 0, .91)
+	mat.set_shader_parameter("river_x",Atlas.VIADUCT)
+	mat.set_shader_parameter("tide",TIDE)
+	mat.set_shader_parameter("river_speed",RIVER_SPEED)
+	mat.set_shader_parameter("rapid_field",_current)
+	_depth.fill(Color(-20.,0.,0.))
+	_soundings = ImageTexture.create_from_image(_depth)
+	mat.set_shader_parameter("elevation",_soundings)
+	waves.bind(mat)
+	if high_detail: waves.bind_packets(mat)
+	waves.bind(surface)
+	if high_detail:
+		_bind_bank(shingle.material)
+		shingle.bind(surface)
+	lake.extra_cull_margin = .85
+	lake.visibility_changed.connect(_water_visibility)
+	lake.install(self, mat, 11000., 383 if high_detail else 191, .91, &"brumere_wading_limit")
+	_water_visibility()
+	var medium := preload("res://scripts/dive_view.gd").attach(lake,mat,preload("estuary_medium.gdshader"),0.)
+	medium.set_shader_parameter("cells_per_metre",12. if high_detail else 6.)
+	surf.build(high_detail,TIDE,_current)
+	waves.bind(surf.material_override)
+	add_child(surf)
 	preload("ground_scans.gd").bind(surface)
+
+func _process(_dt:float)->void:
+	if not high_detail:return
+	var cam:=get_viewport().get_camera_3d()
+	if not cam:return
+	var f:=cam.get_camera_projection().y.y*get_viewport().get_visible_rect().size.y*.5
+	var scale:=clampf(f/900.,1.,8.) if cam.projection==Camera3D.PROJECTION_PERSPECTIVE else 1.
+	if not is_equal_approx(_ground_zoom,scale):
+		_ground_zoom=scale
+		surface.set_shader_parameter("ground_zoom",scale)
+	shingle.stream(cam.get_camera_transform().origin+Vector3(origin.x,0.,origin.y),scale)
+
+func _water_visibility() -> void:
+	surface.set_shader_parameter("water_visible",lake.is_visible_in_tree())
+
+func _exit_tree() -> void:
+	waves.release()
+
+func _bind_bank(mat: ShaderMaterial) -> void:
+	if mat in _bank_materials: return
+	_bank_materials.append(mat)
+	mat.set_shader_parameter("origin",origin)
+	mat.set_shader_parameter("jetty",Atlas.PIER)
+	mat.set_shader_parameter("tide",TIDE)
+	mat.set_shader_parameter("river_x",Atlas.VIADUCT)
+	mat.set_shader_parameter("river_speed",RIVER_SPEED)
+	mat.set_shader_parameter("rapid_field",_current)
+	waves.bind(mat)
 
 func rebase(to: Vector2) -> void:
 	origin = to
+	surf.rebase(to)
+	if _bubbles: _bubbles.rebase(to)
 	surface.set_shader_parameter("origin",origin)
-	sward.material.set_shader_parameter("origin",origin)
+	for mat in _bank_materials: mat.set_shader_parameter("origin",origin)
 	lake.rebase(origin)
 	for k: Vector3i in tiles: tiles[k].position = Vector3(k.x-origin.x,0,k.y-origin.y)
 
+func centre_water(p: Vector2, surveyed_at := Vector2.INF) -> void:
+	# Keep the high-resolution vertices aligned even at the lower presets.
+	var pitch := .25 if high_detail else .5
+	lake.centre_on(p.snapped(Vector2.ONE*pitch))
+	# Follow the active camera across the same salt gradient as the waves.
+	lake.mesh.material.set_shader_parameter("dive_profile",smoothstep(22900.,23900.,p.y))
+	# Slide the shallow-depth fade with the traveller. Terrain jobs are
+	# scheduled in 24 m jumps and would move the whole foam band at once.
+	if surveyed_at.is_finite() and _survey.distance_squared_to(surveyed_at)>.25:
+		_survey = surveyed_at
+		lake.mesh.material.set_shader_parameter("survey",_survey)
+	surf.refresh(p,_survey,_depth)
+	var in_gorge := p.distance_squared_to(Gorge.CENTRE)<58.*58.
+	if in_gorge and not _bubbles:
+		_bubbles = BubbleBatch.new()
+		waves.bind(_bubbles.build(_current,high_detail))
+		_bubbles.rebase(origin)
+		add_child(_bubbles)
+	if _bubbles: _bubbles.visible=in_gorge
+
+static func current_at(p: Vector2) -> Vector2:
+	# Match the stream coordinates in estuary.gdshader. The derivative of
+	# Atlas.relief's centreline converts axial speed to a world velocity.
+	var a := .00094*p.y
+	var b := .0031*p.y
+	var off_axis := p.x-Atlas.VIADUCT-535.*sin(a)-98.*sin(b)
+	var river := 1.-smoothstep(54.,148.,absf(off_axis))
+	var wind := TIDE*lerpf(.17,1.,smoothstep(22600.,23500.,p.y))
+	var rate := 1.-.27813*sin(.073*p.y)-.1188*sin(.27*p.y)
+	var flow := wind.lerp(Vector2(.5029*cos(a)+.3038*cos(b),1.)*(RIVER_SPEED/rate),river)
+	if p.distance_squared_to(Gorge.CENTRE)<27.*27.:
+		var q := Gorge.local(p)
+		var sample := Gorge.sample(RAPIDS,q)
+		flow = flow.lerp(Gorge.ACROSS*sample.r+Gorge.DOWN*sample.g,Gorge.weight(q))
+	return flow
+
 func plan(p: Vector2) -> void:
+	if grove: grove.focus(p)
 	# Match the nearby street blocks in Districts.plan exactly. The two
 	# forecourt blocks and empty lots must never acquire a false kerb.
 	var city := atlas.nearest(p)
@@ -79,7 +207,7 @@ func plan(p: Vector2) -> void:
 				if atlas.occupied(q,city): slabs |= 1<<(j*5+i)
 	surface.set_shader_parameter("street_origin",centre+Vector2(home*80))
 	surface.set_shader_parameter("street_slabs",slabs)
-	lake.centre_on(p)
+	centre_water(p,p)
 	wanted.clear()
 	pending.clear()
 	var tile_centre := Vector2i((p/ROOT).floor())
@@ -118,15 +246,28 @@ func advance() -> void:
 		tiles[key] = _create(key)
 		add_child(tiles[key])
 	if pending.is_empty():
+		if _depth_dirty:
+			_soundings.update(_depth)
+			surf.refresh(origin+Vector2(lake.position.x,lake.position.z),_survey,_depth,true)
+			_depth_dirty = false
 		for k in tiles.keys():
 			if not wanted.has(k):
+				if k.z==EDGE:shingle.retire(k)
 				tiles[k].queue_free()
 				tiles.erase(k)
 				if crowns: crowns.retire(k)
+				if grove: grove.retire(k)
 		if crowns: crowns.publish()
+		if grove: grove.publish()
 
 func _create(k: Vector3i) -> MeshInstance3D:
 	var root := MeshInstance3D.new()
+	var cover:=PackedColorArray()
+	if bounce_ground and k.z==EDGE:
+		cover.resize(STRIDE*STRIDE)
+		cover.fill(Color(0.,0.,0.,0.))
+	elif k.z==EDGE*2:
+		root.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
 	root.position = Vector3(k.x-origin.x,0,k.y-origin.y)
 	var step := float(k.z)/N
 	var points := PackedVector3Array()
@@ -150,6 +291,11 @@ func _create(k: Vector3i) -> MeshInstance3D:
 			normals.append(dz.cross(dx).normalized())
 	var body: StaticBody3D
 	if k.z == EDGE:
+		var start := Vector2i(posmod(k.x/4,DEPTH_SIZE),posmod(k.y/4,DEPTH_SIZE))
+		for z in N:
+			for x in N:
+				_depth.set_pixel(start.x+x,start.y+z,Color(points[z*STRIDE+x].y,0.,0.))
+		_depth_dirty = true
 		body = StaticBody3D.new()
 		var shape := CollisionShape3D.new()
 		var tris := PackedVector3Array()
@@ -165,7 +311,24 @@ func _create(k: Vector3i) -> MeshInstance3D:
 		_scatter(root,k,points,body,fields,breaks)
 		if k.z==EDGE:
 			if contacts.enabled: contacts.publish(k)
-			sward.plant(root,atlas,Vector2(k.x,k.y),N,step,points,masks,fields,breaks)
+			sward.plant(root,atlas,Vector2(k.x,k.y),N,step,points,masks,fields,breaks,cover)
+	if not cover.is_empty():
+		# The GI volume is view-independent. Share the collision lattice,
+		# without vertical skirts or camera-dependent parallax/wind.
+		var shell:=MeshInstance3D.new()
+		var data:=[]
+		data.resize(Mesh.ARRAY_MAX)
+		data[Mesh.ARRAY_VERTEX]=points
+		data[Mesh.ARRAY_NORMAL]=normals
+		data[Mesh.ARRAY_TEX_UV]=masks
+		data[Mesh.ARRAY_COLOR]=cover
+		data[Mesh.ARRAY_INDEX]=faces
+		shell.mesh=ArrayMesh.new()
+		shell.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+		shell.material_override=bounce_ground
+		shell.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		shell.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
+		root.add_child(shell)
 	for i in fringe:
 		points.append(points[i]-Vector3.UP*step*5.)
 		normals.append(normals[i])
@@ -233,7 +396,7 @@ func _add(batches: Dictionary, kind: String, style: int, t: Transform3D) -> void
 # Spalled fragments use the existing chip batches and their own supporting
 # triangle. Rotating a whole skirt with the large rock leaves gravel floating
 # where it crosses a slope break.
-func _fragments(batches: Dictionary, points: PackedVector3Array, p: Vector2, yaw: float, size: float, variant: int) -> void:
+func _fragments(batches: Dictionary, points: PackedVector3Array, p: Vector2, yaw: float, size: float, variant: int, submerged := false) -> void:
 	for i in 3:
 		var phi := yaw+2.39*i+variant*.72
 		var chip := p+Vector2.from_angle(phi)*size*(.73+.14*sin(phi*3.9))
@@ -246,11 +409,60 @@ func _fragments(batches: Dictionary, points: PackedVector3Array, p: Vector2, yaw
 		if n.y<0.: n = -n
 		if n.y<.76: continue
 		var h := base.y-(n.x*(chip.x-base.x)+n.z*(chip.y-base.z))/n.y
+		if submerged and h>-.39: continue
 		var pose := Basis(Quaternion(Vector3.UP,n))*Basis(Vector3.UP,phi*5.37)
 		var scale_ := clampf(size*(.86+.26*cos(phi*7.1)),.61,1.53)
 		var fragment := Transform3D(pose.scaled(Vector3.ONE*scale_),Vector3(chip.x,h-.004,chip.y))
 		_add(batches,"chips",(variant+i)%3,fragment)
-		if contacts.enabled: contacts.insert("chips",(variant+i)%3,fragment,.004)
+		if contacts.enabled and fragment.origin.y>.19: contacts.insert("chips",(variant+i)%3,fragment,.004)
+
+# Stranded gravel on the two flanks of the jetty. Keep the deck and path
+# free of obstacles. Each fan shares the existing chip meshes and batches.
+func _pier_shingle(k: Vector3i, batches: Dictionary, points: PackedVector3Array) -> void:
+	var quay := Atlas.PIER-Vector2(k.x,k.y)
+	if quay.x < -27. or quay.x>EDGE+27. or quay.y < -31. or quay.y>EDGE-9.: return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 786399
+	for side: float in [-1.,1.]:
+		for i in 24:
+			var x := rng.randf_range(8.2,25.)
+			var z := rng.randf_range(11.4,19.6)+.58*sin(x*1.36)
+			var p := quay+Vector2(side*x,z)
+			var angle := rng.randf_range(-PI,PI)
+			var size := rng.randf_range(.56,1.82)
+			if p.x<0. or p.y<0. or p.x>=EDGE or p.y>=EDGE: continue
+			_fragments(batches,points,p,angle,size,i%3)
+	# The quay exclusion suppresses all ordinary scatter here. Continue
+	# the shingle into the water in broken fans on the lee of the piles.
+	# Keep these after the dry draws so the exposed shore keeps its seed.
+	for side: float in [-1.,1.]:
+		for fan in 11:
+			var centre := Vector2(side*(4.64 if fan==0 else 1.32+2.2*fan),24. if fan==0 else 21.3+.86*sin(fan*3.57))
+			for i in 6:
+				var distance_m := rng.randf_range(.78,3.92)
+				var dir := rng.randf_range(-.67,.67)
+				var p := quay+centre+TIDE.rotated(dir)*distance_m
+				var size := rng.randf_range(.61,1.92)*(1.2-.11*distance_m)
+				if p.x<0. or p.y<0. or p.x>=EDGE or p.y>=EDGE: continue
+				_fragments(batches,points,p,dir+fan*.53,size,(i+fan)%3,true)
+
+func _river_rocks(k: Vector3i, points: PackedVector3Array, body: StaticBody3D, batches: Dictionary, breaks: PackedVector2Array) -> void:
+	var corner := Vector2(k.x,k.y)
+	for rock: Vector4 in Gorge.ROCKS:
+		var p := Gorge.site(Vector2(rock.x,rock.y))
+		var pos := p-corner
+		if pos.x<0. or pos.y<0. or pos.x>=EDGE or pos.y>=EDGE: continue
+		var pose := Gorge.pose(rock,Gorge.floor_sample(atlas,p))
+		pose.origin -= Vector3(corner.x,0.,corner.y)
+		var style := int(rock.w)
+		_add(batches,"stone",style,pose)
+		breaks.append(pos)
+		if contacts.enabled: contacts.insert("stone",style,pose,.24+.058*rock.z)
+		if high_detail: _fragments(batches,points,pos,rock.y,rock.z,style)
+		var col := CollisionShape3D.new()
+		col.transform = pose
+		col.shape = outcrops.support_mesh(style).create_convex_shape(true,true)
+		body.add_child(col)
 
 func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: StaticBody3D, fields: PackedVector2Array, breaks: PackedVector2Array) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -258,6 +470,8 @@ func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: Stati
 	var grades := {}
 	var tile_style := posmod(hash(Vector2i(k.x,k.y)),3)
 	var lod := 0 if k.z==EDGE else (1 if k.z==EDGE*2 else 2)
+	var gorge := lod==0 and Vector2(k.x+48,k.y+48).distance_squared_to(Gorge.CENTRE)<96.*96.
+	if gorge: _river_rocks(k,points,body,batches,breaks)
 	for j in range(0,k.z,EDGE):
 		for i in range(0,k.z,EDGE):
 			var corner := Vector2(k.x+i,k.y+j)
@@ -300,7 +514,12 @@ func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: Stati
 					h = points[m].y*(1.-uv.x-uv.y)+uv.x*points[m+1].y+uv.y*points[m+STRIDE].y
 				else:
 					h = points[m+STRIDE+1].y*(uv.x+uv.y-1.)+points[m+1].y*(1.-uv.y)+points[m+STRIDE].y*(1.-uv.x)
-				if h<-.45: continue
+				# Extend the shingle below the lowest trough. Only nonblocking
+				# scatter sites are eligible, so tree and boulder seeds stay put.
+				var shoal := high_detail and lod==0 and index>=54 and h>=-1.22 and h<-.025
+				var chute := gorge and Gorge.weight(Gorge.local(p))>.46 and h<.23
+				if chute and index<54: continue
+				if h<-.45 and (not shoal or r>.54): continue
 				var patch := atlas.woods.get_noise_2d(p.x,p.y)
 				# Keep the original draw sequence across all three rings. Reuse
 				# nonblocking groundcover sites for the seedling and litter layers.
@@ -309,25 +528,30 @@ func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: Stati
 				var drift := lod==0 and index>=85 and h>.2
 				if index<54:
 					if r>.52+patch: continue
-					kind = "pine" if h>94. or patch>.19 else "maple"
+					kind = ""
 					if k.z>EDGE*4 and (r<.096 or h>387. or h<1.2): continue
 					if r<.096 or h>410.:
 						kind = "stone"
 						style = index%6 if lod<2 else tile_style
-					elif h<3.8: kind = "willow"
 					# Exposed scarps above the cut support scree, not trees.
-					elif h>atlas.grade(p.y)+24. and route>96.:
+					elif h>=3.8 and h>atlas.grade(p.y)+24. and route>96.:
 						var opposite := m if lower else m+STRIDE+1
 						var rise := Vector2(points[m+1].y,points[m+STRIDE].y)-Vector2.ONE*points[opposite].y
 						if rise.length_squared()>float(k.z*k.z)/(N*N)*(.46+.24*r):
 							if r>.23 or k.z>EDGE*4: continue
 							kind = "stone"
 							style = index%6 if lod<2 else tile_style
+					if kind!="stone":
+						var colony:=atlas.woods.get_noise_2d(p.x*3.13+217.,p.y*3.13-963.)
+						kind=Species.choose(h,patch,colony,float(hash(p)&0xffff)/65536.)
 				elif h<1.1:
 					kind = "reeds"
 					# Pebble fans in the exposed drawdown zone. Keep the
 					# reed bed in sheltered water and the original site seed.
-					if high_detail and lod==0 and h>-.025 and r<.34+.18*cos(p.y*.77+p.x*.59):
+					if chute or (shoal and (h<-.45 or r<.45+.29*cos(p.y*.77+p.x*.59))):
+						kind = "chips"
+						sz *= 1.21+.63*r
+					elif high_detail and lod==0 and h>-.025 and r<.34+.18*cos(p.y*.77+p.x*.59):
 						kind = "chips"
 						sz *= 1.18+minf(.49,h*.61)
 				elif drift and index%19==0:
@@ -389,16 +613,22 @@ func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: Stati
 						if high_detail and h>.3 and normal.y>.83:
 							var roots := Transform3D(fitted,Vector3(pos.x,h,pos.y)-normal*(.025*sz))
 							_add(batches,"roots",index%2,roots)
-							if contacts.enabled: contacts.insert("roots",index%2,roots,.025*sz)
+							if contacts.enabled: contacts.insert("roots",index%2,roots,.025*sz,style)
 						elif contacts.enabled:
-							contacts.insert("trunk",0,Transform3D(fitted,Vector3(pos.x,h,pos.y)),0.)
+							contacts.insert("trunk",0,Transform3D(fitted,Vector3(pos.x,h,pos.y)),0.,style)
 					elif kind in ["sapling","reeds","shrub"]:
 						if normal.y<.72: continue
 						t.origin.y = h-.083
+						if kind=="reeds":
+							# Each culm takes its own elevation on this triangle.
+							var slope := normal/normal.y/sz
+							grades[t.origin] = Color(-slope.dot(t.basis.x),-slope.dot(t.basis.z),.083/sz,sz)
 					else:
 						if normal.y<.71 and kind!="chips": continue
 						t.basis = fitted
 						t.origin.y = h-(.009 if kind in ["chips","snag","log","litter","tuft"] else .028)
+						if kind=="chips" and h<.31 and high_detail and normal.y>.78:
+							_fragments(batches,points,pos,yaw,sz*.56,style)
 				elif index>=54: t.origin.y = h-.083
 				if index>=54 and kind not in ["snag","chips","sapling"]: style = tile_style
 				if kind=="tuft":
@@ -407,27 +637,41 @@ func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: Stati
 					# Multiples of three retain the original mesh variant.
 					style += 3*(int(pos.x/24.)+4*int(pos.y/24.))
 				if lod==0 and contacts.enabled and kind in ["chips","log","snag"]:
-					contacts.insert(kind,style,t,.009)
+					if kind!="chips" or t.origin.y>.19: contacts.insert(kind,style,t,.009)
 				_add(batches,kind,style,t)
+	if high_detail and lod==0:
+		_pier_shingle(k,batches,points)
+		shingle.scatter(root,k,points,batches)
 	if crowns and k.z<=EDGE*4: crowns.record(k,batches)
 	for kind: String in batches:
 		for style: int in batches[kind]:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
-			var trunk_grade := lod==0 and kind in ["pine","maple","willow"]
+			var trunk_grade := lod==0 and kind in Species.KINDS
+			var reed_grade := lod==0 and kind=="reeds"
 			var scan_grade := lod==0 and contacts.enabled and outcrops.VARIANTS.has(kind)
-			mm.use_custom_data = trunk_grade or scan_grade
+			mm.use_custom_data = trunk_grade or reed_grade or scan_grade
 			mm.mesh = outcrops.mesh(kind,style,lod) if outcrops.VARIANTS.has(kind) else flora.mesh(kind,style,lod)
+			if lod==0 and kind in ["stone","chips","reeds"]:
+				_bind_bank(mm.mesh.surface_get_material(0))
 			var instances: Array = batches[kind][style]
+			if grove and trunk_grade:
+				grove.record(k,Vector2(k.x,k.y),kind,instances,mm.mesh)
 			mm.instance_count = instances.size()
 			for i in mm.instance_count:
 				mm.set_instance_transform(i,instances[i])
-				if trunk_grade: mm.set_instance_custom_data(i,grades[instances[i].origin])
+				if trunk_grade or reed_grade: mm.set_instance_custom_data(i,grades[instances[i].origin])
 				if scan_grade:
 					var c: Vector3 = instances[i].origin
 					mm.set_instance_custom_data(i,Color(c.x,c.z,contacts.slot(k),1.))
 			var draw := MultiMeshInstance3D.new()
 			draw.multimesh = mm
+			# CPU bounds contain the unbent mesh. Allow for the crown's
+			# shader-side height/lean and for tips crossing a cascade edge.
+			if trunk_grade: draw.extra_cull_margin = 5.0
+			elif lod==0 and kind in ["grass","tuft","bracken","reeds","sapling","shrub"]:
+				draw.extra_cull_margin = .32
+			if reed_grade: draw.set_instance_shader_parameter("patch_corner",Vector2(k.x,k.y))
 			if trunk_grade or (lod==0 and kind in ["sapling","shrub"]): draw.lod_bias=.71
 			if trunk_grade: draw.set_instance_shader_parameter("rooted_patch",true)
 			if scan_grade: draw.set_instance_shader_parameter("support_page",true)
@@ -437,6 +681,6 @@ func _scatter(root: Node3D, k: Vector3i, points: PackedVector3Array, body: Stati
 			if kind=="tuft":
 				draw.visibility_range_end = 46.
 				draw.visibility_range_end_margin = 2.
-			if lod>0 or kind in ["grass","tuft","litter","chips","roots"]:
+			if lod>0 or kind=="chips" or (not high_detail and kind in ["grass","tuft","litter","roots"]):
 				draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(draw)

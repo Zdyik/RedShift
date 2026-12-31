@@ -12,6 +12,12 @@ const Z := Vector3.BACK
 const MARK := Vector3(0,2.21,0)
 
 static func offset(world) -> Vector3:
+	if world.stop==5:
+		# The centre of the bracketed landing is 6 m east and 1.87 m
+		# outboard of the spawn. SurfacePort applies the arrival yaw.
+		var fix := Vector3(6.,-.386,1.87)
+		if "rapids" in OS.get_cmdline_user_args(): fix=Vector3(6.3,-.44,-.135)
+		return fix.rotated(Y,-deg_to_rad(world.walker.yaw))
 	# The first five stops have a 12 cm raised stone apron.
 	return Vector3(4.32,-.33 if world.stop<5 else -.45,-6.25)
 
@@ -41,4 +47,5 @@ static func build(world) -> Node3D:
 			b.box(face-.123*Y+X*s*.651,Vector3(.312,.01,.009),GOLD,"brass")
 	var root:=b.finish()
 	root.rotation.y=-.56
+	if world.stop==5: root.rotation.y=0. if "rapids" in OS.get_cmdline_user_args() else .44
 	return root

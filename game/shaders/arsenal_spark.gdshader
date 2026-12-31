@@ -84,7 +84,7 @@ void fragment() {
 		float v = abs(at.y);
 		float ramp = smoothstep(.0, .84, u) * (1. - smoothstep(.84, 1., u));
 		float pin = exp(-v * (9. - 5.4*u)) * ramp;
-		float glow = ramp * (1. - v) * (1. - v);
+		float glow = ramp * exp(-9. * v * v);
 		float tip = smoothstep(.5,.84,u);
 		light = colour * (pin * (.82+.54*tip) + glow * .135) + vec3(1.84 * pin * heat * tip);
 		alpha = .48 * glow;
@@ -108,9 +108,9 @@ void fragment() {
 	} else {
 		float r = length(at);
 		float flicker = .71 + .29 * sin(31. * t + seed * 40.);
-		float hot = exp(-r * r * 6.) * flicker;
+		float glow = exp(-r * r * 6.) * flicker;
 		float soot = 1. - smoothstep(.15, .78, r);
-		light = colour * (hot * 1.26 + soot * .15) + vec3(hot * heat * .54);
+		light = colour * (glow * 1.26 + soot * .15) + vec3(glow * heat * .54);
 		if (kind == 5) light *= .12 + .18 * heat;
 		alpha = soot * .63;
 	}

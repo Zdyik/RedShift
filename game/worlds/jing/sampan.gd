@@ -10,6 +10,7 @@ var _mesh: ArrayMesh
 var material := ShaderMaterial.new()
 var photo := false
 var _moving := false
+var _lamp_seats := PackedVector4Array()
 const Outfit = preload("sampan_outfit.gd")
 var _paint := PackedColorArray()
 var _v := PackedVector3Array()
@@ -35,6 +36,7 @@ func mesh() -> Mesh:
 	data[Mesh.ARRAY_TEX_UV] = _t
 	data[Mesh.ARRAY_INDEX] = _ix
 	_mesh = Outfit.deck(_moving) if photo else ArrayMesh.new()
+	if photo: _mesh.set_meta(&"jing_shades",_lamp_seats)
 	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
 	material.shader = preload("res://worlds/jing/sampan.gdshader")
 	if photo:
@@ -88,7 +90,15 @@ func _hull() -> void:
 		var da := wa*lerpf(.86,1.,.37/(ya+.12))
 		var db := wb*lerpf(.86,1.,.37/(yb+.12))
 		_quad(Vector3(-da,.25,a),Vector3(da,.25,a),Vector3(db,.25,b),Vector3(-db,.25,b),WOOD)
-		_quad(Vector3(-wa*.54,-.41,a),Vector3(wa*.54,-.41,a),Vector3(wb*.54,-.41,b),Vector3(-wb*.54,-.41,b),HULL)
+		# Taper the keel back to the existing bow and transom. The outer
+		# planks meet the exact lower chine of the sides on each station.
+		var depth_a := .113*(1.-pow(absf(a)*.25,2.))
+		var depth_b := .113*(1.-pow(absf(b)*.25,2.))
+		var keel_a := Vector3(0.,-.41-depth_a,a)
+		var keel_b := Vector3(0.,-.41-depth_b,b)
+		_quad(Vector3(-wa*.54,-.41,a),keel_a,keel_b,Vector3(-wb*.54,-.41,b),HULL)
+		_quad(keel_a,Vector3(wa*.54,-.41,a),Vector3(wb*.54,-.41,b),keel_b,HULL)
+		if photo: _beam(keel_a,keel_b,.088,.069,HULL)
 		for s in [-1.,1.]:
 			var p := Vector3(s*wa,ya,a)
 			var q := Vector3(s*wb,yb,b)
@@ -181,6 +191,7 @@ func _ring(at: Vector3, height: float, lo: float, hi: float, kind: int) -> void:
 
 func _lantern(lamp: Vector3) -> void:
 	const SIDES := 24
+	_lamp_seats.append(Vector4(lamp.x,lamp.y+.201,lamp.z,.207))
 	var profile: Array[Vector2] = [Vector2(.112,.04),Vector2(.168,.065),Vector2(.195,.106),
 		Vector2(.207,.207),Vector2(.196,.303),Vector2(.167,.368),Vector2(.114,.406)]
 	# Face the paper join towards the hood. Both ends read upright from
@@ -232,9 +243,11 @@ func _gear() -> void:
 			_beam(prev,q,.027,.025,ROPE)
 			prev = q
 	if photo: return # The rounded oar shares the fittings' material and LOD.
-	var hand := Vector3(-.46,1.04,-2.16)
-	var tip := Vector3(2.13,-.25,-4.42)
-	var blade := hand.lerp(tip,.73)
+	_beam(Outfit.PIVOT-Y*.232,Outfit.PIVOT,.085,.095,GILT)
+	if _moving: return
+	var hand := Outfit.HANDLE
+	var tip := Outfit.TIP
+	var blade := hand.lerp(tip,Outfit.BLADE_START)
 	_beam(hand,blade,.068,.065,RIM)
 	_beam(blade,tip,.224,.054,WOOD)
 	_beam(hand,hand.lerp(tip,.118),.079,.078,ROPE)

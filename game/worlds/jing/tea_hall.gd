@@ -27,6 +27,8 @@ func install(quay: Node3D,p: Vector3) -> void:
 	shell.mesh = mesh("shop",1,0)
 	shell.visibility_range_end = 1350.
 	hall.add_child(shell)
+	Casements.submit(shell,shell.mesh,[Transform3D.IDENTITY])
+	preload("paper_lights.gd").submit(shell,shell.mesh,[Transform3D.IDENTITY])
 	_room()
 	var finish: ShaderMaterial = quay._craft._finish
 	joinery.place(hall,"Cabinetry",finish,84.,true)

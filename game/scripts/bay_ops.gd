@@ -217,7 +217,7 @@ func _fixtures():
 		tug.add_child(folder)
 		for side in [-1.,1.]:
 			Kit.beacon(folder,Vector3(.85*side,1.12,-2.21),Color("ffedba"),.154,3.)
-			Kit.box(folder,Vector3(.009,.018,.091),Mats.std(Color("378774"),.24,.06,Color("7bffd0"),1.77),Vector3(1.251*side,1.411,-.83),Vector3.ZERO,.002,false)
+			Kit.box(folder,Vector3(.009,.018,.091),Mats.fixture(Color("378774"),.24,.06,Color("7bffd0"),1.77),Vector3(1.251*side,1.411,-.83),Vector3.ZERO,.002,false)
 		folder.visible=false
 		for side in [-1.,1.]:
 			shore.ch.add_use(tug.to_global(Vector3(side*1.26,1.33,-.83)),func():

@@ -148,6 +148,21 @@ func _field_apron(site: Dictionary,p: Vector2,road: float) -> float:
 	var falloff := smoothstep(94.,128.,radius)*(1.-smoothstep(284.,428.,radius))
 	return falloff*smoothstep(8.,77.,road if road >= 0. else road_distance(p))
 
+func flooded(p: Vector2) -> bool:
+	# Same parcel seed and water table as rice_land.gdshaderinc. The final
+	# wet mask in the land shader trims banks against the triangulated slope.
+	var site: Dictionary = sites[cell(p)]
+	if not site.rice or field(site,p)<.71: return false
+	var level := terrace(p-site.pos)
+	var strip := floorf(level)
+	var lip := level-strip
+	var plot := (p.x*.81+p.y*.58+4.7*sin(p.x*.076-p.y*.033))/34.+.47*sin(strip*1.79)
+	var bank := absf(fposmod(plot+.5,1.)-.5)
+	if bank<.026 or lip>.69: return false
+	var wet := .46+.31*cos(floorf(plot)*2.34+strip*4.)
+	var age := .5+.26*sin(strip*2.7+.4)+.25*sin(3.81*floorf(plot)+strip*1.21)
+	return (wet>.68 and age<.41 and lip<.58) or (wet>.37 and lip>.60)
+
 func terrace(q: Vector2) -> float:
 	var radius := (q*Vector2(1.,.89)).length()
 	if photo:

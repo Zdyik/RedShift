@@ -38,6 +38,7 @@ var terrace: Node3D
 var host: Node3D
 var street                    # relay_street.gd: everything swept, strung or projected over the canyon
 var transit                   # relay_transit.gd: Line 3, its trains and stations
+var waves := preload("res://scripts/water_field.gd").new()
 const Crowd = preload("res://scripts/relay_crowd.gd")
 const District = preload("res://scripts/relay_district.gd")
 var M := {}
@@ -213,10 +214,12 @@ func build(station: Station, loading = null) -> void:
 	canyon_fill.shadow_bias = .025
 	canyon_fill.shadow_normal_bias = .52
 	canyon_fill.shadow_opacity = .59
+	canyon_fill.light_volumetric_fog_energy=.27
 	add_child(canyon_fill)
 	terrace_fill = DirectionalLight3D.new(); terrace_fill.light_color = Color(0.62, 0.78, 1.0); terrace_fill.light_energy = 0.0
 	# skylight scattered by the glass, from the side the sun doesn't reach, so the shaded homes aren't black
 	terrace_fill.basis = Basis.looking_at(Vector3(0.15, -0.55, 0.82).normalized(), Vector3.UP); terrace_fill.light_cull_mask = MASK; terrace_fill.shadow_enabled = false; terrace_fill.light_specular = 0.1
+	terrace_fill.light_volumetric_fog_energy=.12
 	add_child(terrace_fill)
 	# The terrace's daylight. Mirrors on the hub bring it in low and late, the way people asked for it: long
 	# shadows from the trees and the roof ribs. It has a shadow range of its own, so the park is not cut in two.
@@ -230,11 +233,13 @@ func build(station: Station, loading = null) -> void:
 	terrace_sun.shadow_bias = .034
 	terrace_sun.shadow_normal_bias = .68
 	terrace_sun.shadow_opacity = .97
+	terrace_sun.light_volumetric_fog_energy=1.54 if st.detail>.8 else 1.
 	add_child(terrace_sun)
 	# What the lawns and warm walls throw back up: without it the undersides of leaves and eaves go black.
 	terrace_bounce = DirectionalLight3D.new(); terrace_bounce.light_color = Color(0.92, 0.84, 0.55); terrace_bounce.light_energy = 0.0
 	terrace_bounce.basis = Basis.looking_at(Vector3(-0.25, 0.92, 0.2).normalized(), Vector3.FORWARD)
 	terrace_bounce.light_cull_mask = MASK; terrace_bounce.shadow_enabled = false; terrace_bounce.light_specular = 0.0
+	terrace_bounce.light_volumetric_fog_energy=.0
 	add_child(terrace_bounce)
 
 # ------------------------------------------------------------------ trade canyon
@@ -474,8 +479,8 @@ func _car_mesh() -> ArrayMesh:
 	bm.clearcoat_enabled = true
 	m.surface_set_material(0, bm)
 	m.surface_set_material(1, Mats.solid(Color(0.01, 0.015, 0.025), 0.08, 0.3))
-	m.surface_set_material(2, Mats.std(Color(0.9, 0.95, 1.0), 0.3, 0.0, Color(0.85, 0.95, 1.0), 5.0))
-	m.surface_set_material(3, Mats.std(Color(0.6, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.12, 0.08), 5.0))
+	m.surface_set_material(2, Mats.fixture(Color(0.9, 0.95, 1.0), 0.3, 0.0, Color(0.85, 0.95, 1.0), 5.0))
+	m.surface_set_material(3, Mats.fixture(Color(0.6, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.12, 0.08), 5.0))
 	m.surface_set_material(4, Mats.sm("relay_beam", {"form": 1, "tint": Color(1.0, 0.16, 0.08), "power": 1.5}))
 	return m
 
@@ -587,6 +592,12 @@ func _portal_traffic() -> void:
 		portal_ships.append({"n": sh, "phi": k * 7.5, "inbound": i % 2 == 0, "t0": rng.randf() * 50.0, "dur": rng.randf_range(38.0, 56.0)})
 
 # ================================================================== per frame
+func _notification(what: int) -> void:
+	# Planet excursions temporarily detach the whole chapter. Keep the
+	# existing water materials bound until this city is actually destroyed.
+	if what == NOTIFICATION_PREDELETE:
+		waves.release()
+
 func residential_deck(lp:Vector3)->int:
 	if lp.z<LZ0-2. or lp.z>LZ1+2.:return -1
 	for i in range(3,7):

@@ -417,13 +417,9 @@ func _sparks(at:Vector3,normal:Vector3):
 	burst.gravity=-global_basis.y*9.
 	burst.initial_velocity_min=2.
 	burst.initial_velocity_max=7.1
-	var grain:=BoxMesh.new()
-	grain.size=Vector3(.026,.023,.092)
-	var mat:=StandardMaterial3D.new()
-	mat.emission_enabled=true
-	mat.emission=Color("ffad4e")
-	mat.emission_energy_multiplier=3.5
-	grain.material=mat
+	var grain:=QuadMesh.new()
+	grain.size=Vector2(.038,.124)
+	grain.material=Fx.spark_material()
 	burst.mesh=grain
 	burst.global_position=at+normal*.04
 	burst.finished.connect(burst.queue_free)

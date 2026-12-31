@@ -379,9 +379,10 @@ func _ship_door_x(wx: float, wy: float, mat: Material, locked: String) -> void:
 	var body := AnimatableBody3D.new(); body.sync_to_physics = false
 	var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.06, 2.3, 1.3); cs.shape = bs; body.add_child(cs)
 	Kit.box(body, Vector3(0.05, 2.3, 1.3), mat, Vector3.ZERO, Vector3.ZERO, 0.012).layers = 4
-	var lm := Mats.std(Color(0.1, 0.1, 0.1), 0.3, 0.0, Color(1.0, 0.25, 0.2) if locked != "" else Color(0.4, 0.9, 1.0), 3.0)
+	var lm := Mats.fixture(Color(0.1, 0.1, 0.1), 0.3, 0.0, Color(1.0, 0.25, 0.2) if locked != "" else Color(0.4, 0.9, 1.0), 3.0)
 	var stripe := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(0.07, 0.05, 1.0); sm.material = lm; stripe.mesh = sm; stripe.layers = 4
 	stripe.position = Vector3(0, 0.3, 0); body.add_child(stripe)
+	stripe.set_instance_shader_parameter("fixture_span",sm.size)
 	var closed := Vector3(wx, 4.0 + 1.15, -wy)
 	preload("res://scripts/kestrel_interior.gd").leaf(body,signf(wx))
 	body.position = closed; vessel.model.add_child(body)
@@ -635,7 +636,7 @@ func _city_dressing(loading) -> void:
 		Kit.mi(bn,bench,finish).visibility_range_end=103.
 	# the far-side chapel, built on the inner face facing the hollow: tiny from here, clear in the telescope
 	var CH := Mats.solid(Color(0.85, 0.82, 0.76), 0.6, 0.0)
-	var WIN := Mats.std(Color(0.5, 0.35, 0.15), 0.3, 0.0, Color(1.0, 0.76, 0.42), 4.0)
+	var WIN := Mats.fixture(Color(0.5, 0.35, 0.15), 0.3, 0.0, Color(1.0, 0.76, 0.42), 4.0)
 	var cn := Node3D.new(); add_child(cn)
 	cn.global_transform = st.global_transform * Transform3D(Station.ring_basis(PI), Station.ring_at(PI, Station.R_IN - 2.0, 270.0))
 	Kit.box(cn, Vector3(46.0, 16.0, 26.0), CH, Vector3(0, 8.0, 0), Vector3.ZERO, 0.3)
@@ -1057,7 +1058,7 @@ func _ship_doors(delta: float, p: Node3D) -> void:
 			var e := k * k * (3.0 - 2.0 * k)
 			for lf in d.leaves: (lf[0] as Node3D).position = (lf[1] as Vector3).lerp(lf[2], e)
 		if d.stripe and d.locked == "":
-			(d.stripe as StandardMaterial3D).emission = Color(0.4, 1.0, 0.55) if d.k > 0.5 else Color(0.4, 0.9, 1.0)
+			d.stripe.set_shader_parameter("source",Color(.4,1.,.55) if d.k>.5 else Color(.4,.9,1.))
 	var view := get_viewport().get_camera_3d()
 	if view and vessel.living: vessel.living.view(vessel.model.to_local(view.global_position), ship_doors)
 

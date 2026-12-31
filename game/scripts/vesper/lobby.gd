@@ -9,6 +9,7 @@ const Bed = preload("rain_bed.gd")
 const Plan = preload("res://scripts/vesper/plan.gd")
 const Type = preload("res://scripts/vesper/typecase.gd")
 const Suites = preload("res://scripts/vesper/suites.gd")
+const Exhibits = preload("res://scripts/vesper/district_exhibits.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -27,6 +28,7 @@ const ART := ["TIDE INDEX","HELIOS DRIVE","THE AXIS","NOCTURNE","SEED BANK","PER
 static var _layouts := {}
 static var _frames := {}
 static var _gardens := {}
+static var _exhibits := {}
 static var _surface: ShaderMaterial
 static var _bench_mesh: ArrayMesh
 static var _rail_mesh: ArrayMesh
@@ -316,6 +318,7 @@ func decorate(parent: Node3D, district: int, seed_id: int, address: String, titl
 	_attach(body,layout[1])
 	_concierge(parent,seed_id)
 	var desk := Transform3D(Basis(Y,DESK_TURN),DESK)
+	var lounge := _lounge_pose()
 	parent.contacts.contact(DESK,Vector2(4.34,.783),.156,.71,.18,desk.basis)
 	parent.contacts.contact(DESK,Vector2(4.52,.924),.52,.29,.24,desk.basis)
 	parent.contacts.contact(desk*Vector3(0,0,-2.045),Vector2(3.76,.187),.35,.67,.12,desk.basis)
@@ -329,40 +332,45 @@ func decorate(parent: Node3D, district: int, seed_id: int, address: String, titl
 			parent.contacts.contact(Vector3(side*10.82,0,z),Vector2(.165,4.38),.34,.44,.27)
 		parent.contacts.contact(Vector3(side*7.45,0,-.38),Vector2(5.76,.246),.31,.51,.17)
 		var sofa := Vector3(-6.32,0,-5.29+side*1.81)
-		parent.contacts.contact(sofa,Vector2(3.09,.709),.295,.58,.29,Basis.IDENTITY,.0179)
+		parent.contacts.contact(lounge*sofa,Vector2(3.09,.709),.295,.58,.29,lounge.basis,.0179)
 		var table := Vector3(-6.35+side*.818,0.,-5.29)
-		parent.contacts.contact(table,Vector2.ONE*.55,.117,.68,1.,Basis.IDENTITY,.0179)
-		parent.contacts.contact(table,Vector2.ONE*.84,.388,.22,1.,Basis.IDENTITY,.0179)
-		parent.contacts.contact(table+Vector3(-.153,0,.128),Vector2.ONE*.084,.047,.57,1.,Basis.IDENTITY,.5309)
-		parent.contacts.contact(table+Vector3(.194,0,-.132),Vector2(.23,.304),.028,.52,.13,Basis.IDENTITY,.5309)
+		parent.contacts.contact(lounge*table,Vector2.ONE*.55,.117,.68,1.,lounge.basis,.0179)
+		parent.contacts.contact(lounge*table,Vector2.ONE*.84,.388,.22,1.,lounge.basis,.0179)
+		parent.contacts.contact(lounge*(table+Vector3(-.153,0,.128)),Vector2.ONE*.084,.047,.57,1.,lounge.basis,.5309)
+		parent.contacts.contact(lounge*(table+Vector3(.194,0,-.132)),Vector2(.23,.304),.028,.52,.13,lounge.basis,.5309)
 	Task.mount(parent,null,desk*Vector3(.58,3.03,-.264),desk*Vector3(-.24,1.06,0.),
 			WARM,4.6,4.,48.,.052,BONE,1.49)
 	Task.mount(parent,null,Vector3(-5.8,7.74,-7.98),Vector3(-6.32,.51,-5.29),
 			WARM,16.,10.,24.,.18,VELVET[district],2.4)
 	# Dimensions refer to the visible front surfaces, including the case
 	# returns. The same tower identity repeats on the street and lift core.
-	Type.raised(parent,title.to_upper(),Type.house(district),desk*Vector3(0,.654,.495),
+	Type.nameplate(parent,title,district,desk*Vector3(0,.654,.495),
 			DESK_TURN,Vector2(2.25,.188),.014,BONE,0.)
-	Type.transfer(parent,address,Type.SERIAL,desk*Vector3(0,.392,.495),DESK_TURN,.88,.144,_ink,"glass")
+	# Both rows sit against the same dark plaque. The number is a separate
+	# brass casting and receives the lamp above the desk, with no backlight.
+	var number_face:=Type.ROMAN if district in [0,4,5] else Type.ADDRESS
+	Type.raised(parent,address,number_face,desk*Vector3(0,.392,.495),DESK_TURN,
+		Vector2(.89,.115),.011,Type.BRASS,0.).name="ConciergeAddress"
 	Type.transfer(parent,"LIFTS",Type.CIVIC,SIGN+Vector3(-.153,0,.1195),0.,1.49,.341,BONE,"glass")
-	Type.transfer(parent,"STREET",Type.CIVIC,SIGN+Vector3(.153,0,-.1195),PI,1.49,.335,_ink,"glass")
-	Type.transfer(parent,"RECEPTION",Type.CIVIC,desk*Vector3(0,2.48,-1.8745),DESK_TURN,2.07,.283,_ink,"glass")
+	Type.transfer(parent,"STREET",Type.CIVIC,SIGN+Vector3(.153,0,-.1195),PI,1.49,.335,Type.PORCELAIN,"glass")
+	Type.raised(parent,"RECEPTION",Type.ADDRESS,desk*Vector3(0,2.48,-1.8745),DESK_TURN,
+		Vector2(2.07,.195),.018,Type.BRASS,0.)
 	Type.raised(parent,ART[district],Type.ROMAN,Vector3(6.23,.497,-14.847),
 			0.,Vector2(1.461,.126),.006,Color("f5cb8a"),0.)
 	# One shallow pool from the illuminated ring catches the satin face,
 	# while the lettering remains entirely non-emissive.
 	_wash(parent,Vector3(6.23,.757,-14.405),BONE,.55,1.28)
 	Type.transfer(parent,"01   /   "+Plan.NAMES[district].to_upper(),Type.CIVIC,
-			Vector3(-10.788,4.22,-4.72),PI*.5,3.65,.321,_ink,"glass")
+			Vector3(-10.788,4.22,-4.72),PI*.5,3.65,.321,Type.PORCELAIN,"glass")
 	# The two reception displays are real room directories using the same
 	# building seed as the corresponding suite door plates.
 	for side: float in [-1.,1.]:
 		var monitor := desk * Vector3(.76*side,1.394,-.113)
 		var first := 0 if side<0. else 6
-		var heading := "LEVEL 01   /   %03d - %03d" % [first+101,first+106]
-		Type.transfer(parent,heading,Type.SERIAL,monitor+Y*.126,DESK_TURN,.456,.034,BONE,"led",14.)
+		var heading := "LEVEL 01       %03d – %03d" % [first+101,first+106]
+		Type.transfer(parent,heading,Type.SERIAL,monitor+Y*.126,DESK_TURN,.456,.034,Type.BRASS,"led",14.)
 		Type.transfer(parent,Suites.directory(seed_id,first),Type.SERIAL,monitor-Y*.021-desk.basis.x*.207,
-				DESK_TURN,.436,.031,BONE.lerp(_ink,.38),"glass",14.,true)
+				DESK_TURN,.436,.031,Type.PORCELAIN,"glass",14.,true)
 	for p: Vector3 in [Vector3(5.57,2.92,-4.63),Vector3(-6.44,2.69,-4.9)]:
 		_wash(parent,p,WARM,3.95,5.)
 	_wash(parent,Vector3(0,4.81,-10.96),_ink,5.6,8.)
@@ -417,6 +425,33 @@ func gardens(parent: Node3D, district: int) -> void:
 	Kit.multi(parent,garden[0],_surface,poses).name = "Window gardens"
 
 
+func observatory(parent:Node3D,district:int,at:Vector3):
+	_prepare(district)
+	if not _exhibits.has(district):
+		var f:=F.new()
+		_parts=[]
+		Exhibits.new().build(self,f,district)
+		_exhibits[district]=[Batch.near_mesh(f),_parts]
+	var fixture:Array=_exhibits[district]
+	var axes:=Basis(Y,-.24 if district in [1,2] else .12)
+	var pose:=Transform3D(axes,at)
+	var display:=Kit.mi(parent,fixture[0],_surface)
+	display.name="Crown workspace"
+	display.transform=pose
+	var body:=Kit.collision_body(parent)
+	_attach(body,fixture[1],pose)
+	for part:Array in fixture[1]:
+		var base:Transform3D=pose*part[0]
+		var shape:Shape3D=part[1]
+		var footprint:Vector2
+		if shape is BoxShape3D:
+			footprint=Vector2(shape.size.x,shape.size.z)
+		elif shape is CylinderShape3D:
+			footprint=Vector2.ONE*(2.*shape.radius)
+		else:
+			continue
+		parent.contacts.contact(base.origin-Y*base.origin.y,footprint,.21,.64,.19,base.basis)
+
 func _concierge(parent: Node3D, seed_id: int) -> void:
 	var idx := posmod(seed_id,4)
 	var at := Transform3D(Basis(Y,DESK_TURN), DESK)
@@ -429,7 +464,7 @@ func _concierge(parent: Node3D, seed_id: int) -> void:
 	host.rotation.y = DESK_TURN + PI
 	host.phase = idx * 1.4
 	parent.add_child(host)
-	Kit.box(host.J.chest, Vector3(.082,.041,.013), Mats.glow(_ink,.72),
+	Kit.box(host.J.chest, Vector3(.082,.041,.013), Mats.fixture(_ink,.24,.06,_ink,.92),
 			Vector3(.098,.124,-.139),Vector3.ZERO,.005,false)
 
 
@@ -567,7 +602,7 @@ func _counter(f: F) -> void:
 		f.bevel(screen-Y*.319,Vector3(.294,.032,.157))
 		f.paint(GRAPHITE,.33,.27)
 		f.bevel(screen,Vector3(.571,.371,.064),Basis.IDENTITY,.027)
-		f.paint(_ink,.24,.23,2.46,F.SCREEN)
+		f.paint(Color("647785"),.31,.12,1.17,F.SCREEN)
 		f.panel(screen+Z*.034,Vector2(.527,.324))
 		f.paint(_edge,.24,.73)
 		f.rod(Vector3(s*1.73,1.063,-.165),Vector3(s*1.73,1.62,-.165),.025)
@@ -579,8 +614,24 @@ func _counter(f: F) -> void:
 		f.paint(_ink,.25,.18,1.86)
 		f.box(Vector3(s*1.846,1.562,-1.944),Vector3(.035,2.79,.043))
 	_cup(f,Vector3(-.275,1.059,-.142))
-	_cup(f,Vector3(1.447,1.059,.188))
-	for i in 4:
+	var service:=Vector3(1.447,1.059,.188)
+	match _district:
+		1,2: # Dispatch / observatory, thermos and a rolled route sheet.
+			f.paint(_edge,.32,.67)
+			f.rod(service,service+Y*.243,.054,.052,16)
+			f.paint(GRAPHITE,.49,.16)
+			f.rod(service+Y*.231,service+Y*.293,.054,.041,16)
+			f.paint(BONE,.72)
+			f.rod(service+Vector3(-.311,.03,.17),service+Vector3(.063,.03,.195),.03,-1.,12)
+		4:_planter(f,service,.227)
+		5: # Concierge bell.
+			f.paint(GRAPHITE,.37,.32)
+			f.rod(service,service+Y*.039,.09,-1.,16)
+			f.paint(_edge,.23,.76)
+			f.ball(service+Y*.034,Vector3(.075,.069,.075),20,10)
+			f.rod(service+Y*.101,service+Y*.125,.011,.022,12)
+		_:_cup(f,service)
+	for i in [4,2,1,3,1,5][_district]:
 		f.paint(SLATE if i%2 else _accent,.41,.15)
 		f.bevel(Vector3(-1.352,1.081+i*.044,.116),Vector3(.359,.044,.236),Basis(Y,.047*i),.007)
 		f.paint(BONE,.61,.08)
@@ -602,7 +653,15 @@ func _cup(f: F, p: Vector3) -> void:
 	f.rod(p+Y*.139,p+Y*.15,.053,.049,16)
 
 
+func _lounge_pose()->Transform3D:
+	# Keep the aisle clear, even with both sofas facing the gallery.
+	var anchor:=Vector3(-6.32,0,-5.29)
+	var turn:=Basis(Y,[0.,PI*.5,-.39,.26,PI*.5,.0][_district])
+	return Transform3D(turn,anchor-turn*anchor)
+
 func _lounge(f: F) -> void:
+	var layout:=_lounge_pose()
+	f.at=layout
 	f.paint(VELVET[_district].darkened(.48),.73,.05,0.,24)
 	f.bevel(Vector3(-6.32,.008,-5.29),Vector3(4.15,.016,5.32),Basis.IDENTITY,.006)
 	for s: float in [-1.,1.]:
@@ -611,7 +670,7 @@ func _lounge(f: F) -> void:
 		f.box(Vector3(-6.32,.017,-5.29+2.551*s),Vector3(3.966,.004,.031))
 	for side: float in [-1.,1.]:
 		var pos := Vector3(-6.32,0,-5.29+side*1.81)
-		f.at = Transform3D(Basis(Y,0. if side < 0 else PI),pos)
+		f.at = layout*Transform3D(Basis(Y,0. if side < 0 else PI),pos)
 		# Recessed plinth bridges the gap from the rug to the curved shell.
 		f.paint(GRAPHITE,.67,.14)
 		f.bevel(Y*.047,Vector3(3.045,.066,.668),Basis.IDENTITY,.011)
@@ -629,7 +688,7 @@ func _lounge(f: F) -> void:
 					Basis.IDENTITY,GRAPHITE,.061)
 		_solid(f,Vector3(0,.258,.024),Vector3(3.28,.516,.838))
 		_solid(f,Vector3(0,.747,-.3),Vector3(3.02,.697,.206))
-		f.at = Transform3D.IDENTITY
+		f.at = layout
 		var table := Vector3(-6.35+side*.818,0.,-5.29)
 		Furniture.pedestal(f,table,.475,.291,_edge)
 		f.paint(_edge,.26,.68)
@@ -642,10 +701,14 @@ func _lounge(f: F) -> void:
 		f.bevel(table+Vector3(.194,.534,-.132),Vector3(.234,.008,.309),Basis.IDENTITY,.002)
 		f.paint(_ink,.32,.18,1.84,F.SCREEN)
 		f.panel(table+Vector3(.194,.5386,-.132),Vector2(.219,.293),Basis(X,-PI*.5))
+	f.at = Transform3D.IDENTITY
 
 
 func _mobile(f: F) -> void:
 	var hub := Vector3(0,5.85,-11.46)
+	if _district!=5:
+		Exhibits.new().pendant(self,f,hub,_district)
+		return
 	f.paint(GRAPHITE,.31,.58)
 	f.rod(hub+Y*2.483,hub+Y*2.821,2.64,-1.,40)
 	for i in 4:
@@ -654,8 +717,19 @@ func _mobile(f: F) -> void:
 		var ring := hub + Y * (i*.417-.53)
 		f.paint(_edge,.24,.78)
 		f.ring(ring,axis,radius,.077,64,6)
-		f.paint(_ink if i%2 else _accent,.27,.26,2.92,F.PULSE)
-		f.ring(ring-Y*.085,axis,radius,.029,64,5)
+		f.paint(_ink if i%2 else _accent,.27,.26,1.74,F.PULSE)
+		f.ring(ring-Y*.085,axis,radius,.029,80,8)
+		# Bolted saddles wrap the opal tube, tracking each tilted hoop.
+		var u := axis.cross(X).normalized()
+		var v := axis.cross(u)
+		for j in 12:
+			var a := j*TAU/12.+i*.31
+			var radial := u*cos(a)+v*sin(a)
+			var socket := ring+radius*radial-Y*.085
+			f.paint(GRAPHITE,.32,.63)
+			f.rod(socket-axis.cross(radial)*.049,socket+axis.cross(radial)*.049,.043,-1.,10)
+			f.paint(_edge,.23,.72)
+			f.ring(socket,axis.cross(radial),.044,.008,10,5)
 	for i in 29:
 		var a := TAU*i/29.
 		var radial := Vector3(cos(a),0,sin(a))
@@ -664,9 +738,12 @@ func _mobile(f: F) -> void:
 		f.paint(_edge,.32,.77)
 		f.rod(top,end,.008,-1.,5,false)
 		f.rod(end+Y*.386,end+Y*.481,.068,.042,8)
-		f.paint(WARM if i%3 else _ink,.27,.14,2.47,F.PULSE)
-		f.rod(end,end+Y*.389,.037,-1.,8)
-		f.ball(end,Vector3.ONE*.068,8,5)
+		f.paint(WARM if i%3 else _ink,.27,.14,1.63,F.PULSE)
+		f.rod(end,end+Y*.389,.037,-1.,12)
+		f.ball(end,Vector3.ONE*.068,14,8)
+		f.paint(_edge,.32,.77)
+		for y: float in [.069,.32]:
+			f.rod(end+Y*y,end+Y*(y+.024),.048,-1.,10)
 	f.paint(_accent,.31,.37,1.16,F.PULSE)
 	f.ball(hub,Vector3.ONE*.637,24,12)
 	f.pivot = Vector2(hub.x,hub.z)
@@ -693,7 +770,10 @@ func _gallery(f: F) -> void:
 		f.ring(center+Y*.77,Y,1.298,.021,32,5)
 		_round(f,center,.816,1.34)
 		if s<0:
-			_planter(f,center+Y*.809,1.63)
+			if _district in [1,2,3,5]:
+				Exhibits.new().display(self,f,center+Y*.809,_district)
+			else:
+				_planter(f,center+Y*.809,1.63)
 			continue
 		f.paint(GRAPHITE,.31,.37)
 		f.bevel(center+Vector3(0,.497,1.265),Vector3(1.91,.316,.156))

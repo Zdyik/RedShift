@@ -9,10 +9,12 @@ const Bridge = preload("bridge.gd")
 const SIZE := 64
 const LAMP_LEVELS := [0.,.78,1.,.09]
 const FOREST := 830.0
-const SIGHT := 1510.0
+const SIGHT := 2160.0
+const RELEASE := SIGHT + 112.0
+const Native = preload("trees/native_stands.gd")
 const FLORA := ["pine", "maple", "blossom", "willow", "bamboo", "rock", "grass", "reeds", "shrub"]
 const BIG_PROPS := ["s_road", "s_alley", "s_path", "s_pond", "s_plaza", "s_field", "s_flag",
-	"s_terrace", "s_canal", "s_bridge", "s_palisade", "s_drum", "s_junk"]
+	"s_terrace", "s_canal", "s_bridge", "s_rail", "s_palisade", "s_drum", "s_junk"]
 const BOXES := {
 	"house": Vector3(9, 6.4, 7), "shop": Vector3(11, 10, 8), "hall": Vector3(22, 14, 14),
 	"pagoda": Vector3(10, 39, 10), "tower": Vector3(10, 16, 10), "wall": Vector3(12, 8.65, 5),
@@ -25,6 +27,7 @@ var ferry := preload("sampan.gd").new()
 var garden := preload("flora.gd").new()
 var wilds := preload("wilds.gd").new()
 var rice := preload("rice.gd").new()
+var rainforest := preload("rainforest.gd").new()
 var geology: Geology
 const FloorCover = preload("forest_floor.gd")
 var woodland: FloorCover
@@ -32,12 +35,16 @@ const Ridge = preload("ridgeline.gd")
 const Shade = preload("stand_shade.gd")
 var ridgeline: Ridge
 var stand_shade: Shade
+const Grove = preload("res://scripts/grove_light.gd")
+var grove: Grove
 var settlements := preload("settlements.gd").new()
 var atlas: Atlas
 var ground: Ground
 var offset := Vector2.ZERO
 var layouts := {}
 var bridges := {}
+# Bridge nodes stream out. Keep only one wave binding per surveyed crossing.
+var _stone: Dictionary = {}
 var pages := {}
 var active := {}
 var pending: Array[Vector2i] = []
@@ -52,11 +59,22 @@ const Inscriptions = preload("inscription.gd")
 var inscriptions := Inscriptions.new()
 
 func _ready() -> void:
+	# District previews and travel both construct the same forest library.
+	garden.set_photo(atlas.photo)
+	ferry.material.shader = preload("sampan.gdshader")
+	ground.bind_bank(ferry.material)
+	ground.bind_bank(wilds._plants.lily)
 	if atlas.photo:
 		geology = Geology.new()
+		ground.bind_bank(geology.boulder_finish)
+		ground.bind_bank(wilds._plants.shingle)
 		woodland = FloorCover.new()
 		woodland.setup(ground)
+		wilds.woodland = woodland
+		wilds._plants._material.set_shader_parameter("stone_bed",woodland.cache)
 		stand_shade = Shade.new()
+		if RenderingServer.get_rendering_device() and "grove=off" not in OS.get_cmdline_user_args():
+			grove=Grove.new()
 		ground.surface.set_shader_parameter("distant_shade",stand_shade.texture)
 		_project(0)
 		ridgeline = Ridge.new()
@@ -72,7 +90,7 @@ func _inscription(parent: Node3D, t: Transform3D, style: int) -> void:
 	tablet.mesh = board
 	tablet.transform = t.translated_local(Vector3(0,6.88,5.762))
 	inscriptions.fit(tablet,Transform3D(Basis.IDENTITY,Vector3(0,0,.039)),
-			Vector2(3.56,1.16),Inscriptions.LARGE,style,360.)
+			Vector2(3.56,1.16),Inscriptions.LARGE,style,RELEASE)
 	parent.add_child(tablet)
 
 func rebase(new_offset: Vector2) -> void:
@@ -109,7 +127,10 @@ func _layout(k: Vector2i) -> void:
 		if site.city < 2:
 			var bridge := Bridge.new()
 			add_child(bridge)
+			if _stone.has(k): bridge.mat = _stone[k]
 			bridge.build(site.style,atlas.photo)
+			_stone[k] = bridge.mat
+			ground.bind_bank(bridge.mat)
 			if atlas.photo: bridge.mat.set_shader_parameter("lamplight",lamplight)
 			bridge.position = _bridge_position(k)
 			bridges[k] = bridge
@@ -127,6 +148,7 @@ func _layout(k: Vector2i) -> void:
 	pages.merge(bins)
 
 func plan(at: Vector2) -> void:
+	if grove: grove.focus(at)
 	if ridgeline: ridgeline.plan(at)
 	var near := atlas.cell(at)
 	for z in range(near.y - 2, near.y + 3):
@@ -134,10 +156,13 @@ func plan(at: Vector2) -> void:
 			var k := Vector2i(x,z)
 			if not atlas.sites.has(k) or layouts.has(k): continue
 			var site: Dictionary = atlas.sites[k]
-			var reach := 2380.0 if site.city >= 0 else 1700.0
+			# The southern crossing is 656 m from the site marker. Plan
+			# its layout before any outer page enters the visible radius.
+			var reach := SIGHT + (802. if site.city >= 0 else 192.)
 			if at.distance_to(site.pos) <= reach: _layout(k)
 	for k: Vector2i in layouts.keys():
-		if at.distance_to(atlas.sites[k].pos) > 2520.0:
+		var extent := 802. if atlas.sites[k].city >= 0 else 192.
+		if at.distance_to(atlas.sites[k].pos) > RELEASE + extent:
 			for page in layouts[k]: pages.erase(page)
 			layouts.erase(k)
 			if bridges.has(k):
@@ -155,8 +180,9 @@ func plan(at: Vector2) -> void:
 			if dist <= FOREST: wanted[cell] = _lod(dist)
 	for k: Vector2i in pages:
 		var d := (Vector2(k * SIZE) + Vector2.ONE * (SIZE * .5)).distance_to(at)
-		if d <= SIGHT: wanted[k] = _lod(d)
+		if d <= SIGHT or (d <= RELEASE and active.has(k)): wanted[k] = _lod(d)
 	for k: Vector2i in active.keys():
+		if grove and wanted.get(k,3)>=2: grove.retire(k)
 		if woodland and wanted.get(k,-1)!=0: woodland.retire(k)
 		if stand_shade and wanted.get(k,3)>=3: stand_shade.retire(k)
 		if not wanted.has(k):
@@ -167,6 +193,7 @@ func plan(at: Vector2) -> void:
 		if not active.has(k) or active[k].get_meta("lod") != wanted[k] or active[k].get_meta("resolution") != resolutions[k]:
 			pending.append(k)
 	if woodland and pending.is_empty(): woodland.publish()
+	if grove and pending.is_empty(): grove.publish()
 	if stand_shade and pending.is_empty(): stand_shade.publish()
 	pending.sort_custom(func(a: Vector2i, b: Vector2i):
 		return a.distance_squared_to(home) > b.distance_squared_to(home))
@@ -184,6 +211,7 @@ func _project(index: int) -> void:
 func set_period(index: int) -> void:
 	if atlas.photo:
 		_project(index)
+		rainforest.blades.set_period(index)
 		lamplight = LAMP_LEVELS[index]
 		ferry.material.set_shader_parameter("lamplight",lamplight)
 		for bridge in bridges.values(): bridge.mat.set_shader_parameter("lamplight",lamplight)
@@ -240,6 +268,7 @@ func add_lamp(node: Node3D, t: Transform3D) -> void:
 
 func advance() -> void:
 	var key: Vector2i = pending.pop_back()
+	if grove: grove.retire(key)
 	var lod: int = wanted[key]
 	var start := Vector2(key * SIZE)
 	var node := Node3D.new()
@@ -254,7 +283,7 @@ func advance() -> void:
 			if lod == 0 and kind == "s_lamp": add_lamp(node,part[2])
 			if lod == 0 and kind in ["shop","s_stall"]:
 				shop_light(node,kind,part[2],part[3] if part.size()>3 else -1)
-			if kind == "gate" and lod < 2:
+			if kind == "gate" and (atlas.photo or lod < 2):
 				var gate_pos: Vector3 = part[2].origin + Vector3(start.x,0,start.y)
 				var local := Vector2(gate_pos.x, gate_pos.z) - Vector2(Atlas.CITIES[part[1]]) * Atlas.GRID
 				if local.length() > 450: _inscription(node,part[2],part[1])
@@ -274,6 +303,7 @@ func advance() -> void:
 					_append(batches,null,"s_treepit",0,Transform3D(frame,c))
 			_append(batches, body, kind, part[1], part[2])
 	if lod < 3: _scatter(key, start, lod, batches, body)
+	if geology and lod<3: rainforest.populate(key,start,lod,node,atlas,ground,batches,body)
 	if stand_shade and lod<3: stand_shade.record(key,batches)
 	if geology and lod == 0:
 		geology.dress(key,start,node,atlas,ground,batches)
@@ -285,6 +315,12 @@ func advance() -> void:
 		else: body.free()
 	for id in batches:
 		var data: Array = batches[id]
+		if data[0]=="banyan":
+			# The nursery submits two overlapping display tiers. Register
+			# the actual stems just once, with their shared crown material.
+			if grove and lod<2:
+				grove.record(key,start,"banyan",data[2],rainforest.banyan.mesh(data[1],lod),1)
+			continue
 		var kind: String = data[0]
 		var style: int = data[1]
 		var transforms: Array = data[2]
@@ -294,20 +330,26 @@ func advance() -> void:
 			mesh = geology.meshes[geology.ROCK]
 		elif kind=="jl_tree":
 			mesh = geology.meshes[kind] if lod==0 else garden.mesh("willow",0,2)
-		elif kind in FLORA or kind=="sapling":
+		elif kind in FLORA or kind=="sapling" or kind in Native.TYPES:
 			mesh = garden.mesh(kind, style, mini(2, lod))
 		elif kind == "sampan":
 			mesh = ferry.mesh()
 		elif kind.begins_with("s_"):
 			mesh = settlements.mesh(kind, style, mini(2, lod))
 		else:
-			mesh = architecture.mesh(kind, style, 0 if kind == "pagoda" and lod == 1 else mini(2, lod))
+			mesh = architecture.projected(kind, style, 0 if kind == "pagoda" and lod == 1 else mini(2, lod))
 		if not mesh: continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		var terrace := atlas.photo and lod==0 and kind=="s_terrace"
-		var rooted := atlas.photo and lod==0 and kind in ["pine","maple","blossom","willow"]
-		mm.use_custom_data = terrace or scan or rooted
+		var avenue:=atlas.photo and kind=="s_road"
+		var tree := atlas.photo and (kind in Native.TYPES or kind in ["pine","maple","blossom","willow"])
+		var rooted := tree and lod==0
+		var row:=0
+		if tree and lod<2:
+			row=preload("trees/crown_light.res").bind(mesh,kind,style%3,lod)
+			if grove: grove.record(key,start,kind,transforms,mesh)
+		mm.use_custom_data = terrace or scan or rooted or row>0 or avenue
 		mm.mesh = mesh
 		mm.instance_count = transforms.size()
 		for i in transforms.size():
@@ -322,7 +364,17 @@ func advance() -> void:
 				var p := start+Vector2(pose.origin.x,pose.origin.z)
 				var normal: Vector3 = geology._grade(p,ground)
 				var tilt := -normal/maxf(.54,normal.y)
-				mm.set_instance_custom_data(i,Color(tilt.x,tilt.z,0.,1.))
+				mm.set_instance_custom_data(i,Color(tilt.x,tilt.z,row,1.))
+			elif row>0:
+				mm.set_instance_custom_data(i,Color(0.,0.,row,0.))
+			elif avenue and pose.basis.x.length()>28.:
+				# Preserve metric stationing across both streamed tiles and
+				# rebase shifts. The road is rotated once per cardinal gate.
+				var p:=start+Vector2(pose.origin.x,pose.origin.z)
+				var site:Dictionary=atlas.sites[atlas.cell(p)]
+				var axis:=Vector2(pose.basis.z.x,pose.basis.z.z).normalized()
+				var side:=posmod(roundi(atan2(axis.x,axis.y)*2./PI),4)
+				mm.set_instance_custom_data(i,Color(axis.dot(p-site.pos),side,1.,0.))
 			elif terrace:
 				# Keep the true margin and the topmost landing identifiable
 				# after converting these nine steps to their reference meshes.
@@ -341,14 +393,38 @@ func advance() -> void:
 		if kind=="jl_tree":
 			draw.name = kind
 			draw.lod_bias = .28
-		if rooted: draw.lod_bias = .81
-		if lod >= 2 or kind in ["grass","reeds"]: draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# The baked secondary index set drops most of the lateral shoots.
+		# Keep them while their projected leaf area is still appreciable.
+		if rooted: draw.lod_bias = 1.85
+		# The last sun cascade extends past the 317 m page switch. Let
+		# Godot cull the coarse shells against it, otherwise the entire
+		# south-facing storey lights up as soon as its page changes.
+		var building := kind in ["house","shop","pagoda","hall","tower","gate","wall","arch","pavilion"]
+		if building and atlas.photo:
+			# The renderer sees one transform for a MultiMesh. Recover
+			# the construction scale of its largest local model too.
+			var largest := .0
+			for pose: Transform3D in transforms:
+				var scale_m := pose.basis.get_scale().abs()
+				largest = maxf(largest,scale_m[scale_m.max_axis_index()])
+			draw.lod_bias = clampf(largest,.72,1.72)
+		if building and lod<2:draw.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
+		# The near and intermediate scatter passes own real cutout reeds
+		# and tufts. They must cast through the same apertures as the eye.
+		var canopy := tree or (atlas.photo and kind in ["bamboo","sapling","jl_tree"])
+		if lod>=2 and not (building or canopy):
+			draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(draw)
+		if building and lod<=1: architecture.Casements.submit(node,mesh,transforms)
+		if atlas.photo and lod==0:
+			preload("paper_lights.gd").submit(node,mesh,transforms)
 	if active.has(key): active[key].queue_free()
 	add_child(node)
 	active[key] = node
 	if woodland and (pending.is_empty() or wanted[pending.back()]!=0):
 		woodland.publish()
+	if grove and (pending.is_empty() or wanted[pending.back()]>=2):
+		grove.publish()
 	if stand_shade and pending.is_empty(): stand_shade.publish()
 
 func _append(batches: Dictionary, body: StaticBody3D, kind: String, style: int, t: Transform3D) -> void:
@@ -503,15 +579,22 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 			root.y = h-.075
 			scale *= 1.23
 		var pose := Transform3D(tilt.scaled(Vector3.ONE*scale),root)
+		var adult := geology!=null and kind in ["pine","maple","willow","blossom"]
+		var old := kind
+		if adult:
+			var gradient := Vector2(atlas.sample(p+Vector2(4.,0.)).x-mask.x,atlas.sample(p+Vector2(0.,4.)).x-mask.x)*.25
+			var draw := fposmod(.47*i+.63*style+.71*sin(p.x*7.13+p.y*3.04),1.)
+			kind=Native.choose(kind,p,mask.x,gradient,patch,draw)
+			if body and kind!=old: _box(body,pose,BOXES[old],Vector3.ZERO)
 		_append(batches,body,kind,variant,pose)
-		if geology and kind in ["pine","maple","willow","blossom"]:
+		if adult:
 			# Keep the old collision transform. Only lift the rendered root
 			# flare out of the soil and vary the width of the live crown.
 			pose.origin.y = h-.086
 			var spread := 1.+.16*sin(i*8.73+style)
 			pose.basis = pose.basis.scaled_local(Vector3(spread,1.,1.94-spread))
 			batches[kind+str(variant)][2][-1] = pose
-			if kind=="pine" and h>2. and h<306. and radius>(643. if site.city>=0 else 98.):
+			if old=="pine" and h>2. and h<306. and radius>(643. if site.city>=0 else 98.):
 				_seedlings(start,p,h,patch,i,style,site,batches,lod)
 
 # Young conifers grow in broken fans around mature seed trees. No scatter

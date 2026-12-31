@@ -6,6 +6,7 @@ const Atlas = preload("atlas.gd")
 const KEYS := {"f":KEY_W,"b":KEY_S,"l":KEY_A,"r":KEY_D,"down":KEY_CTRL,"sprint":KEY_SHIFT,"jump":KEY_SPACE}
 var atlas := Atlas.new()
 var ground := preload("terrain.gd").new()
+var entry := preload("res://scripts/water_entry.gd").new()
 var district := preload("districts.gd").new()
 var traffic := preload("traffic.gd").new()
 var overlay := preload("timetable.gd").new()
@@ -15,13 +16,18 @@ var fixtures := preload("res://scripts/task_lighting.gd").new()
 var post := preload("dirigibles.gd").new()
 const Tailor = preload("res://scripts/relay_tailor.gd")
 var leather := ShaderMaterial.new()
+var wet_gear: Array[ShaderMaterial] = []
+var wet_depth := 0.
 var walker: PlayerTP
 var survey := Camera3D.new()
 var offset := Vector2.ZERO
 var pointer := Vector2.ZERO
 var last_plan := Vector2.INF
 var arriving := true
+var bounce:=preload("res://scripts/surface_bounce.gd").new()
 var overhead := false
+var _square_bound := false
+var _iron_bound := false
 var distance := 186.
 var angle := .48
 var tilt := .49
@@ -45,6 +51,11 @@ func _ready() -> void:
 			"quality=medium": sky.quality = 1
 	add_child(sfx)
 	add_child(sky)
+	bounce.watch(self,sky.environment,sky.key,sky.quality==2,true)
+	district.palette["surface_bounce"]=bounce.enabled()
+	if bounce.enabled():
+		ground.bounce_ground=ShaderMaterial.new()
+		ground.bounce_ground.shader=preload("bounce_ground.gdshader")
 	district.traveller_models = station_travellers
 	ground.high_detail = sky.quality==2
 	district.palette["deep_setts"] = sky.quality==2
@@ -53,6 +64,13 @@ func _ready() -> void:
 	for node in [ground,district,traffic,post]:
 		node.atlas = atlas
 		add_child(node)
+	if bounce.enabled():
+		sky.bind_water_sky(ground.lake.mesh.material)
+	add_child(entry)
+	if sky.quality>0:
+		entry.setup(ground.waves,.065,Atlas.PIER,ground.high_detail)
+		if entry.multimesh:
+			ground._bind_bank(entry.multimesh.mesh.surface_get_material(0))
 	traffic.setup(district.palette,null if headless else sfx.stream("rail"))
 	post.setup(district.palette)
 	survey.name = &"Survey"
@@ -83,6 +101,7 @@ func _ready() -> void:
 	add_child(preload("res://scripts/surface_port.gd").new(preload("boarding.gd")))
 
 func _exit_tree() -> void:
+	bounce.close()
 	if not headless: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func take_mouse() -> Vector2:
@@ -100,30 +119,50 @@ func _rebase(p: Vector2) -> void:
 		walker.shift_origin(Vector3(prior.x-offset.x,0.,prior.y-offset.y))
 	ground.rebase(offset)
 	district.rebase(offset)
+	if district.palette.has("meridian"):
+		district.palette.meridian.set_shader_parameter("origin",offset)
 	district.palette.surface.set_shader_parameter("origin",offset)
 	district.palette.ballast.set_shader_parameter("origin",offset)
 	traffic.origin = offset
 
 func _enter_planet() -> void:
 	var p := atlas.stops[stop]
+	var rapids := "rapids" in OS.get_cmdline_user_args()
+	if rapids:
+		stop=5
+		p=preload("gorge.gd").site(Vector2(-10.7,1.2))
 	var y := maxf(atlas.sample(p).x,-.91)
-	if stop in [5,6,7]: y = atlas.grade(p.y)
+	if stop in [5,6,7] and not rapids: y = atlas.grade(p.y)
 	_rebase(p)
 	# Tailor uses a static default. Bind leather only while fitting this traveller.
 	var previous := Tailor.trim
 	Tailor.trim = leather
 	walker = PlayerTP.make(self,{"coat":true,"top":Color("3b3432"),"pants":Color("252329")})
 	Tailor.trim = previous
+	# Overrides belong to this one traveller. Shared tailoring patterns,
+	# land-based characters and other worlds retain the dry canvas shader.
+	if sky.quality>0:
+		wet_gear.append(leather)
+		for piece: MeshInstance3D in walker.actor.find_children("*","MeshInstance3D",true,false):
+			var cloth := piece.material_override as ShaderMaterial
+			if not cloth or cloth.shader!=preload("res://shaders/relay_canvas.gdshader"): continue
+			var colour: Color = cloth.get_shader_parameter("dye")
+			cloth.shader = preload("wet_canvas.gdshader")
+			cloth.set_shader_parameter("dye",colour)
+			wet_gear.append(cloth)
+		for mat in wet_gear: ground._bind_bank(mat)
 	walker.first_person = 1.
 	walker.process_mode = Node.PROCESS_MODE_DISABLED
 	walker.position = Vector3(p.x-offset.x,y+.45,p.y-offset.y)
 	walker.pitch = 11. if stop<5 else -4.
 	walker.cam.far = 4500.
 	walker.cam_dist = 3.67
+	walker.enable_water_view(0.)
 	walker.fov0 = 65.
 	walker.minimum_y = -4.
 	add_child(walker)
 	if stop==5: walker.face(-76.)
+	if rapids: walker.pitch=14.
 	if stop==6: walker.face(-98.)
 	if stop==7:
 		var d := atlas.routes[3][(atlas.routes[3].size()>>1)+1]-p
@@ -170,6 +209,7 @@ func _stream(budget: int) -> void:
 		overlay.queue_redraw()
 		if left==0:
 			arriving = false
+			bounce.settled()
 			overlay.loading = false
 			overlay.shown = 6.
 			_controls()
@@ -184,10 +224,43 @@ func _physics_process(_dt: float) -> void:
 		p = bounded
 	if p.distance_squared_to(offset)>768.*768.: _rebase(p)
 	if p.distance_squared_to(last_plan)>24.*24.: _plan(p)
+	# Keep the fine grid under the current lens, even when looking back at
+	# the pier from offshore. Terrain soundings stay anchored to the walker.
+	var cam := get_viewport().get_camera_3d()
+	var focus := p
+	if cam and not overhead and absf(cam.global_position.y)<40.:
+		focus = offset+Vector2(cam.global_position.x,cam.global_position.z)
+	ground.centre_water(focus,p)
+	if sky.quality>0:
+		var feet := walker.position.y
+		if feet<.42 or wet_depth>0.:
+			# Store the wet mark relative to the wearer so it climbs steps
+			# with the coat. Dry at 3 cm per second after leaving the water.
+			wet_depth=maxf(move_toward(wet_depth,0.,_dt*.03),-feet+.024)
+			var mark := feet+wet_depth if wet_depth>0. else (-1. if feet<.41 else -20.)
+			for mat in wet_gear: mat.set_shader_parameter("fabric_mark",mark)
+		var water := walker.position.y<.04
+		var flow := ground.current_at(p) if water else Vector2.ZERO
+		var town := overlay.town and absf(walker.position.y-atlas.grade(p.y))<.19
+		ground.waves.open_water = not town
+		entry.advance(_dt,p,offset,-walker.position.y,walker.velocity.y,water and not walker.passenger,false,flow)
+		if town: ground.waves.flow = Vector2.ZERO
+		if not _iron_bound and district.palette.has("tide_iron"):
+			ground.waves.bind(district.palette.tide_iron)
+			_iron_bound = true
+		if town and district.palette.has("meridian") and not _square_bound:
+			ground.waves.bind(district.palette.meridian)
+			district.palette.meridian.set_shader_parameter("origin",offset)
+			_square_bound = true
+		# Keep the town's original footfall strength and solver clock.
+		ground.waves.walk(_dt,p,walker,town and walker.is_on_floor(),.0065)
 	if sky.quality==2 and not overhead and not overlay.show_map:
 		sky.meter(get_viewport().get_camera_3d(),walker,_dt)
 
 func _process(dt: float) -> void:
+	if not arriving and sky.quality==2:
+		var lens:=get_viewport().get_camera_3d()
+		if lens:district.project(lens)
 	_stream(10500 if arriving else 3600)
 	if arriving: return
 	var cam := get_viewport().get_camera_3d()
@@ -196,6 +269,7 @@ func _process(dt: float) -> void:
 		if sky.quality==2 and district.pending.is_empty():
 			district.settle_plaza(overlay.city)
 		fixtures.tick_scene(self,cam,dt,sky.quality)
+	district.palette["timetable_seconds"]=float(district.palette.get("timetable_seconds",0.))+dt
 	post.advance(at(),offset,dt)
 	traffic.advance(at(),dt)
 	overlay.player_pos = at()

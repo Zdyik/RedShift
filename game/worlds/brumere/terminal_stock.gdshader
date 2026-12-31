@@ -46,7 +46,11 @@ void fragment(){
 	// Moist courses darken; salts collect along the retreating wet line.
 	float salts = (1.-smoothstep(.03,.176,abs(damp-.32)))*smoothstep(.12,.29,grain);
 	tint *= 1.-vec3(.57,.48,.51)*damp;
-	ALBEDO = tint+vec3(.071,.065,.054)*salts;
+	float crust=smoothstep(.2,.52,grain+soak*.32)*cornice;
+	float streak=texture(weather,p*vec2(.59,.034)+phase).r;
+	float smoke=smoothstep(.08,.42,streak+.23*corner_drain+.28*crust);
+	ALBEDO = tint*vec3(.87,.93,.98)*(1.-.36*smoke)+vec3(.062,.061,.052)*salts;
+	AO = 1.-.29*cornice-.19*corner_drain-.15*spray;
 	vec3 n = relief_normal(VERTEX,NORMAL,uv,texture(brick_n,uv).rg,fade*.89);
 	float wear = 1.-smoothstep(.0,.013+.081*grain,corner);
 	NORMAL = normalize(n+tangent*wear*wall*fade*sign(p.x)*.65);

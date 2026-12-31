@@ -23,7 +23,7 @@ var _seats: Array[Transform3D] = []
 var _travel_seat := -1
 var _handrails: Array[Transform3D] = []
 
-func build(palette: Dictionary, cell: Vector2i, corner: int, level: int) -> void:
+func build(palette: Dictionary, cell: Vector2i, corner: int, level: int, crown:=false) -> void:
 	if not panel:
 		panel = ShaderMaterial.new()
 		panel.shader = preload("res://shaders/vesper/interior.gdshader")
@@ -59,7 +59,7 @@ func build(palette: Dictionary, cell: Vector2i, corner: int, level: int) -> void
 		Lobby.new().decorate(self,district,seed_id,address,Access.title(cell))
 	else:
 		b.solid(centre-Y*.1,Vector3(span,.2,span))
-		_skywalk(b,centre,level,address)
+		_skywalk(b,centre,level,address,district,crown)
 		Lobby.new().gardens(self,district)
 	_lift(b,level,Access.title(cell),district)
 	Lobby.new().joinery(self,district,_seats,_handrails,seed_id+level,_travel_seat)
@@ -104,13 +104,14 @@ func _hall(b) -> void:
 		b.box(Vector3(s*11.,3.94,-11.),Vector3(.35,.071,3.67),BONE,b.glow)
 		# The former wall numbers sat above the visitor's sight line behind
 		# the return duct. Suspend a two-sided blade under the light rail.
-		var rooms := "101 - 106" if s<0. else "107 - 112"
+		var rooms := "101 – 106" if s<0. else "107 – 112"
 		var blade := Vector3(s*9.91,3.155,-11.)
 		var turn: float = -s*PI*.5
 		b.box(blade,Vector3(2.67,.54,.137),Color(DARK,.72),panel,turn)
 		for side: float in [-1.,1.]:
 			b.box(blade+Vector3(0,.352,side*.969),Vector3(.054,.211,.042),BRASS)
-		Type.transfer(b.root,rooms,Type.SERIAL,blade-Vector3.RIGHT*s*.0685,turn,2.11,.342,tint,"glass")
+		Type.raised(b.root,rooms,Type.ADDRESS,blade-Vector3.RIGHT*s*.0685,turn,
+			Vector2(2.11,.239),.022,Type.PORCELAIN,.21)
 		Type.transfer(b.root,"LOBBY",Type.CIVIC,blade+Vector3.RIGHT*s*.0685,-turn,2.11,.352,BONE,"glass")
 		b.box(Vector3(s*1.86,1.87,-.68),Vector3(.37,3.74,.34),BRASS)
 		b.box(Vector3(s*1.68,1.87,-.873),Vector3(.041,3.56,.051),tint,b.glow)
@@ -138,8 +139,16 @@ func _hall(b) -> void:
 				for k: float in [-1.,1.]:
 					b.box(rail+Vector3(0,-.06,k*.239),Vector3(1.43,.044,.07),BONE,b.glow)
 					b.box(rail+Vector3(0,-.058,k*.412),Vector3(1.56,.086,.037),BRASS)
+					# Blackened baffles protect the long edge. The support
+					# bar crosses all three apertures at each service joint.
+					b.box(rail+Vector3(0,-.069,k*.291),Vector3(1.48,.046,.022),STEEL)
 				b.box(rail-Y*.051,Vector3(.84,.038,.028),tint,b.glow)
-			for x in [14.,29.]: _light(Vector3(s*x,3.09,z),BONE,11.,10.)
+				b.box(rail+Vector3(.758,-.068,0.),Vector3(.054,.058,.712),BRASS)
+			for x in [14.,29.]:
+				_light(Vector3(s*x,3.46,z),BONE,10.4,10.,true)
+				if z == -11.:
+					# Soft return from the floor under the low retail arcade.
+					_light(Vector3(s*x,1.53,z),Color("ffdaae"),1.37,7.2)
 			_light(Vector3(s*36.,2.85,z),tint,4.3,7.)
 			b.box(Vector3(s*38.1,1.9,z),Vector3(.13,3.8,3.06),DARK)
 			b.box(Vector3(s*38.,1.9,z),Vector3(.066,3.8,.085),tint,b.glow)
@@ -158,13 +167,13 @@ func _hall(b) -> void:
 		for j in 6:
 			b.box(Vector3(s*2.73,8.,-30.-j*8.),Vector3(.5,.16,7.26),BONE,b.glow)
 	b.box(Vector3(0,3.63,-.69),Vector3(4.22,.68,.45),DARK)
-	Type.transfer(b.root,"STREET   /   EXIT",Type.CIVIC,Vector3(0,3.63,-.915),PI,3.72,.374,tint,"glass")
+	Type.transfer(b.root,"STREET EXIT",Type.CIVIC,Vector3(0,3.63,-.915),PI,3.72,.374,Type.PORCELAIN,"glass")
 	for z in [-2.,-15.,-26.,-38.,-49.,-61.,-73.]:
 		_light(Vector3(0,4.93,z),BONE,14.,12.)
 	b.box(Vector3(0,3.,-76.68),Vector3(7.22,.969,.196),Color(DARK,.72),panel)
-	Type.transfer(b.root,"01   /   SOUTH GALLERY",Type.CIVIC,Vector3(0,3.,-76.582),0.,6.64,.623,tint,"glass",88.)
+	Type.transfer(b.root,"01    SOUTH GALLERY",Type.CIVIC,Vector3(0,3.,-76.582),0.,6.64,.623,Type.PORCELAIN,"glass",88.)
 
-func _skywalk(b, o: Vector3, level: int, address: String) -> void:
+func _skywalk(b, o: Vector3, level: int, address: String, district:int, crown:bool) -> void:
 	b.box(o+Y*3.91,Vector3(38.5,.22,38.5),Color(Color("665346"),.66),panel)
 	b.solid(o+Y*3.91,Vector3(38.5,.22,38.5))
 	for i in 4:
@@ -198,8 +207,13 @@ func _skywalk(b, o: Vector3, level: int, address: String) -> void:
 		contacts.contact(at-axes.z*.12,Vector2(37.8,.36),.45,.54,.1,axes)
 		if i != 2:
 			for s: float in [-1.,1.]:
-				_bench(b,at+axes.x*s*9.6-axes.z*4.26,yaw)
-				if i==1 and s>0.:
+				var stand:=at+axes.x*s*9.6-axes.z*4.26
+				var exhibit:=i==1 and s>0. and crown
+				if exhibit:
+					Lobby.new().observatory(self,district,stand)
+				else:
+					_bench(b,stand,yaw)
+				if not crown and i==1 and s>0. and (level+district)%5==1:
 					_travel_seat = _seats.size()-1
 					suites.place_travel_kit(self,Transform3D(axes,at+axes.x*s*9.6-axes.z*4.26+Y*.55))
 				_light(at+axes.x*s*9.6-axes.z*4.26+Y*3.12,BONE,4.6,8.)
@@ -226,8 +240,26 @@ func _skywalk(b, o: Vector3, level: int, address: String) -> void:
 			b.box(bar+Vector3((i-2.5)*.229,-.084,0.),Vector3(.211,.015,.361),BONE,b.glow)
 		_light(bar-Y*.51,BONE,5.,7.)
 		Task.mount(self,null,bar-Y*.12,bar-Y*3.5,BONE,4.2,5.1,46.,.114,BONE,1.6)
-	b.box(Vector3(0,1.84,-21.961),Vector3(4.14,.635,.098),Color(DARK,.72),panel)
-	Type.transfer(b.root,"%s   /   %02d" % [address,level],Type.SERIAL,Vector3(0,1.84,-21.912),0.,3.87,.324,tint,"glass")
+	# One permanent address and a replaceable floor tile, under a hooded
+	# picture light. The existing plaque sits on the rear wall of the lift.
+	var datum:=Vector3(0,1.84,-21.912)
+	b.box(datum-Z*.049,Vector3(4.14,.635,.098),Color(DARK,.72),panel)
+	b.box(datum+Vector3(1.58,0,.008),Vector3(.76,.52,.016),BRASS)
+	b.box(datum+Vector3(1.58,0,.018),Vector3(.738,.5,.008),Color(Color("382f28"),.72),panel)
+	Type.raised(b.root,address,Type.ADDRESS,datum+Vector3.LEFT*.437,0.,Vector2(2.43,.274),.023,Type.NICKEL,0.)
+	Type.raised(b.root,"%02d"%level,Type.BOLD,datum+Vector3(1.58,0,.022),0.,Vector2(.59,.35),.024,Type.BRASS,0.)
+	b.box(datum+Vector3(0,.327,.139),Vector3(4.17,.056,.302),STEEL)
+	b.box(datum+Vector3(0,.296,.201),Vector3(3.94,.012,.065),BONE,b.glow)
+	# Distributed diffuse wash from the hood. The lens supplies the
+	# specular strip, so the individual samples make no round highlights.
+	for u:float in [-1.5,-.5,.5,1.5]:
+		var wash:=_light(datum+Vector3(u,.271,.227),BONE,.27,1.84,true) as SpotLight3D
+		wash.light_specular=0.
+		wash.light_volumetric_fog_energy=0.
+		wash.spot_attenuation=.53
+		wash.spot_angle=85.
+		wash.spot_angle_attenuation=.31
+		wash.basis=Basis.looking_at(Vector3(0,-.62,-.78))
 
 func _lift(b, level: int, title: String, district: int) -> void:
 	var ground := level == 1
@@ -257,12 +289,14 @@ func _lift(b, level: int, title: String, district: int) -> void:
 	for j in 3:
 		b.box(front+Y*.012+axes.z*(.202+j*.048),Vector3(2.856,.012,.042),STEEL,null,yaw)
 	b.box(front+Y*2.92+axes.z*.11,Vector3(3.27,.064,.16),BONE,b.glow)
-	Type.transfer(b.root,"LIFTS    /    %02d" % level,Type.CIVIC,front+Y*3.31+axes.z*.099,
+	Type.transfer(b.root,"LIFTS      %02d" % level,Type.CIVIC,front+Y*3.31+axes.z*.099,
 			yaw,2.92,.392,BONE,"paint")
-	_light(front+Y*2.91+axes.z*1.16,tint,6.,6.)
+	# The recessed header washes the landing. Its baffle shields the
+	# upper door panels from a direct image of the point source.
+	_light(front+Y*2.84+axes.z*.61,tint.lerp(BONE,.31),3.65,5.4,true)
 	if ground:
 		# Keep every stroke between the inner edges of the fluted jambs.
-		Type.raised(b.root,title.to_upper(),Type.house(district),front+Y*5.76,0.,Vector2(3.42,.464),.041,tint,.114)
+		Type.nameplate(b.root,title,district,front+Y*5.76,0.,Vector2(3.42,.464),.041,Type.BRASS,0.)
 		Type.transfer(b.root,"LIFTS   /   EXIT",Type.CIVIC,Vector3(0,2.96,-26.5),PI,4.66,.471,BONE,"paint")
 		for j in 12:
 			var x := (j-5.5)*.33
@@ -280,10 +314,28 @@ func _bench(b, at: Vector3, yaw: float) -> void:
 		contacts.contact(foot,Vector2(.135,.707),.101,.74,.17,a)
 		contacts.contact(foot,Vector2(.164,.621),.33,.26,.39,a)
 
-func _light(pos: Vector3, color: Color, energy: float, radius: float) -> void:
-	var lamp := Kit.omni(self,pos,color,energy,radius)
-	lamp.light_specular = .22
+func _light(pos: Vector3, color: Color, energy: float, radius: float, downlight := false) -> Light3D:
+	var lamp: Light3D
+	if downlight:
+		# The opaque tray blocks the upper hemisphere. The residual
+		# grazing illumination on the brass comes from the twin tubes.
+		var cone := SpotLight3D.new()
+		cone.spot_range = radius
+		cone.spot_angle = 77.
+		cone.spot_angle_attenuation = .63
+		cone.spot_attenuation = 1.11
+		cone.basis = Basis.looking_at(Vector3.DOWN,Vector3.BACK)
+		cone.position = pos
+		cone.light_color = color
+		cone.light_energy = energy
+		add_child(cone)
+		lamp = cone
+	else:
+		lamp = Kit.omni(self,pos,color,energy,radius)
+	lamp.light_size = .44 if downlight else .27
+	lamp.light_specular = .17 if downlight else .22
 	lamp.light_volumetric_fog_energy = .04
 	lamp.distance_fade_enabled = true
 	lamp.distance_fade_begin = 21.
 	lamp.distance_fade_length = 11.
+	return lamp

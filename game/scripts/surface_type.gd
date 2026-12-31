@@ -6,17 +6,36 @@ const WEAR = preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg")
 const GRAIN = preload("res://assets/surfaces/rusty_metal_sheet_rough_1k.jpg")
 const FINISH := {"paint":0,"ink":1,"brass":2,"glass":3,"led":4}
 const DIN = preload("res://assets/fonts/world/Rajdhani.ttf")
-const DATA = preload("res://assets/fonts/world/ShareTechMono.ttf")
+# Physical address punches use proportional lining figures. Condensed
+# lettering is reserved for the smaller equipment and information panels.
+const ADDRESS = preload("res://assets/fonts/barlow_500.woff2")
+const DATA = preload("res://assets/fonts/barlowc_600.woff2")
+const NICKEL := Color("dedbcf")
+const BRASS := Color("e7c38a")
+const PORCELAIN := Color("e5dfce")
 const ROMAN = preload("res://assets/fonts/world/MarcellusSC.ttf")
 const SCRIPT = preload("res://assets/fonts/world/KaushanScript.ttf")
 # Weak references allow a font atlas to leave memory with its last user.
 static var pages:Dictionary={}
+
+# Use the brightness of a cold wayfinding colour, not the saturated lamp
+# tint. A milky diffuser retains more of the source hue than enamel does.
+# This operates on lettering stock only, before lighting, never on a frame.
+static func pigment(dye:Color,finish:String)->Color:
+	var cyan:=smoothstep(.044,.257,minf(dye.g,dye.b)-dye.r)
+	cyan*=smoothstep(.31,.68,minf(dye.g,dye.b))*(1.-smoothstep(.13,.27,absf(dye.b-dye.g)))
+	if cyan<=0.:return dye
+	var value:=clampf(dye.get_luminance()*1.08,.0,.92)
+	var base:=Color(value,value*.992,value*.94,dye.a)
+	return dye.lerp(base,cyan*(.64 if finish=="led" else (.82 if finish=="glass" else .94)))
 
 static func apply(label:Label3D,finish:String="paint")->Label3D:
 	label.outline_size=0
 	label.shaded=true
 	label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	label.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if not label.has_meta(&"type_finish"):
+		label.modulate=pigment(label.modulate,finish)
 	label.set_meta(&"type_finish",FINISH.get(finish,0))
 	if label.is_inside_tree():
 		refresh(label)
@@ -48,6 +67,9 @@ static func _bind(ref:WeakRef)->void:
 	var mesh:=label.get_base()
 	var count:=RenderingServer.mesh_get_surface_count(mesh)
 	var finish:int=label.get_meta(&"type_finish",0)
+	# Six diffusion scales per octave. Each scale is shared across the
+	# station instead of allocating a renderer instance slot for every label.
+	var size_class:=roundi(6.*log(maxf(.002,label.font_size*label.pixel_size))/log(2.))
 	var materials:Array[ShaderMaterial]=[]
 	for surface in count:
 		var source:=RenderingServer.mesh_surface_get_material(mesh,surface)
@@ -55,13 +77,14 @@ static func _bind(ref:WeakRef)->void:
 		# Engine changes or an unsupported font must leave the native
 		# shaded text legible, never substitute an opaque rectangle.
 		if not atlas is RID or not atlas.is_valid():return
-		var id:=Vector2i(atlas.get_id() & 0x7fffffff,finish)
+		var id:=Vector3i(atlas.get_id() & 0x7fffffff,finish,size_class)
 		var ink:ShaderMaterial
 		if pages.has(id):ink=pages[id].get_ref()
 		if not ink or ink.get_meta(&"page")!=atlas:
 			ink=ShaderMaterial.new()
 			ink.shader=FILM
 			ink.set_shader_parameter(&"finish",finish)
+			ink.set_shader_parameter(&"letter_em",pow(2.,size_class/6.))
 			ink.set_shader_parameter(&"abrasion",WEAR)
 			ink.set_shader_parameter(&"tooth",GRAIN)
 			# The text server owns the atlas. Share its RID without a GPU

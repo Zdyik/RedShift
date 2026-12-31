@@ -19,11 +19,13 @@ void fragment(){
 	if(mode==0){
 		// Sun: tight white disc, amber corona and faint horizontal diffraction.
 		float flare = exp(-abs(p.y)*255.-abs(p.x)*4.);
-		float core = 1.-smoothstep(.068,.078,d);
+		float aa=max(.003,.55*fwidth(d));
+		float limb=sqrt(max(.0,1.-d*d/(.073*.073)));
+		float core=(.40+.60*limb)*(1.-smoothstep(.073-aa,.073+aa,d));
 		c = vec3(5.,3.8,2.3)*core + vec3(1.,.55,.18)*(exp(-d*26.)*4.+exp(-d*6.)*.46);
 		c += vec3(1.,.41,.2)*flare*.55;
 	} else if(mode==1){
-		float mu = max(0.,dot(normalize(p),vec2(side.x,-side.y)));
+		float mu = max(0.,dot(p/max(d,.00001),vec2(side.x,-side.y)));
 		c = tint*(.13+.74*mu)*exp(-max(0.,d-.746)*23.);
 	} else {
 		c = COLOR.rgb*(3.*exp(-d*d*185.)+.43*exp(-d*8.)+.095*exp(-d*3.5));

@@ -248,23 +248,41 @@ func _avenue(side: int) -> void:
 		for i in 26:
 			var z := float(45 + i * 15)
 			var front := -s * EAST
-			if _photo and i>0 and i%2==0:
+			var landing:=i in [6,15,22]
+			if _photo and i>0 and i%2==0 and not landing:
 				_place("s_drain",s*5.76,z+2.64+.24*sin(i+side),0. if s<0 else PI)
 			var stagger := sin(i*2.48+s*3.8+side*4.+_style) if _photo else 0.
 			z += .53*stagger
 			front += .028*stagger
 			var activity := (i + side + s + 2) % 7
-			if i in [6, 15, 22]:
+			# Axial portals need a full-width approach. Keep the civil
+			# buildings and the placement RNG identical between LODs.
+			var crossing:=i in [0,13,25]
+			var fabric:=activity in [0,4] and not crossing
+			var tea:=activity in [1,5] and not crossing
+			if landing:
 				_place("pavilion", s * 21, z, front)
 				_tree(GARDEN[_style], s * 14, z)
 				_place("s_cart", s * 10.7, z + 4, _rng.randf_range(-0.27, 0.27))
+				if _photo:
+					_place("s_loading",s*11.33,z-.73,front)
+					_place("s_drain",s*5.76,z+4.01,0. if s<0 else PI)
 			else:
 				var shop := activity != 2
 				# At the narrowest pairing leave a gap between projecting roofs.
 				var width := (.91-.04*stagger) if _photo and shop else 1.05-.084*stagger
 				_place("shop" if shop else "house", s * (_rng.randf_range(20.7, 22.3)+.81*stagger), z,
 						front, Vector3(width, _rng.randf_range(0.94, 1.18)+.105*stagger, 1.05))
-				if i == 25:
+				if _photo and crossing:
+					# Twin stone mouths mark the approach to the arch.
+					_place("s_urn",s*13.36,z+(4. if i==25 else -3.05))
+				elif _photo and fabric:
+					_place("s_dyer",s*(11.93+.27*stagger),z-.89,front)
+					_place("s_sign",s*11.07,z+2.48,0. if s>0 else PI)
+				elif _photo and tea:
+					_place("s_stall",s*12.24,z-1.67,front+.051*stagger)
+					_place("s_tea_rest",s*10.18,z+2.21,front-.087*stagger)
+				elif i == 25:
 					_place("s_urn", s * 13, z + 4)
 				elif activity in [0, 1, 4, 5]:
 					_place("s_stall", s * (11.7 + .55 * sin(i * 5.)), z, front + .09 * cos(i))
@@ -273,12 +291,20 @@ func _avenue(side: int) -> void:
 					_place("s_cart", s * 12, z, 0.16 * s)
 				else:
 					_place("s_flag" if _style == 2 else "s_urn", s * 12, z)
+					if _photo:_place("s_court_seat",s*12.89,z-3.17,front)
 			var type: String = TREE[_style]
 			if _photo and stagger<-.18: type = "pine" if _style==0 else "maple"
-			_tree(type, s * (14+.48*stagger), z - 6.3, .87+.17*stagger)
-			if i not in [2, 3, 11, 15, 24]:
-				_place("s_lamp", s * (8+.37*stagger), z - 4, front, U*(1.+.093*stagger))
-			_place("s_leaves", s * (9.1 + 1.5 * sin(z)), z - 6.3, i * .85)
+			var pit:=z-6.3
+			var setback:=14.+.48*stagger
+			if _photo and not crossing:
+				pit+=1.44 if tea else (1.78 if landing else 1.17*stagger)
+				if fabric:setback-=2.18
+				if landing:setback-=4.11
+			_tree(type, s*setback,pit,.87+.17*stagger)
+			if i not in [2, 3, 11, 15, 24] and not (_photo and (landing or crossing or fabric)):
+				var offset:=1.15*stagger if _photo else 0.
+				_place("s_lamp",s*(8+.37*stagger),z-4+offset,front,U*(1.+.093*stagger))
+			_place("s_leaves", s * (9.1 + 1.5 * sin(z)), pit, i * .85)
 			if i % 2 == 0: _tree("shrub", s * 14, z - 4)
 		_place("s_flag", s * 8, 453, PI if s < 0 else 0.0)
 	for z: int in [39, 242, 421]:

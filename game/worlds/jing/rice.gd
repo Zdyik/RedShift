@@ -70,7 +70,6 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground)
 	var layer := MultiMeshInstance3D.new()
 	layer.name = "Rice"
 	layer.multimesh = batch
-	layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	layer.visibility_range_end = 107.
 	parent.add_child(layer)
 

@@ -1,5 +1,6 @@
 extends RefCounted
 const DetailGrid=preload("res://scripts/relay_detail_grid.gd")
+const Frontages=preload("res://scripts/relay_housefronts.gd")
 ## Full-width street walls on a metre grid. The central bay is owned by
 ## relay_housefronts, including the retractable panel and service ladder.
 const F=preload("res://scripts/relay_forge.gd")
@@ -105,7 +106,7 @@ func _terrace(kind:int):
 			Vector2(.087,.159),Vector2(.082,.162),Vector2(.079,.156),Vector2(.076,.141)],28)
 		f.ring(cup+X*.082+Y*.094,Z,.045,.009,20,6,1.13,5.12)
 		f.paint(Color("301812"),.125,0.,0.,17)
-		f.rod(cup+Y*.138,cup+Y*.146,.077,-1.,24)
+		f.drink(cup+Y*.146,.0776,28)
 		f.paint(Color("c8965e"),.21,0.,0.,17)
 		f.ring(cup+Y*.145,Y,.073,.0039,20,4)
 		f.paint(BRASS,.225,.71,0.,32)
@@ -546,6 +547,20 @@ func _shop(kind:int):
 	# A hanging enamel blade and a backlit fascia serve the side shops.
 	_part(INK,Vector3(0.,4.18,.581),Vector3(6.4,.77,.647),32,true)
 	_part(paint,Vector3(0.,4.18,.912),Vector3(6.27,.666,.047),9)
+	# Serviced from the street. The folded end catches, clips and cable
+	# loops share the existing storefront draw, including the far bays.
+	for side:float in [-1.,1.]:
+		var end:=Vector3(side*3.064,4.18,.946)
+		f.paint(trim,.48,.56,0.,32)
+		f.box(end,Vector3(.062,.634,.033))
+		for y:float in [-.248,.248]:
+			f.rod(end+Y*y,end+Y*y+Z*.034,.024,-1.,6)
+		f.box(Vector3(.0,4.18+side*.313,.947),Vector3(6.071,.035,.054))
+	if kind in [0,3,5]:
+		var feed:=Vector3(2.93,4.46,.954)
+		f.paint(INK,.66,.02)
+		f.pipe([feed,feed+Vector3(.024,-.156,.066),feed+Vector3(.129,-.206,.093),
+			feed+Vector3(.275,-.22,.028),feed+Vector3(.318,-.077,-.218)],.018,5)
 	# Rolled cornice with three gooseneck downlights.
 	_part(trim,Vector3(0.,4.584,.71),Vector3(6.53,.102,.868))
 	for x in [-2.33,0.,2.33]:
@@ -934,8 +949,15 @@ func build(b, loading = null):
 			if not d.landmark:
 				for s in [-1.,1.]:
 					var edge:=Transform3D(Basis(Y,s*PI*.5),Vector3(s*d.size.x*.5,0.,-2.786))
-					for row in range(2+posmod(d.id+int(s),4),d.n,5):
-						compressors.append(t*edge.translated_local(Y*(3.8*row-.287)))
+					# Tall blocks put the unit on the low service apron.
+					# Its return pipe now ends inside the ventilated bay.
+					if d.n>9:
+						for row in range(3,d.n-1):
+							if Frontages.service(d,row):
+								compressors.append(t*edge.translated_local(Y*(3.8*row+.708)))
+					else:
+						for row in range(2+posmod(d.id+int(s),4),d.n,5):
+							compressors.append(t*edge.translated_local(Y*(3.8*row-.287)))
 			if not skyline.has(plant):
 				skyline[plant]=[]
 			var z:float=-d.size.y*.638 if not d.landmark else -52.
@@ -961,16 +983,20 @@ func build(b, loading = null):
 						Campaign.billboard(nearby,t*picture,2.09,1.034,WINDOW_ART[tenant],true)
 						if d.n>=3 and tenant in [1,2,4]:
 							balconies[tenant%2].append(t*tr.translated_local(Y*6.87))
-						if d.n>=5 and posmod(d.id+bay,3)==1:
+						if d.n>=5 and posmod(d.id+bay,3)==1 and not Frontages.service(d,4):
 							balconies[(tenant+1)%2].append(t*tr.translated_local(Y*14.81))
 						if absf(d.x)<223. and d.z>=720.:
 							var panel:Transform3D=t*tr
 							var unit:=posmod(d.id+bay,STORES[tenant].size())
-							var face:Font=Kit.Type.SCRIPT if tenant in [1,4] else (Kit.Type.ROMAN if tenant==2 else Kit.Type.DIN)
-							var title:=Kit.label(nearby,STORES[tenant][unit],panel*Vector3(0,4.18,.939),119,BULB,1.,Vector3.ZERO,face,"glass")
-							title.pixel_size=minf(.0036 if face==Kit.Type.SCRIPT else .0042,5.94/maxf(1.,face.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,119).x))
-							title.basis=panel.basis
-							title.visibility_range_end=124.
+							const Fonts=preload("res://scripts/sign_fonts.gd")
+							var name_on_shop:String=STORES[tenant][unit]
+							var face:=Fonts.shop(name_on_shop)
+							var title:=preload("res://scripts/vesper/typecase.gd").raised(
+								nearby,Fonts.wordmark(name_on_shop,face),face,Vector3(0,4.18,.9355),0.,
+								Vector2(5.60,.425 if face in [Fonts.SCRIPT,Fonts.BRUSH,Fonts.ITALIC] else .377),
+								.048 if face==Kit.Type.ROMAN else .067,BULB,.82,true,124.)
+							# The shops follow the ring, including the bank angle.
+							title.transform=panel*title.transform
 						side_bays.append([tr,tenant])
 						if tenant in [1,2] and d.z>=850. and step>4.28:
 							var table:=Transform3D(Basis(Y,.24*side),tr.origin+Z*5.141)
@@ -1012,11 +1038,15 @@ func build(b, loading = null):
 			wall_mat.set_shader_parameter(texture,load("res://assets/botanical/"+texture+"_diff_1k.jpg"))
 		for dims in walls:
 			if loading: await loading.step()
-			DetailGrid.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],516.,true,0.,236.)
+			# The openings are part of each building, even when only one
+			# window is resolved. Retain them with the permanent shell.
+			F.many(host,"StreetWall",_skin(dims),wall_mat,walls[dims][0],walls[dims][1],0.,true,0.,236.)
 		for k in relief:
-			DetailGrid.many(host,"SolarScreen",screens[k][0],b.envelope[deck],relief[k],[],374.,true,0.,184.)
+			DetailGrid.many(host,"SolarScreen",screens[k][0],b.envelope[deck],relief[k],[],374.,true,0.,184.,.42,true)
 		for k in skyline:
-			DetailGrid.many(host,"Setback",roofs[k][0],b.envelope[deck],skyline[k],[],633.,true,0.,242.)
+			# The penthouses can rise four storeys above the parapet.
+			# Keep their generated index LODs for the full camera range.
+			F.many(host,"Setback",roofs[k][0],b.envelope[deck],skyline[k],[],0.,true,0.,288.)
 		for k in retail:
 			DetailGrid.many(nearby,"Storefront",shops[k][0],b.envelope[deck],retail[k],[],152.,true,0.,113.)
 		for k in 2:
@@ -1035,10 +1065,9 @@ func build(b, loading = null):
 			var plane:=PlaneMesh.new()
 			plane.size=Vector2(2.,2.)
 			DetailGrid.many(nearby,"CafeContacts",plane,Mats.sm("relay_street_contact"),feet,foot_shades,85.,false,0.,81.)
-		# Use the campaign atlas' cell size and culling distance for both
-		# meshes so blank housings never outlive their illuminated faces.
-		if not signs.is_empty():DetailGrid.many(host,"SignRigs",rig,b.cladding[deck],signs,[],292.,true,0.,110.)
-		if not compressors.is_empty():DetailGrid.many(nearby,"HeatPumps",service_unit,b.cladding[deck],compressors,[],104.,true,0.,87.)
+		# Keep the silhouette of a rooftop sign and its print at all ranges.
+		if not signs.is_empty():F.many(host,"SignRigs",rig,b.cladding[deck],signs,[],0.,true,0.,110.)
+		if not compressors.is_empty():DetailGrid.many(host,"HeatPumps",service_unit,b.cladding[deck],compressors,[],104.,true,0.,124.,.34,true)
 	f=null
 
 func _escape():

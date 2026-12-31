@@ -98,6 +98,14 @@ func _bridge() -> void:
 	var fast := _wake()
 	var drift: Vector2 = world.at()-start
 	print("Bridge sail ",start," to ",world.at()," wake ",slow," to ",fast)
+	var current = world.ground.current
+	var pier: Vector2 = world.atlas.sites[Atlas.CITIES[1]].pos+Vector2(0.,Atlas.RIVER_Z)
+	_check(current.waves.flow.is_equal_approx(Vector2(1.45,0.)),"Current must carry the wake downstream even while sailing upstream")
+	_check(current.velocity(pier+Vector2(-8.,11.5)).y<-.5 and current.velocity(pier+Vector2(-8.,15.5)).y>.5,
+		"Flow did not split around the cutwater")
+	_check(current.velocity(pier+Vector2(8.,11.5)).y>.5,"Current did not turn back into the downstream lee")
+	_check(current.velocity(pier+Vector2(0.,92.)).is_zero_approx(),"Current leaked past the river bank")
+	_check(current.velocity(Vector2(-1660.,0.)).y>1.,"Missing current on the wild river")
 	_check(drift.length()>.5 and fast.length()>slow.length(),"Boat did not accelerate")
 	_check(fast.normalized().dot(drift.normalized())>.99,"Wake velocity disagrees with travel")
 	var water: ShaderMaterial = world.ground.water.mesh.material
@@ -121,8 +129,11 @@ func _ravine() -> void:
 	for id in ["jl_cliff","jl_face"]:
 		var count := 0
 		for draw: MultiMeshInstance3D in area.find_children("*","MultiMeshInstance3D",true,false):
-			if draw.multimesh.mesh==world.district.geology.meshes[id]:
-				count += draw.multimesh.instance_count
+			# The ravine also contains distance-activated window batches.
+			# Before activation they have no mesh and cannot be either scan.
+			var batch := draw.multimesh
+			if not batch or batch.mesh!=world.district.geology.meshes[id]: continue
+			count += batch.instance_count if batch.visible_instance_count<0 else batch.visible_instance_count
 		print("Ravine ",id," count=",count)
 		_check(count>0,"No visible batch for "+id)
 

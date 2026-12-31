@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://worlds/jing/rock_weather.gdshaderinc"
 
@@ -101,5 +102,9 @@ void fragment(){
 	AO = clamp(mix(1.,arm.r,.71*intact)*(1.-.21*recess-.17*smoothstep(.12,.71,-n.y)),.22,1.);
 	AO_LIGHT_AFFECT = .54;
 	ROUGHNESS = clamp(.13+.75*arm.g+.13*moss-.19*wet,.41,.98);
+	if(finish_detail && dist<55.){
+		float weight=(1.-smoothstep(24.,55.,dist))*(1.-.75*moss);
+		rock_grain(VERTEX,p,n,weight,wet,NORMAL,ROUGHNESS);
+	}
 	SPECULAR = .28;
 }

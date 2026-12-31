@@ -3,8 +3,22 @@ extends RefCounted
 ## of addresses. Missing atlases only occur during the initial reflection bake.
 const PATH:="res://assets/architecture/ambient_%d.jpg"
 
+static func winter(m:ShaderMaterial):
+	m.set_shader_parameter("snow_colour",preload("res://assets/surfaces/snow_02_diff_1k.jpg"))
+	m.set_shader_parameter("snow_normal",preload("res://assets/surfaces/snow_02_nor_gl_1k.jpg"))
+	m.set_shader_parameter("snow_rough",preload("res://assets/surfaces/snow_02_rough_1k.jpg"))
+
 static func material(shader:String,deck:int,parameters:={})->ShaderMaterial:
 	var result:=Mats.sm(shader,parameters)
+	if shader=="relay_waterway" or shader=="relay_water":
+		preload("res://scripts/ripple_spectrum.gd").bind(result)
+	if shader=="relay_waterway":
+		result.set_shader_parameter("riverbed",preload("res://assets/botanical/sandstone_blocks_05_diff_1k.jpg"))
+	elif shader=="relay_water":
+		result.set_shader_parameter("riverbed",preload("res://worlds/jing/materials/scans/stone_pathway_diff_2k.jpg"))
+	if shader in ["relay_habitat","relay_ice"] and deck==6:winter(result)
+	if shader=="relay_ice":
+		result.set_shader_parameter("scuffs",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 	if shader=="relay_curtain":
 		result.set_shader_parameter("residential",maxi(0,deck-2))
 	if shader in ["relay_clad","relay_plaza","relay_concourse"]:

@@ -1,4 +1,6 @@
 shader_type spatial;
+#include "res://shaders/emitter.gdshaderinc"
+#include "res://shaders/vesper/neon_drive.gdshaderinc"
 // A shop owns a landscape fascia and a separate upright product photograph.
 // The same two-sided fitting is also used for the city's paper and LCD inserts.
 uniform sampler2D fascia : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -11,7 +13,6 @@ uniform sampler2D scuffs : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grain : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D pulp : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sorts : filter_linear_mipmap_anisotropic, repeat_disable;
-instance uniform vec3 address = vec3(-1.);
 varying vec2 face;
 varying flat float panel;
 varying flat float direction;
@@ -48,42 +49,32 @@ vec3 print_at(sampler2D art, float id, vec2 layout, vec2 uv, vec2 dx, vec2 dy) {
 	return textureGrad(art,(cell+clamp(uv,margin,1.-margin))/layout,dx*keep/layout,dy*keep/layout).rgb;
 }
 
-// A filtered glyph cut directly into each plate. The nineteenth cell
-// is a space. Preserve the gradient before stepping between atlas cells.
-float civic_mark(vec2 m, bool open) {
-	vec2 pitch = open ? vec2(.314,.552) : vec2(.146,.301);
-	float span = open ? 4. : 9.;
-	vec2 pos = (m-vec2(open ? .058 : .0,.0))/pitch+vec2(span*.5,.5);
+// The reserve cell at index 19 is an unlit interval on the running tape.
+float civic_mark(vec2 m, float scroll) {
+	vec2 pos = m/vec2(.314,.552)+vec2(2.,.5);
+	pos.x+=scroll;
 	// The glyph cells include guard space for the mip chain. Keep that
 	// padding out of the visual tracking, particularly beside the suffix.
 	vec2 a=dFdx(pos)*vec2(.65,1.), b=dFdy(pos)*vec2(.65,1.);
-	if(!open) pos.x+=pos.x<7.45 ? -.25 : .25;
 	float pixel=max(length(a),length(b));
 	float index=floor(pos.x);
-	float glyph=15.+index;
-	if(!open){
-		float block=index>3. ? address.y : address.x;
-		float power=2.-mod(index,4.);
-		glyph=mod(floor(block/pow(10.,power)+.0001),10.);
-		if(index==3.) glyph=14.;
-		if(index==7.) glyph=19.;
-		if(index==8.) glyph=10.+address.z;
-	}
+	float cell_id=mod(index,10.);
+	float glyph=cell_id<4.?15.+cell_id:(cell_id==5.?2.:(cell_id==6.?4.:(cell_id==7.?14.:(cell_id==8.?7.:19.))));
 	vec2 limit=vec2(5.,4.);
 	vec2 cell=vec2(mod(glyph,5.),floor(glyph/5.));
 	vec2 point=vec2((fract(pos.x)-.5)*.65+.5,pos.y);
 	float keep=min(1.,.082/max(.0001,pixel));
 	vec2 inset=vec2(.013+1.35*pixel*keep);
 	float value=textureGrad(sorts,(cell+clamp(point,inset,1.-inset))/limit,a*keep/limit,b*keep/limit).a;
-	return (pos.x>=0. && pos.x<span && point.y>=0. && point.y<1.) ? value : .0;
+	return (point.y>=0. && point.y<1.) ? value : .0;
 }
 
 void fragment() {
-	float page = address.x>=0. ? 94. : floor(COLOR.a * 128.);
+	float page = floor(COLOR.a * 128.);
 	vec2 dx = dFdx(face), dy = dFdy(face);
 	bool print_face = page < 88. || page >= 96.;
 	bool paper = page >= 76. && page < 88.;
-	bool enamel = page==91. || page==93. || page==94.;
+	bool enamel = page==91. || (page>=93. && page<=95.);
 	float print_mask = .0;
 	vec3 mark_light = vec3(.0);
 	vec3 lamp = vec3(.006, .01, .016);
@@ -93,18 +84,18 @@ void fragment() {
 	float enamel_return = 1.;
 	if (print_face && panel > .5) {
 		if (page < 32.) {
-			lamp = print_at(fascia,page,vec2(4.,8.),face,dx,dy)*1.87;
+			lamp = shop_print(print_at(fascia,page,vec2(4.,8.),face,dx,dy)*1.87,COLOR.rgb);
 		} else if (page < 64.) {
 			// Municipal pylons are wider. Take a central crop from the
 			// text-free product shot rather than stretching the subject.
 			vec2 crop = vec2(1.,min(1.,dimensions.y/(4.*dimensions.x)));
-			lamp = print_at(fins,page-32.,vec2(8.,4.),(face-.5)*crop+.5,dx*crop,dy*crop)*1.68;
+			lamp = shop_print(print_at(fins,page-32.,vec2(8.,4.),(face-.5)*crop+.5,dx*crop,dy*crop)*1.68,COLOR.rgb);
 		} else if (page < 76.) {
-			lamp = print_at(posters,page-64.,vec2(3.,4.),face,dx,dy)*1.23;
+			lamp = print_at(posters,page-64.,vec2(3.,4.),face,dx,dy)*1.94;
 		} else if (paper) {
 			lamp = print_at(paper_prints,page-76.,vec2(3.,4.),face,dx,dy);
 		} else {
-			lamp = print_at(wall,page-96.,vec2(6.,4.),face,dx,dy)*1.29;
+			lamp = print_at(wall,page-96.,vec2(6.,4.),face,dx,dy)*2.07;
 		}
 		if (!paper) {
 			// A slightly yellowed diffuser with fluorescent tubes behind
@@ -117,20 +108,19 @@ void fragment() {
 			lamp += (.007+.014*COLOR.rgb)*(.81+.19*tubes);
 		}
 	} else if (page == 90.) {
-		// A public vestibule can be identified from either sidewalk.
-		vec2 q = vec2(abs(face.x - .5), face.y);
+		// Keep the public-door pictogram centred and at the same physical
+		// aspect on the low wall plate and the double-sided blade.
+		vec2 scale = dimensions/max(.001, min(dimensions.x, dimensions.y));
+		vec2 q = (face-.5)*scale;
 		float aa = max(.004, max(fwidth(q.x), fwidth(q.y)));
-		float lip = min(.47 - q.x, min(q.y - .024, .976 - q.y));
+		vec2 edge = .5*scale-abs(q);
+		float lip = min(edge.x,edge.y)-.045;
 		float bezel = 1. - smoothstep(.008, .008 + aa, abs(lip));
-		vec2 arch = vec2(q.x - .178, abs(q.y - .296) - .128);
+		vec2 arch = abs(q)-vec2(.231,.318);
 		float door = 1. - smoothstep(.014, .014 + aa, abs(max(arch.x, arch.y)));
-		float handle = 1. - smoothstep(.014, .014 + aa, length(vec2(q.x - .055, (q.y - .296) * 1.74)));
-		door += handle + (1. - smoothstep(.012, .012 + aa, q.x)) * step(abs(q.y - .296), .128);
-		float angles = q.y + .32 * q.x - .16;
-		float arrows = (1. - smoothstep(.025, .025 + aa, abs(mod(angles + .07, .14) - .07)))
-				* step(.34, angles) * step(angles, .78) * (1. - smoothstep(.27, .27 + aa, q.x));
-		float wave = .76 + .24 * cos(TIME * 3.2 - angles * 9.);
-		lamp = vec3(.004, .019, .024) + panel * COLOR.rgb * (.046 + .87 * bezel + 2.4 * wave * arrows + door);
+		float handle = 1. - smoothstep(.016, .016 + aa, length(vec2(abs(q.x)-.056,q.y)));
+		float seam = 1. - smoothstep(.01, .01 + aa, max(abs(q.x),arch.y));
+		lamp = vec3(.004, .019, .024) + panel * COLOR.rgb * (.046 + .49 * bezel + max(max(door,seam),handle));
 	} else if (enamel) {
 		// The lettering has its own light source. The folded steel housing
 		// must still receive the same shadows as the canopy above it.
@@ -143,10 +133,24 @@ void fragment() {
 		float signal = (1. - smoothstep(.08, .21 + aa, arcs)) * step(abs(q.y), q.x * .75)
 				* step(length(q + vec2(.13, 0.)), .49);
 		float chip = 1. - smoothstep(.015, .029 + aa, abs(max(abs(q.x + .285) - .104, abs(q.y) - .224)));
-		lamp = vec3(.004, .012, .021) + panel * COLOR.rgb * (.05 + chip + signal * (1.2 + .33 * sin(TIME * 3.)));
+		lamp = vec3(.004, .012, .021) + panel * COLOR.rgb * (.05 + chip + signal);
 	} else if (page >= 88. && page < 90.) {
-		float rib = 1. - smoothstep(.0, .16, abs(fract(face.y * 12.) - .5));
-		lamp = mix(COLOR.rgb, vec3(1., .3, .04), 1. - abs(face.y - .5) * 2.) * (3.6 - 1.8 * rib);
+		float pitch=12.*(abs(dx.y)+abs(dy.y));
+		float rib=(1.-smoothstep(.0,.16+pitch,abs(fract(face.y*12.)-.5)))*min(1.,.17/max(.001,pitch));
+		lamp=mix(COLOR.rgb,vec3(1.,.3,.04),1.-abs(face.y-.5)*2.)*(2.91-1.31*rib);
+	}
+	if(!print_face && !enamel){
+		vec2 m=(face-.5)*dimensions;
+		float px=max(length(dx*dimensions),length(dy*dimensions));
+		float mu=clamp(dot(NORMAL,VIEW),0.,1.);
+		float deposits=textureLod(weathering,m*.85+driver,max(.0,log2(max(.001,px)*1024.))).r;
+		float seal=1.-.32*smoothstep(.28,.91,1.-deposits);
+		if(page<90.) lamp=led_lens(lamp,m,.5*dimensions,px,mu,driver);
+		else {
+			float cells=(1.-smoothstep(.0016,.007,px))*.15;
+			lamp*=(.52+.48*sqrt(mu))*(1.+cells*(cos(m.x*582.)+cos(m.y*582.)));
+		}
+		lamp=mix(vec3(.014,.017,.021),lamp*seal,panel);
 	}
 	if ((print_face || enamel) && panel > .5) {
 		// Black gasket, anodised lip and dark corners on the real box.
@@ -188,28 +192,63 @@ void fragment() {
 			float relief = return_lip*(.036+.054*sweep)+.019*side*sweep;
 			lamp += close*relief*vec3(.71,.88,.91);
 			lamp *= 1.-close*(.59*seat+.63*split*side-.45*side*(sweep-.5));
-			if(page>=93. && direction>.5){
+			// The flange and the rails trap condensed water. Oxide spreads
+			// below fasteners instead of tinting the whole sign brown.
+			float rivet=length(vec2(joint,edge.y-.058));
+			float rust=smoothstep(.63,.92,1.-dirt+.48*rain)*(.18+.82*side);
+			rust+=.69*exp(-joint*29.)*exp(-edge.y*7.)*rain;
+			lamp=mix(lamp,vec3(.21,.081,.023)*(.46+dirt),clamp(rust*close,.0,.84));
+			lamp*=1.-.76*(1.-smoothstep(.014,.022+aa,rivet))*close;
+			lamp+=vec3(.21,.19,.143)*(1.-smoothstep(.008,.014+aa,rivet))*close;
+			if(page==91. || page==94.) {
+				// Rain trails beneath the seams and oil-darkened recesses.
+				float drip=texture(weathering,local*vec2(8.32,.53)+driver).r;
+				float runoff=smoothstep(.47,.89,1.-drip+.16*streak)*close;
+				float heat=exp(-abs(face.y-.43)*4.3)*(.57+sweep);
+				lamp+=vec3(.017,.021,.024)*heat;
+				lamp*=1.-.48*runoff;
+				mark_light=vec3(.021,.029,.033)*heat*(1.-.66*runoff);
+				lamp+=vec3(.12,.051,.023)*runoff*(.15+.85*sediment);
+			}
+			if((page==93. || page==95.) && direction>.5){
 				vec2 p=local-dimensions*.5;
-				bool open = page==93.;
 				float film = .39*rain+.25*sediment+.36*abrasion;
 				float pits = smoothstep(.38,.85,.68*abrasion_gain+.72*abrasion)*fine;
-				float coverage=civic_mark(p,open);
+				float timer=mod(TIME+driver*11.,12.);
+				float scroll=5.*(smoothstep(4.3,6.7,timer)+smoothstep(9.6,12.,timer));
+				vec2 pixel_cell=floor(p/.023);
+				float resolved=1.-smoothstep(.007,.026,pitch);
+				vec2 sample_m=page==93.?mix(p,(pixel_cell+.5)*.023,resolved):p;
+				float coverage=civic_mark(sample_m,page==93.?scroll:.0);
 				print_mask=coverage*(1.-.72*pits-.39*abrasion_gain);
-				vec3 dye = open ? vec3(.094,.91,.652) : vec3(.61,.761,.79);
-				if(open){
-					vec2 diode=p/.009;
-					float dot_mask=1.-smoothstep(.28,.52,length(fract(diode)-.5));
-					float grid=mix(1.,.37+1.29*dot_mask,1.-smoothstep(.003,.008,pitch));
-					lamp+=vec3(.003,.018,.014)*grid;
-					mark_light=dye*grid*(.90+.18*sweep);
+				// The insert's enamel follows the gas colour. Match the
+				// bounce and the first bank of diodes to the same stock.
+				vec3 chroma = COLOR.rgb / max(.001,max(max(COLOR.r,COLOR.g),COLOR.b));
+				vec3 dye = mix(vec3(.094,.91,.652),chroma,.68);
+				if(page==95.){
+					bool old=fract(COLOR.a*128.)>.5;
+					float stencil=old?.105:.0;
+					lamp=mix(lamp,vec3(.32,.188,.083),stencil*print_mask*(1.-film));
+					// Shadows of two old support channels remain under the
+					// new projector. Its light leaks over the enamel too.
+					float rails=1.-smoothstep(.006,.014+aa,abs(abs(p.y)-.156));
+					lamp*=1.-.47*rails;
+					mark_light=.047*chroma*exp(-abs(p.y)*5.)*(.68+sweep);
+					mark_light*=smoothstep(.0,.18,edge.x)*(1.-.4*film);
+					print_mask*=stencil;
 				} else {
-					// A light box makes a second pass through the same aged
-					// transfer. Pinholes expose the steel below the coating.
-					lamp+=vec3(.013,.021,.023)*(.57+.38*sweep);
-					mark_light=dye*(.32+.23*sweep);
+					float dot_mask=1.-smoothstep(.258,.394,length(fract(p/.023)-.5));
+					float age_cell=fract(sin(dot(pixel_cell,vec2(73.7,39.5)))*521.74);
+					float grid=mix(.91,.027+2.35*dot_mask*(.83+.24*age_cell)*step(.016,age_cell),resolved);
+					float window=smoothstep(.0,.072,.696-abs(p.x));
+					vec3 alternate = chroma.r > chroma.g ? vec3(.94,.75,.37) : vec3(1.,.41,.067);
+					dye=mix(dye,alternate,smoothstep(2.,3.7,scroll)*(1.-smoothstep(6.6,8.,scroll)));
+					print_mask*=window;
+					lamp=mix(lamp,vec3(.003,.012,.014)*(.34+.54*grid),window*(1.-smoothstep(.156,.22,abs(p.y)*.68)));
+					mark_light=dye*grid*(.94+.18*sweep);
+					lamp=mix(lamp,dye*.034,print_mask);
+					mark_light*=print_mask*(1.-angle*.66)*(1.-.36*film);
 				}
-				lamp=mix(lamp,dye*(open ? .14 : .51),print_mask);
-				mark_light*=print_mask*(1.-angle*.66)*(1.-.36*film);
 			}
 		}
 		if(paper) {

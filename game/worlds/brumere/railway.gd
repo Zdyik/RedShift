@@ -3,6 +3,8 @@ extends RefCounted
 ## collision deck carries walkers over trestles and across switch throats.
 const Batch = preload("batch.gd")
 const Atlas = preload("atlas.gd")
+const Foundry = preload("foundry_stock.gd")
+const Line = preload("line_instruments.gd")
 const ASH := Color("4a4541")
 const STEEL := Color("968c79")
 const IRON := Color("303235")
@@ -12,6 +14,7 @@ const STONE := Color("998371")
 const BEAM := Color("354449")
 var atlas: Atlas
 var track := preload("permanent_way.gd").new()
+var verge := preload("rail_verge.gd").new()
 
 func build(b: Batch, key: Vector2i, lod: int) -> void:
 	track.install(b.palette)
@@ -34,7 +37,11 @@ func build(b: Batch, key: Vector2i, lod: int) -> void:
 			# the ends of the city lines head-on, with no overlap at all.
 			if absf(at.y) < .055 or (absf(at.x) < 3200. and 21600.-absf(at.y) < .055): continue
 			p.y += .009
-		var station := at.distance_to(Atlas.CITIES[atlas.nearest(at)]) < 75.
+		var city := atlas.nearest(at)
+		var local: Vector2 = at-Atlas.CITIES[city]
+		var station := local.length()<75.
+		if key.x<=2 and atlas.urban_distance(local,city)<Atlas.RADIUS[city]+22.:
+			verge.build(b,p,roundi(local.x),city,lod)
 		var height := y-atlas.sample(at).x
 		var raised := height>.52
 		var span := width+.14
@@ -44,7 +51,6 @@ func build(b: Batch, key: Vector2i, lod: int) -> void:
 		b.solid_basis(p-axes.y*.24,Vector3(span,.63,11.62 if raised else 8.51),axes)
 		if raised:
 			_bridge(b,p,axes,width,height,lod,j,base)
-		if lod>=3: continue
 		# Cull small ballast, bolt heads and chairs by panel. The running
 		# rail and sleepers keep their full range in the 128 m batch.
 		var chips: Batch
@@ -78,8 +84,11 @@ func build(b: Batch, key: Vector2i, lod: int) -> void:
 						fixings.part("rail_chair",c+side*z,Vector3.ONE,Color.WHITE,"rail_chair",axes)
 				else:
 					b.part("box",wood+axes.y*.078,Vector3(tie.z,.106,2.76),shade,"wood",axes)
+		Line.span(b,atlas,pts,j,base,lod)
+		if key.x==0 and is_equal_approx(a.x,Atlas.SWITCH.x-16.) and lod<2:
+			Line.point_lever(b,p-Vector3.RIGHT*width*.5,lod)
 		var interval := 5 if key.x<=2 else 3
-		if lod<=1 and not station and j%interval==0 and not _junction(at):
+		if not station and j%interval==0 and not _junction(at):
 			_signal(b,p,axes,j,lod)
 
 func _junction(at: Vector2) -> bool:
@@ -93,18 +102,8 @@ func _signal(b: Batch, p: Vector3, ax: Basis, index: int, lod: int) -> void:
 	var s := 1. if index%2==0 else -1.
 	var foot := p+ax.z*5.48*s
 	var up := Vector3.UP
-	b.part("cylinder",foot+up*2.9,Vector3(.17,6.2,.17),IRON,"iron")
-	b.part("cylinder",foot+up*.38,Vector3(.35,.87,.35),BEAM,"iron")
-	b.part("box",foot+up*5.2,Vector3(.17,.28,2.4),IRON,"iron",ax)
-	b.part("box",foot+up*5.55+ax.z*s*.68,Vector3(.23,.15,1.79),Color("a53f31"),"base",ax)
-	b.part("sphere",foot+up*5.64,Vector3.ONE*.33,Color("ffb351") if index%4 else Color("78cba2"),"glow")
+	Line.semaphore(b,foot,ax,s,index%4==0,lod)
 	if lod==0:
-		for z: float in [-1.,-.62,.62,1.]:
-			var cap := foot+up*5.48+ax.z*z
-			b.part("cylinder",cap,Vector3(.12,.33,.12),STONE,"ceramic")
-			b.part("cylinder",cap+up*.103,Vector3(.18,.051,.18),STONE,"ceramic")
-		for y: float in [.87,4.96,5.96]:
-			b.part("cylinder",foot+up*y,Vector3(.24,.135,.24),GOLD,"brass")
 		_counterweight(b,foot,ax,s)
 	b.solid(foot+up*2.95,Vector3(.25,6.1,.25))
 
@@ -138,45 +137,80 @@ func _counterweight(b: Batch, pole: Vector3, ax: Basis, sign_z: float) -> void:
 		b.rod(clip-up*.046,clip+up*.046,.037,GOLD,"brass")
 
 func _bridge(b: Batch, p: Vector3, ax: Basis, w: float, h: float, lod: int, j: int, base: Vector2) -> void:
+	const Trestle = preload("trestle_works.gd")
 	var up := Vector3.UP
+	var forged := lod==0
+	if forged: Foundry.install(b.palette)
+	Trestle.install(b.palette,lod)
+	var seat := "formed" if forged else "box"
+	var gauge := Vector3(w/16.,1.,1.)
 	var left := p-ax.x*w*.5
-	var pier := maxf(5.,h+11.)
+	# Only the straight, level main line crosses the Rook gorge. The
+	# double spans start and end at even survey pins, so neither end
+	# depends on a neighbouring sector or its current viewing tier.
+	var survey := base+Vector2(p.x,p.z)
+	var gorge := absf(survey.y)<.1 and absf(survey.x-Atlas.VIADUCT)<208.
 	b.part("box",p-ax.y*.65,Vector3(w+.16,1.32,11.72),BEAM,"iron",ax)
-	b.part("box",left-up*pier*.5,Vector3(3.4,pier,8.75),BRICK,"brick",ax)
-	b.part("box",left-up*2.41,Vector3(4.55,1.28,10.6),STONE,"stone",ax)
-	if lod>=3: return
+	if h>=2. and not forged and not b.palette.meshes.has("distance_rib"):
+		b.palette.meshes.distance_rib=preload("rook_iron.gd").new().distance_rib()
+	if not gorge or j%2==0:
+		Trestle.pier(b,left,ax,h,gorge,lod)
+	if gorge and j%2==0:
+		Trestle.arch(b,left+ax.x*16.,ax,lod)
 	for s: float in [-1.,1.]:
 		var outside := p+ax.z*5.67*s
 		# A branch can peel away on a shared viaduct. Keep the structure
 		# below both decks, but never fence across the neighbouring line.
 		var edge := base + Vector2(outside.x,outside.z)
 		var guard := not _junction(edge) or atlas.track_distance(edge) > 5.18
-		b.part("box",outside-ax.y*.53,Vector3(w+.21,1.02,.37),BRICK,"brick",ax)
-		if guard:
-			b.part("box",outside+ax.y*1.07,Vector3(w+.18,.11,.1),GOLD,"brass",ax)
-			b.part("box",outside+ax.y*.49,Vector3(w+.16,.06,.077),IRON,"iron",ax)
-			b.solid_basis(outside+ax.y*.53,Vector3(w+.03,1.09,.14),ax)
-		if h>3.:
-			var ledge := left+ax.z*s*4.38
-			b.part("box",ledge-up*pier*.5,Vector3(1.42,pier,1.01),STONE,"stone",ax)
-			b.part("box",ledge-up*3.64,Vector3(1.91,.47,1.46),IRON,"iron",ax)
-			b.part("box",ledge-up*4.,Vector3(1.75,.24,1.24),GOLD,"brass",ax)
+		Trestle.girder(b,outside,Basis(ax.x*s,ax.y,ax.z*s),w,lod,guard)
 		var toe := outside-ax.x*w*.5
+		# At Rook the southern handrail turns around the service landing.
+		var landing := gorge and s>0. and absf(survey.x-Atlas.VIADUCT-8.)<.01
+		if landing: Trestle.landing(b,toe,lod)
+		elif guard: Trestle.barrier(b,outside,ax,w,lod)
+		if h>=2. and not gorge:
+			var profile:="rook_bow" if forged else "distance_rib"
+			b.part(profile,outside-ax.z*1.27*s,gauge,BEAM.lightened(.068),"iron",ax,Batch.Wear.FOUNDRY)
 		for n in 8:
 			var a := toe+ax.x*(w*n/8.)
 			var d := a+ax.x*w*.125
-			if guard and lod<=1:
+			var fenced := guard and not (landing and n in [2,3])
+			if forged:
+				var frame := Basis(ax.x*s,ax.y,ax.z*s)
+				var tint := .018*(1.+sin(j*3.71+n*2.48+s))
+				var mid := (a+d)*.5
+				b.part("rook_side",mid+ax.z*s*.192,gauge*Vector3(1.,1.67,1.),BEAM.darkened(tint),"iron",frame)
+				if fenced:
+					b.part("rook_post",a,gauge,IRON.lightened(.034-tint),"iron",ax)
+					b.part("rook_cap",a,gauge,Trestle.CAST.darkened(tint*1.5),"iron",ax,Batch.Wear.RAIL)
+					var bed:=Color("4d4d45").darkened(tint*2.)
+					b.part("rook_kerb",mid,gauge,bed,"stone",ax if n%2==0 else Basis(-ax.x,ax.y,-ax.z))
+			elif fenced:
 				b.part("box",a+ax.y*.53,Vector3(.089,1.16,.089),IRON,"iron",ax)
-				b.beam(a+ax.y*.18,d+ax.y*.96,.041,.041,IRON,"iron")
-			if h<2.: continue
+				if lod<3: b.beam(a+ax.y*.18,d+ax.y*.96,.041,.041,IRON,"iron")
+			if h<2. or gorge: continue
 			# Twin bowed steel chords, with radial lattice spandrels.
-			var q := a-ax.z*1.27*s-up*(1.28+5.2*pow((n-4.)/4.,2.))
-			var r := d-ax.z*1.27*s-up*(1.28+5.2*pow((n-3.)/4.,2.))
-			b.beam(q,r,.72,.61,BEAM,"iron")
-			if lod<2:
-				b.beam(q,a-ax.z*1.27*s-up*.81,.2,.16,IRON,"iron")
-				b.beam(q,d-ax.z*1.27*s-up*.81,.126,.13,GOLD,"brass")
-		if guard and lod<2 and j%2==0:
+			var q := a-ax.z*1.27*s-ax.y*(1.28+5.2*pow((n-4.)/4.,2.))
+			_strut(b,q,a-ax.z*1.27*s-ax.y*.81,.2,.16,IRON,"iron",seat)
+			_strut(b,q,d-ax.z*1.27*s-ax.y*.81,.126,.13,Trestle.CAST,"iron",seat)
+		if guard and j%2==0:
 			b.rod(toe,toe+up*3.4,.083,IRON,"iron")
 			b.part("cylinder",toe+up*3.07,Vector3(.29,.51,.29),Color("ffb450"),"glow")
-			b.part("cone",toe+up*3.49,Vector3(.58,.37,.58),BEAM,"iron")
+			if forged:
+				var lamp:=toe+up*3.07
+				var fit:=Vector3(.539,.545,.539)
+				b.part("gas_shade",lamp+up*.012,fit,BEAM,"iron",ax)
+				b.part("gas_copper",lamp+up*.012,fit,GOLD,"brass",ax)
+				b.part("gas_cage",lamp,fit,IRON,"iron",ax*Basis(up,PI/6.))
+				b.part("lamp_foot",toe,Vector3.ONE,IRON,"iron",ax)
+				b.part("sphere",lamp+up*.533,Vector3(.096,.118,.096),GOLD,"brass")
+				for y:float in [1.168,1.323,2.608,2.731]:
+					b.part("cylinder",toe+up*y,Vector3(.207,.055,.207),GOLD,"brass",ax,Batch.Wear.FOUNDRY)
+			else:
+				b.part("cone",toe+up*3.49,Vector3(.58,.37,.58),BEAM,"iron")
+
+func _strut(b:Batch,a:Vector3,d:Vector3,width:float,depth:float,tint:Color,mat:String,kind:String)->void:
+	var t:=(d-a).normalized()
+	var u:=t.cross(Vector3.UP if absf(t.y)<.99 else Vector3.BACK).normalized()
+	b.part(kind,(a+d)*.5,Vector3(width,a.distance_to(d),depth),tint,mat,Basis(u,t,u.cross(t)))

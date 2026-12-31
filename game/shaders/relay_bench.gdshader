@@ -3,6 +3,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/edge_finish.gdshaderinc"
 uniform sampler2D oak : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D oak_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D oak_r : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -24,6 +25,9 @@ void fragment(){
 	float back=step(4.5,board);
 	float leading=1.-step(.5,board);
 	float end=max(2.392-abs(cut.x),0.);
+	float joint=(board==0. || board==6.)?.612:(board==3.?-.612:8.);
+	float joint_end=abs(cut.x-joint);
+	end=min(end,max(.0,joint_end-.006));
 	float side=max(.053-abs(cut.z),0.);
 	float depth=.037-abs(cut.y);
 	float flank=1.-smoothstep(.002,.009,side);
@@ -36,6 +40,8 @@ void fragment(){
 	float strip=mod(board*5.+floor(serial*13.),13.);
 	vec2 chart=vec2(cut.x/1.81+shift.x,(strip+.36*crossgrain/.054)/13.);
 	if(cap>.5)chart=vec2(cut.z*.75+shift.x,(strip+cut.y*7.)/13.);
+	float repair=step(joint,cut.x);
+	chart.x+=repair*.471;
 	vec3 scan=texture(oak,chart).rgb;
 	vec2 slopes=texture(oak_n,chart).rg;
 	float tooth=texture(oak_r,chart).r;
@@ -49,6 +55,7 @@ void fragment(){
 	float polished=front*(.23+.75*seat)*(.48+.4*leading+.14*(1.-back));
 	float bleed=1.-smoothstep(.03,.24,end);
 	float radius=length(vec2(min(abs(abs(cut.x)-2.193),abs(abs(cut.x)-.612)),cut.z));
+	if(joint_end<.15)radius=length(vec2(abs(joint_end-.035),cut.z));
 	float stain=front*(1.-smoothstep(.018,.043+.022*mark,radius));
 	float socket=front*(1.-smoothstep(.015,.023+px,radius));
 	float drift=.32*up+.21*bleed+.55*mark+.17*tooth+.09*shift.y;
@@ -63,8 +70,26 @@ void fragment(){
 	wood*=1.+polished*.15;
 	wood*=1.-.26*stain-.44*socket;
 	wood*=1.-.31*(1.-front)*flank;
+	// Directional contact inside a joint. Only the two facing edges
+	// darken, leaving the exposed nose and crest free to catch light.
+	float opposing=step(.5,board)*step(-.001,-cut.z)+step(.001,cut.z)*(1.-step(3.5,board));
+	opposing=mix(opposing,.44,back);
+	float pocket=opposing*(1.-smoothstep(.002,.017,side));
+	float gap=pocket*(1.-smoothstep(.02,.037,cut.y));
+	wood*=1.-.22*pocket-.52*gap;
+	wood*=mix(vec3(1.),vec3(.88,.77,.68),repair);
+	wood*=1.-.34*(1.-smoothstep(.003,.038,end));
 	float rough=tooth+.17*grey+.11*stain-.262*polished+.06*chipped;
 	float bump=-.00066*chipped;
+	// Only a recessed shoulder reveals the split. A long flat side
+	// must not inherit a highlight all the way down the slat.
+	float shoulder=length(vec2(side,max(.0,depth)));
+	float reveal=front*near_*(1.-smoothstep(.005,.024,shoulder));
+	float fibres=smoothstep(.31,.76,strand+.22*(mark-.5));
+	bump+=edge_finish(cut+vec3(shift,board),vec2(end,shoulder),vec2(2.392,.053),px,CUT_WOOD,.96,wood,rough);
+	wood=mix(wood,vec3(.29,.157,.071)*(.54+2.67*scan.r),fibres*reveal*.66);
+	bump-=reveal*fibres*.0013;
+	rough+=reveal*(fibres-.36)*.19;
 	if(cap>.5){
 		vec2 from_core=cut.zy+vec2(.02,.094)+.018*shift;
 		float ring=.5+.5*cos(1197.*length(from_core)+5.*mark);
@@ -83,7 +108,7 @@ void fragment(){
 	ALBEDO=wood;
 	ROUGHNESS=filtered_roughness(clamp(rough,.29,.89),NORMAL);
 	SPECULAR=.41;
-	AO=1.-.24*stain-.32*socket;
+	AO=clamp(1.-.24*stain-.32*socket-.47*gap,.19,1.);
 	AO_LIGHT_AFFECT=.38;
 	EMISSION=wood*(.062+.075*front)*AO;
 }

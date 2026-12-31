@@ -90,6 +90,7 @@ func _open() -> bool:
 	return world.hud.open if source==0 else world.overlay.show_map
 
 func _range() -> float:
+	if not is_instance_valid(walker) or not walker.is_inside_tree():return INF
 	return walker.global_position.distance_to(anchor-_shift())
 
 func _loading() -> bool:
@@ -299,8 +300,11 @@ func _process(dt:float) -> void:
 			fade.tween_property(reveal,"modulate:a",.0,.55)
 			fade.tween_callback(reveal.queue_free)
 		return
-	if not is_instance_valid(walker):walker=world.player if source==0 else world.walker
-	if not is_instance_valid(walker) or _loading():
+	if not is_instance_valid(walker) or not walker.is_inside_tree():
+		walker=world.player if source==0 else world.walker
+	# A district jump can detach the previous walker before it is freed.
+	# Keep the marker hidden until the replacement has a world transform.
+	if not is_instance_valid(walker) or not walker.is_inside_tree() or _loading():
 		overlay.hide()
 		beacon.hide()
 		return
@@ -377,7 +381,7 @@ func _draw() -> void:
 		overlay.draw_rect(Rect2(Vector2.ZERO,frame),Color(Ui.BG,mask))
 		return
 	var camera:=get_viewport().get_camera_3d()
-	if not camera:return
+	if not camera or not is_instance_valid(walker) or not walker.is_inside_tree():return
 	var dist:=_range()
 	var paper:=Color("ecf7f9")
 	var accent:=Color("75e5f1")

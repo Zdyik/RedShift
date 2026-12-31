@@ -1,6 +1,7 @@
 // Light fittings. A strip is a metal channel with a recessed diffuser, clipped joints and end caps.
 // Round fittings are a lens in a bezel. Lanterns are paper over ribs. Sizes are true metres.
 shader_type spatial;
+#include "res://shaders/relay_diode.gdshaderinc"
 uniform vec3 tint : source_color = vec3(1.,.8,.55);
 uniform float power = 2.;
 uniform int form = 0;            // 0 strip, 1 round lens, 2 paper lantern
@@ -83,9 +84,8 @@ void fragment(){
 		metal*=1.-.68*max(max(gasket,groove),socket);
 		metal+=vec3(.33,.34,.36)*head;
 		shell_rough+=.21*gasket-.16*head-.13*groove;
-		float pitch=clamp(h*.57,.035,.123);
-		float rib=cos(along*6.283185/pitch)*(1.-smoothstep(.14,.46,w.x/pitch));
-		glow*=1.+.075*rib-.16*gasket;
+		float pitch=len/max(1.,round(len/clamp(h*1.03,.019,.143)));
+		glow*=relay_dies(vec2(along,p.y),w,pitch,lip)*(1.-.16*gasket);
 		spill=(1.-cap)*(1.-lens)*(.029+.09*groove);
 		float far=smoothstep(.5,2.,w.y/lip);
 		lens=mix(lens,.56*(1.-cap),far);

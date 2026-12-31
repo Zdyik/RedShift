@@ -29,11 +29,13 @@ const ROOT_B := [
 	preload("../jing/materials/scans/textures/pine_roots_b_arm_1k.jpg")]
 
 var _cache := {}
+var _support := {}
 var pages: Texture2DArray
 
 func _surface(maps: Array, wick: float, rock := false, base := .009) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("outcrop_scan.gdshader")
+	if rock: preload("res://scripts/finish_detail.gd").bind(mat)
 	mat.set_shader_parameter("colour_scan",maps[0])
 	mat.set_shader_parameter("relief",maps[1])
 	mat.set_shader_parameter("finish",maps[2])
@@ -66,9 +68,20 @@ func _collect() -> void:
 		# Keep imported shadow meshes and screen-size LODs on the small
 		# objects. Only stones are present outside the finest terrain ring.
 		var item := child.mesh.duplicate() as ArrayMesh
+		if kind=="stone" and key.ends_with("_0"):
+			_support[key]=item
+			var path:="res://worlds/brumere/nature/outcrop/"+key+".res"
+			if pages and ResourceLoader.exists(path):
+				item=load(path).duplicate() as ArrayMesh
 		item.surface_set_material(0,treatments[treatment])
 		_cache[key] = item
 	scene.free()
+
+## The current field and rigid collision were fitted to the survey mesh.
+## Higher resolution only changes the visible and shadow-casting surface.
+func support_mesh(style:int)->Mesh:
+	if _cache.is_empty(): _collect()
+	return _support["stone_%d_0"%posmod(style,VARIANTS.stone)]
 
 func mesh(kind: String, style: int, lod: int) -> Mesh:
 	if not VARIANTS.has(kind): return null

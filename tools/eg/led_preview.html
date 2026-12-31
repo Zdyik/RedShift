@@ -1,0 +1,89 @@
+<section class="reel">
+<div>
+<small>VESPER　/　维斯珀</small>
+<h1>高空幕墙<br>与全息投影</h1>
+<p>在玻璃市场的高架上朝北看，仿生人投影出现在远处的楼缝里。下方可单独检查每种幕墙节目的动态和文字比例。</p>
+<div class="links"><a class="primary" href="#panels">看四种幕墙 ↓</a>
+<a href="../../vesper/roads/court_try/west.jpg">早期锦鲤试拍 ↗</a></div>
+</div>
+<figure><a href="../../vesper/roads/motorway_after/rise.jpg"><img alt="从高架看玻璃市场的仿生人投影" src="../../vesper/roads/motorway_after/rise.jpg"></a><figcaption>Glass Market　/　游戏实拍</figcaption></figure>
+</section>
+<section id="panels">
+<div class="row"><h2>幕墙节目<small>独立材质预览</small></h2><button id="play" type="button">暂停</button></div>
+<p>使用游戏里的动态显示程序和图集。这里单独显示发光层，楼体、雨雾和相机曝光以实机为准。</p>
+<canvas width="1536" height="576" style="display:block;width:100%;margin:1em 0 0" aria-label="四种幕墙动态节目"></canvas>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font:15px Consolas;color:var(--gold)">
+<span>STB · 生技</span><span>VEX · 行情</span><span>AXM · 计时</span><span>MIRA · 霧鏡</span></div>
+<p id="error"></p>
+</section>
+<footer>REDSHIFT　/　VESPER <a href="#top">回到顶部 ↑</a></footer>
+</main>
+<script type="text/plain" id="led">#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D media_type;
+uniform highp sampler2D media_face;
+uniform float TIME;
+const float exposure_age=.23;
+vec3 media_channel;
+out vec4 color;
+__HASH__
+__LED__
+void main(){
+    vec2 uv=gl_FragCoord.xy/vec2(384.,576.);
+    media_channel=vec3(1.+floor(uv.x),0.,84.);
+    vec2 m=vec2((fract(uv.x)-.5)*56.,uv.y*84.);
+    vec3 base=vec3(0.);
+    vec3 light=vec3(.002,.005,.01);
+    media_mesh(m,vec2(56./384.,0.),vec2(0.,84./576.),1.,base,light);
+    color=vec4(pow(light/(.86+light),vec3(1./2.2)),1.);
+}
+</script>
+<script>
+async function review(){
+  const gl=document.querySelector("canvas").getContext("webgl2",{antialias:false,alpha:false});
+  if(!gl)throw new Error("当前浏览器未启用 WebGL 2。");
+  const pipeline=gl.createProgram();
+  for (const [type,src] of [
+    [gl.VERTEX_SHADER,`#version 300 es
+    void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`],
+    [gl.FRAGMENT_SHADER,document.querySelector("#led").textContent]
+  ]){
+    const sh=gl.createShader(type);
+    gl.shaderSource(sh,src);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(pipeline,sh);
+  }
+  gl.linkProgram(pipeline);
+  if(!gl.getProgramParameter(pipeline,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(pipeline));
+  gl.useProgram(pipeline);
+  for (const [i,key,url] of [[0,"media_face","__PORTRAIT__"],[1,"media_type","__TYPE__"]]){
+    const img=new Image();img.src=url;
+    await img.decode();
+    gl.activeTexture(gl.TEXTURE0+i);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D,0,i===0?gl.SRGB8_ALPHA8:gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    for (const dir of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,dir,gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.uniform1i(gl.getUniformLocation(pipeline,key),i);
+  }
+  const clock=gl.getUniformLocation(pipeline,"TIME");
+  let paused=matchMedia("(prefers-reduced-motion: reduce)").matches,last=0,time=3.5;
+  const play=document.querySelector("#play");
+  function draw(t){
+    if(!paused)requestAnimationFrame(draw);
+    if(last && (t-last<50 || document.hidden))return;
+    if(last)time+=Math.min(.12,(t-last)*.001);
+    last=t;
+    gl.uniform1f(clock,time);gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  function refresh(){
+    play.textContent=paused?"播放":"暂停";
+    last=0;draw(performance.now());
+  }
+  play.onclick=()=>{paused=!paused;refresh()};
+  refresh();
+}
+review().catch(e=>{document.querySelector("#error").textContent=e.message;document.querySelector("#play").hidden=true});
+</script>
+</body></html>

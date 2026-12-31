@@ -4,6 +4,7 @@ extends RefCounted
 const SIDE := 1024
 const SCALE := 3
 const BORDER := 10
+const Species = preload("forest_species.gd")
 var field := Image.create(SIDE,SIDE,false,Image.FORMAT_RGBA8)
 var texture := ImageTexture.create_from_image(field)
 var marks: Array[Image] = []
@@ -31,14 +32,14 @@ func retire(k: Vector3i) -> void:
 func record(k: Vector3i,batches: Dictionary) -> void:
 	retire(k)
 	var image: Image
-	for kind in ["pine","maple","willow"]:
+	for kind in Species.KINDS:
 		if not batches.has(kind): continue
 		for group in batches[kind].values():
 			for t:Transform3D in group:
 				if not image:
 					var edge := k.z/SCALE+2*BORDER
 					image=Image.create(edge,edge,false,Image.FORMAT_RGBA8)
-				var s:=t.basis.y.length()*(.79 if kind!="pine" else 1.)
+				var s:=t.basis.y.length()*(.79 if kind not in ["pine","scots"] else 1.)
 				var stamp:=marks[clampi(roundi(s*3.2)-2,0,3)]
 				var point:=Vector2i(roundi(t.origin.x/SCALE),roundi(t.origin.z/SCALE))
 				image.blend_rect(stamp,Rect2i(Vector2i.ZERO,stamp.get_size()),point)

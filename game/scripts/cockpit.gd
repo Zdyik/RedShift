@@ -12,6 +12,7 @@ var throttle_lever: Node3D
 var blinkers: Array = []
 var _lamp_index:=0
 var _fittings:={}
+var _lenses:={}
 var _button: ArrayMesh
 var _cap: ArrayMesh
 var _keywell: ArrayMesh
@@ -115,6 +116,7 @@ func build(f: Font) -> void:
 		for paint in _fittings[shape]:
 			Kit.multi(self,shape,paint,_fittings[shape][paint])
 	_fittings.clear()
+	_lenses.clear()
 	_lights()
 	if not with_frame:
 		preload("res://scripts/kestrel_helm.gd").install(self)
@@ -161,8 +163,19 @@ func _fitting(parent:Node3D, shape:Mesh, paint:Material, pos:Vector3, turn:=Basi
 	if not _fittings[shape].has(paint):_fittings[shape][paint]=[]
 	_fittings[shape][paint].append(at)
 
+# Identical keys keep sharing one material in their original MultiMesh.
+# The selector ring and the stick use the round fittings' own finish.
+func _lens(mat: Material, extent: Vector3) -> Material:
+	var lamp := mat as StandardMaterial3D
+	if not lamp or not lamp.emission_enabled: return mat
+	if not _lenses.has(mat): _lenses[mat] = {}
+	if not _lenses[mat].has(extent):
+		_lenses[mat][extent] = Mats.sm("relay_luminaire", {
+			"extent":extent, "tint":lamp.emission, "power":lamp.emission_energy_multiplier})
+	return _lenses[mat][extent]
+
 func _bp(parent: Node3D, w: float, h: float, d: float, mat: Material, pos: Vector3, rot := Vector3.ZERO, r := 0.012, bevel := 0.006) -> MeshInstance3D:
-	return Kit.mi(parent, Geo.bprism(Geo.rrect(w, h, minf(r, minf(w, h) * 0.45)), d, bevel), mat, pos, rot)
+	return Kit.mi(parent, Geo.bprism(Geo.rrect(w, h, minf(r, minf(w, h) * 0.45)), d, bevel), _lens(mat,Vector3(w,h,d)), pos, rot)
 
 # Front-facing receivers only. Local coordinates survive cockpit motion and
 # keep moving controls, lamps and lettering independent of the shaded plate.
@@ -217,7 +230,7 @@ func _module(parent: Node3D, w: float, h: float, d: float, pos: Vector3, rot := 
 	return n
 
 func _strip(parent: Node3D, a: Vector3, b: Vector3, mat: Material, w := 0.012) -> void:
-	Kit.beam(parent, a, b, w, w * 0.5, mat, Vector3.UP, 0.002)
+	Kit.beam(parent, a, b, w, w * 0.5, _lens(mat,Vector3(w,w*.5,a.distance_to(b))), Vector3.UP, 0.002)
 
 func _label(parent: Node3D, text: String, pos: Vector3, rot := Vector3.ZERO, size := 26, col := Color(0.85, 0.84, 0.8)) -> void:
 	var l := Kit.label(parent, text, pos, size, col, 1.0, rot, font)
@@ -341,7 +354,7 @@ func _keys(parent: Node3D, c: Vector3, rows: int, cols: int, lit: Array, legends
 			var p := c + Vector3((k - (cols - 1) * 0.5) * 0.04, ((rows - 1) * 0.5 - r) * 0.034, 0)
 			_fitting(parent,_keywell,M.rubber,p-Vector3.BACK*.002)
 			_fitting(parent,_button,M.key,p)
-			var mat: Material = lit[(r * cols + k) % lit.size()]
+			var mat := _lens(lit[(r * cols + k) % lit.size()],Vector3(.018,.006,.003))
 			var cap_pos:=p+Vector3(0,.005,.008)
 			if mat!=M.key and _lamp_index%5==0:
 				blinkers.append(Kit.mi(parent,_cap,mat,cap_pos))
@@ -355,7 +368,9 @@ func _side_pods() -> void:
 		var pod := Node3D.new(); pod.position = Vector3(side * 0.86, -0.47, -0.7); pod.rotation_degrees = Vector3(-26, -side * 38.0, 0); add_child(pod)
 		_receiver(_bp(pod, 0.5, 0.32, 0.1, M.panel, Vector3(0, 0, -0.04), Vector3.ZERO, 0.025, 0.012),"SidePanel")
 		_bp(pod, 0.44, 0.26, 0.02, M.gloss, Vector3(0, 0.015, 0.016), Vector3.ZERO, 0.01, 0.004)
-		Mfd.make(pod, "planet" if side < 0 else "graph", Vector2(0.42, 0.24), Vector2i(700, 400), font, Vector3(0, 0.015, 0.029), Vector3.ZERO, data, FlightDisplays.new())
+		# Allow the bonded cover to clear the black backing even after the
+		# carrier's large world transform rounds the two panel origins.
+		Mfd.make(pod, "planet" if side < 0 else "graph", Vector2(0.42, 0.24), Vector2i(700, 400), font, Vector3(0, 0.015, 0.0295), Vector3.ZERO, data, FlightDisplays.new())
 		_keys(pod, Vector3(0, -0.135, 0.015), 1, 5, [M.key, M.white, M.key, M.amber, M.key],["HUD   MFD   DIM   BRT   TST"])
 		# chunky housing below the pod, hazard trim
 		var hs := _module(self, 0.42, 0.32, 0.36, Vector3(side * 0.9, -0.78, -0.62), Vector3(0, -side * 38.0, 0), 6)

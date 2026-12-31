@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/vesper/lamp_return.gdshaderinc"
 uniform sampler2D terrazzo : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D satin : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D inlays : source_color, repeat_disable, filter_linear_mipmap;
@@ -157,7 +158,7 @@ void fragment(){
 		vec3 alloy = texture(satin,metres*.47+cut).rgb;
 		steel *= clamp(alloy/vec3(.34,.28,.201),vec3(.33),vec3(1.83));
 		base=mix(steel*(1.-.52*gunk),vec3(.62,.678,.751),bright*.66);
-		rough=.31+.134*brushed+.184*gunk-.12*bright+.42*(.28-alloy.g);
+		rough=max(.37,.43+.15*brushed+.15*gunk-.062*bright+.26*(.28-alloy.g));
 		metal=.68+.19*bright;
 		n=vec2((brushed-.51)*.105,(wear-.51)*.029)*near;
 	} else if(floor_panel){
@@ -251,4 +252,13 @@ void fragment(){
 	METALLIC = metal;
 	vec2 slope = n+.32*rolled;
 	NORMAL = normalize(NORMAL+u_axis*slope.x+v_axis*slope.y);
+	if(abs(half_span.x-13.5)<.01 && abs(half_span.y-2.04)<.01 && paint.a>.56 && paint.a<.69){
+		// The long centre rail and the cove run beyond the foreground
+		// budget. Integrate their broad return on the pressed ceiling.
+		float z=abs(metres.y);
+		float pendant=exp(-max(.0,z-.33)*2.81);
+		float lip=exp(-abs(z-1.51)*13.);
+		EMISSION+=ALBEDO*(vec3(.57,.44,.32)*pendant+vec3(.11,.38,.41)*lip+.115);
+	}
+	EMISSION+=nearby_strips(VERTEX,VIEW,NORMAL,INV_VIEW_MATRIX,ALBEDO,ROUGHNESS,METALLIC);
 }

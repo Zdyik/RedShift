@@ -21,10 +21,60 @@ func _initialize() -> void:
 			origin = Vector2i(i,j)*SIZE
 			_spray(j,i)
 	target.generate_mipmaps()
+	if "coverage" in OS.get_cmdline_user_args():
+		# A read-only survey of the cutouts, no changes to the baked file.
+		_measure_coverage()
+		quit()
+		return
 	var err := ResourceSaver.save(ImageTexture.create_from_image(target),
 			"res://worlds/jing/trees/bough_atlas.res",ResourceSaver.FLAG_COMPRESS)
 	print("Foliage pack 16 groups ",error_string(err))
 	quit(err)
+
+# Survey only mips that still contain several texels per branch. Sample
+# four subtexel positions to include the bilinear edge seen by a caster.
+func _measure_coverage() -> void:
+	var data := target.get_data()
+	var reference := 0.
+	for lod in range(7):
+		var side := target.get_width() >> lod
+		var offset := target.get_mipmap_offset(lod)+3
+		var hist := PackedInt32Array()
+		hist.resize(256)
+		var fixed_count := 0
+		for y in side:
+			var a := offset+4*y*side
+			var b := offset+4*mini(y+1,side-1)*side
+			for x in side:
+				var i := x*4
+				if lod==0:
+					hist[data[a+i]]+=4
+					if data[a+i]>=128: fixed_count+=4
+					continue
+				var j := mini(x+1,side-1)*4
+				var left := 3*data[a+i]+data[a+j]
+				var right := data[a+i]+3*data[a+j]
+				var lower_left := 3*data[b+i]+data[b+j]
+				var lower_right := data[b+i]+3*data[b+j]
+				for sub in 4:
+					var top := right if sub&1 else left
+					var bottom := lower_right if sub&1 else lower_left
+					var alpha := (top+3*bottom if sub&2 else 3*top+bottom)/16.
+					if alpha>=127.5: fixed_count+=1
+					if lod>4:
+						# Mirror the packing gutter in branch_cut.gdshaderinc.
+						var uv := (Vector2(x,y)+Vector2(.25+.5*(sub&1),.25+.5*(sub>>1)))*4./side
+						var margin := (uv.posmod(1.)-Vector2(.5,.5)).abs()*2.
+						alpha-=255.*.32*smoothstep(4.,6.,lod)*smoothstep(.74,.99,maxf(margin.x,margin.y))
+					hist[maxi(0,roundi(alpha))]+=1
+		var total := 4.*side*side
+		for i in range(254,-1,-1): hist[i]+=hist[i+1]
+		if lod==0: reference=hist[128]/total
+		var best := 128
+		for i in range(1,256):
+			if absf(hist[i]/total-reference)<absf(hist[best]/total-reference): best=i
+		print("mip ",lod," width ",side," coverage at .5 ",snappedf(fixed_count/total,.0001),
+				" matched cutoff ",snappedf((best-.5)/255.,.001)," coverage ",snappedf(hist[best]/total,.0001))
 
 func _spray(row: int,variant: int) -> void:
 	var pine := row==0 or row==1

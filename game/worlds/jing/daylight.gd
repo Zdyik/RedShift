@@ -7,13 +7,31 @@ const NAMES := ["午后晴岚","落霞灯市","星河月夜","晨雾初开"]
 var period := 0
 var sun := DirectionalLight3D.new()
 var fixtures := TaskLighting.new()
+var paper_lights := preload("paper_lights.gd").new()
 var last_eye := Vector3.INF
 var street := 0.
 var coast := 0.
 var altitude_mix := 0.
+var clear_city := 0.
+var grove := 0.
+var shadow_lift := 0.
+var shadow_fov := 70.
+var banks:=preload("res://scripts/scatter_banks.gd").new()
+const AirCycle=preload("res://scripts/air_cycle.gd")
+var weather_cycle:AirCycle
+const Forest = preload("rainforest.gd")
 
 func set_period(index: int) -> void:
 	period = index
+	MicroSun.direct(sun,344. if photo else 355.,shadow_lift)
+	MicroSun.focus_canopy(sun,shadow_lift,shadow_fov)
+	if photo and index in [0,1] and is_inside_tree():
+		var lens:=get_viewport().get_camera_3d()
+		if lens:MicroSun.horizon(sun,344.,lens.fov,shadow_lift,lens.far)
+	if index in [2,3]:
+		# Diffuse moonlight / fog have a physical penumbra.
+		sun.light_angular_distance = .59 if index==2 else 1.12
+		sun.shadow_blur = .84
 	period_changed.emit(index)
 	if photo:
 		_natural_light(index)
@@ -26,7 +44,7 @@ func set_period(index: int) -> void:
 	var e := environment
 	e.ambient_light_color = Color(["a2b0bd","c9a3ac","658bc7","c4dacf"][index])
 	e.ambient_light_energy = [.54,.48,.32,.59][index]
-	e.fog_density = [.00057,.00079,.00068,.00147][index]
+	weather_cycle.baseline([.00057,.00079,.00068,.00147][index],0.)
 	e.fog_light_color = Color(["9bc7d4","f09974","435a85","bfd7ce"][index])
 	e.fog_light_energy = [.79,.63,.59,.92][index]
 	e.glow_intensity = [.21,.34,.48,.26][index]
@@ -52,6 +70,13 @@ func _ready() -> void:
 	e.fog_light_energy = 0.79
 	e.fog_sky_affect = 0.045
 	e.fog_sun_scatter = 0.16
+	e.volumetric_fog_temporal_reprojection_amount=.81
+	e.volumetric_fog_sky_affect=.52
+	e.volumetric_fog_detail_spread=2.25
+	e.volumetric_fog_density=.0
+	e.volumetric_fog_length=89.
+	e.volumetric_fog_anisotropy=.51
+	e.volumetric_fog_ambient_inject=.16
 	e.ssao_radius = 1.25
 	e.ssao_intensity = 2.8
 	e.ssao_light_affect = 0.34
@@ -60,11 +85,12 @@ func _ready() -> void:
 	e.adjustment_saturation = 1.08
 	e.adjustment_contrast = 1.055
 	environment = e
+	weather_cycle=AirCycle.install(self,e,AirCycle.Climate.JING)
 	sun.name = "CelestialLight"
 	sun.light_color = Color("ffdfb1")
 	sun.light_energy = 2.81
-	sun.light_angular_distance = 0.48
 	add_child(sun)
+	sun.add_to_group(&"dive_light")
 	set_period(0)
 
 static func sun_vector(index: int) -> Vector3:
@@ -79,7 +105,6 @@ func _natural_light(index: int) -> void:
 	sun.look_at(-from_sun)
 	sun.light_color = Color(["fff2df","ffc28b","b7cef0","ffe6c9"][index])
 	sun.light_energy = [3.47,2.88,.34,1.64][index]
-	sun.light_angular_distance = [.51,.69,.59,1.12][index]
 	sky_mat.set_shader_parameter("hour",index)
 	sky_mat.set_shader_parameter("sunward",from_sun)
 	sky_mat.set_shader_parameter("azimuth",atan2(from_sun.x,-from_sun.z))
@@ -91,11 +116,9 @@ func _natural_light(index: int) -> void:
 	e.fog_light_energy = [.78,.58,.47,.78][index]
 	# Let the lower slopes catch the haze without bleaching ridge tops.
 	e.fog_height = [17.,24.,23.,29.][index]
-	e.fog_height_density = [.00047,.00097,.0008,.0011][index]
 	e.fog_sun_scatter = [.086,.17,.04,.125][index]
 	e.fog_sky_affect = .016
 	e.volumetric_fog_enabled = index in [1,3] and RenderingServer.get_rendering_device()!=null
-	e.volumetric_fog_density = .00068 if index==3 else .00034
 	e.volumetric_fog_albedo = Color("ece6db")
 	e.volumetric_fog_length = 116.
 	e.volumetric_fog_anisotropy = .55 if index==1 else .46
@@ -105,8 +128,16 @@ func _natural_light(index: int) -> void:
 	e.ssao_sharpness = .87
 	e.ssil_radius = 2.4
 	e.ssil_intensity = .79
-	e.glow_intensity = [.074,.14,.168,.105][index]
-	e.glow_hdr_threshold = [2.18,1.87,1.52,2.03][index]
+	# Preserve a tight halo around the wick and a quieter broad skirt.
+	# The sky and reflections stay below the day threshold. Cap the
+	# contribution to bloom independently of tone mapping the source.
+	e.glow_intensity = [.074,.237,.334,.113][index]
+	e.glow_hdr_threshold = [2.18,1.38,.94,2.03][index]
+	e.glow_hdr_luminance_cap = [8.4,5.6,4.7,7.2][index]
+	e.glow_hdr_scale = [2.,1.55,1.43,1.77][index]
+	e.glow_normalized = false
+	var levels := [.0,.0,1.,.0,1.,.0,.0] if index==0 else [.26,.47,.55,.38,.21,.094,.0]
+	for i in 7: e.set_glow_level(i,levels[i])
 	last_eye = Vector3.INF
 	_grade()
 
@@ -119,16 +150,56 @@ func _grade() -> void:
 	# Output-space contrast around 0.5 used to clip deep eaves and roots.
 	e.adjustment_saturation = [.919,.891,.938,.917][period]+.009*street+.016*coast
 	e.adjustment_contrast = [1.047,1.042,.973,1.047][period]-.016*street+.006*altitude_mix
-	e.fog_density = [.000423,.00068,.00057,.00135][period]*(1.+.13*coast-.14*altitude_mix-.076*street)
+	var column:float = [.000423,.00068,.00057,.00135][period]*(1.+.13*coast-.14*altitude_mix-.076*street)
+	# Midday airlight over the clear city was lifting the shaded sides of
+	# the distant towers almost to the luminance of the sky. Retain depth
+	# attenuation and the mist layer below the walls, including at noon.
+	if period==0:
+		column *= 1.-.18*clear_city
+		e.fog_light_energy = .78-.13*clear_city
+
+	# Keep blue skylight in the clearings. In the sheltered hollow, the
+	# lower hemisphere is earth and bounced leaf light, not open sky.
+	var g: float = grove*[1.,.62,.21,.71][period]
+	e.ambient_light_sky_contribution = lerpf([.75,.63,.72,.76][period],.46,g)
+	var canopy_tint: Color=Color(["c2c3a3","d6ad8a","657790","aec1ae"][period])
+	e.ambient_light_color=Color(["859fb9","8499bd","50637d","86a5b9"][period]).lerp(canopy_tint,g)
+	e.ambient_light_energy = [.57,.69,.77,.64][period]*(1.+.46*g)
+	_update_water_sky()
+	e.tonemap_exposure*=1.+.24*g
+	e.ssao_intensity=2.68-.84*g
+	e.ssao_light_affect=.36-.16*g
+	e.ssil_intensity=.79+.38*g
+	e.adjustment_saturation-=.024*g
+	e.adjustment_contrast-=.014*g
+	# Camera-dependent baselines stay separate from the weather clock.
+	e.volumetric_fog_enabled = (banks.active or period in [1,3]) and RenderingServer.get_rendering_device()!=null
+	e.volumetric_fog_length = 106.-27.*g
+	e.volumetric_fog_anisotropy = (.58 if period==1 else .51)-.05*g
+	e.volumetric_fog_ambient_inject = .24-.085*g
+	weather_cycle.baseline(column,.00039 if period==3 else (.00014 if period==1 else 0.),
+		[.00047,.00097,.0008,.0011][period])
+	e.volumetric_fog_albedo=Color("ece6db").lerp(Color("cdd7c3"),g)
+	sun.light_volumetric_fog_energy=1.23+.54*g
 
 func _process(dt: float) -> void:
-	if not photo or not RenderingServer.get_rendering_device(): return
-	var world = get_parent()
+	if not RenderingServer.get_rendering_device(): return
 	var cam := get_viewport().get_camera_3d()
-	if not cam or world.arriving: return
+	if cam and not is_equal_approx(shadow_fov,cam.fov):
+		shadow_fov=cam.fov
+		if photo and period in [0,1]:
+			MicroSun.horizon(sun,344.,shadow_fov,shadow_lift,cam.far)
+		else:
+			MicroSun.focus_canopy(sun,shadow_lift,shadow_fov)
+	var world = get_parent()
+	if not cam or not world or not "atlas" in world or world.arriving:return
+	var nearby:=banks.update(self,world.atlas,world.offset,cam.global_position,0.,period)
+	environment.volumetric_fog_enabled=nearby or (photo and period in [1,3])
+	if not photo:return
 	# The station's pool budgets near shadowed lights independently from
 	# the inexpensive warm light on distant paper and windows.
 	fixtures.tick_scene(world,cam,dt,2 if period in [1,2] else 1)
+	paper_lights.tick(world,cam,dt,period)
 	var eye := cam.global_position + Vector3(world.offset.x,0,world.offset.y)
 	var p := Vector2(eye.x,eye.z)
 	var site: Dictionary = world.atlas.sites[world.atlas.cell(p)]
@@ -137,13 +208,26 @@ func _process(dt: float) -> void:
 	var zone := maxf(local.x,local.y)
 	var town := 1.-smoothstep(412.,526.,zone) if site.city>=0 else 1.-smoothstep(53.,86.,zone)
 	var high := smoothstep(12.,97.,eye.y-world.atlas.site_y(site))
+	# A two-metre near cascade would be entirely above ground in a survey.
+	var clearance: float = eye.y-world.ground.height(p)
+	var lift := smoothstep(5.,61.,clearance)
+	if not is_equal_approx(lift,shadow_lift):
+		shadow_lift=lift
+		if period in [0,1]:
+			MicroSun.horizon(sun,344.,shadow_fov,lift,cam.far)
 	var water := 1.-smoothstep(3.,18.,eye.y)
-	var profile := Vector3(town*(1.-high),water*(1.-town),high)
-	var old := Vector3(street,coast,altitude_mix)
+	# Use a continuous transition across the approaches, completed before
+	# crossing the atlas border. Morning haze and sunsets are unaffected.
+	var approach := 1.-smoothstep(650.,985.,zone) if site.city>=0 else 0.
+	var profile := Vector4(town*(1.-high),water*(1.-town),high,approach)
+	var old := Vector4(street,coast,altitude_mix,clear_city)
 	last_eye = eye
-	if old.distance_squared_to(profile)<.000001: return
+	var wet:=Forest.humidity(p,site)*(1.-smoothstep(9.,26.,eye.y))*smoothstep(.15,2.6,eye.y)
+	if old.distance_squared_to(profile)<.000001 and absf(wet-grove)<.001: return
+	grove=lerpf(grove,wet,pull)
 	var value := old.lerp(profile,pull)
 	street = value.x
 	coast = value.y
 	altitude_mix = value.z
+	clear_city = value.w
 	_grade()

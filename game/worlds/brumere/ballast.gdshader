@@ -17,10 +17,11 @@ varying flat float upper;
 void vertex(){
 	bed = (MODEL_MATRIX*vec4(VERTEX,1.)).xz+origin;
 	float span = length(MODEL_MATRIX[0].xyz);
-	float panel = span-.14;
+	bool shoulder=span<1.5;
+	float panel = shoulder ? 16. : span-.14;
 	float count = round(panel/.76);
 	layout_info = vec3(panel/count,count,round(COLOR.a*255.));
-	deck = vec2(VERTEX.x*span+panel*.5,VERTEX.z*8.52);
+	deck = shoulder ? VERTEX.xz+vec2(8.,0.) : vec2(VERTEX.x*span+panel*.5,VERTEX.z*8.52);
 	upper = NORMAL.y;
 }
 
@@ -69,11 +70,14 @@ void fragment(){
 	// moisture have their own, wider effect on colour and specularity.
 	float occlusion = max(.53*seam,.175*rail);
 	vec3 tint = mix(vec3(1.01,1.09,1.16),vec3(1.36,1.11,.93),min(1.,mineral+.36*rail));
-	ALBEDO = gravel*tint*(.93+.78*dust)*(1.-.19*oil-.21*wet-.086*rail);
+	float runoff=vnoise2(bed*vec2(.25,1.63));
+	float pool=smoothstep(.69,.83,.51*runoff+.49*mineral-.32*(stone_h-.59));
+	pool*=max(upper,.0)*(1.-seam)*(1.-.6*rail);
+	ALBEDO = gravel*tint*(.99+.78*dust)*(1.-.19*oil-.21*wet-.086*rail-.34*pool);
 	AO = mix(1.,arm.r,.64*detail)*(1.-occlusion);
 	AO_LIGHT_AFFECT = .095;
 	vec2 chips = textureGrad(aggregate_n,uv,dx,dy).rg;
 	vec2 fine = texture(stone,bed*1.32).rg-.5;
-	NORMAL = relief_normal(VERTEX,NORMAL,uv,chips+fine*.16,.22+detail*.96);
-	ROUGHNESS = filtered_roughness(clamp(.23+.69*arm.g-.14*oil-.135*wet,.29,.93),NORMAL);
+	NORMAL = relief_normal(VERTEX,NORMAL,uv,chips+fine*.16,(.22+detail*.96)*(1.-.94*pool));
+	ROUGHNESS = filtered_roughness(mix(clamp(.22+.63*arm.g-.14*oil-.135*wet,.29,.93),.138,pool),NORMAL);
 }

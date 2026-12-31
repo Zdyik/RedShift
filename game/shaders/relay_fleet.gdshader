@@ -4,7 +4,9 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_prop.gdshaderinc"
 #include "res://shaders/relay_lane.gdshaderinc"
+#include "res://shaders/relay_diode.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/edge_finish.gdshaderinc"
 #include "res://shaders/relay_sheetmetal.gdshaderinc"
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -34,6 +36,19 @@ void fragment(){
 	float response=1.-smoothstep(.026,.16,length(fwidth(scan_uv)));
 	float relief=0.;
 	vec2 nmap=vec2(.5);
+	if(kind==1 || kind==2 || kind==11){
+		float view_dot=clamp(dot(NORMAL,VIEW),0.,1.);
+		if(max(UV2.x,UV2.y)<500. && min(UV2.x,UV2.y)>.001){
+			vec2 lens=relay_diffuser(UV,UV2,fwidth(UV),view_dot);
+			f.glow*=lens.x;
+			f.albedo=mix(f.albedo,vec3(.022,.033,.041),lens.y);
+			f.rough=.28+.26*lens.y;
+		}else if(min(UV2.x,UV2.y)>999.){
+			float visible=1.-smoothstep(.16,.81,length(fwidth(NORMAL)));
+			// Preserve running-light colours, strobe timing and unresolved flux.
+			f.glow*=mix(1.,.42+1.18*view_dot*view_dot,visible);
+		}
+	}
 	if((kind==0 || kind==14) && pay.x>.17){
 		float variation=texture(metal_plate_02_d,scan_uv).g-.064;
 		nmap=texture(metal_plate_02_n,scan_uv).rg;
@@ -55,6 +70,7 @@ void fragment(){
 			f.rough+=fade*(.095*section+.23*line-.079*joint);
 			relief=fade*(.016*joint-.024*line);
 		}
+		relief+=edge_finish(at,UV2-abs(UV),UV2,px,CUT_ALLOY,wear,f.albedo,f.rough);
 	}
 	NORMAL=bump_dd(VERTEX,NORMAL,relief,1.);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,nmap,response*.26);

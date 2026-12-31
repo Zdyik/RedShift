@@ -3,6 +3,7 @@ shader_type spatial;
 render_mode cull_disabled;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/relay_draft.gdshaderinc"
 uniform sampler2D artwork : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D rough_linen_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rough_linen_n : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -14,10 +15,23 @@ void vertex(){
 	cloth=UV;
 	float x=VERTEX.z-.699;
 	float y=VERTEX.y-3.75;
-	float arc=sin((y+.97)*1.6193776);
-	float bend=sin(x*12.+page+2.35*y)*.025+.038;
+	// One pressure sample per sheet. The two bars at y = 2.78 and
+	// y = 4.72 pin the cloth even on the reverse-facing side of the road.
+	vec2 centre=(MODEL_MATRIX*vec4(0.,3.75,.699,1.)).xz;
+	vec3 flow=air_wind(centre,TIME-.21,2.);
+	vec2 draft=deck_plane(MODEL_MATRIX,vec3(flow.x,0.,flow.y));
+	float phase=dot(centre,vec2(.57,.39))+page;
+	float a=x*11.8+phase+2.35*y-3.42*TIME+flow.z;
+	float b=x*5.3-phase-6.1*y-5.69*TIME;
+	float swell=.008+.023*flow.z;
+	float flutter=.004+.012*abs(draft.y);
+	float v=clamp((y+.97)/1.94,0.,1.)*PI;
+	float arc=sin(v);
+	float bend=.024+.114*draft.x+swell*sin(a)+flutter*sin(b);
 	VERTEX.x+=bend*arc;
-	NORMAL=normalize(vec3(1.,-2.35*.025*cos(x*12.+page+2.35*y)*arc-bend*1.6193776*cos((y+.97)*1.6193776),-.3*cos(x*12.+page+2.35*y)*arc));
+	float dy=(2.35*swell*cos(a)-6.1*flutter*cos(b))*arc+bend*(PI/1.94)*cos(v);
+	float dz=(11.8*swell*cos(a)+5.3*flutter*cos(b))*arc;
+	NORMAL=normalize(vec3(1.,-dy,-dz));
 }
 void fragment(){
 	vec2 uv=vec2(.5+cloth.x/.862,.5-cloth.y/1.94);

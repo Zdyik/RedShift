@@ -35,6 +35,10 @@ func run() -> void:
 		await site(0)
 		if "pads" in args:
 			await pad_test()
+			# Let the render thread retire the streamed world and its
+			# material bindings before shutting down the standalone test.
+			world.queue_free()
+			for i in 12: await process_frame
 			print("BRUMERE CONTACT PAD ",failures," failures")
 			quit(1 if failures else 0)
 			return

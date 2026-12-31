@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REDSHIFT · 模型轮廓</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101416;color:#eee9de;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1400px;margin:auto;padding:3vh 4vw}
+header,footer,nav{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+header{padding-bottom:1rem;border-bottom:1px solid #363d42}
+strong{letter-spacing:.18em} a{color:#ffb583}
+h1{font-weight:500;font-size:clamp(20px,3vw,32px);margin:2vh 0 .6rem}
+button{color:#bcc7cd;background:transparent;font:inherit;padding:.35rem .8rem;border:1px solid #394045;border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{background:#fbc49c;color:#201207;border-color:#fbc49c}
+button:hover{border-color:#e2e7ea}
+canvas{display:block;width:100%;height:min(57vh,740px);cursor:grab;touch-action:none;background:#1b2226;border-radius:4px;margin:1rem 0}
+canvas:active{cursor:grabbing} p,footer{font-size:14px;color:#a7b2b9} #count{font-variant-numeric:tabular-nums}
+</style>
+<main><header><strong>REDSHIFT</strong><a href="index.html">实机对照 ↗</a></header>
+<h1>模型轮廓</h1><nav id="samples"></nav>
+<canvas aria-label="模型检查视图"></canvas>
+<footer><nav><button id="wire" aria-pressed="false">显示三角面</button><button id="reset">复位</button></nav><span id="count"></span></footer>
+<p>拖动旋转，滚轮缩放。这里使用项目生成的局部网格和平面着色，便于检查形状。未加载游戏材质、光照和顶点着色器，楼角和窗台按示例尺寸展示。</p>
+</main>
+<script src="profiles.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const surface=document.querySelector("canvas"),ctx=surface.getContext("2d");
+const angles={eaves:["镜岚瓦口",-.47,.22],bench:["长椅拼板",3.83,.84],sill:["木窗台",2.65,.24],tower:["塔楼折板",-.89,.47],masonry:["墙角隅石",.77,.49]};
+let key="eaves",yaw,pitch,zoom,points,idx,wire=false,dirty=false;
+function setup(id){
+ key=id;[,yaw,pitch]=angles[id];zoom=1;
+ const [v,t]=profiles[id],lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+ v.forEach((n,i)=>{lo[i%3]=Math.min(lo[i%3],n);hi[i%3]=Math.max(hi[i%3],n)});
+ points=v.map((n,i)=>n-(lo[i%3]+hi[i%3])*.5);idx=t;
+ $("count").textContent=idx.length/3+" 个三角面 · "+hi.map((n,i)=>(n-lo[i]).toFixed(3)).join(" × ")+" m";
+ for(const b of $("samples").children)b.setAttribute("aria-pressed",String(b.dataset.id===id));
+ queue();
+}
+function queue(){if(!dirty){dirty=true;requestAnimationFrame(draw)}}
+function draw(){
+ dirty=false;
+ const d=Math.min(devicePixelRatio,1.7,1500/surface.clientWidth);
+ const W=surface.width=Math.round(surface.clientWidth*d),H=surface.height=Math.round(surface.clientHeight*d);
+ if(!W||!H)return;
+ const co=Math.cos(yaw),si=Math.sin(yaw),ca=Math.cos(pitch),sa=Math.sin(pitch);
+ let mx=.01,my=.01;const p=[];
+ for(let i=0;i<points.length;i+=3){
+  const x=points[i],y=points[i+1],z=points[i+2],a=x*co+z*si,b=z*co-x*si,h=y*ca-b*sa;
+  p.push([a,-h,b*ca+y*sa]);mx=Math.max(mx,Math.abs(a));my=Math.max(my,Math.abs(h));
+ }
+ const scale=.432*zoom*Math.min(W/mx,H/my);
+ for(const q of p){q[0]=q[0]*scale+W*.5;q[1]=q[1]*scale+H*.5;q[2]*=scale}
+ const image=ctx.createImageData(W,H),data=image.data,depth=new Float32Array(W*H).fill(-Infinity);
+ for(let i=0;i<idx.length;i+=3){
+  const a=p[idx[i]],b=p[idx[i+1]],c=p[idx[i+2]];
+  const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],u=c[0]-a[0],v=c[1]-a[1],w=c[2]-a[2];
+  const det=x*v-u*y;if(Math.abs(det)<1e-5)continue;
+  const nx=y*w-z*v,ny=z*u-x*w;
+  const lambert=(-.51*nx-.76*ny+.397*det)*Math.sign(det)/Math.hypot(nx,ny,det);
+  const value=83+162*Math.max(0,lambert);
+  const x0=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),x1=Math.min(W-1,Math.ceil(Math.max(a[0],b[0],c[0])));
+  const y0=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),y1=Math.min(H-1,Math.ceil(Math.max(a[1],b[1],c[1])));
+  const ab=Math.hypot(x,y),ac=Math.hypot(u,v),bc=Math.hypot(x-u,y-v);
+  for(let j=y0;j<=y1;j++)for(let k=x0;k<=x1;k++){
+   const rx=k+.5-a[0],ry=j+.5-a[1],s=(rx*v-ry*u)/det,t=(ry*x-rx*y)/det;
+   if(s<0||t<0||s+t>1)continue;
+   const index=j*W+k,h=a[2]+s*z+t*w;if(h<depth[index])continue;
+   depth[index]=h;
+   const ink=wire&&Math.min(s/ac,t/ab,(1-s-t)/bc)*Math.abs(det)<.53*d;
+   const light=ink?36:value,offset=index*4;
+   data[offset]=light;data[offset+1]=light*.958;data[offset+2]=light*.884;data[offset+3]=255;
+  }
+ }
+ ctx.putImageData(image,0,0);
+}
+for(const [id,[name]] of Object.entries(angles)){
+ const b=document.createElement("button");b.textContent=name;b.dataset.id=id;b.onclick=()=>setup(id);$("samples").append(b);
+}
+let drag=null;
+surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch]};
+surface.onpointermove=e=>{if(!drag)return;yaw=drag[2]+.009*(e.clientX-drag[0]);pitch=Math.max(-1.56,Math.min(1.56,drag[3]+.009*(e.clientY-drag[1])));queue()};
+surface.onlostpointercapture=()=>drag=null;
+surface.onwheel=e=>{e.preventDefault();zoom=Math.min(6,Math.max(.3,zoom*Math.exp(-.001*e.deltaY)));queue()};
+$("wire").onclick=()=>{$("wire").setAttribute("aria-pressed",String(wire=!wire));queue()};
+$("reset").onclick=()=>setup(key);window.onresize=queue;setup(key);
+</script></html>

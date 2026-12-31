@@ -8,6 +8,7 @@ shader_type spatial;
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/relay_mill.gdshaderinc"
 #include "res://shaders/relay_sweepings.gdshaderinc"
+#include "res://shaders/relay_diode.gdshaderinc"
 uniform sampler2D asphalt_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D asphalt_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D asphalt_01_r : repeat_enable, filter_linear_mipmap;
@@ -110,24 +111,32 @@ void fragment(){
 	float salts=tideline*smoothstep(.09,.69,porous-.32*aggregate+.28*grit)*close;
 	float scrub=clamp(.5+.46*aggregate+.47*grit,0.,1.);
 	c=mix(c,c*vec3(1.24,1.13,1.02)+vec3(.012,.008,.004),salts*.63);
-	float rings=0.;
+	vec3 splash=vec3(0.);
 	if(close*water>0.){
-		vec2 diagonal=vec2(.8*s-.6*z,.6*s+.8*z);
-		rings=drop_wave(deck*1.84,TIME*1.39)+.73*drop_wave(diagonal*2.46+8.7,TIME*1.68);
-		rings*=close*water;
+		splash=pool_waves(deck,pixel,water);
 	}
 	// Light lines: hover lanes with pulses that run the way the lane does, and a steady line at the kerb.
 	float way=z>0.?1.:-1.;
 	vec3 glow=vec3(0.);
 	float run=fract(s/64.*way-TIME*.55);
+	float guide_lip=0.;
 	for(int k=0;k<3;k++){
 		float at=k==0?13.:(k==1?46.:86.);
 		float d=az-at;
 		float pulse=k==2?.0:pow(run,6.)*(1.-smoothstep(.96,1.,run));
 		vec3 tint=k==2?vec3(1.,.62,.30):energy;
 		float base=k==2?.9:.45;
-		glow+=mix(tint,vec3(1.),.3)*thin(d,.07,px.x)*(base+4.*pulse)+tint*exp(-abs(d)*1.5)*(.05+.45*pulse);
+		float cover=thin(d,.07,px.x);
+		if(cover>0. && px.x<.11){
+			// A 1.6 m removable cassette follows the same datum as the drains.
+			vec2 lens=relay_diffuser(vec2(mod(s,1.6)-.8,d),vec2(.8,.07),px.yx,clamp(dot(NORMAL,VIEW),0.,1.));
+			float lip=thin(abs(d)-.077,.009,px.x);
+			guide_lip=max(guide_lip,max(lip,cover*lens.y)*detail);
+			cover*=lens.x;
+		}
+		glow+=mix(tint,vec3(1.),.3)*cover*(base+4.*pulse)+tint*exp(-abs(d)*1.5)*(.05+.45*pulse);
 	}
+	c=mix(c,vec3(.026,.035,.041),guide_lip*.91);
 	// The kerb drains. A slot each side, bars across it, and the last rinse on its way back to the cistern.
 	float drain=abs(az-47.6);
 	float slot=thin(drain,.30,px.x);
@@ -233,8 +242,8 @@ void fragment(){
 	float grate=max(max(slot,lipd),conduit);
 	recess=max(recess,conduit-slats);
 	float warp=vnoise2(deck*vec2(2.4,3.7)+vec2(TIME*.15,-TIME*.18))-.5;
-	relief=mix(relief,warp*.0021,water)+rings*.0017-.00074*salts;
-	NORMAL=bump_dd(VERTEX,NORMAL,relief*detail+.0018*lipd-.006*recess+.004*studs,top);
+	relief=mix(relief,warp*.0021,water)-.00074*salts;
+	NORMAL=bump_dd(VERTEX,NORMAL,relief*detail+.0018*lipd-.006*recess+.004*studs-.0021*guide_lip,top);
 	// Mineral paving is dielectric. Only the exposed steel, including
 	// polished lips around the drains, should carry a metallic response.
 	float steel=grate*(1.-recess);
@@ -263,6 +272,8 @@ void fragment(){
 	grain_xy=mix(grain_xy,debris.normal_xy,grit_mix);
 	rough+=response*grit_mix*clamp((debris.roughness-.875)*6.,-.126,.126);
 	NORMAL=relief_normal(VERTEX,NORMAL,scan_uv,grain_xy,response*(1.14-.49*damp));
+	vec3 gradient=vec3(up.y*splash.x,-up.x*splash.x,splash.y);
+	NORMAL=normalize(NORMAL-mat3(VIEW_MATRIX*MODEL_MATRIX)*gradient);
 	// The middle 90% of this scan's roughness occupies just .761-.780.
 	ROUGHNESS=filtered_roughness(clamp(rough+response*clamp(6.45*micro_r,-.092,.097),.134,.94),NORMAL);
 
@@ -275,6 +286,7 @@ void fragment(){
 	gloss*=1.-.41*tideline*porous;
 	float blur=clamp(1.12+4.5*ROUGHNESS+1.25*(1.-detail),1.8,4.7);
 	glow+=skylight(reflected,blur)*(.029+.39*fres)*gloss*(1.-.83*grate)*AO;
+	if(dot(splash,splash)>.000001) glow+=skylight(reflected,2.)*(.67*splash.z+.13*length(splash.xy));
 	float thick=air_thick(length(VERTEX))*.8;
 	EMISSION=mix(glow*top,air_tint(length(VERTEX)*.075,s),thick);
 	ALBEDO*=1.-thick;

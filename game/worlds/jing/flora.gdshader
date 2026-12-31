@@ -1,8 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap;
+#include "res://worlds/jing/trees/branch_wind.gdshaderinc"
 
 #include "res://shaders/common.gdshaderinc"
-uniform sampler2D sprays : filter_linear_mipmap, repeat_disable;
+uniform sampler2D sprays : filter_linear_mipmap_anisotropic, repeat_disable;
 varying vec3 pigment;
 varying vec3 local_p;
 varying vec3 soft_normal;
@@ -13,11 +14,11 @@ void vertex(){
 	// regrouping the forest into new batches won't change a tree's colour.
 	float hue = hash12(MODEL_MATRIX[0].xz * 19.32);
 	pigment = pow(COLOR.rgb, vec3(2.2)) * mix(vec3(.74,.86,1.01), vec3(1.29,1.09,.83), hue);
-	if (UV2.y > 0.) {
-		vec3 p = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
-		float gust = .52 + .29 * sin(.92*TIME + dot(p.xz, vec2(.117,.143)));
-		float breeze = sin(2.38*TIME + .81*p.x + .45*p.z) + .29*sin(4.67*TIME + .87*p.y + p.z);
-		VERTEX += UV2.y * gust * vec3(.081*breeze, .016*sin(3.*TIME+p.z), .047*breeze);
+	if (UV2.x==1.) {
+		meadow_wind(VERTEX,NORMAL,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),TIME,0.);
+	} else if (UV2.x < 1.5 || UV2.x > 2.5) {
+		branch_wind(VERTEX,NORMAL,local_p,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+				MAIN_CAM_INV_VIEW_MATRIX[3].xyz,TIME,0.,UV2.y,jing_leaf_margin(UV2.x,UV,COLOR.a));
 	}
 	soft_normal = MODELVIEW_NORMAL_MATRIX * NORMAL;
 }

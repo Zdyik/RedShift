@@ -54,8 +54,15 @@ void fragment() {
 		float len = mix(.50, 1., hash11(mod(id, n) + s * 31.)) * ease_out(min(1., t * 2.6 + .35));
 		float tri = 1. - abs(w - .5) * 2.;
 		float edge = mix(.16, len, pow(tri, 2.4 + t * 5.)) * (1. - t * t * .5);
-		k = clamp((edge - r) / edge * 1.35, 0., 1.);
-		k = max(k, spot(r, .30 * (1. - t)));
+		float feather = texture(branches,UV).a;
+		float streak = exp(-4.8*r*r/(edge*edge));
+		float burn = exp(-61.*r*r);
+		float dust = exp(-6.*r*r)*(1.-smoothstep(.6,.96,r));
+		float peak = max(body.r,max(body.g,body.b));
+		float alive = 1.-smoothstep(.02,1.,t);
+		ALBEDO = (body*(.32*streak+.54*feather* dust+.089*dust)+mix(body,vec3(peak),.55)*burn*1.6)*alive;
+		ALPHA = 0.;
+		k = -1.;
 	} else if (kind == 1) {                    // A thin, broken wave. All noise is continuous across the polar seam.
 		vec2 dir = p / max(r, .001);
 		float roll = vnoise2(dir * 4. + t * 1.8 + s * 52.);
@@ -70,7 +77,7 @@ void fragment() {
 		ALPHA = strength * .29;
 		k = -1.;
 	} else if (kind == 2) {                    // soft bloom
-		float g = exp(-r * r * 5.) * (1. - t) * (1. - t) * smoothstep(1., .75, r);
+		float g = exp(-r * r * 5.) * (1. - t) * (1. - t) * (1.-smoothstep(.75,1.,r));
 		ALBEDO = soft(tone, 1.1) * g; ALPHA = 0.;
 		k = -1.;
 	} else if (kind == 3) {                    // shards thrown outwards

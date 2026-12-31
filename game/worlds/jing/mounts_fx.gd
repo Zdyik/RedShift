@@ -1,6 +1,6 @@
 extends Node3D
 ## One jian and one translucent ribbon mesh. Sword trails follow the actual
-## flight path including turns. A boat wake widens from the hull on the water.
+## flight path including turns. The boat's wake lives in the water material.
 const Forge = preload("res://scripts/relay_forge.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
@@ -16,7 +16,6 @@ var _ribbon := ImmediateMesh.new()
 var _trail: Array[Transform3D] = []
 var _f := Forge.new()
 var _rng := RandomNumberGenerator.new()
-var _foamy := false
 
 func setup(sfx: Node) -> void:
 	_sfx = sfx
@@ -131,7 +130,7 @@ func splash(strength: float) -> void:
 	_sfx.play("jing_splash",-6.+6.*strength,_rng.randf_range(.8,1.14))
 
 func _pair(p: Vector3,arm: Vector3,u: float,opacity: float) -> void:
-	_ribbon.surface_set_color(Color(.49,.82,.88,opacity) if _foamy else Color(.13,1.,.91,opacity))
+	_ribbon.surface_set_color(Color(.13,1.,.91,opacity))
 	_ribbon.surface_set_uv(Vector2(u,0.0))
 	_ribbon.surface_add_vertex(p-arm)
 	_ribbon.surface_set_uv(Vector2(u,1.0))
@@ -140,7 +139,6 @@ func _pair(p: Vector3,arm: Vector3,u: float,opacity: float) -> void:
 func flight(frame: Transform3D,speed: float,time: float,dt: float) -> void:
 	_sword.show()
 	_sword.transform = frame.translated_local(-Y*.072)
-	_foamy = false
 	if not _trail.is_empty():
 		var jump := frame.origin-_trail[0].origin
 		if jump.length_squared()>10000.:
@@ -170,22 +168,3 @@ func flight(frame: Transform3D,speed: float,time: float,dt: float) -> void:
 			var arm := pose.basis*axis*(.21-.126*u)
 			_pair(p,arm,u,(1.-u)*minf(1.0,speed*.099))
 		_ribbon.surface_end()
-
-func wake(frame: Transform3D,speed: float,time: float) -> void:
-	_foamy = true
-	_drift.visible = absf(speed)>.2
-	if not _drift.visible: return
-	_ribbon.clear_surfaces()
-	var across := frame.basis.x
-	for side: float in [-1.,1.]:
-		for band in 2:
-			_ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-			for i in 24:
-				var u := i/23.
-				var distance := u*(7.2+absf(speed)*.79)
-				var foam := sin(distance*3.9-time*4.7+band)
-				var w := .68+distance*(.27+.083*band)+.16*foam
-				var p := frame*(Z*signf(speed)*(distance-2.86)+X*w*side)
-				p.y = .037+.016*foam
-				_pair(p,across*(.162+u*.61),u,(1.0-u)*minf(.53,absf(speed)*.09)*(.73+.27*foam))
-			_ribbon.surface_end()

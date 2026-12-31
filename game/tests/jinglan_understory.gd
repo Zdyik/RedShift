@@ -56,7 +56,7 @@ func _run() -> void:
 			district._scatter(key,start,0,families,null)
 			hosts[key] = families
 			for family: Array in families.values():
-				if family[0] not in ["pine","maple","willow","blossom","jl_tree"]: continue
+				if family[0] not in ["pine","maple","willow","blossom","jl_tree","hackberry","juniper","dawn_redwood"]: continue
 				for t: Transform3D in family[2]:
 					var p := start+Vector2(t.origin.x,t.origin.z)
 					# Each retained disk has one owner tile plus a margin

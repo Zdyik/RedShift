@@ -2,11 +2,16 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, shadows_disabled;
 #include "res://shaders/relay_reflect.gdshaderinc"
 uniform float door=0.;
+uniform sampler2D rain_film : repeat_enable, filter_linear_mipmap;
+varying vec3 stock;
+varying vec3 placed;
 varying flat float finish_id;
 void vertex(){
 	finish_id=COLOR.r;
+	stock=VERTEX;
 	// Only the sliding leaves carry a displacement in the secondary UV.
 	if(finish_id<.04) VERTEX.x+=UV2.x*door;
+	placed=VERTEX;
 }
 void fragment(){
 	vec3 n=faceforward(NORMAL,-VIEW,NORMAL);
@@ -29,6 +34,26 @@ void fragment(){
 	film*=mix(1.,(.43+.22*fres)*(1.-.45*brow-.28*ceramic),windshield);
 	ALBEDO=smoke+film;
 	ALPHA=fade*mix(.153+.35*fres,.87+.1*fres,windshield);
+	if(!enamel){
+		// Rain stays on the pane when the motor translates it. Project
+		// the saloon coves onto the inside face in car-local coordinates.
+		vec2 chart=mix(stock.xy,UV,windshield);
+		float water=texture(rain_film,chart*vec2(3.92,.49)).r;
+		float mist=texture(rain_film,chart*vec2(.86,1.44)).r;
+		float veil=clamp(.21+2.2*(water-.656)+.73*(mist-.66),0.,1.);
+		veil*=.13+.87*(1.-smoothstep(.69,1.35,stock.y));
+		ALBEDO+=vec3(.054,.077,.086)*veil;
+		ALPHA+=fade*veil*.056;
+		vec3 local_ray=arch_ray(VIEW_MATRIX*MODEL_MATRIX,reflect(-VIEW,n));
+		float along=(2.526-placed.y)/max(.001,local_ray.y);
+		vec3 hit=placed+local_ray*along;
+		float off=abs(abs(hit.z)-.988);
+		float blur=.034+min(.23,.036*along)+.037*veil;
+		float cove=1.-smoothstep(.014,blur,off);
+		float edge=1.-smoothstep(6.35,8.53,abs(hit.x));
+		float visibility=smoothstep(.018,.17,local_ray.y)*edge*(1.-windshield);
+		ALBEDO+=vec3(.193,.49,.733)*cove*visibility;
+	}
 	if(enamel){
 		// Clearcoat and flush access panels on the curved fairing use
 		// the same reflection lookup as the light covers and glazing.

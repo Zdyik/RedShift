@@ -8,6 +8,8 @@ func _run() -> void:
 	if "allworlds" in OS.get_cmdline_user_args(): output=ProjectSettings.globalize_path("res://../qa/evidence/maps/vesper_"+slot+"/")
 	if "rooftops" in OS.get_cmdline_user_args():
 		output = ProjectSettings.globalize_path("res://../qa/evidence/maps/roof/")
+	if "botany" in OS.get_cmdline_user_args():
+		output=ProjectSettings.globalize_path("res://../qa/evidence/botany/"+("roof_" if "rooftops" in OS.get_cmdline_user_args() else "vesper_")+slot+"/")
 	DirAccess.make_dir_recursive_absolute(output)
 	vp = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp,true)
@@ -40,6 +42,37 @@ func _run() -> void:
 	_look(Vector3(59.,.15,-25.77),0.,-16.)
 	await _settle()
 	await _snap("market_bed")
+	if "details" in OS.get_cmdline_user_args():
+		# Infer the nearest actual street tree. Its pit changes sides between
+		# concourses and the two market stands use different planting stock.
+		var near := Vector3(96.,0.,-60.)
+		var chosen := Transform3D.IDENTITY
+		var best := INF
+		for draw:MultiMeshInstance3D in city.find_children("*","MultiMeshInstance3D",true,false):
+			var mm := draw.multimesh
+			if not mm or not mm.mesh: continue
+			var kind := mm.mesh.resource_name
+			if not kind.begins_with("ginkgo_") or not kind.ends_with("_0"):continue
+			for i in mm.instance_count:
+				var pose := draw.global_transform*mm.get_instance_transform(i)
+				var gap := pose.origin.distance_squared_to(near)
+				if gap<best:
+					best=gap
+					chosen=pose
+		if not is_finite(best):
+			push_error("Glass Market lacks a ginkgo")
+			quit(1)
+			return
+		city._aerial(true)
+		var close:Camera3D = city.overlook
+		close.near=.05
+		close.fov=44.
+		var target := chosen*Vector3(0.,6.8,0.)
+		var inward := (Vector3(96.,target.y,-96.)-target).normalized()
+		close.look_at_from_position(target+inward*5.71-Vector3.UP*.96,target)
+		print("Ginkgo at ",chosen.origin)
+		await _snap("ginkgo")
+		city._aerial(false)
 	city.arrive(Plan.STOPS[4])
 	await _settle()
 	_look(Vector3(55.08,.15,-26.05),-28.,-22.)

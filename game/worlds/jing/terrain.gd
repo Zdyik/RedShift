@@ -2,6 +2,7 @@ extends Node3D
 ## Nested square terrain patches. Vertex positions are patch-local, so physics
 ## and rendering keep metre-scale detail even at opposite ends of the atlas.
 const Atlas = preload("atlas.gd")
+const RiverGravel = preload("river_gravel.gd")
 const N := 32
 const STEP := N + 1
 const ROOT := 2048
@@ -17,11 +18,14 @@ var ground_indices := PackedInt32Array()
 var ledges := Atlas._noise(19293,.083,3)
 var offset := Vector2.ZERO
 var water := preload("res://scripts/planet_water.gd").new()
+var current := preload("river_motion.gd").new()
+var _banks: Array[ShaderMaterial] = []
+var _grid := Vector4.ZERO
 var litter := preload("trail_litter.gd").new()
 var pressure := preload("soil_pressure.gd").new()
 var groundcover := preload("groundcover.gd").new()
 
-func setup(data: Atlas) -> void:
+func setup(data: Atlas, indirect_water := false) -> void:
 	atlas = data
 	surface.shader = preload("land.gdshader")
 	surface.set_shader_parameter("meadow", preload("res://assets/surfaces/sparse_grass_diff_1k.jpg"))
@@ -51,6 +55,11 @@ func setup(data: Atlas) -> void:
 		surface.set_shader_parameter("stones_diff",preload("materials/forest/stony_dirt_path_diff_2k.jpg"))
 		surface.set_shader_parameter("stones_n",preload("materials/forest/stony_dirt_path_nor_gl_2k.jpg"))
 		surface.set_shader_parameter("stones_arm",preload("materials/forest/stony_dirt_path_arm_2k.jpg"))
+		surface.set_shader_parameter("alluvial",preload(RiverGravel.SURFACE+"diff_2k.jpg"))
+		surface.set_shader_parameter("alluvial_n",preload(RiverGravel.SURFACE+"nor_gl_2k.jpg"))
+		surface.set_shader_parameter("alluvial_arm",preload(RiverGravel.SURFACE+"arm_2k.jpg"))
+		surface.set_shader_parameter("alluvial_d",preload(RiverGravel.SURFACE+"disp_2k.jpg"))
+		add_child(RiverGravel.new())
 		surface.set_shader_parameter("leaves_col",preload("res://worlds/brumere/nature/ground/forest_leaves_02_diffuse_2k.jpg"))
 		surface.set_shader_parameter("leaves_n",preload("res://worlds/brumere/nature/ground/forest_leaves_02_nor_gl_2k.jpg"))
 		surface.set_shader_parameter("leaves_arm",preload("res://worlds/brumere/nature/ground/forest_leaves_02_arm_2k.jpg"))
@@ -76,15 +85,31 @@ func setup(data: Atlas) -> void:
 		var b := STEP * STEP + j
 		indices.append_array(PackedInt32Array([border[i], a, b, border[i], b, border[j]]))
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("water.gdshader")
-	if atlas.photo:
-		mat.shader = preload("photo_water.gdshader")
-		# Only the two river towns have cutwaters. Bind their real atlas
-		# anchors once so water stays registered through origin shifts.
-		var a: Vector2 = atlas.sites[Atlas.CITIES[0]].pos + Vector2(0.,Atlas.RIVER_Z)
-		var b: Vector2 = atlas.sites[Atlas.CITIES[1]].pos + Vector2(0.,Atlas.RIVER_Z)
-		mat.set_shader_parameter("bridge_anchors",Vector4(a.x,a.y,b.x,b.y))
-	water.install(self, mat, 10500., 0, .83)
+	mat.shader = preload("photo_water.gdshader") if atlas.photo else preload("water.gdshader")
+	if indirect_water and atlas.photo:
+		mat.shader = preload("indirect/photo_water.gdshader")
+	preload("res://scripts/ripple_spectrum.gd").bind(mat)
+	mat.set_shader_parameter("foam_film",preload("river_foam.res"))
+	# Both the cutwaters and the current follow the two surveyed channels.
+	var a: Vector2 = atlas.sites[Atlas.CITIES[0]].pos + Vector2(0.,Atlas.RIVER_Z)
+	var b: Vector2 = atlas.sites[Atlas.CITIES[1]].pos + Vector2(0.,Atlas.RIVER_Z)
+	mat.set_shader_parameter("bridge_anchors",Vector4(a.x,a.y,b.x,b.y))
+	# river_node uses 12.5 cm cells within 8 m, 25 cm out to 16 m,
+	# then a sparse outer skirt up to 5250 m. Keep the .25 m origin snap.
+	water.extra_cull_margin = 1.
+	current.bind(mat,water)
+	bind_bank(surface)
+	water.install(self, mat, 10500., 255, .83)
+	preload("res://scripts/dive_view.gd").attach(water,mat,preload("river_medium.gdshader"),0.)
+
+func _exit_tree() -> void:
+	current.waves.release()
+
+func bind_bank(mat: ShaderMaterial) -> void:
+	if mat in _banks: return
+	_banks.append(mat)
+	mat.set_shader_parameter("river_grid",_grid)
+	current.waves.bind(mat,.125)
 
 func rebase(new_offset: Vector2) -> void:
 	offset = new_offset
@@ -100,7 +125,7 @@ func plan(at: Vector2) -> void:
 		surface.set_shader_parameter("wood_center",at-offset)
 		for layer in [groundcover.tuft,groundcover.midslope]:
 			layer.surface_get_material(0).set_shader_parameter("wood_center",at-offset)
-	water.centre_on(at)
+	centre_water(at)
 	wanted.clear()
 	pending.clear()
 	var start := Vector2i(((at - Vector2.ONE * 4352) / ROOT).floor())
@@ -111,6 +136,16 @@ func plan(at: Vector2) -> void:
 	pending.sort_custom(func(a: Vector3i, b: Vector3i):
 		return Vector2(a.x, a.y).distance_squared_to(at) > Vector2(b.x, b.y).distance_squared_to(at))
 	if pending.is_empty(): advance()
+
+func centre_water(at: Vector2) -> void:
+	# Snap in atlas metres. A rebase subtracts the same 512 m from this
+	# plane and the player, without a fractional change to the wave lattice.
+	var centre := at.snapped(Vector2(.25,.25))
+	water.centre_on(centre)
+	var next := Vector4(offset.x,offset.y,centre.x,centre.y)
+	if _grid==next: return
+	_grid = next
+	for mat in _banks: mat.set_shader_parameter("river_grid",_grid)
 
 func planned_resolution(p: Vector2) -> int:
 	var size := LOW
@@ -239,6 +274,7 @@ func _build(k: Vector3i) -> void:
 	# Only the closest ring ever needs to resolve a sub-metre wheel groove.
 	var tracks := PackedFloat32Array()
 	var inst := MeshInstance3D.new()
+	if k.z<=LOW*2:inst.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
 	if k.z == LOW and atlas.photo:
 		tracks.resize(vcount*2)
 		for i in STEP*STEP:

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 立体路网与新车实拍</title>
+<style>
+:root{color-scheme:dark;--accent:#78e5da;--dim:#adc1c7;--line:#2f3c43}
+*{box-sizing:border-box}body{margin:0;background:#091015;color:#eef6f8;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(96%,1360px,145vh);margin:auto;padding:1rem 0 2rem}
+header,nav,section,.controls{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+header,section{justify-content:space-between}header{padding-bottom:1rem;border-bottom:1px solid var(--line)}
+h1,h2,p,figure{margin:0}h1{font-size:1.1rem;font-weight:650}h1 b{font:700 14px monospace;color:var(--accent);letter-spacing:.14em;margin-right:.75rem}
+button,a{color:inherit;font:inherit;text-decoration:none}button{border:1px solid var(--line);background:transparent;padding:.34rem .85rem;border-radius:4px;cursor:pointer}
+button:hover,a:hover{color:var(--accent);border-color:var(--accent)}
+button.active{background:var(--accent);border-color:transparent;color:#14191a}
+section{padding:.75rem 0}h2{font-size:1.27rem}p,footer{color:var(--dim);font-size:.9rem}
+figure{position:relative;aspect-ratio:16/9;background:#04080a;overflow:hidden}
+figure img,video{position:absolute;width:100%;height:100%;object-fit:contain;top:0;left:0}
+[hidden]{display:none!important}
+#old{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+#slider{position:absolute;inset:0;touch-action:none}
+#slider input{width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+#slider i{position:absolute;left:var(--pos);top:0;bottom:0;width:2px;pointer-events:none;background:white;box-shadow:0 0 8px #0009}
+#slider i:after{position:absolute;top:50%;transform:translate(-50%,-50%);content:"↔";border:1px solid #fff9;color:white;text-align:center;border-radius:50%;background:#131c22db;font:24px/40px system-ui;width:40px}
+#slider:focus-within i{background:var(--accent)}
+#slider span{position:absolute;background:#0b131cce;padding:5px 13px;top:12px;left:12px;font-size:.82rem;pointer-events:none}
+#slider span+span{left:auto;right:12px}
+#choices{display:flex;gap:.55rem;overflow-x:auto;padding:.8rem 0;scrollbar-color:#6c7980 transparent}
+#choices button{flex:none;padding:0;overflow:hidden;width:calc((100% - 3.3rem)/7);min-width:128px;font-size:.83rem;line-height:2.2}
+#choices img{display:block;width:100%;aspect-ratio:16/9}
+footer{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap}footer a{color:var(--accent)}
+@media(max-width:800px){main{width:100%;padding-top:.78rem}header,section,footer,#choices{padding-left:.7rem;padding-right:.7rem}button{padding:.34rem .57rem}h2{font-size:1.07rem}}
+</style>
+<main>
+<header><h1><b>VESPER / 02</b>立体路网与新车实拍</h1><nav id="tabs" aria-label="图册分类"></nav></header>
+<section><div><h2 id="title"></h2><p id="note"></p></div>
+<div class="controls"><button id="angle" hidden>切换车尾</button><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button></div></section>
+<figure style="--pos:42%">
+<video id="film" controls loop muted playsinline preload="metadata" poster="qa/vesper/roads/tiers/north.jpg" src="qa/vesper/roads/interchange.mp4"></video>
+<img id="now" hidden alt="当前实拍"><img id="old" hidden alt="上版">
+<div hidden id="slider"><span>上版</span><span>本版</span><i></i><input type="range" aria-label="拖动对比上版后" min="0" max="100" value="42"></div>
+</figure>
+<div id="choices"></div>
+<footer><span id="hint"></span><a id="full" target="_blank" rel="noopener">打开原图 ↗</a></footer>
+</main>
+<script>
+const root="qa/vesper/roads/", $=s=>document.querySelector(s);
+const vehicles=[
+["MICA","市内出租车","出租顶灯、棋盘腰线和独立充电接口"],
+["LANCET","双门 GT","低趴座舱、宽体曲面、偏置饰带和锻造轮辐"],
+["PACKET","城市厢货","高顶驾驶室、物流涂装和对开货门"],
+["KARST","四驱越野","高底盘、行李架、圆形灯组和后挂备胎"],
+["VIGIL","行政轿车","连续弧顶、收腰车侧、镀铬饰边和贯穿式灯带"],
+["PEBBLE","小型掀背","短前后悬、圆灯和紧凑的后舱"],
+["TRESTLE","工程皮卡","开放式货斗、管材、工具架和加强后杠"]];
+const views=[["taxi","充能车位 · 车尾"],["bay","充能车位 · 车头"],["market","玻璃市集"],["rail","轨道线下"],["crossing","信号路口"],["avenue","夜市大道"],["slip","桥侧步道"],["under","下穿车道"],["deck","桥面视角"],["junction","路口俯瞰"],["over","双向四车道"],["approach","桥头"],["arch","拱桥"],["cable","窑港"],["beam","梁桥"]];
+const stops=[["rise","螺旋下的街道"],["night","桥下夜市"],["court","充电场全貌"],["canopy","快充雨棚"],["yard","停放区"],["lift","塔下步道"]];
+const bridges=[["north","玻璃市集 · 快速路交汇"],["orbit","螺旋匝道俯瞰"],["loopside","电网塔拉索"],["loop","市集上空"],["saw","上下层分流"],["branch","北线分岔"],["guide","快速路指示牌"],["merge","东线合流"],["double","天顶区 · 双螺旋"],["helix","两圈下行"],["ramps","窑港 · 弧形匝道"],["port","斜拉桥下穿"],["entry","从街面上桥"],["exit","从快速路下桥"],["feeder","上下匝道组合"],["signal","下层钢拱桥"],["spine","四层交错"]];
+const groups={drive:["实机录像",[["drive","维斯珀 · 雨夜立交"]]],fleet:["车身改造",vehicles],compare:["街道对照",views],bridge:["多层互通",bridges],terminal:["桥下街区",stops]};
+const f=$("#film"),bar=$("#choices"),slider=$("#slider"),angle=$("#angle");
+let tab="",index=0,rear=false;
+function button(name,fn){let b=document.createElement("button");b.textContent=name;b.onclick=fn;return b}
+for(let [id,[label]] of Object.entries(groups))$("#tabs").append(button(label,()=>go(id,0)));
+function go(id,i){let list=groups[id][1];location.hash=id+"-"+list[(i+list.length)%list.length][0]}
+function show(){
+ let [id,key]=location.hash.slice(1).split("-");
+ if(!Object.hasOwn(groups,id))id="drive";
+ if(tab!==id)rear=false;
+ tab=id;
+ let list=groups[id][1];index=Math.max(0,list.findIndex(v=>v[0]===key));
+ const movie=id==="drive",fleet=id==="fleet",pair=id==="compare"||fleet,item=list[index];
+ const source=i=>root+(fleet?"v2/"+(rear?"rear":"front")+i:(id==="compare"?"v2street/":"tiers/")+list[i][0])+".jpg";
+ const path=movie?root+"interchange.mp4":source(index);
+ [...$("#tabs").children].forEach((b,i)=>b.classList.toggle("active",Object.keys(groups)[i]===id));
+ if(!movie)f.pause();
+ f.hidden=!movie;$("#now").hidden=movie;$("#old").hidden=slider.hidden=!pair;
+ if(!movie)$("#now").src=path;
+ if(pair)$("#old").src=root+(fleet?"fleet/"+(rear?"rear":"front")+index:"after/"+item[0])+".jpg";
+ $("#title").textContent=fleet?item[0]+"  /  "+item[1]:item[1];
+ $("#note").textContent=movie?"玻璃市集与天顶区 · 四层道路、双螺旋、实车跟拍":fleet?item[2]:pair?"左右拖动查看同机位的道路和车辆变化。车流、雨丝与行人会随时间变化。" :id==="terminal"?"夜市、充电车位和能源塔。按 7 可在游戏里标记互通。":"街面、第一层立交、22.6 米横贯线、36.6 米北线";
+ $("#hint").textContent=movie?"游戏实机录制 · 1600 × 900 · 30 帧/秒 · 无声":fleet?"拖动对照同机位车身，逐车摆拍。按空格切换车头和车尾。":"在游戏内按 7 标记互通 · 用 ← → 浏览图册";
+ $("#full").href=path;$("#full").textContent=movie?"打开录像 ↗":"打开原图 ↗";
+ angle.hidden=!fleet;angle.textContent=rear?"切换车头":"切换车尾";
+ $("#prev").hidden=$("#next").hidden=bar.hidden=movie;
+ bar.replaceChildren();
+ if(!movie)list.forEach((v,i)=>{
+  let b=button(fleet?v[0]:v[1],()=>go(id,i)),img=new Image();
+  img.src=source(i);img.alt="";b.prepend(img);b.classList.toggle("active",index===i);bar.append(b);
+ });
+ if(!movie){let b=bar.children[index];bar.scrollLeft+=b.getBoundingClientRect().left-bar.getBoundingClientRect().left+(b.clientWidth-bar.clientWidth)/2}
+}
+$("#prev").onclick=()=>go(tab,index-1);$("#next").onclick=()=>go(tab,index+1);
+angle.onclick=()=>{rear=!rear;show()};
+$("#slider input").oninput=e=>$("figure").style.setProperty("--pos",e.target.value+"%");
+window.onkeydown=e=>{
+ if(tab==="drive"||e.target.tagName==="INPUT")return;
+ if(e.key==="ArrowLeft")go(tab,index-1);
+ if(e.key==="ArrowRight")go(tab,index+1);
+ if(e.code==="Space"&&tab==="fleet"&&e.target.tagName!=="BUTTON"){e.preventDefault();angle.click()}
+};
+window.onhashchange=show;show();
+</script></html>

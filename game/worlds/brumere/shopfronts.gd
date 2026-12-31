@@ -20,14 +20,16 @@ const BONE := Color("f0dfb8")
 const INK := Color("1f2120")
 const GAS := Color("ffce8b")
 const LININGS := [Color("601e24"),Color("344443"),Color("19514e"),Color("375046"),Color("382d41"),Color("423630")]
-const TITLES := ["CLOCKS   &   WATCHES", "BRASS   FITTINGS", "TEAS   &   CHINA",
-	"THE   DISPENSARY", "BOOKS   &   PAPERS", "POST   &   TELEGRAPH"]
+const TITLES := ["CLOCKS  &  WATCHES", "BRASS  FITTINGS", "Teas & China",
+	"The Dispensary", "Books  &  Papers", "POST  &  TELEGRAPH"]
+const TRADE_FACES := [Type.ROMAN,Type.TITLE,Type.ITALIC,Type.ITALIC,Type.BOOK,Type.ROMAN]
 enum { CLOCKS, IRONWARE, CHINA, DISPENSARY, BOOKS, POST, ENTRY, MAIL, BENCH, DRAY, LAMP, ACCESS, GRILLE }
 # Corresponds to Streets.SHOPS, so the stock follows the fascia.
 const TRADES := [CLOCKS,CLOCKS,IRONWARE,CHINA,BOOKS,IRONWARE,DISPENSARY,CLOCKS,
 	CHINA,CLOCKS,DISPENSARY,POST,IRONWARE,POST,BOOKS,CHINA]
 var _models := {}
 var _window_stock := {}
+var _reserve_stock := {}
 var _material: ShaderMaterial
 var _street_mat: ShaderMaterial
 var _ironwork := ShaderMaterial.new()
@@ -93,6 +95,7 @@ func install(b: Batch, door: Vector3, x: Vector3, f: Vector3, bay: float, seed: 
 		b.part("pane",door+x*side*bay*.183+Y*2.085+f*.303,Vector3(bay*.306,1.599,1.),Color.WHITE,"watchglass",basis)
 	if right_bay:
 		_side_window(b,door+x*bay,basis,bay,trade,seed)
+		_reserve(b,door+x*bay+Y*1.569,basis,bay,trade,seed)
 	# Shadow the upper shelf. The shelf itself screens the lower return, which
 	# has a separate reflected fill baked into the counter's shared material.
 	var light = b.task(at+Y*2.053+f*.856,at+Y*1.462+f*.318,GAS,.98,2.25,
@@ -156,6 +159,7 @@ func _prepare(model: int, resume := Signal()) -> void:
 		_models[model] = _finish(f)
 		if model<ENTRY:
 			_window_stock[model] = [_wares(model,0),_wares(model,1)]
+			_reserve_stock[model] = [_reserve_mesh(model,0),_reserve_mesh(model,1)]
 		_lettering.clear()
 
 # The second display fits above the existing sill. All depths below are
@@ -183,6 +187,95 @@ func _side_window(b: Batch, at: Vector3, basis: Basis, bay: float, trade: int, s
 	stock.visibility_range_end = 36.
 	stock.visibility_range_end_margin = 2.
 	b.root.add_child(stock)
+
+# The transom separates the clerestory from a pair of working shelves.
+# A single shared insert stops just inside the pane and above the sill.
+func reserve_bay(b:Batch,at:Vector3,basis:Basis,bay:float,seed:int,slot:int) -> void:
+	var trade:int=TRADES[seed%TRADES.size()]
+	_reserve(b,at+Y*.557,basis,bay,trade,seed+slot,.72)
+
+func _reserve(b:Batch,at:Vector3,basis:Basis,bay:float,trade:int,seed:int,depth:=1.) -> void:
+	var width:=bay*.711
+	var insert:=MeshInstance3D.new()
+	insert.mesh=_reserve_stock[trade][seed&1]
+	insert.set_surface_override_material(0,_material)
+	insert.set_instance_shader_parameter("print_lot",float((seed>>6)&15))
+	insert.transform=Transform3D(basis.scaled_local(Vector3(width/2.18,1.,depth)),at+b.shift)
+	insert.visibility_range_end=34.
+	insert.visibility_range_end_margin=2.
+	b.root.add_child(insert)
+	b.part("pane",at+Y*.418+basis.z*(.397*depth),Vector3(width-.064,.777,1.),Color.WHITE,"watchglass",basis)
+
+func _reserve_mesh(trade:int,version:int) -> ArrayMesh:
+	var f:=F.new()
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=73462+trade*41+version*977
+	var velvet:Color=LININGS[trade].darkened(.21)
+	f.paint(velvet,.81)
+	f.box(Vector3(0,.424,.129),Vector3(2.16,.827,.022))
+	f.paint(OAK,.44,0.,0.,F.TIMBER)
+	for s:float in [-1.,1.]:
+		f.box(Vector3(1.067*s,.415,.256),Vector3(.046,.818,.294))
+	for y:float in [.015,.411,.824]:
+		f.paint(DARK,.39,0.,0.,F.TIMBER)
+		f.bevel(Vector3(0,y,.25),Vector3(2.18,.03,.32),Basis.IDENTITY,.005)
+		f.paint(GOLD,.34,.63)
+		f.box(Vector3(0,y+.004,.412),Vector3(2.15,.007,.006))
+	for row in 2:
+		var level:=.03 if row==0 else .426
+		for i in 7:
+			var index:=row*7+i
+			var x:=(i-3)*.291+rng.randf_range(-.009,.009)
+			if index==(3 if version==0 else 9):continue
+			f.at=Transform3D(Basis(Y,rng.randf_range(-.107,.107)),Vector3(x,level,rng.randf_range(.228,.272)))
+			var paint:Color=LININGS[(i*3+trade+row)%LININGS.size()]
+			if trade in [CLOCKS,IRONWARE] and index in ([1,2,6,7,11,12] if version==0 else [0,3,4,8,10,13]):
+				# Mantel clocks, turned collars and pressure indicators.
+				var r:=rng.randf_range(.071,.108)
+				var front:=Y*(r+.057)+Z*.045
+				_seat(f,Vector3.ZERO,.245,.147,.012)
+				f.paint(OAK,.49,0.,0.,F.TIMBER)
+				f.bevel(Y*.023,Vector3(.246,.046,.147),Basis.IDENTITY,.008)
+				f.paint(paint,.34,.29)
+				f.rod(front-Z*.117,front,r*1.13,-1.,16)
+				f.paint(GOLD,.29,.72)
+				f.rod(front,front+Z*.013,r*1.106,r*1.048,16)
+				var blued:bool=(index+version)%3==0
+				f.paint(IRON if blued else BONE.darkened(.134),.47)
+				f.rod(front+Z*.013,front+Z*.016,r*.959,-1.,16)
+				f.paint(BONE if blued else INK,.36)
+				for j in 12:
+					if trade==IRONWARE and j in [5,6,7]:continue
+					var turn:=Basis(Z,j*TAU/12.)
+					f.box(front+Z*.017+turn.y*r*.81,Vector3(.005,.015,.002),turn)
+				for j in (2 if trade==CLOCKS else 1):
+					var turn:=Basis(Z,index*1.74+j*2.3)
+					f.box(front+Z*(.02+.003*j)+turn.y*r*.285,Vector3(.006,r*(.85-.22*j),.003),turn)
+				f.paint(COPPER,.31,.72)
+				f.rod(front+Z*.022,front+Z*.028,.011,-1.,8)
+			elif trade in [DISPENSARY,CHINA] and (index+version)%4!=0:
+				var h:=rng.randf_range(.174,.327)
+				_disc(f,Vector3.ZERO,.074)
+				var glaze:Color=BONE if (index+version)%3==0 else Color("617776")
+				f.paint(velvet if trade==DISPENSARY else glaze,.22,.15)
+				f.turned(Vector3.ZERO,[Vector2(.069,0.),Vector2(.081,h*.12),Vector2(.081,h*.64),
+					Vector2(.073,h*.78),Vector2(.041,h*.86),Vector2(.039,h*.96)],12)
+				f.paint(GOLD,.32,.64)
+				f.rod(Y*h*.93,Y*h,.047,-1.,12)
+				_wrap(f,Print.BOTANY,index,Y*h*.41,.082,h*.405)
+			else:
+				var height:=0.
+				for j in 2+index%2:
+					var size:=Vector3(.242-.016*j,rng.randf_range(.068,.102),.149)
+					var c:=Y*(height+size.y*.5)+Z*(.008*j)
+					f.paint(paint.lightened(.053*j),.59)
+					f.bevel(c,size,Basis.IDENTITY,.005)
+					f.paint(OAK,.38)
+					f.box(c+Y*(size.y*.44),Vector3(size.x+.004,.012,.151))
+					_panel(f,Print.BINDING,(index+j)%16,c+Z*.076,Vector2(size.y*.81,.218),Basis(Z,PI*.5))
+					height+=size.y
+	f.at=Transform3D.IDENTITY
+	return _finish(f)
 
 # A shallow pair of shelves carries each shop's reserve stock. Bake two
 # layouts per trade during arrival. One extra printed surface per case
@@ -330,7 +423,7 @@ func _type(f: F, p: Vector3, title: String, width: float, height: float, ink := 
 	var key := hash([title,face.resource_path,cast])
 	if not _lettering.has(key):
 		var text := Type.mould(title,face,cast)
-		var a := text.get_mesh_arrays()
+		var a := Type.rolled(text) if cast else text.get_mesh_arrays()
 		_lettering[key] = [text.get_aabb(),a[Mesh.ARRAY_VERTEX],a[Mesh.ARRAY_INDEX],a[Mesh.ARRAY_NORMAL]]
 	var run: Array = _lettering[key]
 	var rect: AABB = run[0]
@@ -341,13 +434,23 @@ func _type(f: F, p: Vector3, title: String, width: float, height: float, ink := 
 	# Don't stretch a short word to fill a long card. Keep the typeface's
 	# proportions and allow a little tracking room on each side.
 	var fit := minf(width/maxf(rect.size.x,.001),height/maxf(rect.size.y,.001))
-	var relief := clampf(height*.057,.0013,.0048) if cast else 0.
+	var relief := clampf(height*.104,.0022,.011) if cast else 0.
 	var size := Vector3(fit,fit,relief/.028 if cast else fit)
 	var centre := rect.get_center()
 	var seat := p+Z*(relief*.44 if cast else .00018)
-	f.paint(ink,.365 if cast else .68,.44 if cast else .0)
+	# Seat a dark return behind the cap. Give the arris its own strip of
+	# rubbed brass, including the narrow counters in OPEN and POST.
+	var stock := -1
 	for i in vertices.size():
 		var d := (vertices[i]-centre)*size
+		var finish := (2 if normals[i].z>.99 else (1 if normals[i].z>.001 else 0)) if cast else 3
+		if finish!=stock:
+			stock=finish
+			match finish:
+				0: f.paint(Color("61402d"),.62,.54)
+				1: f.paint(Color("bc905a"),.35,.76)
+				2: f.paint(ink,.405,.29)
+				_: f.paint(ink,.68)
 		f._v(seat+d,(normals[i]/size).normalized(),Vector2(d.x,d.y),Vector2(999,999))
 	for i in indices: f._idx.append(k+i)
 
@@ -490,11 +593,24 @@ func _entry(f: F) -> void:
 			f.box(leaf+Vector3(t,2.738,.3),Vector3(.032,.303,.032))
 	var sign_at := Vector3(.595,1.728,.339)
 	f.paint(GOLD,.35,.73)
+	# The hanging wire wraps a hook in the door stile. Two brass eyelets
+	# pick up the weight rather than vanishing through the enamel.
+	var peg := sign_at+Y*.352-Z*.023
+	f.rod(peg-Z*.089,peg+Z*.012,.009,-1.,8)
+	f.ball(peg+Z*.013,Vector3.ONE*.013,8,4)
 	for s: float in [-1.,1.]:
-		f.rod(sign_at+X*s*.238+Y*.074,sign_at+Y*.352-Z*.023,.005,-1.,5)
+		var eye := sign_at+X*s*.238+Y*.099
+		f.ring(eye,Z,.012,.0035,10,5)
+		f.rod(eye+Y*.012,peg,.0034,-1.,6)
 	f.bevel(sign_at,Vector3(.677,.193,.032))
 	f.paint(Color("1b3737"),.23,.14)
 	f.bevel(sign_at+Z*.017,Vector3(.648,.166,.004))
+	for s: float in [-1.,1.]:
+		var repair := sign_at+Z*.019+X*s*.29
+		f.paint(COPPER,.49,.56)
+		f.bevel(repair,Vector3(.03,.156,.004),Basis.IDENTITY,.001)
+		for dy: float in [-.054,.054]:
+			_head(f,repair+Y*dy+Z*.003,.0066)
 	_type(f,sign_at+Z*.019,"OPEN",.426,.103,BONE,Type.TITLE)
 	f.paint(GOLD,.45,.59)
 	f.bevel(Vector3(-.595,1.163,.265),Vector3(.512,.144,.045))
@@ -657,7 +773,10 @@ func _frame(f: F, trade: int) -> void:
 			f.rod(stop+Z*.009,stop+Z*.02,.023,.014,8)
 	f.paint(tint,.23,.25)
 	f.bevel(Vector3(0,.633,.72),Vector3(1.28,.12,.024))
-	_type(f,Vector3(0,.633,.732),TITLES[trade],1.108,.061,BONE,Type.BOOK)
+	# Set against the ink bounds rather than the advance. An italic f can
+	# reach past the advance and the display face needs space for its tail.
+	var house: Font = TRADE_FACES[trade]
+	_type(f,Vector3(0,.633,.732),TITLES[trade],1.108,.078 if house==Type.ITALIC else .064,BONE,house)
 
 func _shelf(f: F, y: float, x := 0., width := 2.18) -> void:
 	var p := Vector3(x,y,.4)
@@ -687,14 +806,14 @@ func _shelf(f: F, y: float, x := 0., width := 2.18) -> void:
 		f.bevel(edge-Z*.234-Y*.122,Vector3(.056,.187,.021))
 		_head(f,edge-Z*.223-Y*.196,.009)
 
-func _ticket(f: F, x: float, y: float, title: String, w: float) -> void:
+func _ticket(f: F, x: float, y: float, title: String, w: float, face: Font = Type.BOOK) -> void:
 	var saved := f.at
 	f.at = saved*Transform3D(Basis(Z,.027*sin(x*14.7+y*13.2+w*11.)),Vector3(x,y-.041,.667))
 	f.paint(GOLD,.34,.7)
 	f.bevel(Vector3.ZERO,Vector3(w,.1,.033),Basis.IDENTITY,.007)
 	f.paint(BONE,.67)
 	f.box(Z*.018,Vector3(w-.042,.083,.006))
-	_type(f,Z*.021,title,w-.071,.043,INK,Type.BOOK)
+	_type(f,Z*.021,title,w-.071,.053 if face==Type.ITALIC else .043,INK,face)
 	for s: float in [-1.,1.]:
 		_head(f,Vector3((w*.5-.011)*s,0,.017),.007,COPPER)
 	f.at = saved
@@ -780,7 +899,7 @@ func _clockmaker(f: F) -> void:
 func _ironmonger(f: F) -> void:
 	_shelf(f,1.44)
 	for s: float in [-1.,1.]:
-		_ticket(f,s*.553,1.44,"STEAM VALVES" if s<0. else "MANOMETERS",.521)
+		_ticket(f,s*.553,1.44,"STEAM VALVES" if s<0. else "MANOMETERS",.521,Type.TITLE)
 	# Pipe gauges on ebonised display stands. Flanged ends and red isolators.
 	for i in 4:
 		var p := Vector3((i-1.5)*.527,1.44,.373)
@@ -881,9 +1000,9 @@ func _porcelain(f: F, a: Vector3, b: Vector3, c: Vector3, d: Vector3, spout: boo
 func _tea(f: F) -> void:
 	_shelf(f,1.38)
 	_shelf(f,1.813)
-	_ticket(f,-.578,1.38,"FINE BONE CHINA",.647)
-	_ticket(f,.597,1.38,"FAMILY SET",.469)
-	_ticket(f,0,1.813,"LOOSE LEAF",.476)
+	_ticket(f,-.578,1.38,"Fine Bone China",.647,Type.ITALIC)
+	_ticket(f,.597,1.38,"Family Set",.469,Type.ITALIC)
+	_ticket(f,0,1.813,"Loose Leaf",.476,Type.ITALIC)
 	for i in 6:
 		var foot := Vector3((i-2.5)*.346,1.38,.396+.065*sin(2.13*i))
 		_disc(f,foot,[.054,.069,.06][i%3])
@@ -954,8 +1073,8 @@ func _tea(f: F) -> void:
 
 func _chemist(f: F) -> void:
 	_shelf(f,1.417)
-	_ticket(f,-.507,1.417,"TINCTURES",.478)
-	_ticket(f,.517,1.417,"ESSENCES",.427)
+	_ticket(f,-.507,1.417,"Tinctures",.478,Type.ITALIC)
+	_ticket(f,.517,1.417,"Essences",.427,Type.ITALIC)
 	for i in 8:
 		var p := Vector3((i-3.5)*.261,1.417,.378+.089*cos(i*2.4))
 		f.at = Transform3D(Basis(Y,.16*sin(i*2.83)),p)
@@ -1122,8 +1241,8 @@ func _book(f: F, p: Vector3, h: float, d: float, tint: int, index: int, cloth: b
 func _telegraph(f: F) -> void:
 	var parcel_id := 0
 	_shelf(f,1.421)
-	_ticket(f,-.513,1.421,"EXPRESS MAIL",.541)
-	_ticket(f,.513,1.421,"PARCEL POST",.536)
+	_ticket(f,-.513,1.421,"EXPRESS MAIL",.541,Type.STAMP)
+	_ticket(f,.513,1.421,"PARCEL POST",.536,Type.STAMP)
 	for i in 4:
 		var p := Vector3((i-1.5)*.508,1.421,.404)
 		var short := i%2 == 0
@@ -1225,7 +1344,7 @@ func kerb(b: Batch, key: int, cell: Vector2i) -> void:
 		b.solid(p+Y*.744,Vector3(.661,1.488,.661))
 		b.footprint(p,1.31,1.31,.65)
 	if key%5<3 or cell==Vector2i(1,1):
-		var p := Vector3(-33.16*side,.12,13.46+float((key>>6)%5))
+		var p := Vector3(-33.16*side,.12,(19.94 if cell.y==0 else 13.46)+float((key>>6)%5))
 		_place(b,Transform3D(Basis(Y,PI*.5*side),p+b.shift),BENCH,57.,0 if cell==Vector2i(1,1) else key)
 		b.solid(p+Y*.489,Vector3(.653,.98,2.16))
 		b.footprint(p,1.2,2.87,.51,.54)

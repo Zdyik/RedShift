@@ -23,4 +23,7 @@ static func _flush(host:Node3D,key:StringName,window:bool):
 	var mat:=Mats.sm("relay_campaign",{"campaign":preload("res://assets/ui/prints/campaign.png")})
 	var quad:=QuadMesh.new()
 	quad.size=Vector2.ONE
-	DetailGrid.many(host,"Campaigns",quad,mat,batch[0],batch[1],121. if window else 292.,false,.02,113. if window else 110.)
+	if window:
+		DetailGrid.many(host,"Campaigns",quad,mat,batch[0],batch[1],121.,false,.02,113.)
+	else:
+		DetailGrid.Forge.many(host,"Campaigns",quad,mat,batch[0],batch[1],0.,false,.02,110.)

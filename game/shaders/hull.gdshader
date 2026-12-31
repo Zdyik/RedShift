@@ -79,6 +79,7 @@ void fragment() {
 	float e = min(lip.x, lip.y);                       // metres to the edge of the panel
 	vec2 lf = panel.q / panel.size;
 	float id = panel.id;
+	float fw = px / max(min(panel.size.x, panel.size.y), 1e-5);
 	float near_f = 1.0 - smoothstep(0.06, 0.3, px * scale);
 
 	bool lit = windows > 0.0 && hash11(id * 13.0) < windows;
@@ -157,14 +158,30 @@ void fragment() {
 	vec3 em = vec3(0.0);
 	if (lit) {
 		vec2 wq = fract(lf * vec2(6.0, 2.0));
-		float win = step(0.18, wq.x) * step(wq.x, 0.82) * step(0.3, wq.y) * step(wq.y, 0.7);
-		win *= step(0.25, hash12(floor(lf * vec2(6.0, 2.0)) + id));
-		em += emit_col * win * emit_e * (0.6 + 0.4 * hash11(id * 7.0));
+		float tenant=hash12(floor(lf*vec2(6.,2.))+id);
+		vec2 inset=vec2(.32,.2)-abs(wq-.5);
+		vec2 aa=clamp(fw*vec2(2.6,1.),vec2(.001),vec2(.37));
+		vec2 cover=smoothstep(-aa,aa,inset);
+		float detail=1.-smoothstep(.024,.16,fw);
+		float win=mix(.192,cover.x*cover.y*step(.25,tenant),detail);
+		float diffuser=.41+.37*wq.y+.31*exp(-116.*(wq.y-.61)*(wq.y-.61));
+		float bars=1.-smoothstep(.009,.017+fw*2.,abs(wq.x-.55));
+		vec3 bulb=mix(emit_col,emit_col*vec3(.73,.88,1.21),tenant*detail);
+		em+=bulb*win*emit_e*(.6+.4*hash11(id*7.))*mix(.74,diffuser*(1.-.71*bars),detail);
 		col = mix(col, vec3(0.02), win);
 	}
-	if (lights > 0.0 && hash11(id * 53.0) < lights) {
-		vec2 lp = lf - vec2(0.5, 0.85);
-		em += light_col * smoothstep(0.05, 0.02, length(lp * vec2(1.0, 2.0))) * emit_e * 2.0;
+	if (lights > 0.0) {
+		float lh = hash11(id * 53.0);
+		if (lh < lights) {
+			vec2 lp = lf - vec2(0.5, 0.85);
+			vec2 q=lp*vec2(1.,2.);
+			float d2=dot(q,q);
+			float cell=.00062+.32*fw*fw;
+			float lens=exp(-d2/cell)*.00062/cell;
+			float spill=exp(-d2/.0045)*near_f;
+			em += (mix(light_col,vec3(1.),.19*lens)*lens*1.75+light_col*spill*.11)*emit_e;
+			col *= 1.-.62*spill;
+		}
 	}
 	col *= 1.0 + (r.part - 0.5) * 0.05;
 	rgh += (r.part - 0.5) * 0.05;

@@ -4,6 +4,7 @@ shader_type particles;
 render_mode disable_force, disable_velocity;
 
 uniform float throttle = .6;
+uniform float spark_gain = 1.;
 uniform float r0;
 uniform float plume_len;
 uniform float seed;
@@ -34,6 +35,6 @@ void process(){
 	if(vapor){
 		COLOR=vec4(.043,.19,.92,intensity*.085);
 	} else {
-		COLOR=vec4(mix(vec3(.52,.84,1.),vec3(.21,.38,.98),age),intensity*(.78+.92*k));
+		COLOR=vec4(mix(vec3(.52,.84,1.),vec3(.21,.38,.98),age),intensity*(.78+.92*k)*spark_gain);
 	}
 }

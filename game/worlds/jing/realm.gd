@@ -18,6 +18,8 @@ var cascades: RefCounted
 func setup(host: Node3D) -> void:
 	world = host
 	mist.shader = preload("mistfall.gdshader")
+	if world.bounce.enabled():
+		mist.shader = preload("indirect/mistfall.gdshader")
 	if world.photo:
 		kit.mat.set_shader_parameter("photo",true)
 		sanctuary_beds = ShrinePlants.new()
@@ -126,12 +128,14 @@ func _lanterns(parent: Node3D, style: int) -> void:
 	lanterns.visible = world.daylight.period in [1,2]
 
 func light_changed() -> void:
+	mist.set_shader_parameter("energy",[1.,.72,.11,.87][world.daylight.period])
+	kit.mat.set_shader_parameter("court_night",[.0,.65,1.,.17][world.daylight.period])
 	if world.photo:
-		mist.set_shader_parameter("energy",[1.,.72,.11,.87][world.daylight.period])
 		cascades.time_of_day(world.daylight.period)
 	for group in sites.values():
 		var lamps: Node3D = group.get_node_or_null("Lanterns")
 		if lamps: lamps.visible = world.daylight.period in [1,2]
+		if group.has_meta("court_lamps"): group.get_meta("court_lamps").visible=world.daylight.period in [1,2]
 		if group.has_meta("lamps"): group.get_meta("lamps").visible = world.district.lamps_on
 
 func _add(group: Node3D, kind: String, p: Vector3, inscription := "") -> MeshInstance3D:
@@ -187,12 +191,33 @@ func _shrine(district: Node3D, resume: Signal) -> void:
 	var style := 0
 	var sanctuary := _island(district,SHRINE,1.)
 	_add(sanctuary,"court",Vector3.ZERO)
+	var lights:=Node3D.new()
+	sanctuary.add_child(lights)
+	district.set_meta("court_lamps",lights)
+	lights.visible=world.daylight.period in [1,2]
+	for z:float in kit.COURT_ROWS:
+		for side:float in [-1.,1.]:
+			var spill:=OmniLight3D.new()
+			spill.position=Vector3(side*kit.COURT_SIDE,kit.COURT_WICK,z)
+			spill.light_color=Color("8ce7ce")
+			spill.omni_range=3.42
+			spill.light_energy=1.37
+			# Paper scatters the source across the whole side of the
+			# diffuser. A pin-sized reflection would burn the metal rims.
+			spill.light_specular=.087
+			spill.light_size=.17
+			spill.light_volumetric_fog_energy=.18
+			spill.distance_fade_enabled=true
+			spill.distance_fade_begin=19.
+			spill.distance_fade_length=9.
+			lights.add_child(spill)
 	if not resume.is_null(): await resume
 	for row in [["pagoda",0,-12],["pavilion",15,1],["pavilion",-15,1],["arch",0,10]]:
 		var m := MeshInstance3D.new()
-		m.mesh = world.district.architecture.mesh(row[0],style,0)
+		m.mesh = world.district.architecture.projected(row[0],style)
 		m.position = Vector3(row[1],0,row[2])
 		sanctuary.add_child(m)
+		preload("casements.gd").submit(m,m.mesh,[Transform3D.IDENTITY])
 		if row[0] == "pagoda": _block(sanctuary,m.position+Vector3.UP*19.5,Vector3(10,39,10))
 		elif row[0] == "arch":
 			_block(sanctuary,m.position+Vector3.UP*8.6,Vector3(15,3.6,3))
@@ -218,7 +243,8 @@ func _shrine(district: Node3D, resume: Signal) -> void:
 		var wing := _island(sanctuary,Vector3(side*68.,0,0),.72)
 		var hall := MeshInstance3D.new()
 		wing.add_child(hall)
-		hall.mesh = world.district.architecture.mesh("hall",1 if side>0 else 0,0)
+		hall.mesh = world.district.architecture.projected("hall",1 if side>0 else 0)
+		preload("casements.gd").submit(hall,hall.mesh,[Transform3D.IDENTITY])
 		hall.position.z = -3.
 		_block(wing,Vector3(0,7,-3),Vector3(22,14,14))
 		if not resume.is_null(): await resume
@@ -245,7 +271,8 @@ func _shrine(district: Node3D, resume: Signal) -> void:
 		var temple := MeshInstance3D.new()
 		crag.add_child(temple)
 		var back: bool = data[1] == 70
-		temple.mesh = world.district.architecture.mesh("hall" if back else "pagoda",1,0)
+		temple.mesh = world.district.architecture.projected("hall" if back else "pagoda",1)
+		preload("casements.gd").submit(temple,temple.mesh,[Transform3D.IDENTITY])
 		if back:
 			temple.scale *= 1.55
 			_block(crag,Vector3.UP*11,Vector3(34,22,22))
@@ -298,6 +325,7 @@ func _fall(group: Node3D, pos: Vector3, drop: float) -> void:
 	stream.mesh.cap_top = false
 	stream.mesh.cap_bottom = false
 	stream.material_override = mist
+	stream.set_instance_shader_parameter("stream",Vector4(drop,1.,0.,pos.x))
 	stream.position = pos - Vector3.UP*drop*.499
 	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	group.add_child(stream)

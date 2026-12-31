@@ -2,6 +2,13 @@ extends RefCounted
 ## Metre-calibrated scan sets shared by all terrain tiles.
 ## Colour, OpenGL tangent normals and linear data maps stay registered.
 static func bind(surface: ShaderMaterial) -> void:
+	# Angular ballast on the railway, rounded fluvial gravel on the bed.
+	const Stones = preload("permanent_way.gd").BED_MAPS
+	for key: String in Stones: surface.set_shader_parameter(key,Stones[key])
+	surface.set_shader_parameter("shingle",preload("res://assets/water/bed/ganges_river_pebbles_diff_2k.jpg"))
+	surface.set_shader_parameter("shingle_n",preload("res://assets/water/bed/ganges_river_pebbles_nor_gl_2k.jpg"))
+	surface.set_shader_parameter("shingle_h",preload("res://assets/water/bed/ganges_river_pebbles_disp_2k.jpg"))
+	surface.set_shader_parameter("shingle_arm",preload("res://assets/water/bed/ganges_river_pebbles_arm_2k.jpg"))
 	surface.set_shader_parameter("duff",preload("nature/ground/forrest_ground_03_diff_2k.jpg"))
 	surface.set_shader_parameter("duff_n",preload("nature/ground/forrest_ground_03_nor_gl_2k.jpg"))
 	surface.set_shader_parameter("duff_arm",preload("nature/ground/forrest_ground_03_arm_2k.jpg"))

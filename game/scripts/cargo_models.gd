@@ -264,8 +264,7 @@ func _model(id:int):
 			f.turned(Vector3.ZERO,[Vector2(.062,.155),Vector2(.062,.171)],48,Basis.IDENTITY,true)
 			f.ring(Y*.171,Y,.068,.006,64,12)
 			Field.surface(f,Color("733516"),Field.TEA)
-			f.rod(Y*.157,Y*.161,.059,.059,48)
-			f.turned(Vector3.ZERO,[Vector2(.0589,.161),Vector2(.061,.1616),Vector2(.0622,.1632)],48,Basis.IDENTITY,true)
+			f.drink(Y*.161,.0622,48,F.Drink.TEA)
 			Field.surface(f,Color("325650"),Field.GLAZE)
 			var handle:=f._pos.size()
 			f.ring(Vector3(.065,.085,0),Z,.049,.01,34,12,PI-1.84,PI+1.73)
@@ -337,8 +336,8 @@ func _model(id:int):
 			rim(Color("c99555"),Y*h,Y,.156,.0035)
 			for j in 2:rim(Color("35636d"),Y*(h-.002-j*.001),Y,.149-.004*j,.001)
 			if soup:
-				f.paint(Color("863912"),.146,.0,0.,27)
-				f.rod(Y*.09,Y*.095,.127,.137,48)
+				Field.surface(f,Color("863912"),Field.TEA)
+				f.drink(Y*.095,.136,48,F.Drink.BROTH)
 				# Bundles of buckwheat, an egg and scallion rings break the surface.
 				for j in 19:
 					var rot:=Basis(Y,TAU*j/19.)

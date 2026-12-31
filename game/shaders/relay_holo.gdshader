@@ -32,7 +32,10 @@ void fragment(){
 	}
 	float px=fwidth(uv.y)*lines;
 	float scan=mix(.72+.28*sin((uv.y*lines-TIME*3.)*6.283),.72,smoothstep(.25,.8,px));
-	float sweep=1.+.5*smoothstep(.93,1.,sin(uv.y*3.-TIME*1.1)*.5+.5);
+	float sweep=1.+.24*smoothstep(.89,1.,sin(uv.y*3.-TIME*1.1)*.5+.5);
 	float breathe=.94+.06*sin(TIME*2.3);
-	ALBEDO=c*energy*scan*sweep*breathe*seen;
+	float angle=clamp(abs(r.z),0.,1.);
+	vec3 plate=c*energy*scan*sweep*breathe*seen*(.56+.44*sqrt(angle));
+	float peak=max(plate.r,max(plate.g,plate.b));
+	ALBEDO=plate/(1.+.19*max(.0,peak-1.31));
 }

@@ -3,6 +3,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_room.gdshaderinc"
+#include "res://shaders/window_coverage.gdshaderinc"
 uniform vec3 panes : source_color = vec3(1.,.9,.78);   // tint of the lamps behind
 uniform float pitch = 4.5;       // storey height, metres
 uniform float power = 1.0;
@@ -40,11 +41,12 @@ void fragment(){
 	float slab=pitch*.115;
 	float bar=pitch*.03;
 	// Slab edge, side posts and one centre mullion.
-	float gx=min(at.x,size.x-at.x);
-	if(post) gx=min(gx,abs(at.x-size.x*.5)+bar*.35);
 	float gy=min(at.y,size.y-at.y);
-	float open=smoothstep(bar-w.x*.7,bar+w.x*.7,gx)*smoothstep(slab-w.y*.7,slab+w.y*.7,gy);
-	float far=smoothstep(.16,.6,max(w.x/size.x,w.y/size.y));
+	vec2 px=w/size;
+	vec2 uncovered=window_coverage(g,vec2(bar,slab)/size,px);
+	if(post)uncovered.x-=1.-window_coverage(g+.5,vec2(.65*bar/size.x,0.),px).x;
+	float far=smoothstep(.084,.42,max(px.x,px.y));
+	float open=max(0.,uncovered.x)*uncovered.y;
 	// The glass stands back from the face, so from the side you see the cut edge of the frame and not the pane.
 	vec3 r=normalize(vec3(ray.xy,max(ray.z,1e-3)));
 	float near=1.-smoothstep(.02,.10,max(w.x,w.y));
@@ -58,7 +60,7 @@ void fragment(){
 	float side=step(clear_x,clear_y);      // 1: a jamb, 0: the sill or the head
 	at=clamp(on,vec2(.01),size-.01);
 	open*=mix(1.,clear_x*clear_y,near);
-	float glass=mix(open,.7,far);
+	float glass=open;
 	float seed=hash12(cell+id*3.7)*91.;
 	// Neighbouring rooms on a floor tend to be in use together.
 	float share=hash12(vec2(floor(cell.x/4.)+id,cell.y*1.7+id));
@@ -73,8 +75,8 @@ void fragment(){
 	vec3 off=vec3(.006,.008,.011);
 	vec3 seen=mix(off,room*.62*(.75+.5*hash11(seed+3.)),use);
 	// Mid distance: the same rooms without their contents. Further out: points of light.
-	float rows=smoothstep(slab-w.y*.7,slab+w.y*.7,gy);
-	float crowded=smoothstep(.5,1.3,max(w.x/size.x,w.y/size.y)*2.2);
+	float rows=uncovered.y;
+	float crowded=smoothstep(.14,.52,max(px.x,px.y));
 	vec3 even=mix(lamp*use*rows*(.09+.15*hash11(seed+3.)),vec3(1.,.84,.65)*panes*far_lights(g,w/size,id)*.62*min(lit,1.),crowded);
 	EMISSION=mix(seen*glass,even,far)*power;
 	ALBEDO=mix(frame*(.85+.3*hash11(cell.y+id))*mix(1.,.72,reveal),vec3(.012,.016,.02),glass);
@@ -83,6 +85,6 @@ void fragment(){
 	NORMAL=normalize(mix(NORMAL,normalize(jamb+NORMAL*.12),reveal));
 	METALLIC=mix(.55,0.,glass);
 	ROUGHNESS=mix(.46,.02,glass);          // .02 also tells the lamp shadows to leave the rooms alone
-	SPECULAR=mix(.5,.3,glass);
+	SPECULAR=mix(.5,.3,glass)*(1.-.29*far);
 	AO=mix(1.,mix(.55,1.,smoothstep(0.,bar*2.,gy-slab)),.6*(1.-far))*mix(1.,.62,reveal);
 }

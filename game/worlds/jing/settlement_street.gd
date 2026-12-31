@@ -3,6 +3,7 @@ extends RefCounted
 ## lighting or gameplay are loaded. Each finished prop is a single surface.
 const Forge = preload("res://scripts/relay_forge.gd")
 const Goods = preload("street_wares.gd")
+const Frontage = preload("avenue_trades.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -24,6 +25,7 @@ var _finish := ShaderMaterial.new()
 var _f: Forge
 var _silk: Color
 var _near: bool
+var _lamp_seats := PackedVector4Array()
 var _far: bool
 var _photo := false
 var _period := 0
@@ -49,6 +51,10 @@ func set_period(index: int) -> void:
 func box(kind: String) -> Vector3:
 	match kind:
 		"s_stall": return Vector3(3.3, 2.4, 1.84)
+		"s_loading": return Vector3(3.48,1.24,1.69)
+		"s_dyer": return Vector3(4.05,1.96,1.27)
+		"s_tea_rest": return Vector3(2.41,.72,1.25)
+		"s_court_seat": return Vector3(2.94,.83,.82)
 		"s_cart": return Vector3(1.55, 1.31, 2.28)
 		"s_lamp", "s_flag", "s_sign", "s_pole": return Vector3(0.38, 2.5, 0.38)
 		"s_rail": return Vector3(8, 1.05, 0.24)
@@ -77,6 +83,12 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 	_far = lod == 2
 	match kind:
 		"s_stall": _stall(style)
+		"s_loading": Frontage.loading(_f,_near)
+		"s_tea_rest": Frontage.tea(_f,_near)
+		"s_court_seat": Frontage.seat(_f,_near)
+		"s_dyer":
+			Frontage.silk(_f,_near)
+			if not _far:_lantern(Vector3(1.81,2.83,.512),.22,_near,1)
 		"s_cart": _cart()
 		"s_lamp": _post(4.14)
 		"s_pole": _post(6.8)
@@ -113,12 +125,20 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 			else:
 				_f.panel(Y * [0.052, 0.028, 0.041, 0.037][index], Vector2.ONE, Basis(X, -PI * .5))
 	var data := _f.mesh()
+	if not _lamp_seats.is_empty():
+		# Street posts already own a key and a warm source. Only collect
+		# the extra lamps on stalls, rigging and the overhead festoons.
+		if kind!="s_lamp": data.set_meta(&"jing_shades",_lamp_seats)
+		_lamp_seats = PackedVector4Array()
 	data.surface_set_material(0, _finish)
 	_meshes[key] = data
 	_f = null
 	return data
 
 func _drum() -> void:
+	if _photo:
+		_hide_drum()
+		return
 	var centre := Y * 2.05
 	var n := 20 if _near else 10
 	_block(STONE, Y * .16, Vector3(3.1, .32, 1.84))
@@ -143,6 +163,55 @@ func _drum() -> void:
 				var d := Vector3(cos(j * TAU / 16),sin(j * TAU / 16),0)
 				_f.paint(BRASS, .37, .51)
 				_f.ball(head + .89*d + Z * (.047*s), Vector3.ONE*.047, 5, 3)
+
+func _hide_drum() -> void:
+	var c := Y*2.05
+	var n := 64 if _near else (36 if not _far else 18)
+	_f.paint(STONE,.85,0.,0.,2)
+	_f.bevel(Y*.16,Vector3(3.1,.32,1.84),Basis.IDENTITY,.042)
+	for side: float in [-1.,1.]:
+		var foot := X*side*1.35
+		_f.paint(DARK,.71,0.,0.,1)
+		_f.bevel(foot+Y*1.81,Vector3(.233,3.1,.323),Basis.IDENTITY,.023)
+		_f.bevel(foot+Y*.482,Vector3(.416,.324,1.56),Basis.IDENTITY,.043)
+		_f.bevel(foot+Y*.703,Vector3(.336,.152,1.28),Basis.IDENTITY,.022)
+		for end: float in [-1.,1.]:
+			_f.bevel(foot+Y*.954+Z*end*.316,Vector3(.146,.777,.15),Basis(X,-end*.59),.015)
+		_f.paint(Color("97703e"),.39,.64)
+		for h: float in [.83,3.22]:
+			_f.bevel(foot+Y*h,Vector3(.272,.088,.361),Basis.IDENTITY,.014)
+		_f.bevel(foot+Y*3.355,Vector3(.319,.117,.422),Basis.IDENTITY,.027)
+		_f.rod(c+X*side*1.115,c+X*side*1.52,.122,.122,12)
+		_f.rod(c+X*side*1.484,c+X*side*1.573,.171,.109,10)
+	_f.pivot = Vector2(1.,0.)
+	_f.paint(Color("9c2e1e"),.49,0.,0.,32)
+	_f.turned(c,[Vector2(1.,-.75),Vector2(1.088,-.532),Vector2(1.154,-.268),
+		Vector2(1.175,0.),Vector2(1.154,.268),Vector2(1.088,.532),Vector2(1.,.75)],n,Basis(X,PI*.5))
+	for s: float in [-1.,1.]:
+		var head := c+Z*.75*s
+		_f.pivot = Vector2(0.,0.)
+		_f.paint(Color("d0aa73"),.75,0.,0.,32)
+		_f.rod(head,head+Z*s*.049,1.014,1.014,n)
+		_f.turned(head,[Vector2(1.108,-.187),Vector2(1.069,-.066),
+			Vector2(1.045,.032),Vector2(1.011,.05)],n,Basis(X,s*PI*.5))
+		_f.pivot = Vector2.INF
+		if _far: continue
+		_f.paint(Color("443227"),.54,.25)
+		_f.ring(head-Z*s*.188,Z,1.109,.025,n,5)
+		_f.paint(Color("9e6231"),.43,.53)
+		_f.ring(head-Z*s*.225,Z,1.103,.014,n,5)
+		_f.ring(head-Z*s*.404,Z,1.144,.018,n,5)
+		var count := 36 if _near else 18
+		for j in count:
+			var d := X.rotated(Z,j*TAU/count)
+			_f.paint(Color("483427"),.47,.59)
+			var tack := head+d*1.081-Z*s*.108
+			_f.rod(tack-d*.012,tack+d*.021,.046,.038,8)
+			_f.ball(tack+d*.021,Vector3.ONE*.032,7,4)
+			if _near:
+				_f.paint(Color("9c682c"),.39,.67)
+				_f.ball(head+d*.962+Z*s*.049,Vector3(.022,.022,.016),7,4)
+	_f.pivot = Vector2.INF
 
 func _canal() -> void:
 	_block(SLATE,Y*.145,Vector3(152,.29,16))
@@ -208,6 +277,9 @@ func _palisade() -> void:
 					_f.rod(p,p+Z*.046*s,.061,.061,6)
 
 func _target() -> void:
+	if _photo:
+		_reed_target()
+		return
 	for s: int in [-1,1]:
 		_block(WOOD, Vector3(.56*s,.91,-.17),Vector3(.125,2.12,.169),Basis(Z,.264*s))
 		_block(DARK, Vector3(.78*s,.13,0),Vector3(.31,.26,1.14))
@@ -217,6 +289,36 @@ func _target() -> void:
 		_f.paint(RED.darkened(.3) if j % 2 == 0 else PAPER)
 		var p := Vector3(0,1.77,.131 + .014 * j)
 		_f.rod(p,p+Z*.014,.841-j*.173,.841-j*.173,16)
+
+func _reed_target() -> void:
+	var c := Vector3(0,1.77,0)
+	var n := 48 if _near else (32 if not _far else 16)
+	_f.paint(DARK,.74,0.,0.,1)
+	for s: float in [-1.,1.]:
+		_f.bevel(Vector3(.56*s,.91,-.218),Vector3(.135,2.11,.16),Basis(Z,.264*s),.013)
+		_f.bevel(Vector3(.78*s,.13,0),Vector3(.29,.229,1.1),Basis.IDENTITY,.024)
+		_f.bevel(Vector3(.781*s,.39,-.007),Vector3(.105,.623,.125),Basis(X,-.72),.01)
+	_f.bevel(c-Y*1.17-Z*.24,Vector3(1.61,.128,.109),Basis.IDENTITY,.016)
+	_f.paint(Color("a78041"),.84,0.,0.,14)
+	_f.rod(c-Z*.174,c+Z*.093,.935,.942,n)
+	_f.pivot = Vector2(2.,0.)
+	_f.paint(Color("c29454"),.82,0.,0.,32)
+	_f.rod(c+Z*.086,c+Z*.148,.946,.913,n)
+	_f.pivot = Vector2.INF
+	if _far: return
+	_f.paint(Color("754027"),.85,0.,0.,19)
+	for h in [-.139,.034,.115]:
+		_f.ring(c+Z*h,Z,.927,.032,n,5)
+	_f.paint(Color("c4a16a"),.82,0.,0.,19)
+	for j in 12:
+		var ray := X.rotated(Z,j*TAU/12.)
+		var start := c+ray*.886+Z*.161
+		_f.rod(start,c+ray*.969+Z*.034,.018,.02,6)
+		_f.rod(c+ray*.969+Z*.034,c+ray*.951-Z*.143,.019,.02,6)
+		if _near:
+			for k in 3:
+				var tip := start+ray*(.079+.051*cos(j*5.+k))+ray.cross(Z)*(.054*sin(2.*j+9.*k))
+				_f.rod(start,tip,.009,.001,4,false)
 
 func _treepit() -> void:
 	# The stone curb rises 9 cm above the slabs. All trees in one street
@@ -347,6 +449,7 @@ func _foot(h: float) -> void:
 func _lantern(c: Vector3, r: float, ribs: bool, swatch := 0) -> void:
 	_f.paint(RED, .52, 0., 1.53, 6)
 	if _photo:
+		if _near: _lamp_seats.append(Vector4(c.x,c.y-.11*r,c.z,r))
 		# The join in the paper is behind the lamp. Keep a continuous
 		# metric chart for the fibre normals and unwrap the art separately.
 		var sides := 24 if _near else (6 if _far else 12)

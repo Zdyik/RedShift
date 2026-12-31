@@ -1,7 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://worlds/jing/rock_weather.gdshaderinc"
+#include "res://worlds/jing/river_level.gdshaderinc"
 uniform sampler2D stone : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D pores : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D arm : filter_linear_mipmap;
@@ -52,4 +54,15 @@ void fragment() {
 	vec3 grit = mat3(VIEW_MATRIX)*(grain-n*dot(grain,n));
 	vec3 combined = NORMAL + scan_n*.88 + grit*(grounded ? .53 : .72);
 	NORMAL = bump_dd(VERTEX,normalize(combined),h,.68);
+	if(finish_detail && length(VERTEX)<32.){
+		float weight=(1.-smoothstep(9.,32.,length(VERTEX)))*(1.-.76*seat);
+		rock_grain(VERTEX,local,n,weight,damp,NORMAL,ROUGHNESS);
+	}
+	vec3 world = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+	if (grounded && abs(world.y)<.59 && length(VERTEX)<58.) {
+		vec3 water = dampness(world.y-level_at(world.xz,0.),1.-mat.r*.63+grain.x,1.32);
+		ALBEDO *= 1.-.37*water.x-.24*water.y-.11*water.z;
+		ROUGHNESS = mix(ROUGHNESS,.12+.17*mat.g,.55*water.x+.45*water.y);
+		SPECULAR += .07*water.x;
+	}
 }

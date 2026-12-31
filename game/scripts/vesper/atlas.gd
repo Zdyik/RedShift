@@ -15,6 +15,7 @@ var indoor := false
 var level := 0.
 var selected := 0
 var waypoint := -1
+var interchange:=false
 var last_marker_update := Vector2.ZERO
 var district := 0
 var heading := 0
@@ -67,17 +68,30 @@ func show_map(value: bool) -> void:
 func _section(i: int) -> Rect2:
 	return Rect2(711.,163.+70.*i,380.,62.)
 
+func _target()->Vector2:
+	if interchange:return Vector2(Plan.STOPS[waypoint]+Vector2i.ONE)*Plan.BLOCK+Vector2(22.,21.)
+	return Plan.landmark(waypoint)
+
 func _pin(i: int) -> Vector2:
 	return Vector2(369.,375.) + Plan.landmark(i) * (260./Plan.HALF)
 
 func _mark(i: int) -> void:
-	waypoint = -1 if waypoint == i else i
+	waypoint = -1 if not interchange and waypoint == i else i
+	interchange=false
 	if open: show_map(false)
 	else: queue_redraw()
 
 func handle(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_7:
+				if indoor:return false
+				var id:=selected if open else district
+				interchange=not (interchange and waypoint==id)
+				waypoint=id if interchange else -1
+				if open:show_map(false)
+				else:queue_redraw()
+				return true
 			KEY_P:
 				if not open: show_map(true)
 				add_child(preload("res://scripts/planet_routes.gd").new())
@@ -125,7 +139,7 @@ func _distance(meters: float) -> String:
 	return "%.2f km" % (meters*.001) if meters >= 1000. else "%d m" % roundi(meters)
 
 func _compass() -> void:
-	var to := Plan.landmark(waypoint) - here
+	var to := _target()-here
 	var tint: Color = Plan.INK[waypoint]
 	var p := Vector2(60.,130.)
 	draw_rect(Rect2(28,99,256,62), Color(.01,.04,.07,.84))
@@ -137,8 +151,9 @@ func _compass() -> void:
 		var f := to.normalized().rotated(-deg_to_rad(float(heading)))
 		var side := f.orthogonal()*8.
 		draw_colored_polygon([p+f*13.,p-f*8.+side,p-f*4.,p-f*8.-side],tint)
-	_label(91,125,PLACE[waypoint].to_upper(),20,Color.WHITE,TEXT)
-	_label(91,147,"AT PLAZA" if to.length() <= 25. else "0%d   /   %s" % [waypoint+1,_distance(to.length())],14,tint)
+	_label(91,125,"INTERCHANGE" if interchange else PLACE[waypoint].to_upper(),20,Color.WHITE,TEXT)
+	var reached:="AT INTERCHANGE" if interchange else "AT PLAZA"
+	_label(91,147,reached if to.length() <= 25. else "0%d   /   %s" % [waypoint+1,_distance(to.length())],14,tint)
 
 func _draw() -> void:
 	if hide_hud: return
@@ -153,7 +168,7 @@ func _draw() -> void:
 		if hint_time < 12. or aerial:
 			var x := size.x - 421.
 			draw_rect(Rect2(x,size.y-64.,393.,36.), Color(.01,.04,.07,.77))
-			var hint := "[TAB] DOORS  [M] MAP  [P] FLIGHT  [V] VIEW"
+			var hint := "[7] INTERCHANGE  [TAB] DOORS  [M] MAP  [P] TRAVEL"
 			if indoor: hint = "[TAB] FLOOR PLAN   [F] LIFT   [V] VIEW   [H] HUD"
 			if aerial: hint = "[B] STREET    WHEEL  ALTITUDE    [H] HIDE HUD"
 			_label(x+14.,size.y-41.,hint,13,SOFT)
@@ -175,7 +190,7 @@ func _draw() -> void:
 	draw_texture_rect(map,Rect2(109.,115.,520.,520.),false)
 	var pin := Vector2(369.,375.)+here*(260./Plan.HALF)
 	if waypoint >= 0:
-		draw_dashed_line(pin,_pin(waypoint),Plan.INK[waypoint],2.,6.)
+		draw_dashed_line(pin,Vector2(369.,375.)+_target()*(260./Plan.HALF),Plan.INK[waypoint],2.,6.)
 	for i in 6:
 		var p := _pin(i)
 		draw_circle(p,17.,Plan.INK[i] if waypoint == i else BLACK)
@@ -202,5 +217,6 @@ func _draw() -> void:
 		_label(773.,y+49.,PLACE[i],14,SOFT)
 		_label(995.,y+37.,_distance(distance),15,col)
 	_label(712,632,"[M] CLOSE MAP",15,BLUE)
+	_label(712,660,"[7] MARK DISTRICT INTERCHANGE",15,BLUE)
 	_label(888,632,"STRAIGHT-LINE DISTANCE",14,SOFT)
 	_label(109,712,"WASD  Move    SHIFT  Sprint    CTRL  Walk    SPACE  Jump    TAB  Local map    F  Door / Lift    V  View    H  HUD",15,SOFT)

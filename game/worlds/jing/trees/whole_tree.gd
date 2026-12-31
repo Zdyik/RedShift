@@ -147,16 +147,18 @@ func _base() -> void:
 		var shoulder := p+axis*trunk_r
 		var end := shoulder+axis*(.086+.119*(.5+.5*cos(i+seed)))
 		var radius := width*(.32+.091*sin(i*3.84+seed))
-		host._stem([p,shoulder,end],radius*1.42,radius*.57,8,wood)
+		var raised := shoulder.lerp(end,.43)+UP*radius*.27
+		_arm(_curve([p,shoulder,raised,end]),radius*1.19,radius*.57,a)
 		_scar(end,axis,radius*.58)
 		if pine and i>1 and (style+i)%2==0:
 			var old := Color("716250")
 			var elbow := end+d*.52-UP*.28
 			var bent := elbow+d*.52+axis*.28+UP*.09
-			host._stem([end,elbow,bent],radius*.52,.006,5,old)
+			var dead := _curve([end,elbow,bent])
+			host._stem(dead,radius*.52,.006,5,old,-1.)
 			for j in 4:
 				var v := d.rotated(UP,(-1. if j%2 else 1.)*.89)
-				var q := end.lerp(elbow,.63) if j==0 else elbow.lerp(bent,.25*j)
+				var q := _on_arm(dead,.315 if j==0 else .5+.125*j)
 				var tip := q+v*(.31+.16*cos(j*1.45+a))+UP*.15*sin(j+seed)
 				host._stem([q,tip],.021,.004,3,old)
 				host._stem([q.lerp(tip,.66),tip+d*.15+UP*.09],.009,.002,3,old)
@@ -193,10 +195,10 @@ func _weeps(p: Vector3,phase: float,tint: Color) -> void:
 		if lod>0:
 			host._card(Sprays.WILLOW,tip,v,side*.73,shade,2.51,.13)
 			continue
+		var first: int = host._indices.size()
 		host._stem([p,rib,tip],.018,.003,3,wood)
 		# The long stem and its attached leaves move by matching amounts.
 		# A thin irregular ribbon follows each drooping stem between knots.
-		var first: int = host._indices.size()
 		var rings := PackedVector3Array()
 		for n in 10:
 			var t := n/9.
@@ -250,7 +252,10 @@ func _leaf(p: Vector3,v: Vector3,wing: Vector3,tint: Color,phase: float,sway: fl
 				factor = .83 if j==1 else (.47 if j==0 else .11)
 				half_uv *= .88 if j==1 else (.51 if j==0 else .18)
 			var end := rib+span*width_m*edge*factor
-			host._point(end,n,hue,uv+Vector2(edge*half_uv,0.),12.+edge if bamboo else 10.,sway+.17*f)
+			# Chart U is asymmetric. Mark the signed roll independently of
+			# the scan, tapering to zero at the petiole and bamboo tip.
+			var roll := .5+.5*edge*f*factor
+			host._point(end,n,Color(hue,roll),uv+Vector2(edge*half_uv,0.),12.+edge if bamboo else 10.,sway+.17*f)
 
 func _curve(path: PackedVector3Array) -> PackedVector3Array:
 	# Interpolating rather than cutting away knots keeps every branch
@@ -261,6 +266,76 @@ func _curve(path: PackedVector3Array) -> PackedVector3Array:
 		curve.append(path[i].cubic_interpolate(path[i+1],path[maxi(0,i-1)],path[mini(i+2,path.size()-1)],.5))
 	curve.append(path[-1])
 	return curve
+
+# Measure lateral attachment on the exact polyline submitted to the
+# renderer. A chord can miss a swept, loaded bough by several centimetres.
+static func _on_arm(line: PackedVector3Array,t: float) -> Vector3:
+	var place := clampf(t,0.,1.)*(line.size()-1)
+	var k := mini(floori(place),line.size()-2)
+	return line[k].lerp(line[k+1],place-k)
+
+# Root flare, an oval pressure collar and an upturned tip share a single
+# surface. Follow bark fibres along the bent axis, with an asymmetric lip
+# stretching down the trunk on the lower, compression side of the joint.
+func _arm(line: PackedVector3Array,r: float,tip: float,phase: float) -> void:
+	const SIDES := 10
+	var side := line[0].direction_to(line[1]).cross(UP)
+	if side.length_squared()<.01: side=RIGHT
+	side=side.normalized()
+	var along := 0.
+	var base := line[0]
+	var root := width*(1.-.79*pow(clampf((base.y+.55)/(height+.55),0.,1.),1.32))
+	var length_m := 0.
+	for j in range(1,line.size()): length_m+=line[j-1].distance_to(line[j])
+	for j in line.size():
+		var p := line[j]
+		if j>0: along+=p.distance_to(line[j-1])
+		var tangent := line[maxi(0,j-1)].direction_to(line[mini(j+1,line.size()-1)])
+		side=side.slide(tangent).normalized()
+		if side.length_squared()<.5: side=tangent.cross(UP if absf(tangent.y)<.9 else RIGHT).normalized()
+		var across := tangent.cross(side)
+		var f := along/maxf(length_m,.01)
+		var collar := (1.-smoothstep(root*.92,root*2.38,along))*(1.-smoothstep(.49,.83,f))
+		var radius := lerpf(tip,r,pow(maxf(0.,1.-f),.78))
+		var tint := wood.darkened(.17*collar)
+		for i in SIDES+1:
+			var a := TAU*i/SIDES
+			var ray := side*cos(a)+across*sin(a)
+			var compression := maxf(0.,-ray.y)
+			var fold := .081*sin(3.*a+.72*along+phase)+.042*cos(5.*a-along)
+			var bulge := (1.+fold+collar*(.32+.68*compression))*radius
+			var n := ray+tangent*(.043+.35*collar*f+.09*compression*collar)
+			var uv := Vector2(float(i)/SIDES,along*(1.12 if pine else 1.41)+phase*.31)
+			if j+1<line.size() and i<SIDES: host._join(host._v.size(),SIDES+1)
+			host._point(p+ray*bulge,n,tint,uv,-1. if pine else 0.)
+
+# A shoulder emerges obliquely from the parent, settles under its own
+# weight and then rises to the first fork. Sideward crooks vary with age.
+func _scaffold(start: Vector3,fork: Vector3,joint: Vector3,tip: Vector3,phase: float,r: float) -> PackedVector3Array:
+	var outward := start.direction_to(fork)
+	var side := UP.cross(outward).normalized()
+	var scale := minf(1.,start.distance_to(fork)*.86)
+	var lift := UP.slide(outward)
+	var pad := minf(.38,width*.93/maxf(.3,start.distance_to(fork)))
+	var heel := start.lerp(fork,pad)+lift*scale*(.091+.052*sin(phase*1.47))
+	var elbow := start.lerp(fork,.62)+side*scale*(.123*sin(phase*1.61))
+	elbow+=lift*scale*(.108*cos(phase*2.07)+.071)
+	var line := _curve([start,heel,elbow,fork,joint,tip])
+	_arm(line,r,.014,phase)
+	return line
+
+# Smaller shoots recover upwards after the loaded elbow. Retain the
+# actual intermediate point so that twigs can attach to either segment.
+func _lateral(base: Vector3,bend: Vector3,tip: Vector3,phase: float,r: float) -> PackedVector3Array:
+	var axis := base.direction_to(tip)
+	var side := UP.cross(axis).normalized()
+	var lift := UP.slide(axis)
+	var scale := minf(1.,tip.distance_to(base))
+	var heel := base.lerp(bend,.43)+(lift*.066+side*.047*cos(phase))*scale
+	var head := bend.lerp(tip,.57)+(side*.08*sin(phase*1.74)-lift*.055)*scale
+	var line := PackedVector3Array([base,heel,bend,head,tip])
+	host._stem(line,r,.006,5,wood,-1. if pine else 0.)
+	return line
 
 func _outer(j: int,count: int,phase: float,base: Vector3,fork: Vector3,tip: Vector3,tint: Color) -> void:
 	preload("boughs.gd").limb(self,j,count,phase,base,fork,tip,tint)
@@ -279,15 +354,16 @@ func _limb(j: int,count: int) -> void:
 	var tip := base+d*reach+UP*lift
 	if j==count-1: tip=trunk[20]+UP*.21
 	var fork := base.lerp(tip,.48)+side*.32*sin(j+seed)-UP*weight
-	var elbow := base.lerp(fork,.44)-side*.09+UP*.16
-	var joint := fork.lerp(tip,.59)+side*.175+UP*.18*sin(phase)
+	if pine: fork+=side*.21*cos(j*1.31+seed)-UP*.16*(1.-t)
+	if j==count-1: fork=base.lerp(tip,.48)+d*.065
+	var joint := fork.lerp(tip,.59)+(side*.175+UP*.18*sin(phase))*(1.-t*.8)
 	var tint := buds.darkened(.18*(1.-t))
 	if lod>0:
 		_outer(j,count,phase,base,fork,tip,tint)
 		return
 	if willow and j<count-1: _weeps(tip,phase,tint)
 	var first: int = host._indices.size()
-	host._stem(_curve([base,elbow,fork,joint,tip]),width*(.45-.31*t),.018,7,wood)
+	var arm := _scaffold(base,fork,joint,tip,phase,width*(.45-.31*t))
 	_keep(first)
 	if pine and j<9 and (j+style)%3==1:
 		host._cone(joint,(d*.41-UP)*(.134+.023*cos(phase)),phase)
@@ -295,8 +371,7 @@ func _limb(j: int,count: int) -> void:
 	var laterals := 5 if willow else 7
 	for k in laterals:
 		var u := k/float(laterals-1)
-		var anchor := tip.lerp(joint,u/.29) if u<.29 else joint.lerp(fork,(u-.29)/.71)
-		if k==laterals-1: anchor=fork.lerp(elbow,.41)
+		var anchor := _on_arm(arm,lerpf(1.,.485,u)+.021*sin(u*PI)*cos(k*4.61+phase))
 		var sign_x := 1. if k%2 else -1.
 		var heading := d.rotated(UP,sign_x*(.15+u*1.24+.18*sin(phase+k)))
 		var length_m := (1.45 if pine else 1.23)*(1.13-.31*t)*(.79+.19*cos(k*1.82+seed+j))
@@ -305,20 +380,23 @@ func _limb(j: int,count: int) -> void:
 		var end := anchor+sprig
 		var bend := anchor.lerp(end,.47)+side*.086*sin(phase+k)-UP*.095
 		first = host._indices.size()
-		host._stem([anchor,bend,end],.047-.019*t,.009,4,wood)
+		var limb := _lateral(anchor,bend,end,phase+k,.044-.024*t)
 		_keep(first)
 		var hue := tint.darkened(.11*cos(phase+k))
 		if tile==Sprays.MAPLE: hue=hue.lerp(Color("ac7823"),.18+.17*cos(j*2.14+k))
 		for l in 5:
 			var f := l*.235
-			var leaf := end.lerp(bend,f/.53) if f<.53 else bend.lerp(anchor,(f-.53)/.47)
+			var leaf := _on_arm(limb,1.-f)
 			var ray := heading.rotated(UP,TURN*l+.58*sin(phase+k+l*3.))
 			var rise := (.29 if pine else .53)+.49*cos(seed+k+l+phase)
 			var shoot := (ray*.74+heading*.54+UP*rise)*(.49+.18*sin(k*3.+seed+j+l))
 			var twig := leaf+shoot*.37
 			var wing := UP.cross(ray)+UP*.56*sin(phase+seed+k*2.+l)
 			var shade := hue.darkened(.13*f-.11*rise+.04*sin(l+phase))
-			if l<4: host._stem([leaf,twig],.013,.004,3,wood)
+			first=host._indices.size()
+			if l<4:
+				host._stem([leaf,twig],.013,.004,3,wood)
+				_keep(first)
 			else: twig=leaf
 			var angle0 := phase*1.46+k*2.21+l*TURN
 			if pine:
@@ -340,17 +418,26 @@ func _limb(j: int,count: int) -> void:
 				var bend_v := radial*(.53+.14*cos(angle))+axis*(.73+.25*s)
 				var v := bend_v*(.36+.14*sin(angle+j)+.15*shoot.length())
 				if pine: v = v.limit_length(.405+.07*cos(phase+angle))
-				var offshoot := twig+shoot*s+normal*(.122*shoot.length()*minf(s,1.-s))
+				var offshoot := _on_shoot(twig,shoot,normal,s)
 				var outward := radial.cross(axis).rotated(bend_v.normalized(),sin(angle)*1.1)
 				first = host._indices.size()
 				var tone := shade.darkened(.14*cos(angle)+.12*(1.-s))
 				host._shoot(pine,offshoot,v,outward,tone,cos(angle),pine and m!=2,.07+.84*s,.91)
 				if m==0 or (m==2 and l%2==0): _keep(first)
-				if not pine and m==1:
+				if not pine and m==1 and not willow:
+					host._blade(offshoot,radial*.173+axis*.114,outward,tone,angle,.07+.84*s,true,true)
+				elif willow and m==1:
 					_leaf(offshoot,radial*.163+axis*.082,outward,tone,angle,.07+.84*s)
 					_leaf(offshoot,-radial*.116+axis*.13,outward,tone,angle+.78,.07+.84*s)
 			if blossom and l%2==0:
-				_flower(twig+shoot*.63+normal*.045*shoot.length(),ray,phase+k+l,shade)
+				_flower(_on_shoot(twig,shoot,normal,.63),ray,phase+k+l,shade)
+
+# Follow the two real segments emitted by Flora._shoot and Flora._sprig.
+func _on_shoot(root: Vector3,v: Vector3,n: Vector3,t: float) -> Vector3:
+	if pine:
+		return root+v*t+n*(.122*v.length()*minf(t,1.-t))
+	var fork := root+v*.37+n*(v.length()*.048)
+	return root.lerp(fork,t/.37) if t<.37 else fork.lerp(root+v*.745,(t-.37)/.375)
 
 func _flower(p: Vector3,dir: Vector3,phase: float,tint: Color) -> void:
 	var n := (dir+UP*.6).normalized()

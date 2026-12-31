@@ -43,6 +43,11 @@ func setup(quality:int) -> void:
 	env.ambient_light_color = Color("9db4cb")
 	env.ambient_light_energy = .37
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.glow_enabled = quality > 0
+	env.glow_intensity = .47
+	env.glow_bloom = .006
+	env.glow_hdr_threshold = 1.08
+	Mats.lens_response(env)
 	eye.environment = env
 	eye.projection = Camera3D.PROJECTION_ORTHOGONAL
 	eye.far = 100.
@@ -117,7 +122,7 @@ func _relay(body:Node3D) -> void:
 	var panel := Mats.std(Color("455464"),.35,.48)
 	var metal := Mats.std(Color("182333"),.28,.45)
 	var foil := Mats.std(Color("c18343"),.36,.38)
-	var lights := Mats.std(Color("54bdd4"),.4,.1,Color("60c5ff"),1.22)
+	var lights := Mats.fixture(Color("54bdd4"),.4,.1,Color("60c5ff"),1.22)
 	var windows := Mats.std(Color("bf7953"),.5,.1,Color("ffaf6e"),1.7)
 	body.basis = _view(Vector2(0.,PITCH))*Basis(Vector3.BACK,.81)*Basis(Vector3.RIGHT,-.94)
 	body.scale = Vector3.ONE*.726

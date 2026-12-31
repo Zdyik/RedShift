@@ -23,6 +23,38 @@ void fragment(){
 	float shrink=min(1.,.079/px);
 	vec2 guard=max(1.5/cell_size,grad*shrink*.81);
 	vec3 c=textureGrad(art,(id+clamp(f,guard,1.-guard))/cells,dx*shrink,dy*shrink).rgb;
+	// For distant blades, integrate four inner regions of this exact atlas
+	// cell. Unrestricted coarse mips can mix the neighbouring sign's colour.
+	float subpixel=smoothstep(.067,.26,px);
+	if(subpixel>0.){
+		vec3 mean=vec3(0.);
+		float mip=max(0.,floor(log2(min(cell_size.x,cell_size.y)))-3.);
+		for(int i=0;i<4;i++){
+			vec2 at=vec2(float(i&1),float(i>>1))*.46+.27;
+			mean+=textureLod(art,(id+at)/cells,mip).rgb*.25;
+		}
+		float peak=max(c.r,max(c.g,c.b));
+		c=mix(c/(1.+.24*subpixel*peak),mean*1.085,subpixel);
+	}
+	// Resolve a hot gas column in its coloured glass jacket. The two
+	// diffuse returns belong to the sign itself and follow its face;
+	// the camera's bloom is applied later. Cap mip footprints inside
+	// this tile so a bright neighbour cannot tint a narrow blade.
+	float sign_detail=1.-smoothstep(.015,.059,px);
+	vec3 halo=vec3(0.);
+	if(sign_detail>.0){
+		vec2 pad=max(vec2(.038)/aspect,guard);
+		vec2 at=(id+clamp(f,pad,1.-pad))/cells;
+		float scale=min(cell_size.x,cell_size.y);
+		vec3 tube=textureLod(art,at,max(.0,log2(scale*max(px,.009)))).rgb;
+		vec3 spill=textureLod(art,at,max(.0,log2(scale*max(px,.029)))).rgb;
+		float core=clamp(max(c.r,max(c.g,c.b))-max(tube.r,max(tube.g,tube.b)),.0,1.);
+		float front=clamp(abs(dot(NORMAL,VIEW)),.0,1.);
+		float transmission=.79+.21*sqrt(front);
+		float glass=.81+.44*core;
+		halo=(.139*tube+.092*spill)*sign_detail*transmission;
+		c*=mix(1.,glass*transmission,sign_detail);
+	}
 	vec2 clearance=min(f,1.-f)*aspect;
 	float edge=min(clearance.x,clearance.y);
 	float aa=px*.43;
@@ -40,6 +72,6 @@ void fragment(){
 	vec3 metal=vec3(.031,.048,.065)+vec3(.15,.18,.205)*(lip+pin*.7);
 	// A stable ballast per sign keeps text steady across frame rates.
 	float output_gain=.90+.087*fract(seed*7.31+.42);
-	ALBEDO=mix(c*energy*output_gain*return_light+plate*backing,metal,trim)+vec3(.003,.004,.007);
+	ALBEDO=mix((c+halo)*energy*output_gain*return_light+plate*backing,metal,trim)+vec3(.003,.004,.007);
 	ALPHA=mix(plate_alpha,.95,trim);
 }

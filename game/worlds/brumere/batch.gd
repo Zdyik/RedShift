@@ -6,12 +6,13 @@ const Joinery = preload("joinery.gd")
 enum Wear { GENERAL, HAND, SEAT, COUNTER, DRAWER, FOUNDRY, GREASE, RAIL, MENDED }
 const FINISH := {"base":0,"iron":1,"brass":2,"brick":3,"stone":4,"wood":5,"slate":6,"glass":7,"glow":8,
 	"leather":9,"paper":10,"ceramic":11,"cloth":12,"bottle":13,"enamel":14,"wax":15,"rope":16,"sash":17,
-	"raised_type":18,"printing_ink":19}
+	"raised_type":18,"printing_ink":19,"tea":20}
 var root := Node3D.new()
 var palette: Dictionary
 var buffers := {}
 var shift := Vector3.ZERO
 var collision := true
+var light_shell := false
 var body: StaticBody3D
 var details := []
 var limit := 0.
@@ -20,6 +21,7 @@ var substitute: MultiMeshInstance3D
 static func make_palette() -> Dictionary:
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("patina.gdshader")
+	preload("res://scripts/finish_detail.gd").bind(surface)
 	surface.set_shader_parameter("freestone",preload("res://assets/finishes/brume_1.png"))
 	surface.set_shader_parameter("coach_paint",preload("res://assets/finishes/brume_2.png"))
 	surface.set_shader_parameter("saddle",preload("res://assets/finishes/brume_3.png"))
@@ -49,6 +51,10 @@ static func make_palette() -> Dictionary:
 	surface.set_shader_parameter("flaking_n",preload("wear/rusty_metal_06_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("flaking_arm",preload("wear/rusty_metal_06_arm_1k.jpg"))
 	var ballast := ShaderMaterial.new()
+	var chimney := ShaderMaterial.new()
+	chimney.shader = preload("gas_sleeve.gdshader")
+	for scan in ["deposits","scratches","shop_floor"]:
+		chimney.set_shader_parameter(scan,surface.get_shader_parameter(scan))
 	var flags := ShaderMaterial.new()
 	flags.shader = preload("flags.gdshader")
 	flags.set_shader_parameter("stone_beds",preload("res://assets/patina/brume_2.png"))
@@ -73,9 +79,15 @@ static func make_palette() -> Dictionary:
 	shaft.radial_segments = 8
 	var cone := drum.duplicate() as CylinderMesh
 	cone.top_radius = 0
+	var hood := cone.duplicate() as CylinderMesh
+	hood.top_radius = .078
+	hood.radial_segments = 32
 	var ball := SphereMesh.new()
 	ball.radial_segments = 16
 	ball.rings = 8
+	var bell := SphereMesh.new()
+	bell.radial_segments = 36
+	bell.rings = 18
 	ball.height = 1
 	var stud := ball.duplicate() as SphereMesh
 	stud.radial_segments = 8
@@ -85,8 +97,8 @@ static func make_palette() -> Dictionary:
 	torus.outer_radius = .5
 	torus.rings = 28
 	torus.ring_segments = 6
-	return {"surface":surface, "ballast":ballast, "flags":flags, "shapes":{}, "meshes":{"box":BoxMesh.new(), "cylinder":drum, "pipe":pipe,
-		"cone":cone, "sphere":ball, "torus":torus, "stud":stud, "turned":turned, "shaft":shaft,
+	return {"surface":surface, "chimney":chimney, "ballast":ballast, "flags":flags, "shapes":{}, "meshes":{"box":BoxMesh.new(), "cylinder":drum, "pipe":pipe,
+		"cone":cone, "lamp_hood":hood, "sphere":ball, "lamp_glass":bell, "torus":torus, "stud":stud, "turned":turned, "shaft":shaft,
 		"formed":Joinery.casting(), "rolled":Joinery.collar()}}
 
 func _init(shared: Dictionary) -> void:
@@ -145,12 +157,33 @@ func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: Strin
 		if close_work and size.y>.009 and size.x>=(.085 if wear==Wear.GENERAL else .06) and size.x<.61 and is_equal_approx(size.x,size.z):
 			kind = "rolled"
 			form = 4.
-		elif collision and size.x>.7 and size.z>.7: kind = "pipe"
+		# Large chimneys, cisterns and domes retain their curved profiles
+		# on a zoom lens even after their physics district is gone.
+		elif minf(size.x,size.z)>=2.5 or (collision and minf(size.x,size.z)>.7): kind = "pipe"
 		elif limit>0. and size.x>.065 and size.z>.065: kind = "turned"
 		elif not collision and limit==0.: kind = "shaft"
-	elif kind=="sphere" and ((not collision and limit==0.) or size[size.max_axis_index()]<.104):
+	elif kind=="sphere" and ((not collision and limit==0. and size[size.max_axis_index()]<2.5) or size[size.max_axis_index()]<.104):
 		kind = "stud"
+	# Negative form codes describe blown glass and rolled chimneys.
+	# Keep the existing finish and service channels for non-luminous parts.
+	if mat=="glow":
+		if kind in ["sphere","stud"]:
+			form = -1.
+			if collision and size.x>.238: kind = "lamp_glass"
+		elif kind in ["cylinder","shaft","turned","pipe"]:
+			form = -2.
+			if kind=="cylinder" and size.x>.1: kind = "turned"
 	var key := kind if FINISH.has(mat) else kind + "/" + mat
+	# Split the large opaque station shells from their mixed surface
+	# batch. Only the shell is stable enough for the irradiance field.
+	if light_shell and kind=="box" and mat in ["brick","stone","wood","slate"]:
+		# Do not seal recessed serving windows with a shelf or thin trim.
+		# Their local shading is already handled by direct shadows and SSIL.
+		var thickness:=1.4 if mat=="wood" else .18
+		if size[size.max_axis_index()]>=2. and size[size.min_axis_index()]>=thickness:
+			key="box/surface"
+	if form<0. and size.y>1.16*size.x and is_equal_approx(size.x,size.z) and size.x>.238 and size.x<.95:
+		key = kind+"/chimney"
 	if not buffers.has(key): buffers[key] = PackedFloat32Array()
 	var data: PackedFloat32Array = buffers[key]
 	var c := color.srgb_to_linear()
@@ -222,6 +255,8 @@ func finish(shadows: bool = true) -> Node3D:
 		var inst := MultiMeshInstance3D.new()
 		inst.multimesh = mm
 		inst.material_override = palette[mat]
+		if light_shell and (key=="box/surface" or mat in ["facade","masonry","stock"]):
+			inst.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
 		if substitute:
 			inst.visibility_parent = ^"../Distant"
 		elif limit>0.:
@@ -229,6 +264,6 @@ func finish(shadows: bool = true) -> Node3D:
 			inst.visibility_range_end_margin = minf(2.,limit*.1)
 		if mat=="occlusion": inst.visibility_range_end = 53.
 		if mat=="watchglass": inst.visibility_range_end = 76.
-		if not shadows or mat in ["occlusion","contact","watchglass"]: inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if not shadows or mat in ["occlusion","contact","watchglass","chimney"]: inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(inst)
 	return root

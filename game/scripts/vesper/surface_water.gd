@@ -2,7 +2,8 @@ extends RefCounted
 ## Eight independent rain feeds shared by the city's repeated drain fittings.
 ## Their distances are physical: 32 mm per segment, 1.536 m per channel.
 ## Preserve the downstream flux, the longer-lived pore water and loose silt
-## between frames. Upload a single 1.5 KiB profile at 24 Hz.
+## between frames. A second profile follows the water from the road crown
+## to a storm inlet. The two textures together are 3 KiB at 24 Hz.
 const STREAMS := 8
 const CELLS := 48
 const TICK := 1./24.
@@ -13,6 +14,14 @@ var retained := PackedFloat32Array()
 var solids := PackedFloat32Array()
 var image := Image.create(CELLS,STREAMS,false,Image.FORMAT_RGBA8)
 var sheet: ImageTexture
+var gutter_depth := PackedFloat32Array()
+var gutter_lip := PackedFloat32Array()
+var sediment := PackedFloat32Array()
+var travel := PackedFloat32Array()
+var speed := PackedFloat32Array()
+var deck: ShaderMaterial
+var gutter_image := Image.create(CELLS,STREAMS,false,Image.FORMAT_RGBA8)
+var gutter: ImageTexture
 var clock := .0
 var accumulator := .0
 var soles := Vector2.ZERO
@@ -28,13 +37,27 @@ func setup(city,quality:int) -> void:
 	front.resize(STREAMS*CELLS)
 	retained.resize(STREAMS*CELLS)
 	solids.resize(STREAMS*CELLS)
+	gutter_depth.resize(STREAMS*CELLS)
+	gutter_lip.resize(STREAMS*CELLS)
+	sediment.resize(STREAMS*CELLS)
+	travel.resize(STREAMS)
+	speed.resize(STREAMS)
 	# A shower is already under way when the street streams into view.
 	for i in front.size():
 		front[i]=.14
 		retained[i]=.41
 		solids[i]=.65
+		# 125 mm per station. Each side of the 12 m spacing between
+		# grates drains independently into the nearest metre of slots.
+		gutter_lip[i]=.065+.038*sin(i*.38)+.019*cos(i*.73)
+		gutter_depth[i]=gutter_lip[i]+.28*sqrt(float(i%CELLS)/CELLS)
+		sediment[i]=.28*gutter_depth[i]
 	_advect()
 	sheet=ImageTexture.create_from_image(image)
+	gutter=ImageTexture.create_from_image(gutter_image)
+	deck=city.street.deck
+	deck.set_shader_parameter("gutter_field",gutter)
+	deck.set_shader_parameter("stream_distance",travel)
 	for material:ShaderMaterial in [city.street.deck,city.street.kerb.concrete,
 			preload("res://scripts/vesper/avenue.gd").finish]:
 		material.set_shader_parameter("flow_field",sheet)
@@ -66,11 +89,17 @@ func release() -> void:
 func update(dt:float) -> void:
 	if not sheet: return
 	accumulator+=minf(dt,TICK*3.)
-	if accumulator<TICK: return
-	while accumulator>=TICK:
-		accumulator-=TICK
-		_advect()
-	sheet.update(image)
+	if accumulator>=TICK:
+		while accumulator>=TICK:
+			accumulator-=TICK
+			_advect()
+		sheet.update(image)
+		gutter.update(gutter_image)
+	# Extrapolate travel in metres within a tick, keeping fine bubbles
+	# moving smoothly even on displays faster than the channel solver.
+	var distance := travel.duplicate()
+	for row in STREAMS: distance[row]+=speed[row]*accumulator
+	deck.set_shader_parameter("stream_distance",distance)
 
 func _advect() -> void:
 	clock+=TICK
@@ -93,6 +122,41 @@ func _advect() -> void:
 			solids[k]=clampf(soil+deposit-erosion,0.,1.)
 			image.set_pixel(i,row,Color(front[k],retained[k],solids[k],clampf(.5+input-outlet,0.,1.)))
 			input=outlet
+		_collect(row,input)
+
+# Finite-volume sheet flow along the kerb. Hold water behind local lips,
+# move only the excess, then drain through the last metre of open slots.
+# The terminal outflow from the short fitting above enters at the divide.
+func _collect(row:int,overflow:float) -> void:
+	var input := overflow*.073
+	var carried := input*.84
+	var flux := .0
+	var volume := .0
+	travel[row]+=speed[row]*TICK
+	for i in CELLS:
+		var k := row*CELLS+i
+		var water := gutter_depth[k]
+		var mobile := maxf(0.,water-gutter_lip[k])
+		# sqrt(depth) speeds the crests. Limit travel to one cell per tick.
+		var discharge := mobile*minf(.88,.32*sqrt(mobile))
+		var drain := .0025+.36*smoothstep(39.,46.,i)
+		var runoff := .00077+.00162*front[k]
+		var next := (water-discharge)*(1.-drain)+runoff+input
+		# Route suspended grains with the same donor flux as the film.
+		# Deposit in slack water, resuspend material during a surge.
+		var load_fraction := sediment[k]/maxf(water,.00001)
+		var outgoing := discharge*load_fraction
+		var scour := smoothstep(.014,.076,discharge)
+		var remaining := (sediment[k]-outgoing)*(1.-drain)
+		sediment[k]=clampf(remaining*(.971+.025*scour)+carried+runoff*(.12+.77*scour),0.,next)
+		if i>=24 and i<40:
+			flux+=discharge
+			volume+=mobile
+		gutter_depth[k]=next
+		gutter_image.set_pixel(i,row,Color(next,discharge*8.,sediment[k]/maxf(next,.00001),scour))
+		input=discharge
+		carried=outgoing
+	speed[row]=.125/TICK*flux/maxf(volume,.00001)
 
 func clear() -> void:
 	soles=Vector2.ZERO

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>水面反射与接触阴影 · REDSHIFT</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;flex-wrap:wrap;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+[hidden]{display:none!important}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#zoom{border:1px solid #557365;color:#bed5c0;padding:4px 11px}
+#zoom[aria-pressed=true]{background:#c1dec2;color:#142820}
+#lens{position:absolute;top:0;left:0;pointer-events:none;width:min(39%,320px);aspect-ratio:1;border-radius:50%;border:2px solid #eadfbf;background-color:#142820;background-repeat:no-repeat;box-shadow:0 5px 22px #000b}
+figure.inspection,figure.inspection #split{cursor:crosshair;touch-action:none}
+#now,#past{object-fit:contain}
+#strip button[aria-current=true]{border-color:var(--gold)}
+.refbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;min-height:28px;margin-bottom:8px;color:var(--dim);font-size:13px}
+#basechoice{color:var(--gold);cursor:pointer}#baseline{accent-color:var(--gold);vertical-align:-2px}
+</style>
+</head>
+<body><main>
+<header><div><h1>水面反射与接触阴影</h1><small>Godot 4.8　/　Forward+　/　1920 × 1080　/　13 个实景机位　/　4 组接触阴影</small></div>
+<a href="间接光实机对照.html#jing_quay">上轮 · 画外反光 ↗</a></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<div class="refbar"><div id="note"></div><label id="basechoice"><input id="baseline" type="checkbox"> 左侧改看关闭 SDFGI 的原貌</label></div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="50" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence 目录。</div>
+<div id="lens" hidden aria-hidden="true"></div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="tools"><button type="button" id="zoom" aria-pressed="false">放大镜　Z</button>
+<div class="switch"><button data-show="100">调整前</button><button data-show="50">滑动对照</button><button data-show="0">本轮</button></div></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动比较　·　A / D 切换机位　·　1 – 4 切换分组　·　Z 放大镜</span>
+<span>放大镜按原图像素显示指针所在一侧</span>
+</footer>
+<small>右侧始终为高画质 SDFGI 修复版。前面三组可把左侧切换为关闭 SDFGI 的旧水面。接触阴影组单独切换水边遮蔽。两侧使用同一机位，冻结游戏时间，每次等候 96 帧后输出原图。　<a href="WATER_REFLECTION.md">测量与实现记录 ↗</a></small>
+</main>
+<script>
+const frames=[
+ ["river","石拱桥","看画面中央桥墩下方。第一轮的方块破坏了拱洞轮廓。右侧保留桥背的暖色反光，倒影边缘随波纹变化。","镜岚 · 江面","repair"],
+ ["quay","青窑埠","木栈桥下方是最容易看出问题的位置。留意水中整排木桩的长度，以及它们之间能不能看到天空和岸边倒影。","镜岚 · 江面","repair"],
+ ["posts","栈桥下","贴近水面看木桩。桩脚以下只应出现被水波打散的倒影，不应把水底的柱子原样透出来。","镜岚 · 江面","repair"],
+ ["near","近看桥洞","沿右侧拱洞看水面由亮转暗的位置，检查水中的桥形与上方实际建筑的关系。","镜岚 · 江面","repair"],
+ ["prow","分水尖","观察尖端附近的暗部、水沫和倒影。流水保留原有的波面形状。","镜岚 · 江面","repair"],
+ ["pier","海上栈桥","看中央铁桩和最左侧支撑下方，铁桩的倒影应有水波变化。桥面、撑杆和岸上植被仍使用间接光。","布吕梅尔","repair"],
+ ["foot","铁桩水线","贴近水线观察桩脚、横撑与天空倒影之间的过渡。","布吕梅尔","repair"],
+ ["lake","浅水湖岸","对照浅水中的卵石与树影，检查折射和反射之间的区别。","布吕梅尔","repair"],
+ ["rapid","礁石激流","观察岩石周围的水线、细碎高光和泡沫。已有的流向与水底细节仍然保留。","布吕梅尔","repair"],
+ ["sundown","落日下的桥","检查夕阳和桥洞的交界。反射光线离开屏幕时，改为采样对应时段的天空。","雾、暮色与夜景","repair"],
+ ["moon","月下码头","留意船头附近与远处岸灯。水面上没有套用白天的天空颜色。","雾、暮色与夜景","repair"],
+ ["fog","雾中石桥","沿最左侧拱洞追踪石桥在水里的轮廓，晨雾保持原有设置。","雾、暮色与夜景","repair"],
+ ["brook","山寺溪流","溪流使用独立的水材质。这里一并检查落水处的透射、瀑布和石岸。","雾、暮色与夜景","repair"],
+ ["prow_contact","石墩尖端","两侧都已修复倒影。仅切换桥墩对天空的遮蔽。重点看尖端两侧紧贴水面的细窄区域。","接触阴影","contact"],
+ ["foot_contact","铁桩脚","按铁桩半径、露出高度和波面位置计算可见天空。观察桩底周围少量漏光的收敛。","接触阴影","contact"],
+ ["posts_contact","木桩脚","每根木桩按实际排布计算遮蔽，保留桩与桩之间的透光。可用 Z 查看原图像素。","接触阴影","contact"],
+ ["near_contact","桥洞近景","检查石墩离水面最近的一圈。已有倒影的部分保持原有反射，未命中处再判断天空是否可见。","接触阴影","contact"]
+]
+const el=id=>document.getElementById(id)
+const nav=document.querySelector('nav'),panel=el('strip'),slider=el('split')
+let current=0,group=''
+const options={
+ repair:['regression','after','修复前','修复后'],
+ baseline:['before','after','关闭 SDFGI','修复后 · SDFGI 开启'],
+ contact:['open','after','仅修复倒影','加入接触阴影']
+}
+const pick=mode=>mode==='repair'&&el('baseline').checked?'baseline':mode
+function path(version,id){
+ const mode=pick(frames[lookup(id)][4])
+ const dir=options[mode][version==='before'?0:1]
+ return 'qa/evidence/water_gi/'+dir+'/'+id.split('_')[0]+'.png'
+}
+el('baseline').onchange=display
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:50))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ el('lens').hidden=true
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,mode]=frames[current]
+ const [,,label,right]=options[pick(mode)]
+ el('basechoice').hidden=mode==='contact'
+ el('note').textContent=mode==='contact'?'仅切换水边接触阴影':pick(mode)==='baseline'?'比较原貌与修复后的间接光':'左右均已开启 SDFGI'
+ document.querySelector('[data-show="0"]').textContent=right
+ el('lt').textContent=label
+ el('rt').textContent=right
+ el('left').textContent=label+'原图 ↗'
+ el('right').textContent=right+'原图 ↗'
+ slider.setAttribute('aria-label',label+'画面占比')
+ document.querySelector('[data-show="100"]').textContent=label
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('problem').hidden=true
+ compare(slider.valueAsNumber)
+ for(const [key,link,version] of [['past','left','before'],['now','right','after']]){
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?label:right)
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ el('timing').textContent=category+'　·　'+(mode==='repair'?'水面反射':'近水遮蔽')+'　/　1080p'
+}
+const fig=document.querySelector('figure'), lens=el('lens'), zoom=el('zoom')
+let magnifying=false
+function examine(event){
+ if(!magnifying)return
+ const r=fig.getBoundingClientRect()
+ const x=event?(event.clientX-r.left)/r.width:.5, y=event?(event.clientY-r.top)/r.height:.5
+ const past=!slider.hidden&&x*100<slider.valueAsNumber
+ const source=el(past?'past':'now')
+ const imageX=x
+ if(!source.naturalWidth)return
+ lens.hidden=false
+ const diameter=lens.offsetWidth
+ const left=Math.min(r.width-diameter,Math.max(0,x*r.width-diameter*.5))
+ const top=Math.min(r.height-diameter,Math.max(0,y*r.height-diameter*.5))
+ lens.style.transform='translate('+left+'px,'+top+'px)'
+ lens.style.backgroundImage='url("'+source.src+'")'
+ lens.style.backgroundPosition=(x*r.width-left-imageX*source.naturalWidth-2)+'px '+(y*r.height-top-y*source.naturalHeight-2)+'px'
+}
+zoom.onclick=()=>{
+ magnifying=!magnifying
+ zoom.setAttribute('aria-pressed',String(magnifying))
+ fig.classList.toggle('inspection',magnifying)
+ lens.hidden=true
+ if(magnifying)examine()
+}
+fig.addEventListener('pointermove',examine)
+fig.addEventListener('pointerdown',event=>{if(magnifying){event.preventDefault();examine(event)}})
+fig.addEventListener('pointerleave',()=>lens.hidden=true)
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='z')zoom.click()
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(/^[1-4]$/.test(e.key))nav.querySelectorAll('button')[Number(e.key)-1].click()
+})
+compare(48)
+display()
+</script>
+</body>
+</html>

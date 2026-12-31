@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 花桥与架线 | REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0f13;color:#ecf1f5;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;--hot:#ffc17f;--line:#293139;--cool:#abb9c4}main{width:min(94%,max(950px,138vh),1600px);margin:auto;padding:24px 0 55px}
+header,.bar,.actions,nav,.intro{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}small,.counter,.meta{font:12px/1.6 Consolas,monospace;color:var(--cool);letter-spacing:.09em}
+em{font-style:normal;color:var(--hot)}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.035em;font-weight:560}h2{font-size:18px;font-weight:520}
+button,a{color:inherit;font:inherit;cursor:pointer;border:1px solid #3c4852;background:transparent;padding:6px 14px;border-radius:5px;white-space:nowrap;text-decoration:none}button:hover,a:hover,button:focus-visible,a:focus-visible{color:var(--hot);border-color:var(--hot)}
+button[aria-pressed=true]{color:#15181b;background:var(--hot);border-color:var(--hot)}.play{color:var(--hot)}.bar{margin:16px 0 12px}.actions{gap:5px;font-size:13px}
+.frame{background:#12181f;position:relative;aspect-ratio:16/9;overflow:hidden;--cut:50%;isolation:isolate}
+.frame img,.frame input{width:100%;height:100%;position:absolute;inset:0;display:block;object-fit:contain;margin:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;z-index:4;touch-action:pan-y}
+.frame:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rule{position:absolute;inset:0 auto 0 var(--cut);background:#f3f5f4;width:2px;transform:translateX(-1px);box-shadow:0 0 16px #111}
+#rule::after{content:"‹  ›";text-align:center;line-height:36px;position:absolute;width:36px;top:50%;border-radius:50%;font-size:22px;background:#f3f5f4;color:#222;transform:translate(-47%,-50%);box-shadow:0 0 12px #0008}
+#was,#now{position:absolute;top:15px;background:#060b10c9;padding:4px 10px;font-size:13px;border-radius:3px}#was{left:15px}#now{right:15px;color:var(--hot)}
+nav{gap:6px}nav button{font-size:19px;padding:4px 15px}.intro{margin:14px 0 16px}.intro p{color:#ccd6dc;max-width:76ch}.counter{min-width:67px;text-align:center}
+#roll{display:flex;gap:10px;overflow-x:auto;scrollbar-color:#475668 transparent;padding-bottom:10px}
+#roll button{padding:0;border-radius:3px;font-size:12px;text-align:left;overflow:hidden;flex:none;line-height:2.3;color:var(--cool);border-color:var(--line)}#roll button[aria-current=true]{border-color:var(--hot);color:var(--hot)}#roll img{width:164px;display:block;aspect-ratio:16/9}#roll span{padding:0 8px}#roll b{font:11px Consolas,monospace;color:#85939e;margin-right:7px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;color:var(--cool);font-size:14px}summary{cursor:pointer;color:#e3e9ec}details p{margin:9px 0}details a{border:0;padding:0;color:#ffca93}dialog{background:#080c10;color:white;width:min(96%,155vh,1600px);border:1px solid #38444c;padding:10px}dialog::backdrop{background:#04070cef}video{width:100%;display:block;max-height:78vh}dialog .bar{margin:0 0 10px}
+@media(max-width:720px){main{padding:12px 0 32px;width:96%}small,.meta{font-size:10px}.bar,.intro{flex-wrap:wrap}.actions button{padding:5px 11px}h1{font-size:19px}h2{font-size:16px}#roll img{width:136px}header button{font-size:13px;padding:7px 9px}.intro p{font-size:14px}#now,#was{font-size:11px;padding:2px 6px;top:6px}#now{right:6px}#was{left:6px}nav{margin:auto}}
+</style></head>
+<body><main>
+<header><div><small><em>REDSHIFT</em>　 /　 VESPER　 /　 INFRASTRUCTURE</small><h1>维斯珀 · 高架花带与城市架线</h1></div><button class="play" id="play">▶　实拍 00:28</button></header>
+<div class="bar"><div><small id="where"></small><h2 id="title"></h2></div>
+<div class="actions"><button data-cut="100">改前</button><button data-cut="50">拖动对比</button><button data-cut="0">改后</button><a id="full" target="_blank" rel="noopener">改后原图 ↗</a></div></div>
+<div class="frame" id="stage"><img id="new" alt="改后实机截图"><img id="old" alt="改前实机截图"><span id="was">改前</span><span id="now">改后</span><div id="rule"></div><input type="range" id="cut" min="0" max="100" value="50" aria-label="调整改前画面的可见比例"></div>
+<div class="intro"><p id="comment" aria-live="polite"></p><nav><button id="prev" aria-label="上一组">←</button><span class="counter" id="count"></span><button id="next" aria-label="下一组">→</button></nav></div>
+<div id="roll" aria-label="选择机位"></div>
+<details><summary>拍摄条件与性能记录</summary>
+<p>这里选了 20 组同机位实拍。相机位置、朝向、视野和高画质设置相同，路上车辆、列车和雨滴随模拟时间变化。桥面和街面有人眼高度的视角，也有靠近结构的检查镜头。左右方向键切换机位，分界线获得焦点后，方向键微调分界线。</p>
+<p>Godot 4.8 · Forward+ · RTX 5070 Ti Laptop。1600 × 900 下，每个固定机位取 20 帧的中位帧耗时。37 个机位的平均 GPU 耗时由 <a href="qa/vesper/verge_before.log">6.33 毫秒</a> 变为 <a href="qa/vesper/verge_after.log">6.75 毫秒</a>，增加约 0.42 毫秒。</p>
+<p>1920 × 1080 高画质，每次沿三条路线各走 5 秒。桥下、广场、上层主路的平均帧率在<a href="qa/vesper/vergePerf.log">第一轮</a>为 71.9、86.2、89.8，在<a href="qa/vesper/vergePerf2.log">第二轮</a>为 73.5、109.9、108.6，在<a href="qa/vesper/vergePerf3.log">第三轮</a>为 92.6、116.4、118.6。第二轮桥下出现一次 406 毫秒的长帧，第三轮同一路段最长为 14.1 毫秒。长帧原因尚未确认。视频固定 30 帧/秒录制。</p>
+<p>花带布置参考<a href="https://zjic.zj.gov.cn/ywdh/nyhj/202604/t20260424_24050566.shtml" target="_blank" rel="noopener">杭州高架月季</a>和<a href="https://yllhj.beijing.gov.cn/zwgk/zwxx/202505/t20250509_4085230.shtml" target="_blank" rel="noopener">北京国贸桥花箱</a>。近景花冠有立体外瓣和花萼，密集枝叶使用多方向的弯曲表面。远处简化花头、托架和细小线夹。灯光使用按路灯位置计算的局部补光。</p>
+<p>另有近景原图可打开查看　<a href="qa/vesper/roads/verge_after/pot.jpg">变压器</a>　<a href="qa/vesper/roads/verge_after/door.jpg">检修箱</a>　<a href="qa/vesper/roads/verge_after/service.jpg">背巷</a>　<a href="qa/vesper/roads/verge_after/catenary.jpg">快线接触网</a></p>
+</details>
+</main>
+<dialog id="screen"><div class="bar"><small>VESPER　 /　 7 个移动镜头　 ·　 无声</small><button id="close">关闭 ×</button></div><video id="movie" controls playsinline preload="none" poster="qa/vesper/roads/verge_after/lane.jpg" src="qa/vesper/roads/verge.mp4"></video></dialog>
+<script>
+const shots=[["lane","玻璃市场 · 横向快速路","沿桥面看月季花带","护栏两侧按路段成组种植。近端能看到枝条和套箍，远端以连续花色勾出路边。"],["roses","玻璃市场 · 栏杆外沿","路灯旁的月季","从花箱外沿平视，能看清花瓣、花萼、叶片和金属托架。灯杆附近留出空位，花箱下缘避开护栏上的灯罩。"],["macro","玻璃市场 · 近景","花冠与花萼","单朵月季有内凹花心和六片卷起的外瓣，复叶从枝干两侧分出。密集的背景枝叶使用带透明轮廓的弯曲曲面。"],["terrace","地面接入桥 · 桥外","路灯下的金属花箱","沿坡道布置的花箱有压边、托座和紧固件。暖色路灯照亮花叶和箱沿，下方的指示灯仍然可见。"],["road","地面接入桥 · 桥面","顺坡延伸的花带","看右侧花带的高低变化和端头，路灯在靠近护栏的湿路面上留下暖光。"],["outer","横向快速路 · 桥侧","城市上空的种植槽","留意槽体之间的接缝、支架和外侧三格灯具。浇灌用的软管和接口是外观细节。"],["night","北向快速路 · 上层","高处的晚间车道","花带随车流延伸，路灯处略亮。车灯、广告和远处的城市照明仍在正常运行。"],["arc","玻璃市场 · 行人视角","从街面仰看环匝道","种植槽沿曲线布置，遇到检修支座和吊索锚点就让开。仰看时主要看到箱底和露出桥缘的零星花簇。"],["park","雨庭区 · 高架","另一种花色","同一结构在不同区域采用不同的花色配比和养护密度，雨庭区的花带更连续。"],["alley","旧黄铜区 · 沿街架线","跨街入户线与检修余线","主线沿街延伸，分支在不同高度跨街。右侧接续盒底下留有余线圈，柱上安装变压器和瓷绝缘子。"],["loom","旧黄铜区 · 杆上设备","从侧面看配电杆","观察木杆、电缆固定带、横担和线束。较新的支线与旧线路下垂幅度不同。"],["brass","旧黄铜区 · 行人视角","主街上空","从地面看街道上方几层线路。主线、进店支线和跨街线从不同位置接出。"],["cross","旧黄铜区 · 路口","廊桥与横跨电缆","镜头朝向街道上空，电缆在横担与接户点之间弯曲，长短、粗细和下垂幅度随跨度变化。"],["aging","旧黄铜区 · 杆脚","检修箱与引下管","近距离检查箱门、雨罩、抱箍、引下管和老化表面。"],["port","窑港区 · 港口街道","沿街混合布线","港区使用更密的线束和沿墙接户线，保留店面入口与人行道。"],["trunk","玻璃市场 · 主街","店铺一侧的电杆","从街道高度看电杆与店面、路灯、广告的位置关系，街区之间保留疏密差异。"],["railhub","城市轨道 · 旧线","旧线的馈电与通信电缆","线束沿现有高架梁边缘铺设。观察杆顶的瓷瓶、横担以及走向不同的线缆。"],["junk","旧黄铜区 · 城市轨道","旧城区的附缆","同样的旧线设备到了旧黄铜区会多出附缆、吊线和维修余圈，和高层快线的接触网分开布置。"],["sky","高层快线 · 轨旁","双轨接触网","每条轨道上方都有承力索、吊弦和接触线。受电弓随车辆移动，动态过程可在实拍视频中查看。"],["span","高层快线 · 弯道","架线穿过城市上空","沿弯道检查门架、悬臂和接触线的位置，辅助馈线放在外侧避开车厢。"]];
+const el=id=>document.getElementById(id), roll=el('roll'), cut=el('cut'), screenBox=el('screen'),movie=el('movie');
+const pad=n=>String(n).padStart(2,'0'), path=(id,step='after')=>'qa/vesper/roads/verge_'+step+'/'+id+'.jpg';
+let index=0;
+function slide(v){
+ cut.value=v;el('stage').style.setProperty('--cut',v+'%');
+ el('was').hidden=v<18;el('now').hidden=v>82;el('rule').hidden=v===0||v===100;
+ document.querySelectorAll('[data-cut]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.cut===50?v>0&&v<100:+b.dataset.cut===v));
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [id,where,title,note]=shots[index];
+ el('old').src=path(id,'before');el('new').src=path(id);el('full').href=path(id);
+ el('where').textContent=where;el('title').textContent=title;el('comment').textContent=note;
+ el('count').textContent=pad(index+1)+' / '+shots.length;
+ Array.from(roll.children).forEach((b,j)=>b.setAttribute('aria-current',index===j));
+ const b=roll.children[index];roll.scrollLeft=b.offsetLeft-roll.offsetLeft-(roll.clientWidth-b.offsetWidth)/2;
+ if(location.hash!=='#'+id)location.replace('#'+id);
+}
+function fromHash(){show(Math.max(0,shots.findIndex(s=>s[0]===location.hash.slice(1))))}
+shots.forEach(([id,where,title],i)=>{
+ const b=document.createElement('button');b.innerHTML='<img alt="" loading="lazy" src="'+path(id)+'"><span><b>'+pad(i+1)+'</b>'+title+'</span>';
+ b.onclick=()=>show(i);roll.append(b);
+});
+cut.oninput=()=>slide(+cut.value);
+document.querySelectorAll('[data-cut]').forEach(b=>b.onclick=()=>slide(+b.dataset.cut));
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{screenBox.showModal();movie.play().catch(()=>{})};
+el('close').onclick=()=>screenBox.close();screenBox.onclose=()=>movie.pause();
+window.onhashchange=fromHash;
+window.onkeydown=e=>{
+ if(screenBox.open || e.target===cut || e.ctrlKey || e.altKey || e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+};
+slide(50);fromHash();
+</script></body></html>

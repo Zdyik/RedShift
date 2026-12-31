@@ -8,7 +8,7 @@ float k_line(float d,float half_width,float footprint){
 }
 
 void service_finish(inout Finish f,vec3 p,vec3 axis,vec2 uv,vec2 half_box,
-		float footprint,inout vec2 chart,inout vec2 scan,inout float strength,inout float height){
+		float footprint,inout vec2 chart,inout vec2 scan,inout float strength,inout float height,float duty){
 	float px=max(.00008,footprint*.57);
 	float resolve=1.-smoothstep(.0025,.016,px);
 	// Derive a unique cut of the same stock for each installation. A
@@ -85,6 +85,11 @@ void service_finish(inout Finish f,vec3 p,vec3 axis,vec2 uv,vec2 half_box,
 			soil=.54*(1.-smoothstep(.006,.012,radial));
 			f.rough=max(.32,f.rough);
 		}
+		// Per-handle operating history. All instances use the same casting.
+		exposed*=mix(.12,1.17,duty);
+		polished*=mix(.15,1.05,duty);
+		soil*=mix(.26,1.,duty);
+		cut*=smoothstep(.07,.93,duty);
 	}else{
 		// Repeated roller impacts stay at cart height across successive
 		// jambs. The interrupted scuff follows the direction of travel.
@@ -106,6 +111,14 @@ void service_finish(inout Finish f,vec3 p,vec3 axis,vec2 uv,vec2 half_box,
 			f.albedo=mix(f.albedo,pow(paint_,vec3(2.2))*(.89+.23*island),.53);
 			f.rough=mix(f.rough,.41+.36*patina,.55);
 			polished=toe*.76+.43*ridge+.33*strip;
+			// A lubricant run is confined to the narrow sliding shoes beside
+			// the leaf. Stop at the fasteners instead of painting the wall.
+			if(service_kit==2 && half_box.x<.098 && half_box.y>.315 && half_box.y<.35){
+				float track=1.-smoothstep(.002,.016,abs(abs(uv.x)-.061));
+				float run=smoothstep(.00,.24,.28-abs(uv.y))*(.17+.73*drag);
+				f.albedo*=1.-vec3(.44,.58,.68)*track*run;
+				polished+=track*run;
+			}
 			if(y>.92 && y<1.08 && half_box.x>999.5 && half_box.y>.64 && service_kit==2){
 				// Rails polish on top. The untouched undersides and sheltered
 				// collars retain darker oxide and broad reflections.

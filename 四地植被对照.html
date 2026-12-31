@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>四地植被细节实机对照</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;flex-wrap:wrap;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header><div><h1>四地植被细节</h1><small>Godot 实机　/　4 张地图　/　42 组对照　/　13 张补拍</small></div>
+<a href="全地图自然对照.html">上轮 · 四地自然 ↗</a></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="42" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence/botany 目录。</div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="switch"><button data-show="100">调整前</button><button data-show="42">滑动对照</button><button data-show="0">本轮</button></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动比较　·　A / D 切换机位　·　1 – 4 切换地图</span>
+<span>补拍机位仅提供本轮原图</span>
+</footer>
+<small>对照组在游戏内分两次取景。风、云、水流和行人持续运动，背景建筑及陈设也可能随版本更新。单击原图可按实际像素查看。</small>
+</main>
+<script>
+const frames = [
+["park_bank","溪岸花穗","迎光看石缝里的紫色花穗、细长叶和更远处的低草。","空间站"],
+["park_avenue","林荫大道","从近处的花树看到道路尽头，留意树形、草坪和行人的比例。","空间站"],
+["park_lawn","草丛低视角","看逆光下弧形的草尖、穗和根部裸土。","空间站"],
+["park_foot","树根与蕨丛","树干投影内有更宽的叶片，树根从脚边伸入蕨叶之间。","空间站"],
+["park_leaves","仰看树冠","以穹顶的天光衬出小枝、叶背和冠内空隙。","空间站"],
+["park_birch","白桦与温室","以玻璃墙为背景，看白色树干上的小枝和稍远处的花树。","空间站"],
+["park_oak","橡树下方","沿树干向远处看枝叶的层次和草坪明暗变化。","空间站"],
+["park_creek","浅溪两岸","观察沿岸水草的分布，以及溪边湿地向开阔草坪的过渡。","空间站"],
+["park_orchard","花树近枝","对着光看枝端的花蕊、花瓣和背后小片透出的天空。","空间站"],
+["park_vista","环廊树影","从草坪看向高架步道，比较树冠的形状与投影。","空间站"],
+["park_rush","岸边花序","贴近石岸看长穗上成串的小花和旁边宽窄不同的剑形叶。","空间站",1],
+["brumere_wood","铁路旁的白桦","用火车和轨道定位，比较同一位置树干的纹理、叶簇和下垂细枝。","布鲁梅尔"],
+["brumere_roots","树脚新绿","看树根旁边的长草、贴地阔叶和土层之间的接缝。","布鲁梅尔"],
+["brumere_shale","岩脚与草","观察石头脚下的零散小株，以及较远处草丛的疏密。","布鲁梅尔"],
+["brumere_meadow","山林内侧","观察暗处的蕨丛、低草和树根旁的积叶。","布鲁梅尔"],
+["brumere_alpine","高地林缘","迎着雾光看枝条外缘，以及脚边的林下覆盖。","布鲁梅尔"],
+["brumere_pass","铁路山口","对比轨道两侧的树种分布和草坡过渡。列车位置随时间变化。","布鲁梅尔"],
+["brumere_ridge","远望林脊","从高空查看树群边界、林隙和雾中远山的轮廓。","布鲁梅尔"],
+["brumere_scots","高地赤松","以亮天为背景，观察欧洲赤松的树皮、主枝和成簇的针叶。","布鲁梅尔",1],
+["brumere_alder","湿地桤木","低处生长的桤木从近地面分出多干，树冠向外铺展。","布鲁梅尔",1],
+["brumere_spikes","蕨下草叶","从林床高度看宽大的蕨叶和后方细窄草叶的交叠。","布鲁梅尔",1],
+["vesper_market_bed","市场花池","沿池前缘看潮湿石面、成丛细草和后排的宽叶。","维斯珀"],
+["vesper_canopy","广场树冠","对着灯带看扇形叶的分裂轮廓、叶柄和高处的天光。","维斯珀"],
+["vesper_understory","花池内侧","贴近土面比较蕨类、草穗和小型阔叶的相对高度。","维斯珀"],
+["vesper_rain_walk","雨夜街角","退到人行道上观察花池边缘与通行区的界线。","维斯珀"],
+["vesper_terrace","树台全景","沿发光的池沿向上看树下的小株层次和树冠暗部。","维斯珀"],
+["vesper_ginkgo","街边银杏","暖黄扇叶沿细枝成束分布，背景是玻璃幕墙。","维斯珀",1],
+["roof_catwalk","高层步道","侧看紧邻立面的狭长花池，留意低矮植株与高茎叶片之间的空隙。","维斯珀"],
+["roof_terrace","空中露台","从露台边缘看向街谷，检查高处迎风的叶丛和池边裸土。","维斯珀"],
+["jing_flowers","草叶近景","贴近林床看草叶的弧度和折面，枯茎、小叶与新草从同一层土里长出。","镜岚"],
+["jing_leaves","草间小叶","在高草之间找贴地的三出叶，检查叶缘、叶脉和小叶相接的位置。","镜岚"],
+["jing_straw","枯黄草坡","看新绿草叶里穿插的干草、草穗与树下阴影。","镜岚"],
+["jing_blade","阴坡苔地","从坡面看细草、落叶和蕨类如何穿过苔层。","镜岚"],
+["jing_banks","向阳河坡","较干的浅黄草丛在坡上成片分布。比较近处的单株和远处的整体色调。","镜岚"],
+["jing_meadow","临水草地","看树下阴影里的细草如何过渡到岸边亮处。","镜岚"],
+["jing_edge","林缘疏草","沿坡面查看干草的倾斜方向、枯叶和显露的土层。","镜岚"],
+["jing_shade","树荫草甸","从低处看明暗交界，比较背光草叶和树冠下的覆盖密度。","镜岚"],
+["jing_fern","城外蕨丛","观察蕨叶舒展的方向和周围较低的草丛。","镜岚"],
+["jing_forest","松林石坡","透过近处松枝查看岩坡和更远的林冠。","镜岚"],
+["jing_crown","逆光树冠","对着天光观察叶片投影、小枝间的空隙与树梢轮廓。","镜岚"],
+["jing_overlook","穿过松针","从近处针叶间看向远坡，比较前后两层的明暗和密度。","镜岚"],
+["jing_needle","竹梢天际线","看竹叶伸出的方向、竹梢分叉和天空留白。","镜岚"],
+["jing_shelter","树干背光","以树干的暗部为参照，观察背后阳光照到的草叶。","镜岚"],
+["jing_wetland","湿地林下","沿低洼处看树木之间的裸地与矮草。","镜岚"],
+["jing_trunks","城门花树","观察城门前树干与林下植物的位置，沿主干向上看枝冠。","镜岚"],
+["jing_valley","河谷混交林","看阔叶树冠和窄长树形如何在河谷中交替出现。","镜岚"],
+["jing_ridgeview","高空看河湾","从高处俯看水边的树冠、林隙和远处山脊上的树影。","镜岚"],
+["jing_dandelion","蒲公英花头","从上方看舌状小花的排列、周围的三出小叶与干草。","镜岚",1],
+["jing_nettles","树下荨麻","低视角看锯齿叶缘、叶面起伏，以及树根遮光的位置。","镜岚",1],
+["jing_nettle_tip","荨麻顶叶","近看茎尖成对长出的叶片和叶脉。","镜岚",1],
+["jing_seedhead","水畔穗尖","以水面和桥为背景，辨认细茎顶端分出的草穗。","镜岚",1],
+["jing_shoot","朴树枝端","看受光叶面和枝条背面，留意一簇叶子里不同的朝向。","镜岚",1],
+["jing_hardwood","山前朴树","从坡下看朴树圆冠、弯曲的枝干和周围的针叶林。","镜岚",1],
+["jing_spire","河谷水杉","沿主干向上看分层的侧枝和逐渐收窄的树冠。","镜岚",1],
+["jing_cedar","迎风岩脊","从山脊向下看偏向一侧生长的桧柏和山下河道。","镜岚",1]
+]
+const base = 'qa/evidence/botany/'
+const el = id=>document.getElementById(id)
+const nav = document.querySelector('nav'), panel = el('strip'), slider = el('split')
+let current = 0, group = ''
+function path(version,id){
+ const i=id.indexOf('_')
+ return base+id.slice(0,i)+'_'+version+'/'+id.slice(i+1)+'.jpg'
+}
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:42))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,single]=frames[current]
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,frames[i][4]?label+' · 补拍':label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('problem').hidden=true
+ el('past').hidden=el('left').hidden=slider.hidden=document.querySelector('.switch').hidden=!!single
+ if(single){
+  el('lt').hidden=el('handle').hidden=true
+  el('rt').hidden=false
+  el('rt').textContent='补拍'
+ }else{
+  el('rt').textContent='本轮'
+  compare(slider.valueAsNumber)
+ }
+ for(const [key,link,version] of [['past','left','before'],['now','right','after']]){
+  if(single && key==='past')continue
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?'调整前':'本轮')
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ const h=/^(park|brumere)_/.test(id)?960:900
+ document.querySelector('figure').style.aspectRatio='1600/'+h
+ el('timing').textContent=category+'　·　1600 × '+h+(single?'　·　补拍':'　·　固定机位')
+}
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(/^[1-4]$/.test(e.key))nav.querySelectorAll('button')[Number(e.key)-1].click()
+})
+compare(42)
+display()
+</script>
+</body>
+</html>

@@ -22,8 +22,9 @@ void fragment(){
 	}
 	// A diffuser is dimmer seen along its face than square on.
 	lens*=mix(.62,1.,sqrt(clamp(dot(NORMAL,VIEW),0.,1.)));
-	ALBEDO=mix(vec3(.62),case_col,housing);
+	ALBEDO=mix(vec3(.138,.151,.16),case_col,housing);
 	METALLIC=housing*.7;
-	ROUGHNESS=mix(.55,.38,housing);
-	EMISSION=colour*energy*lens*(1.-housing);
+	ROUGHNESS=mix(.32,.42,housing);
+	float drive=energy*lens;
+	EMISSION=colour*(drive/(1.+.17*max(.0,drive-2.2)))*(1.-housing);
 }

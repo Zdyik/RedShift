@@ -302,7 +302,7 @@ static func noodle() -> Array:
 		f.paint(Color(.60,.61,.62),.25,.9)
 		f.rod(Vector3(x,1.,-4.25),Vector3(x,1.5,-4.25),.36,.36,16,false)
 		f.paint(Color(.48,.24,.08),.2,0.,.7,Forge.LAMP)
-		f.rod(Vector3(x,1.40,-4.25),Vector3(x,1.42,-4.25),.34,.34,16)
+		f.drink(Vector3(x,1.42,-4.25),.3602,16,Forge.Drink.BROTH)
 		f.paint(Color(1.,.42,.10),.5,0.,3.,Forge.PULSE)
 		f.ring(Vector3(x,.99,-4.25),Vector3.UP,.30,.02,14,4)
 	f.paint(WHITE_,.4,0.,1.7,Forge.GOODS)
@@ -315,7 +315,7 @@ static func noodle() -> Array:
 		f.paint(Color(.78,.76,.72),.3)
 		f.turned(Vector3(e[0],1.19,-1.42),[Vector2(.06,0),Vector2(.15,.08),Vector2(.16,.10)],12)
 		f.paint(Color(.62,.34,.12),.3)
-		f.rod(Vector3(e[0],1.26,-1.42),Vector3(e[0],1.265,-1.42),.145,.145,12)
+		f.drink(Vector3(e[0],1.265,-1.42),.1462,12,Forge.Drink.BROTH)
 	# door cloth and lanterns
 	for i in 10:
 		f.paint(Color(.52,.09,.07) if i%2==0 else Color(.62,.55,.44),.85,0.,0.,Forge.SWAY)
@@ -754,10 +754,10 @@ static func stalls() -> Array:
 		Fittings.bay(f,x,k,FISH+k,CELLS)
 		f.paint(Color(.38,.26,.16),.6,0.,0.,Forge.TIMBER)
 		f.bevel(Vector3(x,.45,-.5),Vector3(3.8,.9,1.2))
-		f.bevel(Vector3(x,1.2,-2.4),Vector3(3.8,.06,.5))
+		f.board(Vector3(x,1.2,-2.4),Vector3(3.8,.06,.5))
 		for i in 18:
 			f.paint(Color("815938").lightened(.027*(i%4)),.53,0.,0.,Forge.TIMBER)
-			f.box(Vector3(x+(i-8.5)*.208,.426,.101),Vector3(.193,.721,.034))
+			f.board(Vector3(x+(i-8.5)*.208,.426,.101),Vector3(.721,.193,.034),Basis(Vector3.BACK,PI*.5),.0045)
 		f.paint(STEEL,.38,.54)
 		for s in [-1.,1.]:
 			f.rod(Vector3(x+s*1.816,0,-2.397),Vector3(x+s*1.816,2.664,-2.397),.038,-1.,8)
@@ -1671,24 +1671,20 @@ func _cliff_work():
 			x += wide+rng.randf_range(5.,13.)
 	for kind in at:
 		var got: Array = callv(kind,[])
-		Forge.many(root,"Cliff"+kind.capitalize().replace(" ",""),got[0],art_mat(got[1]),at[kind],[],560.)
+		# Keep the handrails and their open returns in the light pass.
+		# Small batches let the shadow frustum reject distant balcony rows.
+		Forge.many(root,"Cliff"+kind.capitalize().replace(" ",""),got[0],art_mat(got[1]),at[kind],[],560.,kind=="balconies",0.,96.)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(21.8,11.8)
 	Forge.many(root,"MediaWalls",quad,Mats.sm("relay_media",SHOP_PHOTOS),quads,custom,1200.)
 
 func _haze(at: Transform3D, size: Vector3, density: float, tint: Color):
-	# A pocket of damp air that the lamps inside it light up. Needs the volumetric fog of Medium and High.
-	var v := FogVolume.new()
-	v.size = size
+	# Local steam from the existing vents. Keep broad sources dilute so
+	# the market remains legible through the railings across the street.
+	var amount:=minf(density,.013 if size.x>34. else .021)
+	var v:=preload("res://scripts/local_air.gd").pocket(root,Vector3.ZERO,size,amount,tint,2.,at.origin.z*.08)
 	v.transform = at
-	var m := FogMaterial.new()
-	m.density = density
-	m.albedo = tint
-	m.edge_fade = .6
-	m.height_falloff = .12
-	v.material = m
 	v.add_to_group(&"relay_medium_fog")
-	root.add_child(v)
 
 func _steam():
 	if detail>.5:

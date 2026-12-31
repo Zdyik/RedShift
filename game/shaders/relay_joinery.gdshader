@@ -5,6 +5,7 @@ shader_type spatial;
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/relay_bar_wear.gdshaderinc"
 #include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/strip_return.gdshaderinc"
 uniform sampler2D wood_table_001_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D wood_table_001_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D wood_table_001_r : repeat_enable, filter_linear_mipmap;
@@ -22,6 +23,8 @@ uniform int grain_axis = 0; // longest dimension of the instance, or 1 X, 2 Y, 3
 uniform bool padded = false;
 uniform vec3 tint : source_color = vec3(.34,.165,.085);
 uniform float rough = .47;
+// XYZ are relative to the start of the concourse, W is panel half-height.
+uniform vec4 concourse_panel=vec4(0.);
 varying vec3 point;
 varying vec3 axis;
 varying flat vec3 size_m;
@@ -178,4 +181,34 @@ void fragment(){
 	NORMAL=bump_dd(VERTEX,NORMAL,h*detail,1.);
 	NORMAL=relief_normal(VERTEX,NORMAL,chart,xy,detail*relief);
 	ROUGHNESS=filtered_roughness(r,NORMAL);
+	if(strip_count>0){
+		mat3 frame=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
+		EMISSION=AO*strip_return(point,normalize((NORMAL*frame)/size_m),normalize((VIEW*frame)/size_m),base,0.,ROUGHNESS);
+	}
+	if(concourse_panel.w>0.){
+		vec3 at=point+concourse_panel.xyz;
+		vec3 normal=normalize(axis);
+		float front=smoothstep(.05,.95,-normal.z);
+		// Integrate the three nearest 14 m ceiling rectangles across
+		// four nodes. The forward edge is often the only part in sight.
+		float diffuse=0.;
+		float centre=round((at.x+50.)/20.);
+		for(int i=-1;i<=1;i++){
+			float cell=centre+float(i);
+			if(cell<0. || cell>5.)continue;
+			for(int j=0;j<4;j++){
+				vec3 to=vec3(-50.+cell*20.+(j<2?-4.:4.),23.5,14.+(j%2==0?-4.:4.))-at;
+				float rr=dot(to,to);
+				diffuse+=49.*max(0.,dot(normal,to))*to.y/(rr*(rr+49.));
+			}
+		}
+		float base_gap=smoothstep(.22,1.44,at.y);
+		float lip=smoothstep(.055,.29,concourse_panel.w-point.y);
+		float exposure=(.54+.46*base_gap)*(.72+.28*lip);
+		float spill=exp(-abs(64.-abs(at.x))*.129-abs(at.y-3.2)*.45);
+		vec3 hall=vec3(.086,.107,.132)+vec3(.95,1.07,1.21)*min(diffuse*2.28,.48);
+		hall+=vec3(.31,.154,.047)*spill;
+		hall+=vec3(.044,.047,.051)*exp(-.55*at.y);
+		EMISSION+=hall*base*AO*exposure*front;
+	}
 }

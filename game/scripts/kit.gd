@@ -16,7 +16,10 @@ static func mi(parent: Node, mesh: Mesh, mat: Material, pos := Vector3.ZERO, rot
 	return m
 
 static func box(parent: Node, size: Vector3, mat: Material, pos := Vector3.ZERO, rot := Vector3.ZERO, bevel := 0.02, shadow := true) -> MeshInstance3D:
-	return mi(parent, Geo.rbox(size, bevel), mat, pos, rot, Vector3.ONE, shadow)
+	var part := mi(parent, Geo.rbox(size, bevel), mat, pos, rot, Vector3.ONE, shadow)
+	if mat is ShaderMaterial and mat.shader == preload("res://shaders/fixture.gdshader"):
+		part.set_instance_shader_parameter("fixture_span",size)
+	return part
 
 static func cyl(parent: Node, r: float, h: float, mat: Material, pos := Vector3.ZERO, rot := Vector3.ZERO, segs := 20, r_top := -1.0) -> MeshInstance3D:
 	return mi(parent, Geo.cyl(r, h, segs, r_top), mat, pos, rot)
@@ -92,6 +95,8 @@ static func multi(parent: Node, mesh: Mesh, mat: Material, xforms: Array, shadow
 	for i in xforms.size(): mm.set_instance_transform(i, xforms[i])
 	var n := MultiMeshInstance3D.new(); n.multimesh = mm
 	if mat: n.material_override = mat
+	if mesh == _unit and mat is ShaderMaterial and mat.shader == preload("res://shaders/fixture.gdshader"):
+		n.set_instance_shader_parameter("fixture_span",Vector3.ONE)
 	if not shadow: n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(n)
 	return n
@@ -193,7 +198,7 @@ static func engine_quality(engine_node: Node3D, quality: int) -> void:
 	plume.set_shader_parameter("steps", PLUME_STEPS[quality])
 	wake.amount = _wake_count(plume.get_shader_parameter("r0"),quality)
 
-static func engine(parent: Node, pos: Vector3, r: float, col: Color, length := 4.0, dir := Vector3.BACK, energy := 4.0, fx_only := false, quality := -1) -> Node3D:
+static func engine(parent: Node, pos: Vector3, r: float, col: Color, length := 4.0, dir := Vector3.BACK, energy := 4.0, fx_only := false, quality := -1, insert: Mesh = null) -> Node3D:
 	var e := Node3D.new(); e.position = pos; parent.add_child(e)
 	if dir != Vector3.BACK: e.basis = Basis.looking_at(-dir, Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT)
 	var dark := Mats.get_m("black_metal")
@@ -201,10 +206,16 @@ static func engine(parent: Node, pos: Vector3, r: float, col: Color, length := 4
 	if not fx_only:
 		mi(e, Geo.lathe(PackedVector2Array([Vector2(r * 0.7, -r * 0.6), Vector2(r * 1.05, -r * 0.1), Vector2(r * 1.15, r * 0.35), Vector2(r * 1.08, r * 0.4)]), 28), dark, Vector3.ZERO, Vector3(90, 0, 0))
 		for k in 3: mi(e, Geo.torus(r * (0.82 + k * 0.1), r * 0.03, 28, 6), Mats.get_m("gunmetal"), Vector3(0, 0, -r * 0.3 + k * r * 0.22), Vector3(90, 0, 0))
-	var throat := mi(e, Geo.cyl(r * 0.82, 0.02, 28), Mats.glow(col.lerp(Color.WHITE, 0.55), energy * 1.6, 2), Vector3(0, 0, -r * 0.2), Vector3(90, 0, 0), Vector3.ONE, false)
-	throat.add_to_group("engine_glow")
-	var inner := mi(e, Geo.lathe(PackedVector2Array([Vector2(r * 0.2, -r * 0.25), Vector2(r * 0.55, 0.0), Vector2(r * 0.8, r * 0.3)]), 20), Mats.std(col * 0.2, 0.3, 0.6, col, energy * 0.4), Vector3.ZERO, Vector3(90, 0, 0))
-	inner.add_to_group("engine_glow")
+	if insert:
+		var burner:=Mats.sm("kestrel_burner",{"phase":pos.x+pos.y*2.5,"trim":.84+.27*(r-1.56)})
+		mi(e,insert,burner,Vector3.ZERO,Vector3.ZERO,Vector3.ONE*r,false)
+		e.set_meta("burner",burner)
+	else:
+		var throat := mi(e, Geo.cyl(r * 0.82, 0.02, 28), Mats.glow(col.lerp(Color.WHITE, 0.35), energy * 1.6, 8), Vector3(0, 0, -r * 0.2), Vector3(90, 0, 0), Vector3.ONE, false)
+		throat.set_instance_shader_parameter("nozzle_radius",r*.82)
+		throat.add_to_group("engine_glow")
+		var inner := mi(e, Geo.lathe(PackedVector2Array([Vector2(r * 0.2, -r * 0.25), Vector2(r * 0.55, 0.0), Vector2(r * 0.8, r * 0.3)]), 20), Mats.fixture(col * 0.2, 0.3, 0.6, col, energy * 0.4), Vector3.ZERO, Vector3(90, 0, 0))
+		inner.add_to_group("engine_glow")
 	# plume: raymarched volume (core, Mach diamonds, turbulent sheath) + heat shimmer + the light it throws
 	var th := r * 3.42
 	var box := BoxMesh.new(); box.size = Vector3(th * 2.0, th * 2.0, length)
@@ -217,6 +228,11 @@ static func engine(parent: Node, pos: Vector3, r: float, col: Color, length := 4
 	pm.set_shader_parameter("eddies",_gas_noise())
 	pm.set_shader_parameter("steps",PLUME_STEPS[quality] if quality>=0 else 22)
 	if quality>=0: _exhaust_particles(e,r,length,phase,quality)
+	if insert:
+		pm.set_shader_parameter("recessed",true)
+		if quality>=0:
+			var dust:=e.get_meta("wake") as GPUParticles3D
+			dust.process_material.set_shader_parameter("spark_gain",.31)
 	pm.render_priority = 2
 	var ps := mi(e, box, pm, Vector3(0, 0, r * 0.08 + length * 0.5), Vector3.ZERO, Vector3.ONE, false)
 	ps.add_to_group("engine_glow"); ps.extra_cull_margin = length
@@ -258,7 +274,7 @@ static func courier(seed := 3, interior := "simple") -> Node3D:
 	var G := Mats.sm("hull", {"base_col": Color(0.2, 0.21, 0.22), "alt_col": Color(0.16, 0.17, 0.18), "scale": 1.1, "grime": 0.5, "wear": 0.6, "metal": 0.55, "rough": 0.45, "macro_var": 0.08, "lights": 0.02, "light_col": Color(0.35, 0.9, 1.0)})
 	var O := Mats.sm("hull", {"base_col": Color(0.9, 0.5, 0.1), "alt_col": Color(0.84, 0.46, 0.09), "scale": 0.9, "grime": 0.5, "wear": 0.6, "metal": 0.2, "rough": 0.5, "macro_var": 0.05})
 	var D := Mats.get_m("black_metal")
-	var cyan := Mats.std(Color(0.05, 0.2, 0.25), 0.3, 0.0, Color(0.35, 0.9, 1.0), 3.0)
+	var cyan := Mats.fixture(Color(0.05, 0.2, 0.25), 0.3, 0.0, Color(0.35, 0.9, 1.0), 3.0)
 	# --- dagger nose: its top runs below the windscreen sill so the pilot looks out over it
 	var ny := -0.35
 	mi(s, Geo.tbox(20.6, 4.6, 2.5, 0.7, 0.4, -0.2), W, Vector3(0, ny, -21.7), Vector3(0, 180, 0))
@@ -524,7 +540,7 @@ static func rifle() -> Node3D:
 	box(g, Vector3(0.032, 0.1, 0.038), Mats.get_m("rubber"), Vector3(0, -0.09, -0.36), Vector3(8, 0, 0), 0.01)
 	# side details: bolt, status light, accent stripe
 	box(g, Vector3(0.012, 0.02, 0.05), Mats.get_m("chrome"), Vector3(0.04, 0.01, -0.02), Vector3.ZERO, 0.003)
-	mi(g, Geo.rbox(Vector3(0.004, 0.012, 0.02), 0.002), Mats.std(Color(0.1, 0.5, 0.6), 0.3, 0.0, Color(0.3, 0.9, 1.0), 6.0), Vector3(0.037, 0.03, -0.12))
+	mi(g, Geo.rbox(Vector3(0.004, 0.012, 0.02), 0.002), Mats.fixture(Color(0.1, 0.5, 0.6), 0.3, 0.0, Color(0.3, 0.9, 1.0), 6.0), Vector3(0.037, 0.03, -0.12))
 	box(g, Vector3(0.002, 0.012, 0.12), Mats.solid(Color(0.8, 0.45, 0.1), 0.5), Vector3(0.0372, -0.025, -0.33), Vector3.ZERO, 0.0)
 	# red-dot sight: housing with glass and reticle
 	var sight := Node3D.new(); sight.name = "Sight"; sight.position = Vector3(0, 0.1, -0.06); g.add_child(sight)
@@ -579,7 +595,7 @@ static func button_panel(parent: Node, c: Vector3, rot: Vector3, size: Vector2, 
 				lit[col].append(Transform3D(Basis().scaled(Vector3(bs.x * 0.35, bs.y * 0.25, 0.004)), p + Vector3(0, bs.y * 0.25, 0.008)))
 	multi(n, unit_box(), Mats.get_m("plastic_dark"), xs, false)
 	for col in lit:
-		if lit[col].size() > 0: multi(n, unit_box(), Mats.std(col * 0.3, 0.4, 0.0, col, 4.0), lit[col], false)
+		if lit[col].size() > 0: multi(n, unit_box(), Mats.fixture(col * 0.3, 0.4, 0.0, col, 4.0), lit[col], false)
 	return n
 
 static func engines_off(n: Node) -> void:
@@ -642,7 +658,7 @@ static func _cockpit_shell(s: Node3D, W: Material, G: Material, O: Material, int
 	box(pit, Vector3(2.64, 0.04, 3.0), F, Vector3(0, -1.12, 0.1), Vector3.ZERO, 0.0)
 	box(pit, Vector3(2.64, 2.1, 0.08), P, Vector3(0, -0.08, 1.58), Vector3.ZERO, 0.02)
 	box(pit, Vector3(0.8, 1.7, 0.03), Mats.solid(Color(0.18, 0.18, 0.19), 0.5, 0.5), Vector3(0, -0.26, 1.53), Vector3.ZERO, 0.04)
-	box(pit, Vector3(0.6, 0.03, 0.02), Mats.std(Color(0.1, 0.05, 0.0), 0.4, 0.0, Color(1.0, 0.55, 0.2), 2.0), Vector3(0, 0.7, 1.52), Vector3.ZERO, 0.0)
+	box(pit, Vector3(0.6, 0.03, 0.02), Mats.fixture(Color(0.1, 0.05, 0.0), 0.4, 0.0, Color(1.0, 0.55, 0.2), 2.0), Vector3(0, 0.7, 1.52), Vector3.ZERO, 0.0)
 	# glass: windscreen and the two side lights
 	var gm := _glass_mat()
 	_pane(pit, [Vector3(-1.27, -0.28, -1.36), Vector3(1.27, -0.28, -1.36), Vector3(0.97, 0.84, -0.66), Vector3(-0.97, 0.84, -0.66)], Vector3(0, 0.55, -0.83), gm)
@@ -652,11 +668,11 @@ static func _cockpit_shell(s: Node3D, W: Material, G: Material, O: Material, int
 		var D := Mats.solid(Color(0.3, 0.29, 0.27), 0.6, 0.2)
 		var prof2 := PackedVector2Array([Vector2(-0.72, -1.1), Vector2(-0.72, -0.64), Vector2(-0.86, -0.56), Vector2(-0.98, -0.32), Vector2(-1.3, -0.3), Vector2(-1.3, -1.1)])
 		mi(pit, Geo.bprism(prof2, 2.3, 0.02), D, Vector3.ZERO, Vector3(0, -90, 0))
-		box(pit, Vector3(1.0, 0.3, 0.03), Mats.std(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(0.3, 0.8, 1.0), 1.6), Vector3(0, -0.44, -0.9), Vector3(-24, 0, 0), 0.0)
+		box(pit, Vector3(1.0, 0.3, 0.03), Mats.fixture(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(0.3, 0.8, 1.0), 1.6), Vector3(0, -0.44, -0.9), Vector3(-24, 0, 0), 0.0)
 		for side in [-1.0, 1.0]:
 			box(pit, Vector3(0.62, 0.14, 0.6), Mats.solid(Color(0.16, 0.15, 0.14), 0.7, 0.1), Vector3(side * 0.6, -0.72, 0.2), Vector3.ZERO, 0.05)
 			box(pit, Vector3(0.6, 0.9, 0.14), Mats.solid(Color(0.16, 0.15, 0.14), 0.7, 0.1), Vector3(side * 0.6, -0.25, 0.5), Vector3(-12, 0, 0), 0.05)
-			box(pit, Vector3(0.4, 0.5, 0.03), Mats.std(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(1.0, 0.6, 0.25), 1.2), Vector3(side * 1.0, -0.45, -0.6), Vector3(-30, side * 30, 0), 0.0)
+			box(pit, Vector3(0.4, 0.5, 0.03), Mats.fixture(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(1.0, 0.6, 0.25), 1.2), Vector3(side * 1.0, -0.45, -0.6), Vector3(-30, side * 30, 0), 0.0)
 		omni(pit, Vector3(0, 0.4, 0.2), Color(1.0, 0.8, 0.6), 0.5, 2.5)
 
 
@@ -669,7 +685,7 @@ static func _cockpit_inner(pit: Node3D, P: Material, F: Material, interior: Stri
 	box(pit, Vector3(2.64, 0.04, 3.0), F, Vector3(0, -1.12, 0.1), Vector3.ZERO, 0.0)
 	box(pit, Vector3(2.64, 2.1, 0.08), P, Vector3(0, -0.08, 1.58), Vector3.ZERO, 0.02)
 	box(pit, Vector3(0.8, 1.7, 0.03), Mats.solid(Color(0.18, 0.18, 0.19), 0.5, 0.5), Vector3(0, -0.26, 1.53), Vector3.ZERO, 0.04)
-	box(pit, Vector3(0.6, 0.03, 0.02), Mats.std(Color(0.1, 0.05, 0.0), 0.4, 0.0, Color(1.0, 0.55, 0.2), 2.0), Vector3(0, 0.7, 1.52), Vector3.ZERO, 0.0)
+	box(pit, Vector3(0.6, 0.03, 0.02), Mats.fixture(Color(0.1, 0.05, 0.0), 0.4, 0.0, Color(1.0, 0.55, 0.2), 2.0), Vector3(0, 0.7, 1.52), Vector3.ZERO, 0.0)
 	# glass: windscreen and the two side lights
 	var gm := _glass_mat()
 	_pane(pit, [Vector3(-1.27, -0.28, -1.36), Vector3(1.27, -0.28, -1.36), Vector3(0.97, 0.84, -0.66), Vector3(-0.97, 0.84, -0.66)], Vector3(0, 0.55, -0.83), gm)
@@ -679,9 +695,9 @@ static func _cockpit_inner(pit: Node3D, P: Material, F: Material, interior: Stri
 		var D := Mats.solid(Color(0.3, 0.29, 0.27), 0.6, 0.2)
 		var prof2 := PackedVector2Array([Vector2(-0.72, -1.1), Vector2(-0.72, -0.64), Vector2(-0.86, -0.56), Vector2(-0.98, -0.32), Vector2(-1.3, -0.3), Vector2(-1.3, -1.1)])
 		mi(pit, Geo.bprism(prof2, 2.3, 0.02), D, Vector3.ZERO, Vector3(0, -90, 0))
-		box(pit, Vector3(1.0, 0.3, 0.03), Mats.std(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(0.3, 0.8, 1.0), 1.6), Vector3(0, -0.44, -0.9), Vector3(-24, 0, 0), 0.0)
+		box(pit, Vector3(1.0, 0.3, 0.03), Mats.fixture(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(0.3, 0.8, 1.0), 1.6), Vector3(0, -0.44, -0.9), Vector3(-24, 0, 0), 0.0)
 		for side in [-1.0, 1.0]:
 			box(pit, Vector3(0.62, 0.14, 0.6), Mats.solid(Color(0.16, 0.15, 0.14), 0.7, 0.1), Vector3(side * 0.6, -0.72, 0.2), Vector3.ZERO, 0.05)
 			box(pit, Vector3(0.6, 0.9, 0.14), Mats.solid(Color(0.16, 0.15, 0.14), 0.7, 0.1), Vector3(side * 0.6, -0.25, 0.5), Vector3(-12, 0, 0), 0.05)
-			box(pit, Vector3(0.4, 0.5, 0.03), Mats.std(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(1.0, 0.6, 0.25), 1.2), Vector3(side * 1.0, -0.45, -0.6), Vector3(-30, side * 30, 0), 0.0)
+			box(pit, Vector3(0.4, 0.5, 0.03), Mats.fixture(Color(0.02, 0.05, 0.07), 0.2, 0.0, Color(1.0, 0.6, 0.25), 1.2), Vector3(side * 1.0, -0.45, -0.6), Vector3(-30, side * 30, 0), 0.0)
 		omni(pit, Vector3(0, 0.4, 0.2), Color(1.0, 0.8, 0.6), 0.5, 2.5)

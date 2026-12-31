@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ulyrrmg3y0mp"
+path="res://.godot/imported/micro_readback.glsl-19f0f9b9d949e2119bdc3272b2ef5c88.res"
+
+[deps]
+
+source_file="res://tests/micro_readback.glsl"
+dest_files=["res://.godot/imported/micro_readback.glsl-19f0f9b9d949e2119bdc3272b2ef5c88.res"]
+
+[params]
+

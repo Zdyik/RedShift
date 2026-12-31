@@ -22,18 +22,26 @@ static func festoon(deck:int)->Mesh:
 		for y in [.23,1.9,2.67]:
 			f.rod(base+Y*y,base+Y*(y+.13),.115,-1.,8)
 		f.ball(base+Y*2.91,Vector3(.123,.154,.123),8,5)
+	# The same material draws both fixed metalwork and the suspended
+	# lights. UV2 carries a support number and the attached part.
+	for k in f._uv2.size():f._uv2[k]=Vector2(0,-1)
 	var prev:=Vector3.ZERO
 	for i in 25:
 		var t:=(i-12)/12.
 		var node:=Vector3(0.,6.53+t*t*1.83,8.48*t)
 		f.paint(BLACK,.54,.39)
-		if i>0:f.rod(prev,node,.024,-1.,5,false)
+		if i>0:
+			var wire:=f._pos.size()
+			f.rod(prev,node,.024,-1.,5,false)
+			for k in range(wire,f._pos.size()):f._uv2[k]=Vector2(i-1+(k-wire)%2,0)
 		prev=node
 		if i==0 or i==24:continue
+		var start:=f._pos.size()
 		if (i-2)%4!=0:
 			f.rod(node,node-Y*.144,.032,-1.,5,false)
 			f.paint(GOLD,.38,.04,3.37)
 			f.ball(node-Y*.186,Vector3(.079,.103,.079),6,4)
+			for k in range(start,f._pos.size()):f._uv2[k]=Vector2(i,1)
 			continue
 		var centre:=node-Y*(.62+.11*sin(i*3.72))
 		f.rod(node,centre+Y*.34,.019,-1.,5,false)
@@ -46,8 +54,11 @@ static func festoon(deck:int)->Mesh:
 			f.paint(COPPER,.36,.64)
 			f.ring(centre+Y*.267*s,Y,.252,.014,12,3)
 		f.rod(centre-Y*.405,centre-Y*.51,.037,-1.,5)
+		for k in range(start,f._pos.size()):f._uv2[k]=Vector2(i,2)
 		f.paint(crimson,.81,.0,.26)
+		var tassel:=f._pos.size()
 		f.rod(centre-Y*.505,centre-Y*.717,.036,.075,6)
+		for k in range(tassel,f._pos.size()):f._uv2[k]=Vector2(i,3)
 	return f.mesh()
 
 static func loggia(seed_id:int)->Mesh:

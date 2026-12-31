@@ -35,6 +35,7 @@ var groups:={}
 var next_drop:=0
 var hand:=-1
 var held:MeshInstance3D
+var liquid_motion := Slosh.new()
 var lamp:SpotLight3D
 var enabled:={}
 var boost:=0.
@@ -468,6 +469,53 @@ func _feedback(dt:float):
 		if cam:
 			r.update(g,drops,models,2 if high and unit.is_visible_in_tree() else 0,cam.global_position,drop_revision,lamp,p)
 
+# The first gravity mode of a cylindrical cup. Keep the motion in world
+# space so turning on the spot does not turn the wave with the handle.
+# Integrate the damped oscillator analytically for variable frame times.
+class Slosh:
+	var last := Vector3.INF
+	var speed := Vector3.ZERO
+	var slope := Vector3.ZERO
+	var rate := Vector3.ZERO
+
+	func sample(pose:Transform3D,dt:float,bowl:bool,bottle_radius:=0.) -> Vector2:
+		var delta := pose.origin-last
+		last=pose.origin
+		if dt<.0001 or dt>.16 or delta.length_squared()>1.:
+			speed=Vector3.ZERO
+			slope=Vector3.ZERO
+			rate=Vector3.ZERO
+			return Vector2.ZERO
+		var dv := (delta/dt-speed)*(1.-exp(-23.*dt))
+		speed+=dv
+		var up := pose.basis.y.normalized()
+		var target := (-dv.slide(up)/(9.8*dt)).limit_length(.054)
+		var radius := .136 if bowl else .0622
+		if bottle_radius>0.: radius=bottle_radius
+		var k := 1.841/radius
+		var omega2 := 9.8*k*tanh(k*(.081 if bowl else .14))
+		var damping := 4.7 if bowl else 3.64
+		var w := sqrt(omega2-damping*damping)
+		var c := cos(dt*w)
+		var s := sin(dt*w)/w
+		var attenuation := exp(-damping*dt)
+		var offset := slope-target
+		slope=target+attenuation*(offset*c+(rate+damping*offset)*s)
+		rate=attenuation*(rate*c-(omega2*offset+damping*rate)*s)
+		var local := pose.basis.orthonormalized().transposed()*slope
+		# The lip pins the contact line. Leave clearance above the
+		# underside of the inner glaze even when the courier sprints.
+		return Vector2(local.x,local.z).limit_length(.064)
+
+	func apply_to(item:MeshInstance3D,dt:float,bowl:bool,radius:float):
+		var pose:=item.global_transform
+		var tilt:=sample(pose,dt,bowl,radius)
+		# Slope velocity is a quarter-cycle ahead of displacement. Keep
+		# short returning waves moving as the main surface passes level.
+		var recoil:=pose.basis.orthonormalized().transposed()*rate
+		item.set_instance_shader_parameter(&"vessel_tilt",tilt)
+		item.set_instance_shader_parameter(&"vessel_rate",Vector2(recoil.x,recoil.z).limit_length(1.4))
+
 func _process(dt:float):
 	room_time+=dt
 	shadow_tick-=dt
@@ -489,6 +537,7 @@ func _process(dt:float):
 	if is_instance_valid(p):p.actor.cargo_grip=(2 if hand in [C.BOX,C.PILLOW] else 1) if free and hand>=0 else 0
 	if is_instance_valid(held):
 		held.visible=free
+		if not free: liquid_motion.last=Vector3.INF
 		if free:
 			var layer:=4 if _aboard() else 1
 			if held.layers!=layer:held.layers=layer
@@ -499,6 +548,9 @@ func _process(dt:float):
 			var bounds:=held.mesh.get_aabb()
 			var at:Vector3=wrist+forward*.036+p.global_basis.y*.019
 			held.position=p.actor.to_local(at)-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+			var bottle:=hand==C.BOTTLE or hand==C.TONIC or (hand>=C.COFFEE and hand<=C.BREW)
+			if hand==C.TEA or hand==C.MEAL or bottle:
+				liquid_motion.apply_to(held,dt,hand==C.MEAL,bounds.size.x*.47 if bottle else 0.)
 			# Retract when a bulkhead would intersect the freight.
 			var reach:=.5*bounds.size.z
 			if not _clear(at+forward*reach):
@@ -714,6 +766,7 @@ func _make_light():
 	lamp.position=Vector3(.22,.07,-.15)
 
 func _show_hand():
+	liquid_motion.last=Vector3.INF
 	if is_instance_valid(held):
 		held.hide()
 		held.queue_free()

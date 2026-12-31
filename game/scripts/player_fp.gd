@@ -54,9 +54,9 @@ func _build() -> void:
 	flash_light = OmniLight3D.new(); flash_light.light_color = Color(1.0, 0.7, 0.35); flash_light.omni_range = 6.0; flash_light.light_energy = 0.0
 	muzzle.add_child(flash_light)
 	var q := QuadMesh.new(); q.size = Vector2(0.22, 0.22)
-	flash_mesh = Kit.mi(muzzle, q, Mats.glow(Color(1.0, 0.65, 0.3), 6.0, 2), Vector3(0, 0, -0.06), Vector3.ZERO, Vector3.ONE, false)
+	flash_mesh = Kit.mi(muzzle, q, Mats.glow(Color(1.0, 0.65, 0.3), 6.0, 6), Vector3(0, 0, -0.06), Vector3.ZERO, Vector3.ONE, false)
 	var q2 := QuadMesh.new(); q2.size = Vector2(0.12, 0.4)
-	Kit.mi(flash_mesh, q2, Mats.glow(Color(1.0, 0.7, 0.35), 5.0, 2), Vector3(0, 0, -0.1), Vector3(90, 0, 0), Vector3.ONE, false)
+	Kit.mi(flash_mesh, q2, Mats.glow(Color(1.0, 0.7, 0.35), 5.0, 7), Vector3(0, 0, -0.1), Vector3(90, 0, 0), Vector3.ONE, false)
 	flash_mesh.visible = false
 
 func _arms() -> void:

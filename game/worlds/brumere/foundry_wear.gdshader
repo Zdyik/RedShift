@@ -5,14 +5,14 @@ shader_type spatial;
 #include "res://shaders/patina.gdshaderinc"
 uniform sampler2D foundry_stock : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D corrosion : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D pitting : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D patina_r : repeat_enable, filter_linear_mipmap;
+uniform sampler2D pitting : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D patina_r : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D timber : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D fibres : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D linen : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D scratches : repeat_enable, filter_linear_mipmap;
-uniform sampler2D touch : repeat_enable, filter_linear_mipmap;
-uniform sampler2D flaking : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D fibres : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D linen : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D scratches : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D touch : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D flaking : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 // x = model family, y = persistent lot seed. Neither follows a rebase.
 instance uniform vec2 casting = vec2(0.);
 varying vec3 local;

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D sheet : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -56,5 +57,8 @@ void fragment() {
 	NORMAL = relief_normal(VERTEX,NORMAL,cut,grooves,(.26+.19*scuff)*fine);
 	NORMAL = bump_dd(VERTEX,NORMAL,relief,.79);
 	float dry = clamp(.49+.22*gloss+.07*shadow+.07*pigment-.31*gilt,.31,.84);
+	if(finish_detail && front>.5 && fine>0.){
+		tooling(VERTEX,panel.yx*size_m.yx*vec2(1.29,3.13),2.,fine,.48*gilt,.0,NORMAL,dry);
+	}
 	ROUGHNESS = filtered_roughness(dry,NORMAL);
 }

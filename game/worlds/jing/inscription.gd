@@ -44,6 +44,7 @@ func fit(parent: Node3D,t: Transform3D,size: Vector2,sheet: int,slot: int,distan
 		blank.size = Vector3(1.,1.,REBATE)
 		var mat := ShaderMaterial.new()
 		mat.shader = Paint
+		preload("res://scripts/finish_detail.gd").bind(mat)
 		mat.set_shader_parameter("sheet",load("res://worlds/jing/materials/artisan/"+SHEETS[sheet]+".png"))
 		mat.set_shader_parameter("grain",preload("materials/weathered_planks_diff_2k.jpg"))
 		mat.set_shader_parameter("fibre",preload("materials/weathered_planks_nor_gl_2k.jpg"))

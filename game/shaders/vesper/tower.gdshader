@@ -1,24 +1,25 @@
 // Rain-blackened spandrels, glazed units and light wells. All patterns are
 // attached to the box itself so they survive cell reloads and origin shifts.
 shader_type spatial;
+#include "res://shaders/finish_detail.gdshaderinc"
+#include "res://shaders/horizon_surface.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
-#include "res://shaders/relay_room.gdshaderinc"
-#include "res://shaders/relay_office.gdshaderinc"
 #include "res://shaders/relay_enamel.gdshaderinc"
 #include "res://shaders/vesper/plinth.gdshaderinc"
-#include "res://shaders/vesper/recess.gdshaderinc"
 #include "res://shaders/patina.gdshaderinc"
 uniform sampler2D compressors : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D workshops : source_color, filter_linear_mipmap, repeat_disable;
-uniform sampler2D elevations : source_color, filter_linear_mipmap, repeat_disable;
-uniform sampler2D wash : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D distant_bays : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform sampler2D signs : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D scuffs : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D cast_d : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D cast_n : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform sampler2D cast_r : filter_linear_mipmap, repeat_enable;
 varying flat int kind;
+varying flat int frontage;
+varying flat int kit;
+varying flat int ward;
+varying flat float floor_origin;
+// Centre offset, street width, roof height and alignment of the opposing mass.
+varying flat vec4 across;
 varying flat vec3 ink;
 varying flat vec2 span;
 varying flat float side;
@@ -32,8 +33,25 @@ varying vec2 meters;
 void vertex(){
 	vec3 size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	kind = int(round(COLOR.a*32.));
-	exposure_age = clamp((COLOR.a*32.-float(kind))/.375,0.,1.);
+	float fraction=COLOR.a*32.-float(kind);
+	frontage=0;
+	kit=0;
+	ward=0;
+	floor_origin=round((MODEL_MATRIX[3].y-size.y*.5-9.)*.25);
+	if((kind>=1 && kind<=6) || kind==22){
+		int packed=int(round(fraction*524288.));
+		int design=packed/512;
+		frontage=design%10;
+		kit=(design/10)%6;
+		ward=design/60;
+		exposure_age=float(packed%512)/511.;
+	}else{
+		exposure_age=clamp(fraction/.375,0.,1.);
+	}
 	// Cut only the upper rim. Window coordinates remain level in world metres.
+	// A roof cassette carries drainage on its upper surface only. Keep
+	// the former finish on the fascia and soffit, including their ribs.
+	if(kind>=28 && NORMAL.y<.5) kind=kind==30?0:8;
 	if(kind == 22 && VERTEX.y > .0){
 		VERTEX.y -= (VERTEX.x+.5)*(32./size.y);
 	}
@@ -48,6 +66,30 @@ void vertex(){
 	meters = (vec2(xface ? -VERTEX.z*NORMAL.x : VERTEX.x*(NORMAL.z+NORMAL.y),
 	                side > .5 ? VERTEX.y : VERTEX.z) + .5) * span;
 	ink = COLOR.rgb;
+	across=vec4(.0,34.,.0,.0);
+	if((kind>=1 && kind<=6) || kind==22){
+		ink=vec3(.39,.52,.62);
+		if(side>.5 && COLOR.b>.12){
+			// The origin rebases only in multiples of the 192 m block.
+			// Work in the stationary lot frame, including the setbacks.
+			int lot=int(round(COLOR.b*4.))-1;
+			vec2 centre=vec2((lot&1)==0?52.5:139.5,(lot&2)==0?52.5:139.5);
+			vec2 normal=normalize((mat3(MODEL_MATRIX)*NORMAL).xz);
+			bool east_west=abs(normal.x)>abs(normal.y);
+			float facing=east_west?normal.x:normal.y;
+			float coordinate=east_west?centre.x:centre.y;
+			float step_to_lot=(coordinate<96.)==(facing>.0)?87.:105.;
+			vec2 axis=east_west?vec2(sign(facing),.0):vec2(.0,sign(facing));
+			vec2 delta=centre+axis*step_to_lot-mod(MODEL_MATRIX[3].xz,vec2(192.));
+			float wall=.5*(xface?size.x:size.z);
+			float distance_to_face=dot(delta,normal)-wall-31.;
+			float shift=dot(delta,vec2(normal.y,-normal.x));
+			int pair=int(round((east_west?COLOR.r:COLOR.g)*65535.));
+			int stories=facing<.0?pair/256:pair%256;
+			across=vec4(shift,clamp(distance_to_face,8.,95.),stories==0?.0:9.+4.*float(stories),
+					smoothstep(.74,.97,abs(facing)));
+		}
+	}
 	// The glazed face is local +Z even on the west and south elevations.
 	// Use the regular weathered sheet finish on all five return faces.
 	if(kind>=10 && kind<22 && NORMAL.z<.5){
@@ -67,6 +109,13 @@ void vertex(){
 	}
 	tangent = xface ? -normalize(MODELVIEW_MATRIX[2].xyz)*NORMAL.x : normalize(MODELVIEW_MATRIX[0].xyz)*NORMAL.z;
 	up = normalize(MODELVIEW_MATRIX[1].xyz);
+	// Keep the steady red aircraft marker visible with a bounded footprint.
+	if(kind==9 && !IN_SHADOW_PASS){
+		float pixel_m=max(.0001,2.*abs(MODELVIEW_MATRIX[3].z*INV_PROJECTION_MATRIX[1][1])/VIEWPORT_SIZE.y);
+		vec3 gain=clamp(vec3(1.32*pixel_m)/max(size,vec3(.02)),vec3(1.),vec3(3.));
+		VERTEX*=gain;
+		meters=(meters-.5*span)*vec2(xface?gain.z:gain.x,side>.5?gain.y:gain.z)+.5*span;
+	}
 	if(kind == 22 && NORMAL.y > .5){
 		NORMAL = normalize(vec3(32./size.y,1.,0.));
 	}
@@ -93,32 +142,15 @@ vec3 blade_print(vec2 chart, int slot){
 	vec2 tile = vec2(float(slot%6),float(slot/6));
 	return textureLod(signs,(tile+clamp(chart,margin,1.-margin))/layout_size,lod).rgb;
 }
-// The neighbouring block is represented by a virtual plane behind the
-// mirror. Parallax is tied to the observer instead of sliding with the rain.
-vec3 city_glass(vec2 p, vec3 ray, vec2 bend, vec3 tint, float offset){
-	vec2 reflected = p + (ray.xy+bend)*(36./max(.14,ray.z));
-	vec2 grid = reflected/vec2(3.7,4.);
-	vec2 px = clamp(fwidth(grid),vec2(.001),vec2(1.));
-	vec2 border = abs(fract(grid)-.5);
-	vec2 mask = 1.-smoothstep(vec2(.39,.31)-px*.52,vec2(.39,.31)+px*.52,border);
-	vec2 room = hash22(floor(grid)+offset);
-	float detail = 1.-smoothstep(.17,.72,max(px.x,px.y));
-	float window = mask.x*mask.y*smoothstep(.55,.94,room.x);
-	vec3 lit = mix(vec3(1.,.48,.18),vec3(.52,.84,1.),room.y);
-	// Reflected silhouettes span many panes. Keep each run of mullions and
-	// the crown attached to the virtual neighbour as the observer moves.
-	float bay = (reflected.x+offset)/41.;
-	float wing = hash11(floor(bay)+offset);
-	float level = reflected.y-27.-145.*wing;
-	float roof = smoothstep(-4.,2.,level);
-	float tower = smoothstep(.02,.09,min(fract(bay),1.-fract(bay)));
-	float neon = line_aa(abs(fract(bay)-.19)*41.,.38,px.x*3.7)*smoothstep(.56,.71,wing);
-	vec3 block = (lit*window*.26+neon*tint*.48)*detail + vec3(.011,.017,.021);
-	vec3 sky = vec3(.058,.092,.149)*(.69+.49*wing);
-	return mix(sky,block,tower*(1.-roof));
-}
+#include "res://shaders/vesper/suite.gdshaderinc"
+uniform sampler2DArray glass_ribbons : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#include "res://shaders/vesper/elevation.gdshaderinc"
+#include "res://shaders/vesper/panorama.gdshaderinc"
+#include "res://shaders/vesper/rain_walk.gdshaderinc"
 void fragment(){
-	vec2 px = max(vec2(.001), fwidth(meters));
+	vec2 metre_dx = dFdx(meters);
+	vec2 metre_dy = dFdy(meters);
+	vec2 px = max(vec2(.001), abs(metre_dx)+abs(metre_dy));
 	float footprint = max(px.x, px.y);
 	float near = 1. - smoothstep(.055, .31, footprint);
 	vec2 uv = meters / span;
@@ -129,9 +161,14 @@ void fragment(){
 	float rough = .47;
 	float occlusion = 1.;
 	float range_fade = smoothstep(85.,380.,length(VERTEX));
-	if(kind == 7 || kind == 9){
-		float pulse = kind == 9 ? .3 + 8.*smoothstep(.91, .97, sin(TIME*3.+seed)) : 2.65;
-		glow = (ink + vec3(.031))*pulse;
+	if(kind==9){
+		vec2 width=max(px,vec2(.001));
+		vec2 overlap=min(meters+.5*width,span)-max(meters-.5*width,vec2(0.));
+		vec2 area=clamp(overlap/width,vec2(0.),vec2(1.));
+		glow=ink*.78*area.x*area.y;
+		c=ink*.11;
+		metal=.18;
+		rough=.32;
 	} else if(kind >= 10 && kind < 22){
 		// The 1:3 paper fits between two wider ventilation rails. Let the
 		// diffuser fall off under the gasket without tinting the print.
@@ -153,7 +190,8 @@ void fragment(){
 		float age = .16+.82*exposure_age;
 		float output_gain = (1.82-.37*age+.18*part)*(1.-.32*glass_edge-.34*grazing);
 		float peak = max(print_color.r,max(print_color.g,print_color.b));
-		vec3 diffuser = print_color*output_gain/(1.+.29*peak);
+		float filtered=smoothstep(.047,.31,max(px.x/span.x,px.y/span.y));
+		vec3 diffuser=print_color*output_gain*1.59*(1.+.079*filtered)/(1.+(.22+.32*filtered)*peak);
 		vec3 reflection = vec3(.007,.011,.016)*(1.+grazing);
 		rough = .46;
 		float deposits = 0.;
@@ -170,7 +208,7 @@ void fragment(){
 			deposits = near*age*clamp(.63*seep+.25*streak+.57*sill+.37*glass_edge,.0,1.);
 			vec2 bend = (chart-.5)*.021+vec2(drip*.049,(grime-.5)*.019);
 			vec3 ray = vec3(-dot(VIEW,tangent),-dot(VIEW,up),max(.001,dot(VIEW,NORMAL)));
-			reflection += near*(.29+.89*grazing)*city_glass(meters,ray,bend,ink,seed);
+			reflection += near*(.29+.89*grazing)*city_glass(meters,ray,bend,seed,metre_dx,metre_dy,length(VERTEX));
 			NORMAL = normalize(NORMAL+(tangent*bend.x+up*bend.y)*near*glass);
 		}
 		glow = glass*(diffuser*(1.-.38*deposits)+reflection*(1.-.57*deposits));
@@ -194,8 +232,7 @@ void fragment(){
 		float slat = line_aa(abs(fract(meters.y*7.8)-.5)/7.8,.032,px.y);
 		float tube = line_aa(abs(meters.y-span.y*.87),.054,px.y);
 		float light = (.17+.78*lease.y)*(.19+.33*bench+.21*f.y+.14*flute+.89*tube);
-		vec3 warmth = mix(vec3(1.,.62,.34),vec3(.5,.74,1.),smoothstep(.36,.63,lease.y));
-		vec3 lamp = mix(warmth,ink,.33);
+		vec3 lamp = mix(vec3(1.,.78,.59),vec3(.84,.93,1.),smoothstep(.36,.63,lease.y));
 		glow = lamp*light*(1.-frame)*(1.-louvre)*(.49+.14*lease.x);
 		// The glass remains fixed. A shallow workbench behind each pair
 		// moves in parallax, with a different trade behind each neighbour.
@@ -251,6 +288,8 @@ void fragment(){
 		occlusion=(.68+.32*shade)*(1.-.41*recess*(1.-jamb));
 		metal=mix(.42-.26*recess,.49,jamb);
 		rough=.36+.25*recess+.19*brine;
+	} else if(kind>=28){
+		rain_walk(edge,footprint,VERTEX,VIEW,NORMAL,c,glow,rough,metal,occlusion);
 	} else if(kind == 0 || kind == 8 || side < .5 || kind >= 23){
 		// Only a glass wall takes its tint from the tenants. Sheet roofs
 		// are weathered zinc even over a red or turquoise shop sign.
@@ -276,6 +315,18 @@ void fragment(){
 		c *= .69+.74*tooth;
 		c = mix(c,c*vec3(.7,.89,.98)+vec3(.017,.025,.033),replacement*near);
 		float trim = max(line_aa(edge.x,.018,px.x),line_aa(edge.y,.018,px.y));
+		vec2 shoulder=vec2(.0);
+		if(side>.5 && (kind==0 || kind==8) && near>.001){
+			// Rolled steel at the ends of piers, eaves and gratings. Keep
+			// the fold narrow on thin rails and filter each axis separately.
+			float radius=min(.039,.134*min(span.x,span.y))*(.81+.31*part);
+			float loss=smoothstep(.46,.78,tooth*.73+soot*.27+age*.14);
+			float curve=radius*(.89+.28*loss);
+			shoulder=(1.-smoothstep(vec2(.0),vec2(curve)+.48*px,edge))*min(vec2(1.),vec2(curve)/px);
+			// Light comes from the turning normal. Only isolated damage
+			// exposes silver under the paint, instead of a full white line.
+			trim=mix(trim,max(shoulder.x,shoulder.y)*(.22+.78*loss*age),near);
+		}
 		c += vec3(.093,.108,.12)*trim*(.53+.83*tooth);
 		if(kind == 8 && side > .5){
 			float slat = smoothstep(.29,.7,fract(meters.y*5.5));
@@ -305,7 +356,8 @@ void fragment(){
 				float chip = curled*loss*age;
 				c += vec3(.136,.126,.11)*chip;
 				metal = mix(metal,.73,chip);
-				NORMAL = normalize(NORMAL+(tangent*fold.x+up*fold.y)*near*(.35+.16*loss));
+				vec2 roll=mix(fold*(.35+.16*loss),sign(uv-.5)*.93,shoulder);
+				NORMAL = normalize(NORMAL+(tangent*roll.x+up*roll.y)*near);
 				exposed = max(chip,exposed);
 				// Only a leaking upper fixing leaves an oxide tail below.
 				// Its width and concentration diminish towards the bottom.
@@ -334,224 +386,34 @@ void fragment(){
 			rough = mix(rough,.23,1.-ribs);
 		}
 		glow = c*vec3(.09,.14,.22);
+		if((roof || kind==23 || kind==24) && span.x>4.){
+			// Wet roof pans and sloped zinc catch nearby offices. The
+			// standing seams stay dull. Keep broad runoff at skyline LOD.
+			vec2 run=meters*vec2(.078,.027)+part;
+			float moisture=textureGrad(scuffs,run,metre_dx*vec2(.078,.027),metre_dy*vec2(.078,.027)).r;
+			float wet=smoothstep(.32,.68,moisture)*(1.-.72*seam);
+			vec3 reflected=(INV_VIEW_MATRIX*vec4(reflect(-VIEW,NORMAL),0.)).xyz;
+			vec2 skyline=reflected.xz*.41+meters*vec2(.014,-.018)+part;
+			vec3 light=textureLod(distant_bays,skyline,clamp(3.+footprint*1.46,3.,7.)).rgb;
+			float fresnel=pow(1.-clamp(dot(VIEW,NORMAL),.0,1.),3.);
+			glow+=(light+.016)*(.041+.23*wet)*(.41+fresnel);
+			c*=.83+.58*moisture;
+			rough=mix(rough,.22,wet*.74);
+		}
+	} else if(uses_curtain_wall()){
+		panorama(metre_dx,metre_dy,VIEW,length(VERTEX),NORMAL,c,glow,rough,metal,occlusion);
 	} else {
-		bool factory = kind == 2;
-		bool office = kind == 3 || kind == 22;
-		bool home = kind == 5 || kind == 6;
-		// Local room axes and inset dimensions, in metres.
-		float pitch = factory ? 5.3 : (office ? 2.97 : (kind == 6 ? 3.26 : 3.76));
-		vec2 lease = hash22(vec2(seed,span.y+33.));
-		vec2 bay = vec2(span.x/max(1.,round(span.x/pitch)),4.);
-		vec2 cell = meters/bay;
-		vec2 index = floor(cell);
-		vec2 q = fract(cell);
-		vec2 rim = min(q,1.-q) * bay;
-		// Envelope specification changes by tenant zone, not random panes.
-		float zone = hash12(vec2(floor(index.y/(factory ? 3. : 5.)),seed));
-		float suite = home ? 2. : (factory ? 4. : 3.);
-		vec2 address = vec2(floor((index.x+floor(seed))/suite),index.y);
-		vec2 tenant = hash22(address+seed);
-		vec2 room = hash22(index+21.+seed*1.75);
-		// Mixed-use leases span many bays and floors. A two-storey restaurant,
-		// a closed office suite and a row of flats have different sill lines.
-		vec2 parcel = hash22(floor(address/vec2(2.,3.))+seed*2.73);
-		// A maintenance crew refits a suite, not a random set of panes.
-		// Keep the surviving stone separate from the new aluminium trim.
-		float refit = smoothstep(.85,.95,tenant.y)*step(.32,parcel.x)*near;
-		float age = exposure_age*(1.-.84*refit);
-		vec2 cut = office ? vec2(.095,.29) : (home ? vec2(.47,.73) : vec2(.21,.54));
-		if(factory) cut = vec2(.53+.31*zone,.78+.46*zone);
-		if(kind == 4) cut = vec2(.63,.37);
-		if(!factory) cut += vec2(.18,.21)*smoothstep(.52,.83,zone);
-		if(!office && !factory) cut += vec2(.18,.19)*(lease.x-.56)+vec2(.07,.32)*(parcel.y-.5);
-		if(office) cut += vec2(.0,.53)*smoothstep(.41,.83,lease.x);
-		cut += near*((room-.5)*vec2(.015,.012)+vec2(.042,.048)*refit);
-		if(kind == 6){
-			float arch = clamp((.5-rim.x/bay.x)*2.8,.0,1.);
-			cut.y += step(.5,q.y)*(.73-.88*sqrt(1.-arch*arch));
-		}
-		vec2 opening = smoothstep(cut-.5*px,cut+.5*px,rim);
-		opening = mix(opening,1.-2.*cut/bay,smoothstep(bay*.34,bay*.82,px));
-		// Trace across the depth of the window reveal first. The room and
-		// blind recede behind the masonry, and the sill occludes low views.
-		vec3 ray = vec3(-dot(VIEW,tangent),-dot(VIEW,up),max(.001,dot(VIEW,NORMAL)));
-		float depth = office ? .077 : (home ? .28 : .17);
-		vec2 sash = q*bay+ray.xy*(near*depth/max(.19,ray.z));
-		vec2 recess = min(sash,bay-sash)-cut;
-		vec2 back = smoothstep(-.5*px,.5*px,recess);
-		float outer = opening.x*opening.y;
-		float jamb = outer*(1.-back.x*back.y)*near;
-		float joint = abs(sash.x-.5*bay.x);
-		float frame = line_aa(joint,.042,px.x)*step(.17,lease.y);
-		float lintel = line_aa(abs(bay.y-sash.y-cut.y-.48),.036,px.y);
-		if(office || factory || kind == 4 || zone>.73) frame = max(frame,lintel);
-		if(factory) frame = max(frame,line_aa(abs(joint-.91),.055,px.x));
-		float pane = (outer-jamb)*(1.-frame);
-		float rebate = min(rim.x-cut.x,rim.y-cut.y);
-		float reveal = smoothstep(.0,.19,rebate);
-		float seam = max(line_aa(rim.x,.026,px.x),line_aa(rim.y,.036,px.y));
-		float drip = .61;
-		if(near > 0.) drip = mix(drip, vnoise2(meters*vec2(2.81,.15)+seed),near);
-		vec3 cladding = vec3(.068,.087,.106)+ink*.026;
-		if(office) cladding = vec3(.148,.175,.201);
-		if(kind == 6) cladding = vec3(.237,.119,.054);
-		if(kind == 5) cladding = vec3(.17,.197,.184);
-		if(kind == 4) cladding = vec3(.08,.045,.096)+ink*.04;
-		if(factory) cladding = vec3(.174,.106,.072);
-		cladding *= mix(vec3(.73,.81,.94),vec3(1.24,1.09,.96),zone);
-		cladding *= (.57+.58*lease.y)*mix(vec3(.77,.85,.87),vec3(1.22,1.08,.93),parcel.y);
-		cladding = mix(cladding,cladding*.57+vec3(.065,.088,.105),refit);
-		float spill = max(0.,1.-meters.y/4.);
-		cladding *= 1.-jamb*.65-.26*(1.-smoothstep(.0,1.3,edge.x));
-		cladding *= (.52+.59*drip+.21*hash12(index+seed))*(1.-.76*seam);
-		float gasket = line_aa(abs(rebate+.049),.032,footprint);
-		cladding *= 1.-.73*gasket;
-		float fold = line_aa(abs(rebate+.1),.021,footprint);
-		cladding += vec3(.14,.165,.18)*fold*(1.-.67*age*drip);
-		// A folded sill highlights the horizontal joint and throws a narrow
-		// shadow underneath. Green-black run-off is strongest at both ends.
-		float sill = q.y*bay.y-cut.y+.12;
-		float lip_width = 1.-smoothstep(.0,.15,max(.0,cut.x-rim.x));
-		float under = smoothstep(-.34,-.08,sill)*(1.-smoothstep(-.08,.0,sill))*near*lip_width;
-		float scale = smoothstep(.17,.26,footprint);
-		float flashing = line_aa(abs(sill),.041,px.y)*lip_width*(1.-scale);
-		cladding = cladding*(1.-.67*under)+vec3(.15,.16,.18)*flashing*(1.-.51*age*drip);
-		// Mechanical floors are grouped by use and vent to the outside.
-		float riser = step(10.,span.x)*step(6.5,mod(index.x+floor(seed),8.));
-		float period = factory ? 5. : (office ? 12. : 9.);
-		float service = step(31.,span.y)*step(period-1.,mod(index.y+floor(seed*.26),period));
-		float louvre = max(riser,service);
-		// Precast panels have diffuse lime bloom visible even when the
-		// little chips are too small to resolve. Offset the cast at joints.
-		float readable = 1.-smoothstep(.23,.69,footprint);
-		if(readable>0. && (pane<1. || louvre>.0)){
-			vec2 sheet_uv = meters*vec2(.206,-.164)+room*.84;
-			vec3 chalk = textureGrad(wash,sheet_uv,dFdx(meters)*vec2(.206,-.164),dFdy(meters)*vec2(.206,-.164)).rgb;
-			cladding *= mix(vec3(1.),clamp(chalk/vec3(.272,.267,.247),.42,1.61),.68*readable);
-		}
-		float coarse = smoothstep(.16,.6,footprint);
-		float slat = line_aa(abs(fract(meters.y/.27)-.5)*.27,.046,px.y);
-		cladding = mix(cladding,cladding*(.22+mix(slat,.32,coarse))*(.61+.39*reveal),louvre*pane);
-		if(louvre*pane*readable>.0){
-			vec2 hatch = (sash-cut)/max(vec2(.5),bay-2.*cut);
-			vec3 plant = recessed_photo(elevations,8.+floor(room.y*4.),vec2(hatch.x,1.-hatch.y),max(px.x,px.y)*.36);
-			cladding = mix(cladding,(plant*.82+.014)*(.36+.64*reveal),louvre*pane*readable*.87);
-		}
-		pane *= 1.-louvre;
-		// Hotel floors have independently occupied rooms, while whole
-		// office suites change at once. An unlit pane still reflects its street.
-		float occupancy = mix(tenant.x,room.x,office ? .14 : .49);
-		float floor_use = hash12(vec2(index.y,seed+2.7));
-		float on = smoothstep(.43,.65,occupancy+(floor_use-.51)*(office ? .85 : .31)
-				+(parcel.x-.58)*.39+(lease.y-.45)*.16);
-		float kelvin = .5*tenant.y+.19*room.x+.31*parcel.y;
-		vec3 lamp = mix(vec3(1.,.48,.185),vec3(.54,.84,1.),
-			smoothstep(.27,.74,kelvin+(office ? .18 : (home ? -.145 : .0))));
-		lamp = mix(lamp,ink,.047+.51*step(.911,tenant.y));
-		lamp *= (.007+.993*on)*(.32+.83*room.y)*(.59+1.33*floor_use);
-		vec3 interior = lamp*(.13+.22*q.y+.42*smoothstep(.63,.82,q.y));
-		interior += lamp*.64*line_aa(abs((1.-q.y)*bay.y-cut.y-.26),.09,px.y);
-		if(near > .0 && pane > .0 && on > .0){
-			// The same two depth planes and furnishing choices as the
-			// station's curtain walls, in Vesper's 4 m storey grid.
-			vec3 into = vec3(ray.xy*((home ? 3.6 : 5.2)/bay),ray.z);
-			vec3 traced = atelier(sash/bay,into,px/bay,room,lamp*1.42,near);
-			interior = mix(interior,traced,near);
-		}
-		// Move the back wall behind the frame. The nearer furnishings,
-		// reveal, blind and reflections keep their own depth responses.
-		if(readable*pane*on>.0){
-			vec2 wall_uv = sash/bay+ray.xy*(.86/(bay*max(ray.z,.18)));
-			float inset = min(min(wall_uv.x,wall_uv.y),min(1.-wall_uv.x,1.-wall_uv.y));
-			float id = home ? floor(4.*room.y) : (factory ? 6. : 4.+floor(4.*room.y));
-			if(parcel.y>.81) wall_uv.x=1.-wall_uv.x;
-			vec3 image = recessed_photo(elevations,id,vec2(wall_uv.x,1.-wall_uv.y),max(px.x/bay.x,px.y/bay.y));
-			vec3 reflected = (image*2.18+.037)*(.52*lamp+vec3(.48*max(lamp.r,lamp.b)));
-			interior = mix(interior,reflected,readable*(.89-.22*near)*smoothstep(.005,.095,inset));
-		}
-		// Frosted privacy films, drawn roller blinds, and the rim of a
-		// luminous suspended ceiling survive farther than interior props.
-		float close_up = 1.-smoothstep(.22,.59,footprint);
-		if(close_up>0. && pane>0.){
-			float film = (1.-smoothstep(.05,.11,abs(q.y-.4)))*step(.82,parcel.x);
-			float shorten = .15+.54*tenant.y+.12*room.x;
-			float hem = (q.y-shorten)*bay.y;
-			float blind = smoothstep(-px.y,px.y,hem)*step(.71,tenant.x)*step(room.y,.66);
-			float slats = line_aa(abs(fract(hem*7.86)-.5)/7.86,.031,px.y);
-			vec3 cloth = (.07+.12*q.y)*lamp+vec3(.018,.024,.027);
-			cloth *= .61+.58*slats;
-			cloth *= 1.-.8*line_aa(abs(hem),.044,px.y);
-			interior = mix(interior,cloth,blind*close_up);
-			interior = mix(interior,.19*lamp+vec3(.039,.045,.058),.61*film*close_up);
-			float tube = line_aa(abs(bay.y-sash.y-cut.y-.18),.048,px.y);
-			interior += lamp*tube*step(.67,parcel.y)*(1.-blind)*close_up;
-		}
-		float grazing = pow(1.-clamp(dot(VIEW,NORMAL),0.,1.),3.);
-		vec3 reflection = mix(vec3(.006,.012,.024),ink*.031,room.x)*(.52+1.71*grazing);
-		c = mix(cladding,vec3(.009,.014,.023),pane);
-		rough = mix(.41+.15*drip,.13+.12*room.x,pane);
-		metal = mix(home ? .012 : .081,.012,pane);
-		if(near > .0){
-			vec2 chart = meters*vec2(.35,-.35)+part;
-			float sand = texture(cast_d,chart).g-.149;
-			float relief = texture(cast_r,chart).r-.51;
-			vec2 grain = texture(cast_n,chart).rg;
-			float masonry = (home ? .98 : (office ? .25 : .66))*(1.-pane)*near;
-			c *= 1.+clamp(2.4*sand,-.36,.35)*masonry;
-			rough = mix(rough,clamp(.64+relief,.41,.88),masonry);
-			// Each lite bows slightly at its seals. Runoff on the outside
-			// of the glass catches the signs and breaks up their reflections.
-			vec2 bend = (q-.5)*(.016+.019*room.x);
-			float streak = texture(scuffs,meters*vec2(1.85,-.28)+part).r-.52;
-			bend.x += .062*streak;
-			// Water leaves the folded sill at both end caps. Only failed
-			// seals shed rust. Stone around sound joints holds dark moisture.
-			float debris = smoothstep(.33,.79,drip+.38*streak-.83*sand);
-			float dx = abs(rim.x-cut.x-.041+.079*streak+.048*(drip-.5));
-			float rain_line = 1.-smoothstep(.012,.084+.17*debris,dx);
-			float tail = (1.-smoothstep(.0,.35+.98*debris,-sill))*smoothstep(-.04,.035,-sill);
-			float runoff = rain_line*tail*(.36+.95*age)*near;
-			float leach = smoothstep(.51,.88,room.x+.18*sign(q.x-.5))*age;
-			float damage = smoothstep(.21,.68,age)*debris*near;
-			float chip = max(fold,flashing)*damage;
-			float stain = clamp(runoff*leach+chip,.0,.91);
-			float band = (1.-smoothstep(.0,.24+debris*.25,rim.y))*debris*age*near;
-			c *= 1.-vec3(.42,.46,.39)*runoff-.43*band;
-			c = mix(c,vec3(.183,.068,.024)*(.64+drip),stain);
-			occlusion *= 1.-.47*jamb-.46*seam-.19*runoff-.22*under;
-			// Mineral deposits stay against the gasket, with a wider tide
-			// line where the pane meets the horizontal bottom rail.
-			float basin = 1.-smoothstep(.12,.35,sill);
-			float glass_edge = 1.-smoothstep(.0,.16+.17*debris+.19*basin,rebate);
-			float deposits = glass_edge*(.19+.81*debris)*age*pane*near;
-			c += vec3(.051,.061,.064)*deposits;
-			interior *= 1.-.37*deposits;
-			reflection += near*(.35+.81*grazing)*city_glass(meters,ray,bend,ink,seed);
-			reflection *= 1.-.54*deposits;
-			vec2 lip = sign(q-.5)*(1.-smoothstep(vec2(.0),vec2(.086),abs(rim-cut)));
-			NORMAL = normalize(NORMAL+(tangent*lip.x+up*lip.y)*near*(1.-pane)*(.41-.18*damage));
-			metal = mix(metal,.67,max(fold,flashing)*near*(1.-stain));
-			rough += near*pane*(.27*streak+.19*(1.-reveal))+.34*deposits+.24*stain-.12*runoff;
-			NORMAL = relief_normal(VERTEX,NORMAL,chart,grain,1.55*masonry);
-			NORMAL = normalize(NORMAL+(tangent*bend.x+up*bend.y)*pane*near);
-			rough = filtered_roughness(clamp(rough,.065,1.),NORMAL);
-		}
-		glow = (interior*(1.-.51*grazing)+reflection)*pane*mix(1.,.3+.7*reveal,near);
-		glow += mix(cladding,c,1.-pane)*(vec3(.118,.17,.21)+ink*.82*spill*spill)*(1.-pane);
-		float pilot = line_aa(abs(q.y-.54)*bay.y,.051,px.y)*line_aa(abs(q.x-.2)*bay.x,.26,px.x);
-		glow += ink*pilot*louvre*(.3+1.1*room.x)*step(.48,room.y);
-		float narrow = max(px.x/bay.x,px.y/bay.y);
-		if(narrow > .31){
-			float dots = far_lights(cell,px/bay,seed);
-			vec3 far = vec3(.012,.017,.024)+(.17+.092*ink)*dots;
-			glow = mix(glow,far,smoothstep(.31,1.,narrow));
-		}
+		elevation(metre_dx,metre_dy,VIEW,length(VERTEX),NORMAL,c,glow,rough,metal,occlusion);
 	}
 	AO = clamp(occlusion,.25,1.);
 	AO_LIGHT_AFFECT = .55;
 	ALBEDO = c*(1.-.24*range_fade);
-	EMISSION = glow*(1.-.35*range_fade);
+	// Glass already integrates neighbouring rooms in the distance and
+	// receives aerial extinction. Only reduce the other detail passes.
+	bool glazed=side>.5 && ((kind>=1 && kind<=6) || kind==22);
+	EMISSION = glow*(1.-(glazed?.09:.35)*range_fade);
 	METALLIC = metal;
+	horizon_surface(VERTEX,(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz,metal>.22?3.:0.,NORMAL,rough);
 	ROUGHNESS = rough;
 	SPECULAR = .36;
 }

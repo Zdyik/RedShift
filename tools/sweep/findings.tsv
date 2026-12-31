@@ -1,0 +1,64 @@
+area	priority	category	title	frames	observation	check
+ship	P1	E	驾驶舱 · 两张驾驶椅像摆在空场中央	ship_bridge ship_bridge_entry	座椅和控制台只占一小块，和侧舷之间隔着整片灰色地砖，侧边连到窗下的结构读不出来。	从入口走到主驾，核对驾驶台的供电、固定基座和舷侧功能区能否接成整体。
+ship	P1	D	船长室与铺位 · 枕头和被子像两层泡棉板	ship_captain_bed ship_berth	床尾轮廓绷直、色面完整，双枕厚度和亮边相同，缺少枕下压痕和垂落。	贴床边斜看，分辨床单、包边、承压褶皱与床垫接触阴影。
+ship	P1	E	船长室与餐厅 · 重复的彩色书脊连倾斜顺序都相似	ship_captain_books ship_mess_shelf	红、白、绿、橙、黑书组在几层书架和另一舱室重复，远看成彩条。	并排看两处书架，检查书高、卷册、书挡、留空和磨损是否随藏书用途变化。
+ship	P1	B	医务舱 · 柜面白色反光和白药瓶叠在一起	ship_med_cabinet ship_medbay	柜面中央一枚实白圆斑，标签、透明瓶和白色层板几乎融成剪影。	视线左右移动并分离玻璃反射与柜内照明，确保高光会移动且能辨别药瓶前后层。
+ship	P2	D	武器舱 · 箱盖和锁扣像贴在军绿色方盒上的色片	ship_armory_bench ship_armory_rack	台面两只箱子几乎同色，薄盖线、黑方扣和提手缺少厚度变化。	在顶灯斜照下确认盖缝、扣件翻边、提手转轴和提举磨损能分别读出。
+ship	P1	D	维修台 · 工具成了黑底上的细划线	ship_engine_repair ship_engine_console	工具板上的扳手、钳子与色卡像符号，维修台和墙板同样干净，和旁边的设备细节断层。	从操作距离检查挂钩投影、工具握柄、常用位置留下的擦痕。
+ship	P1	A	餐厅 · 白盘像印在桌面上的圆形	ship_mess_table ship_mess	盘口到盘心的明度几乎一致，侧边也看不到底圈，与旁边杯子缺少高度参照。	贴近桌面横移，确认盘唇、凹面、底圈和木面接触影能分开。
+ship	P2	E	货舱 · 储物架像按颜色分层陈列的样板	ship_hold_supplies ship_hold_crates	蓝箱、橙箱、油桶等距排在架上，与旁边成组捆扎的货箱缺乏同一种运输逻辑。	沿货架检查小件的约束、取放空间、货号和缺件位置。
+vesper	P1	C	商业楼内透 · 局部仍显整排色卡	wall_terraces gardens_penthouse zenith_cluster	右侧两扇粉窗和远处一整排绿色窗像同一片滤色膜，室内亮部和遮帘同色。	分别对照换色前后及熄灯窗，核对上沿反射、窗帘遮挡和暗侧是否保留独立层次。
+vesper	P1	C	公共入口 · 左侧线路屏白斑盖住信息	market_entrance afterglow_entrance market_lift_hall	同一个入口右屏仍可读，左屏上半部大面积发白，电梯门中央也有白斑。	锁曝光平移，分别关玻璃高光、指示灯和辉光，字和线路应始终可读。
+vesper	P1	G	玻璃市场 · 列车车窗像复制的奶白方格	market_train market_rail	多节车厢的灰色剪影和亮窗排列近似，清晰度低于桥架。	用静止和跟车视角各拍近中远三档，分开核对车窗、顶灯、座椅和远景替代模型。
+vesper	P1	D	玻璃市场 · 停靠板与雨路割裂	market_taxi market_wet_street	雨路到车位边界突然变成紫灰色平面，车下水膜、遮光与邻近路面不连贯。	掠角俯看雨中停车位，核对排水缝、推进器下方水迹以及车辆遮蔽。
+vesper	P1	F	Ion Exchange 111 · 樱树盆景像插在圆垫上的纸花	market_suite_sakura	树枝等粗直折，白花尖角突出，苔土和树根间缺少过渡。	绕台观察枝杈分叉、锥度、花瓣透光和根颈入土，和空间站 R3 同款联查。
+vesper	P1	A	Ion Exchange 106 · 珊瑚展台像串珠教具	market_suite_pelagic	粉青枝条多为等径直管加圆珠，展台边沿像平盘，顶部白环缺少可读的固定点。	侧看连接座、杆件和底盘接触，明确是人工雕塑还是水景，与 R4 对照。
+vesper	P1	E	六区塔楼 · 接待处和顶层连杂物都能重合	afterglow_lobby brass_lobby market_penthouse gardens_penthouse	花盆、星图、灯、长凳、相机和杯子在不同街区几乎原位复用。	隐去颜色和招牌后，检查能否从动线、桌上物和活动区分辨建筑用途。
+vesper	P2	D	玻璃市场 · 夹单近看只剩几条黑线	market_worktop	右侧三张纸几乎等长，笔画像尺子画的横杠，很难分出纸边和夹持点。	贴近复核票据印刷层次、卷曲、夹头与杆件净空，保持英文票据。
+vesper	P1	B	东岸 · 雨点在柏油上印出清晰同心圈	shore_rail market_wet_street	同心灰圈跨过灯的倒影，干湿不同位置的轮廓都很相似。	低机位录一段雨景，核对涟漪是否随积水深度、法线和时间逐渐消散。
+vesper	P1	D	东岸通道 · 沿街挡墙连续到消失点	shore_return shore_backstreet shore_wall	人眼高度的一侧是近乎等宽等高的蓝灰板，与灯火丰富的店面断层。高机位才能看清另一侧的海。	沿街步行核对分段、排水、海盐流挂、维护入口和接地，不要继续加密凸块。
+jing	P0	A	雁回关问剑崖 · 金环贯穿塔檐	pass_ring pass_sword pass_chains	侧面补拍能看见两根金色弧条插进上层瓦片，又从檐下穿出。正面两塔也都截断了圆弧。	沿金环平面复核两座塔第六、七檐和亮球的净空。区分法器悬空设计和实体交叠。
+jing	P1	A	问剑崖 · 锁链止于剑面	pass_sword_high pass_span	黑链直接没入巨剑的青色中轴，缺少能读懂的挂点，剑面像两张色纸。	绕两侧核对穿环、锁座或法术连接处的受光和遮挡。
+jing	P1	A	问剑崖索桥 · 桥板连成无缝坡带	pass_east_bridge pass_span	板缝在视线方向消失，长索与吊杆像白色胶管，接点没有可读的传力结构。	沿桥走近检查已有板缝、纹向及吊点缠结。远看不能变成闪烁的密线。
+jing	P1	D	雁回关演武场 · 鼓与靶像圆桶和套色盘	pass_drums pass_training	鼓缘分段明显，红鼓腔反光像塑胶，三面箭靶都是完整硬边圆环。	侧光检查鼓皮、绷钉、击打区与编织靶旧箭孔是否能分别读出。
+jing	P1	C	绛京太虚宫 · 青灯缺少灯芯和罩体明暗	capital_isle capital_shrine_rapids	灯罩整圈近乎纯青，立柱与光滑金边和旁边裂石、木构的精度落差大。	用同机位拍日夜两组，辨认灯芯、透光罩、金属帽及石基，核对脚边反光。
+jing	P1	F	太虚宫 · 溪流在直线上变成白帘	capital_shrine_rapids capital_brook	落水边缘等宽而平，水体与岸石间看不到分流和湿润过渡。	斜角沿河移动，检查跌水口绕石股流、下游泡沫和湿岸的连续性。
+jing	P1	F	村口 · 车辙和路肩像直尺裁出的道路	village_homes_walk village_farm_roof capital_road	土路两条等距直辙一直延伸，部分路肩在矩形截面突然换到泥地。	从野外走入村口，检查弯道、车辙宽度、草石覆盖和地面过渡。
+jing	P1	F	浮月庄 · 菜田像十根并排的塑料半管	village_farm_beds village_farm_roof atlas_0_farm_plain	补拍地面视角能看见长条平滑黄绿表面，节缝清楚，叶片、泥土与畦沟反而难辨。	在村口、田埂、低空检查垄沟、作物轮廓和缺苗处，保留耕作行列。
+jing	P1	H	金穗梯田 · 稻穗呈棋盘条纹	paddy_harvest paddy_rice paddy_terrace	近处稻穗与地面色调接近，斜看和俯视都能辨认方格状纹路。	沿田埂升高，分别隔离穗粒裁切、地表行纹与远近交接，复核移动画面。
+jing	P1	F	千愿古树 · 侧枝和树根像折管	vows_clearing vows_branch	根端形成棱柱，左侧粗枝在分叉处突然折转，树皮纹也在这里中断。	沿树绕半圈，检查枝领、树瘤、树皮走向和根须入土。
+jing	P2	D	澄江府青窑埠 · 粮筐和鱼摊缺少取用痕迹	river_bulk river_fish	四筐谷物轮廓都是光滑球冠，已有颗粒在边沿读不出来。两块砧板的鱼近乎同形。	贴近筐沿核对散粒、舀取凹痕与堆高，斜光下看鱼身湿印和现有刀痕。
+brumere	P0	A	Rook Viaduct · 指定第 5 号站出生时行李车悬空	05_rook_viaduct_trolley 05_rook_viaduct_express	两个方向都能看见 KESTREL 车轮落在栏杆外，下面没有桥面。仅在此站作为起点时确认。	分别测试直接出生、从相邻站抵达。按当地轨道轴核对四轮支承、护栏净空和通路。
+brumere	P1	D	Belford · 站台边缘被拉成竖条码	00_belford_fastener 00_belford_track	越过铁轨看对面站台，侧壁整段沿高度方向拖出等长色条。	蹲姿沿轨横移，检查站台铺装投影是否在竖直面也取水平坐标。
+brumere	P1	A	车站和山林线 · 道砟像铺在枕木下的印花毯	00_belford_track 07_copper_pines_sleepers	枕木端面完整露出，石层几乎全平，仅有几颗突出碎石。	沿轨肩平视，核对石粒堆积、枕木压入和磨亮铁轨下的接触影。
+brumere	P1	H	Rook Viaduct · 中距桥墩成为整片红直条	05_rook_viaduct_bridge 05_rook_viaduct_express	柱头到水线缺少中尺度变化，砖纹在远处消失后只读出长方体。	由桥头移到对岸，核对收坡、柱基、砌筑分段和水痕在中景能否保留。
+brumere	P1	B	钟表店与五金店 · 隔壁货架突然退回剪影	00_belford_pendulum 00_belford_hardware 01_cinderwick_north_street	主柜是实体，左右和后排却是整列矩形、削肩瓶，毗邻的橱窗深度不连续。	离窗两三米斜行，检查前后商品、层板遮挡和玻璃反光的相对运动。
+brumere	P1	E	五城站台 · 行李和广告都停在同一位置	00_belford_canopy 01_cinderwick_canopy 02_verdant_canopy 03_starminster_canopy 04_capehaven_canopy	五站的椅子、箱子、广告与亮暗窗位置高度一致。	遮住站名，检查是否能凭货运品类、当地公告和候车区认出港口或工厂城。
+brumere	P1	B	Verdant · 成排温室屋面像白格纸	02_verdant_roofs	画面右侧玻璃坡顶明暗相似，烟囱与方格交界像直接插入屋面。	对照屋脊和坡面，查玻璃角度反射、檩条阴影与烟囱泛水收边。
+brumere	P1	F	Copper Pines · 草根暴露交叉面片	07_copper_pines_floor	画面中下沿可见相交的黑片和接近十字的阴影。	绕草簇从俯视降到眼高，核对弯曲叶片、背光和贴地阴影，单独查近景。
+brumere	P2	A	Saltwater Bay · 盘缆像圆环插直杆	08_saltwater_bay_hawser	绳尾笔直穿过盘面，线圈高度和截面近乎一致。	从系缆点沿绳路追到绳尾，核对上下压绳、承重变形和落地接触。
+brumere	P2	D	Belford · 排水箅旁落叶像一张印花	00_belford_drain	落叶在箅边齐切，杆底和槽口缺少翘起、卡住或跨过缝隙的叶片。	贴地斜看遮挡、湿叶反光与流向沉积。
+D0	P0	C	Canopy、Dry Dock 出口 · 回望大厅出现黑色矩形	D0_stop_06_reverse D0_stop_07_reverse D0_stop_06_wide	水培舱外的大黑面对应酒吧背墙，另一块对应市场摊位背板。侧面能看到灰色，正对玩家的一面几乎没有灰阶。	在原导航点分别显示法线、中灰材质和补光。先排除朝向及间接光，再判断背板需要多少接缝。
+D0	P1	F	Canopy · 水培床像黑板插着几排绿针	D0_canopy_beds D0_canopy_pods D0_canopy_interior	细杆叶片在同一高度分叉，种植层压成纯黑，中央树干也像直插板面。	查看定植孔、植株根颈、湿基质和生长灯的透叶光，检查围边有无根部遮挡。
+D0	P1	G	Dry Dock 与机坪 · Pipit 风扇和外罩像塑料玩具	D0_stop_08_wide D0_dry_dock_pipit	橙色厚圈、白色扇叶、黑色圆筒之间的大块纯色在近景特别突出。	在工位和机坪同角度看叶片厚度、导流罩内壁、转轴、螺栓及检修缝。
+D0	P1	H	D0 与 D1 西街尽头 · 道路通向整片黑色	D0_end D0_west477 D1_west477 D1_end	两层西侧约 450 米处都看不到尽端的材料或尺度，车像浮在黑色背景前。代码有封闭舱壁和碰撞。	沿 z=199 正常步行复核端墙受光、板缝和停止线，检查正反走向，不按漏模处理。
+D1	P1	F	Aqua Club · 珊瑚像彩色塑料分叉棒	D1_aqua_reef D1_aqua_interior	玻璃后的粉蓝珊瑚等径分叉、末端圆球，前后排没有明显水深与粗糙度差。	沿长窗移动，核对枝体分级、底床固定、远近衰减和玻璃反光。
+D1	P1	G	Dynamo · 涡轮看起来像单层扇形图标	D1_dynamo_turbine D1_dynamo_interior	叶片平直收向粉色圆心，叶根和轮毂之间几乎没有转接结构，外圈灯压过机械细节。	侧向核对扭转、叶根、内圈间隙与支撑，运行时再查转动反馈。
+D1	P1	E	Vitals、Dynamo 与 Canopy · 三类设备的波形高度相似	D1_vitals_control D1_dynamo_control D0_canopy_control D1_aqua_control	仪器工作内容不同，折线、右侧数值区和键盘占比却高度相同。	对照操作前后画面，分别判断生命体征、功率和生长状态能否从读数和曲线辨认。
+D1	P2	D	Aqua Club · 卡座像直立的一排长方砖	D1_aqua_table	座垫缝和靠背等宽等深，扣点像小圆钉，皮面弯曲和坐压难以辨认。	贴近卡座边沿侧看包边、拉扣凹陷、缝线和高频接触区。
+M2	P1	E	Meridian Exchange · 同一间工作室按固定楼层周期出现	M2_tower_01 M2_tower_08 M2_tower_15 R3_tower_04	一、八、十五层首间的双屏内容、椅子、书堆空位与桌上纸条相同。相似陈设也跨地标出现。	按楼层并排看，检查使用状态、设备任务和窗向能否打破周期，同时保留统一装修标准。
+M2	P1	C	Garden Gate 与 Foundry · 商品被发光剪影吞掉	M2_stop_04_wide M2_stop_05_wide	种子和晶体的整面亮度接近，后排桶身被等距发光环完全主导。	关掉辉光后检查表面和棱角是否可读，亮度应从光芯向底座递减。
+M2	P1	H	主路上空 · 楼脚和车道在蓝灰面上消失	M2_aerial1166 M2_aerial1312 M2_street1166	高处看楼间是连片的蓝灰色，路缘与底商的关系难辨，和街面视角反差大。	从街道升至 42 米，拆看雾、湿面反射及细节切换，核对墙脚和路缘有无连续的高度线索。
+M2	P2	D	Kessari Leaf · 吧台背后的彩色柱像矩形色样	M2_stop_02_reverse M2_tea	饮品展示柱的彩色面和柱间黑色背板反差很大，支座、容器壁厚和内部结构不易辨认。	斜角核对顶部和底托、液面、反光及台面投影。
+R3	P1	A	Wish Garden、Kite House · 廊亭像一组彩色几何片	R3_stop_03_reverse R3_stop_04 R3_stop_04_reverse	粗木柱顶端直接接到整片绿色叶形板，悬饰与红梁之间很难找出连接方式。	从座椅仰看支架、檐下收口、挂点与灯笼骨架，避免给整个亭子均匀加边。
+R3	P1	F	Sakura Hall · 樱花盆景的枝叶和土丘像纸模	R3_suite_09 R3_suite_09_b	主干由直管硬接，花瓣是尖角纸片，圆形树池内为光滑绿丘，与台面材质断层。	和维斯珀樱树同角度检查。若按工艺摆件处理也要能看到连接、折痕和底座。
+R3	P1	F	Moonwell 附近 · 草地裸土呈大块平涂	R3_garden367 R3_stop_01_reverse R3_garden393	桥下及主路侧出现平滑黄绿斑块，过渡范围大，边界和脚下使用方向关系弱。	沿桥脚到草坪看树下阴湿区、通行带、贴地草簇和土色是否随环境变化。
+R4	P1	F	Kelp Gardens · 旋转花架像一层层绿色多面球	R4_garden442 R4_stop_04_reverse R4_garden367	近景能看见整列等大绿色块和白环交替，叶尖、生长方向和根部均不易读。	绕过花架侧边，看叶丛是否有前后关系、架体承托和不规则空隙。
+R4	P1	A	Coral Pier · 跨水步道与水面像直接拼接	R4_stop_03 R4_garden393 R4_garden464	低矮平直的步道边缘与水面几乎齐平，宽水面切到岸边时看不到靠水侧厚度。	贴岸降低镜头，检查挡水边、反射断点、立边投影与接水湿线。
+R4	P1	E	Pearl Locks、Coral Pier 和 Kelp Gardens · 导向点正反向都近乎同景	R4_stop_02_reverse R4_stop_03_reverse R4_stop_04_reverse	三个地点门架、白色台面、左右花架和远端拱门布局近似，主要靠字牌区分。	按正常路线连续转场，遮住地名后核对是否有独立的候车、观景和种植设施。
+R5	P1	F	Dune Steps · 沙纹像等距印在地上的波浪线	R5_garden464 R5_garden393 R5_stop_04	横贯大块沙面的等宽橙色条纹经过道路和物件附近时仍近乎平行。	沿沙面掠视，查风向、遮挡背风区、脚印、砂脊高低和靠路的沉积带。
+R5	P1	A	Sunwheel 外围 · 岩塔像摞起的交通锥	R5_garden442 R5_stop_02_reverse	红色塔身以规则折面收尖，金色层带像套环，和地面之间的过渡被压成一条线。	区分人工标志与自然岩柱，分别核对分段接头或侵蚀、砂砾和入土关系。
+R5	P1	D	Copper Arcade · 篷顶与立柱近看像双色条块	R5_garden367 R5_stop_03_wide	橙白顶棚交替等宽，厚边与立柱连接缺少折边、支撑和材质区分。	站在篷下斜看遮阳板的断面、背光、固定方式和积尘位置。
+R6	P1	F	Ice Chimes · 冰柱像底部套着圆角底座的蓝塑料管	R6_garden442 R6_garden393	近处立面几乎只剩宽色带，底部多边形斜面和雪地界线清楚，缺少冰层厚薄。	逆光看透射、气泡、裂纹与根部堆雪，分开判断是否为人工装饰。
+R6	P1	B	Polar Lodge · 冰面出现固定宽度的白色波纹	R6_garden393 R6_stop_03_wide R6_garden464	同一段冰蓝表面上有粗细相同的浅色曲线，倒影、裂痕和雪覆盖难以区分。	镜头侧移核对哪些线应随视角变化，分离冰下裂纹与表面反光。
+R6	P1	D	Glass Pines 与街面 · 雪层像整张同色涂层	R6_stop_04 R6_street640 R6_stop_06	通路、车行道与临街铺面边界都很干净，树下、轮迹、除雪边和入口缺少积雪厚度变化。	从入口走到路缘，检查清扫范围、脚下压实反光、路缘堆雪和湿痕。

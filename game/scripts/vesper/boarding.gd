@@ -61,7 +61,7 @@ static func build(_world) -> Node3D:
 	f.box(Vector3(0,2.598,.216),Vector3(1.245,.018,.047))
 	f.place(root,"MarketReader",Mats.sm("relay_prop"),84.,true)
 	Type.raised(root,"07",Type.BOLD,Vector3(-.33,2.322,.13),0.,Vector2(.32,.339),.019,GOLD,2.1)
-	Type.raised(root,"SKYPORT",Type.CIVIC,Vector3(.188,2.313,.13),0.,Vector2(.61,.16),.018,ICE,1.7)
+	Type.raised(root,"SKYPORT",Type.CIVIC,Vector3(.188,2.313,.13),0.,Vector2(.61,.16),.018,Type.PORCELAIN,.61)
 	Type.raised(root,"KESTREL",Type.BOLD,Vector3(0,1.819,.13),0.,Vector2(1.,.28),.018,Color("fff6e0"),2.1)
-	Type.raised(root,"NACRE   /   LINE 07",Type.SERIAL,Vector3(0,1.534,.13),0.,Vector2(.945,.082),.012,ICE,1.4)
+	Type.raised(root,"NACRE     LINE 07",Type.ADDRESS,Vector3(0,1.534,.13),0.,Vector2(.945,.082),.012,Type.NICKEL,.28)
 	return root

@@ -24,6 +24,12 @@ var mirror_env: Environment
 func _init(ch):
 	terrace_bias = ch.station.city.terrace_sun.shadow_normal_bias
 	terrace_size = ch.station.city.terrace_sun.light_angular_distance
+	# Rapid turns from the cabin to the garden or the market should not
+	# carry a bright aerosol trail. Keep the outside of the relay clear.
+	ch.env.volumetric_fog_temporal_reprojection_amount=.72
+	ch.env.volumetric_fog_anisotropy=.44
+	# The terrace has its own shadow atlas allocation, separate from the ship.
+	preload("res://scripts/micro_sun.gd").direct(ch.station.city.terrace_sun,170.)
 	for lamp: Light3D in ch.vessel.interior_lights:
 		if lamp is OmniLight3D and lamp.shadow_enabled:
 			cabin_lamps[lamp] = Vector3(lamp.light_size, lamp.distance_fade_shadow, lamp.distance_fade_length)
@@ -56,7 +62,7 @@ func _make_mirror(ch):
 	# Keep the deck itself and the cabin out of the reflected pass.
 	ch.cam.cull_mask &= ~SHIP
 	for part: MeshInstance3D in ch.vessel.model.find_children("*","MeshInstance3D",true,false):
-		if part.layers & 4 or part.is_in_group("engine_glow"): continue
+		if part.layers == 0 or part.layers & 4 or part.is_in_group("engine_glow"): continue
 		part.layers |= SHIP
 	for clamp_arm in ch.station.clamps:
 		var base: Node3D = clamp_arm.head.get_parent()

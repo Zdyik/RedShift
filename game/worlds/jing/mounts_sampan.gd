@@ -1,9 +1,15 @@
 extends "sampan.gd"
 ## Keep the river ferry's fittings. Untie its hawsers and separate the
 ## sweep from the hull so it can pivot over the stern gunwale.
-const HANDLE := Vector3(-.46,1.04,-2.16)
-const TIP := Vector3(2.13,-.25,-4.42)
-const PIVOT := Vector3(1.0,.34,-3.43)
+const HANDLE := Outfit.HANDLE
+const TIP := Outfit.TIP
+const PIVOT := Outfit.PIVOT
+
+static func sway(age: float) -> Basis:
+	return Basis(Vector3.RIGHT,sin(age*1.6)*.017)*Basis(Vector3.BACK,sin(age*1.26)*.022)
+
+static func heave(age: float) -> float:
+	return sin(age*2.15)*.047
 
 func _init() -> void:
 	_moving = true
@@ -11,7 +17,6 @@ func _init() -> void:
 
 func _beam(a: Vector3,b: Vector3,w: float,h: float,kind: int) -> void:
 	if kind == ROPE and absf(b.z)>3.84: return
-	if a == HANDLE or b == TIP: return
 	super(a,b,w,h,kind)
 
 func paddle() -> Mesh:
@@ -21,7 +26,7 @@ func paddle() -> Mesh:
 	if photo:
 		Outfit.sweep(f,handle,tip)
 		return Outfit.finish(f)
-	var blade := handle.lerp(tip,.73)
+	var blade := handle.lerp(tip,Outfit.BLADE_START)
 	f.paint(Color("ba8650"))
 	f.rod(handle,blade,.046,.036)
 	f.paint(Color("765037"))

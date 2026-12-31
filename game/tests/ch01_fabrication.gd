@@ -64,6 +64,10 @@ func rolled(label:String,size:Vector3,radius:float,expected:float,turn:=Basis.ID
 func payload():
 	var f:=Forge.new()
 	f.box(Vector3.ZERO,Vector3.ONE)
+	# RGB holds paint. Alpha identifies a relief face, with zero reserved
+	# for curved surfaces that cannot carry a rectangular panel.
+	var first_face:=f._col.duplicate()
+	check(first_face[0].a>Forge.ROUND and first_face[0]==Color(Color.WHITE,first_face[0].a),"box relief tag or colour")
 	var start:=f._pos.size()
 	var offset:=f._idx.size()
 	var colour:=Color("bc5f23")
@@ -73,12 +77,16 @@ func payload():
 	var paint:=f._p.duplicate()
 	f.soft_box(Vector3.RIGHT,Vector3(.062,.199,.032),.009)
 	check(f._c==colour and f._p==paint and f.pivot==anchor,"builder state changed")
-	check(f._col[0]==Color.WHITE and f._uv2[0]==Vector2(.5,.5),"earlier geometry overwritten")
+	check(f._col.slice(0,start)==first_face and f._uv2[0]==Vector2(.5,.5),"earlier geometry overwritten")
 	for i in range(start,f._pos.size()):
-		check(f._col[i]==colour and f._pay.slice(4*i,4*i+4)==paint,"paint or motion kind lost")
+		check(f._col[i]==Color(colour,0.) and f._pay.slice(4*i,4*i+4)==paint,"paint, curvature or motion kind lost")
 		check(f._uv2[i]==anchor,"pivot lost")
 	for i in range(offset,f._idx.size()):
 		check(f._idx[i]>=start and f._idx[i]<f._pos.size(),"batch index offset")
+	var accent:=Color(colour,.375)
+	f.paint(accent)
+	f.box(Vector3.LEFT,Vector3.ONE)
+	check(f._col[-1]==accent,"explicit material alpha overwritten by relief tag")
 
 func profile(label:String,f:Forge):
 	var count:=f._pos.size()
@@ -128,7 +136,64 @@ func wear():
 				check(absf(Vector2(rim._pos[i].x,rim._pos[i].z).length()-.583)<EPS,"rim moved off contact ring")
 	check(exposed>0 and exposed<128,"damage mask empty or no longer local")
 
+func board_profile(size:Vector3,pivot:Vector2,finish:float):
+	var f:=Forge.new()
+	f.at=Transform3D(Basis(Vector3.UP,.291),Vector3(1.7,.31,-.75))
+	var turn:=Basis(Vector3.BACK,1.17)
+	var mid:=Vector3(.61,.93,-.44)
+	f.paint(Color("805840"),.57,0.,0.,Forge.TIMBER)
+	f.pivot=pivot
+	f.board(mid,size,turn,finish)
+	profile("Board",f)
+	var ids:={}
+	var edges:={}
+	var half_size:=size*.5
+	var envelope:=Vector3.ZERO
+	for i in f._pos.size():
+		var v:=turn.transposed()*(f.at.affine_inverse()*f._pos[i]-mid)
+		envelope=envelope.max(v.abs())
+		if not ids.has(f._pos[i]):ids[f._pos[i]]=ids.size()
+		if pivot!=Vector2.INF:check(f._uv2[i]==pivot,"Sill lost part ID")
+		check(f._pay[4*i+3]==255,"Board lost paint")
+		check(f._nor[i].is_normalized(),"Board normal")
+	check((envelope-half_size).abs().length()<EPS,"Board altered supporting plane")
+	for i in range(0,f._idx.size(),3):
+		for j in 3:
+			var a:int=ids[f._pos[f._idx[i+j]]]
+			var b:int=ids[f._pos[f._idx[i+(j+1)%3]]]
+			var key:=Vector2i(mini(a,b),maxi(a,b))
+			edges[key]=edges.get(key,0)+1
+	check(edges.values().all(func(n):return n==2),"Board open edge")
+	check(f._idx.size()<=192*3,"Board cost")
+
 func _initialize():
+	var sections:=preload("res://scripts/relay_sections.gd")
+	for shape in [sections.COPING,sections.NOSING,sections.FOLDED]:
+		var stock:=Forge.new()
+		sections.length_of_stock(stock,Vector3(.3,.2,.4),Vector3(1.3,.14,.19),shape,Basis(Vector3.UP,.8),.009)
+		profile("shaped stock",stock)
+	var pressing:=Forge.new()
+	sections.surround(pressing,Vector3.ZERO,1.91,.98,.109,[Vector2.ZERO,Vector2(.004,.01),Vector2(.011,.014),Vector2(.026,.014),Vector2(.033,.006),Vector2(.034,.0)])
+	profile("pressed surround",pressing)
+	for side:float in [-1.,1.]:
+		var arm:=Forge.new()
+		preload("res://scripts/relay_platform_kit.gd")._bend(arm,Vector3.ZERO,side)
+		profile("continuous armrest",arm)
+	board_profile(Vector3(1.14,.076,.428),Vector2(4.,0.),.008)
+	board_profile(Vector3(3.644,.085,.18),Vector2.INF,.01)
+	board_profile(Vector3(.721,.193,.034),Vector2.INF,.0045)
+	var bench:=preload("res://scripts/relay_bench.gd")
+	for j in 8:
+		var slat:=Forge.new()
+		var joint:=.612 if j in [0,6] else (-.612 if j==3 else 0.)
+		bench._plank(slat,Vector3.ZERO,Basis.IDENTITY,j,joint)
+		profile("Slat "+str(j),slat)
+		if joint!=0.:
+			for v in slat._pos:
+				check(absf(v.x-joint)>.0059,"Slat crossed expansion joint")
+	for shader_name in ["relay_clad","relay_prop","relay_fittings","relay_fleet","relay_bench","ship","cargo_finish","vesper/corner_trim"]:
+		var shader:=load("res://shaders/"+shader_name+".gdshader") as Shader
+		check(shader!=null and not shader.get_shader_uniform_list().is_empty(),"Edge shader "+shader_name)
 	var grip:=Vector3(.062,.199,.032)
 	rolled("grip",grip,.009,.009)
 	rolled("rotated",grip,.009,.009,Basis(Vector3.RIGHT,-.126),Transform3D(Basis(Vector3.UP,-PI*.5),Vector3(1.,5.,8.)))

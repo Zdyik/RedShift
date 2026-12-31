@@ -1,6 +1,7 @@
 extends RefCounted
 const Forge = preload("res://scripts/relay_forge.gd")
 const GroundContacts = preload("res://scripts/vesper/ground_contacts.gd")
+const LampReturn = preload("res://scripts/vesper/lamp_return.gd")
 ## One draw per material per city block. Keep transforms small and local even
 ## at the edge of the city. Only near structural metal gets the cut profile.
 static var _profile: ArrayMesh
@@ -8,6 +9,7 @@ var fabrication_key := 0.
 var exposure := 1.
 var root := Node3D.new()
 var shell: Material
+var horizon_material: Material
 var glow: Material
 var cube: BoxMesh
 var buffers := {}
@@ -133,13 +135,19 @@ func solid(center: Vector3, size: Vector3) -> void:
 	body.shape_owner_add_shape(owner, shape)
 
 func finish(nearby: bool) -> Node3D:
+	if nearby and buffers.has(glow): LampReturn.catalogue(root,buffers[glow])
 	for mat in buffers:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.mesh = profile() if nearby and mat==shell else cube
 		mm.instance_count = buffers[mat].size() >> 4
-		mm.buffer = buffers[mat]
+		if mat==horizon_material:
+			var page:=preload("res://scripts/city_horizon.gd").new()
+			page.upload(mm,buffers[mat])
+			root.set_meta(&"horizon",page)
+		else:
+			mm.buffer = buffers[mat]
 		var instances := MultiMeshInstance3D.new()
 		instances.multimesh = mm
 		instances.material_override = mat

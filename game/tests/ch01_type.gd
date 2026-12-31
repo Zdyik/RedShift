@@ -24,6 +24,8 @@ func survey():
 					check(false,"Line board overflow: "+n.text)
 			if not inspected.has(n.get_instance_id()):
 				inspected[n.get_instance_id()]=true
+				if "<" in n.text or ">" in n.text:
+					check(false,"Unexpected angle bracket on a physical sign: "+n.text)
 				if not n.has_meta(&"type_pages") or n.get_meta(&"type_pages").is_empty():
 					check(false,"Missing glyph material: "+n.text)
 		var title:=n.text.left(20).replace("\n"," ")
@@ -49,7 +51,8 @@ func detail(id:String,word:String,offset:Vector3,distance:float,source:Node=null
 	await shoot(id,st.to_local(camera),st.to_local(centre),42.)
 
 func tour():
-	dest=ProjectSettings.globalize_path("res://../qa/evidence/type/station/"+("before/" if game.targs.has("baseline") else "after/"))
+	var series:="lettering/final" if game.targs.has("lettering") else "type"
+	dest=ProjectSettings.globalize_path("res://../qa/evidence/"+series+"/station/"+("before/" if game.targs.has("baseline") else "after/"))
 	DirAccess.make_dir_recursive_absolute(dest)
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP
@@ -67,7 +70,23 @@ func tour():
 	await shoot("bridge",st.to_local(ch.vessel.to_global(Vector3(.62,5.56,-30.14))),st.to_local(ch.vessel.to_global(Vector3(.03,5.11,-33.46))),57.)
 	await place_on(st,Vector3(-42.,-205.,148.))
 	await survey()
-	await detail("pub","LAST LIGHT" if game.targs.has("baseline") else "Last Light",Vector3.ZERO,4.)
+	if game.targs.has("baseline"):
+		await detail("pub","LAST LIGHT",Vector3.ZERO,4.)
+	else:
+		var brass:=st.find_child("BackBarLetteringNorth",true,false) as MeshInstance3D
+		check(brass!=null and brass.is_visible_in_tree() and brass.mesh!=null,"Raised brass script")
+		check(st.find_child("RoseGlass",true,false)!=null,"Bent neon marquee")
+		# Retain the previous label camera in metres, independent of how
+		# the text mesh is scaled to fit the teak panel.
+		await shoot("pub",Vector3(-55.28,-200.318,149.24),Vector3(-59.28,-200.05,150.),42.)
+		await shoot("cantina",Vector3(-17.4,-198.1,162.8),Vector3(-27.65,-196.6,162.),42.)
+		await shoot("curios",Vector3(39.2,-203.,137.8),Vector3(45.25,-200.2,140.),38.)
+		await shoot("noodles",Vector3(39.2,-202.1,152.7),Vector3(45.25,-200.2,155.),38.)
+		await shoot("spares",Vector3(39.2,-202.1,167.7),Vector3(45.25,-200.2,170.),38.)
+		await shoot("charts",Vector3(39.2,-202.1,182.7),Vector3(45.25,-200.2,185.),38.)
+		await shoot("customs",Vector3(19.2,-202.6,208.),Vector3(24.,-199.8,197.2),41.)
+		if game.targs.has("lettering"):
+			await shoot("wing",Vector3(-31.8,-202.83,128.5),Vector3(-32.5,-201.56,118.),43.)
 	await shoot("folio",Vector3(-44.95,-203.644,145.711),Vector3(-45.243,-204.147,145.486),48.)
 	await shoot("poster",Vector3(-45.78,-202.47,143.374),Vector3(-46.21,-201.68,136.974),52.)
 	await detail("arrivals","ARRIVALS",Vector3(5.61,-1.65,0),11.)

@@ -37,11 +37,19 @@ func _run() -> void:
 		printerr("Unexpected viewport or review configuration")
 		quit(1)
 		return
-	# Start each northbound run only after its local neighbourhood settles.
+	# Start each run only after its local neighbourhood settles.
 	# Keep the northbound stream updates in the measured intersection sprint.
-	await _route("market",Vector3(3.9,.01,68.),5.,false)
-	await _route("crossing",Vector3(1.8,.01,31.),1.,true)
-	await _route("orrery",Vector3(96.,.14,-30.),12.,false)
+	if OS.get_cmdline_user_args().has("junctions"):
+		await _route("lower",Vector3(192.,.01,235.),18.,false)
+		await _route("plaza",Vector3(288.,.13,354.),12.,false)
+		await _route("upper",Vector3(192.,36.61,344.),3.,false)
+		if OS.get_cmdline_user_args().has("trunks"):
+			await _route("meridian",Vector3(196.31,46.66,344.),0.,false)
+			await _route("crosslink",Vector3(303.,29.46,195.86),0.,false,-90.)
+	else:
+		await _route("market",Vector3(3.9,.01,68.),5.,false)
+		await _route("crossing",Vector3(1.8,.01,31.),1.,true)
+		await _route("orrery",Vector3(96.,.14,-30.),12.,false)
 	# Let the final footstep finish before tearing down the audio players.
 	await create_timer(.85).timeout
 	city.queue_free()
@@ -54,9 +62,9 @@ func _run() -> void:
 func _position() -> Vector3:
 	return player.position+Plan.offset(city.origin)
 
-func _route(label: String, at: Vector3, pitch: float, sprint: bool) -> void:
+func _route(label: String, at: Vector3, pitch: float, sprint: bool, heading:=0.) -> void:
 	player.position = at-Plan.offset(city.origin)
-	player.face(0.)
+	player.face(heading)
 	player.pitch = pitch
 	player.first_person = 1.
 	player.velocity = Vector3.DOWN*.5
@@ -97,7 +105,7 @@ func _route(label: String, at: Vector3, pitch: float, sprint: bool) -> void:
 	Input.action_release("f")
 	if sprint: Input.action_release("sprint")
 	var finish := _position()
-	var metres := start.z-finish.z
+	var metres := (finish-start).dot(Vector3.FORWARD.rotated(Vector3.UP,deg_to_rad(heading)))
 	var elapsed := (prev-begin)*.001
 	var n := times.size()
 	times.sort()

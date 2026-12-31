@@ -6,7 +6,7 @@ func run() -> void:
 		var shop = preload("res://worlds/brumere/rail_type.gd")
 		var failures := 0
 		var checked := 0
-		for face: Font in [shop.ROMAN,shop.BOOK,shop.TITLE,shop.STAMP]:
+		for face: Font in [shop.ROMAN,shop.BOOK,shop.TITLE,shop.STAMP,shop.ITALIC]:
 			for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./•&abcdefghijklmnopqrstuvwxyz":
 				var mesh: TextMesh = shop.mould(c,face,face!=shop.STAMP)
 				checked += 1
@@ -18,7 +18,8 @@ func run() -> void:
 		quit(1 if failures>0 else 0)
 		return
 	var folder := "before" if "baseline" in args else "after"
-	output_dir = "res://../qa/evidence/type/brumere/"+folder+"/"
+	var series := "lettering/final" if "lettering" in args else "type"
+	output_dir = "res://../qa/evidence/"+series+"/brumere/"+folder+"/"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_dir))
 	if not RenderingServer.get_rendering_device():
 		quit(1)

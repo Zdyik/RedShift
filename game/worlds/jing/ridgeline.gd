@@ -84,7 +84,21 @@ func advance() -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = garden.mesh("pine",posmod(hash(key),3),2)
+	# One mesh per remote stand. Preserve the original instance data and
+	# choose a silhouette using actual stand elevation and regional cover.
+	var high := 0
+	var wet := 0
+	for tree in poses:
+		if tree.origin.y>134.: high+=1
+		if tree.origin.y<13.: wet+=1
+	var habit := "pine"
+	var roll := posmod(hash(key),11)
+	if high*2>poses.size():
+		if roll<6: habit="juniper"
+	elif wet*3>poses.size():
+		if roll<7: habit="dawn_redwood"
+	elif roll<4: habit="hackberry"
+	mm.mesh = garden.mesh(habit,posmod(hash(key),3),2)
 	mm.instance_count = poses.size()
 	for i in poses.size():
 		var pose := poses[i]

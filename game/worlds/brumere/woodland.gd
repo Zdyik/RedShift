@@ -2,20 +2,22 @@ extends RefCounted
 ## Cold upland firs and the estuary's deciduous woodland. A tile only holds
 ## transforms. Each prototype, cutout atlas and bark sample is shared.
 const Crown = preload("canopy_detail.gd")
+const Species = preload("forest_species.gd")
+const Meadow = preload("understory.gd")
 const Y := Vector3.UP
 const X := Vector3.RIGHT
 const TURN := 2.39996323
 const BARK := Color("695849")
 
-# Reuse the project's individual leaf, sedge and reed drawings. Reserve the
-# unused blossom tile for the woody tracery of trees that have shed their leaves.
+# Only dead twigs use painted line coverage. Living tufts and plumes
+# use grass_medium_01, with a short range for the individual leaf geometry.
 class Sprays extends "res://worlds/jing/flora_sprays.gd":
-	func _spray(tile: int) -> void:
-		if tile in [PINE,MAPLE,LEAF,WILLOW]: return
-		if tile != BLOSSOM:
-			super._spray(tile)
-			return
+	func build(_photo:=false) -> ImageTexture:
+		_rng.seed=720184
+		_sheet=Image.create_empty(TILE,TILE,false,Image.FORMAT_RGBA8)
 		_fork(Vector2(128,251),Vector2(1,-77),4)
+		_sheet.generate_mipmaps()
+		return ImageTexture.create_from_image(_sheet)
 
 	func _fork(start: Vector2, arm: Vector2, rank: int) -> void:
 		var tip := start+arm
@@ -29,30 +31,13 @@ class Sprays extends "res://worlds/jing/flora_sprays.gd":
 			var p := bend.lerp(tip,_rand(.08,.98))
 			_fork(p,arm.rotated(s*_rand(.52,1.08))*_rand(.49,.84),rank-1)
 
-	# Narrow, variably bent sedges. Let the tip turn down on dry blades
-	# and keep a few broken leaves low in the clump.
-	func _sedge() -> void:
-		for i in 54:
-			var x := _rand(-1.,1.)
-			var root := Vector2(127+x*53.,252)
-			var height := _rand(109.,240.)-absf(x)*48.
-			var curl := _rand(.05,.51)*height
-			var tip := Vector2(x*61.,-height+curl)
-			var knee := Vector2(_rand(-19.,19.),-height)
-			var shade := _rand(.33,.77)
-			var width := _rand(1.1,2.34)
-			var p := root
-			for j in 10:
-				var t := (j+1)*.1
-				var q := root+knee*(2.*(1.-t)*t)+tip*t*t
-				_stroke(p,q,width*(1.-t*t),Color(shade*(.61+.67*t),0.,0.))
-				p = q
-
 var materials := ShaderMaterial.new()
+var rushes := ShaderMaterial.new()
 var cache := {}
 var level: int
 var variant: int
 var pine_bark: bool
+var bark_kind:float
 var v := PackedVector3Array()
 var n := PackedVector3Array()
 var colour := PackedColorArray()
@@ -60,6 +45,9 @@ var tex := PackedVector2Array()
 var mode := PackedVector2Array()
 var triangles := PackedInt32Array()
 var fine := PackedInt32Array()
+# Alternate indices for shoots whose individual blades occupy less than a
+# pixel. Their stems and the largest terminal leaves use the common list.
+var distant := PackedInt32Array()
 var high_detail := true
 
 func mesh(kind: String, style: int, lod: int) -> Mesh:
@@ -67,7 +55,10 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 	variant = posmod(style,3)
 	var key := "%s_%d_%d" % [kind,variant,level]
 	if cache.has(key): return cache[key]
-	pine_bark = kind in ["pine","sapling"]
+	pine_bark = kind in ["pine","sapling","scots"]
+	bark_kind = .25 if pine_bark else 0.
+	if kind=="birch": bark_kind=.0625
+	elif kind=="scots": bark_kind=.375
 	if not materials.shader:
 		materials.shader = preload("woodland.gdshader")
 		Crown.bind(materials)
@@ -78,6 +69,8 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 		materials.set_shader_parameter("pine_n",preload("nature/canopy/knotted_pine_bark_nor_gl_2k.jpg"))
 		materials.set_shader_parameter("pine_arm",preload("nature/canopy/knotted_pine_bark_arm_1k.jpg"))
 		materials.set_shader_parameter("sprays",Sprays.new().build())
+		materials.set_shader_parameter("sedge",Meadow.SCANS["clumps"])
+		materials.set_shader_parameter("sedge_cut",Meadow.SCANS["clumps_cut"])
 		materials.set_shader_parameter("tips",preload("res://worlds/jing/materials/forest/pine_tree_01_twig_diff_1k.jpg"))
 		materials.set_shader_parameter("tips_a",preload("res://worlds/jing/materials/forest/pine_tree_01_twig_alpha_1k.jpg"))
 		materials.set_shader_parameter("tips_n",preload("res://worlds/jing/materials/forest/pine_tree_01_twig_nor_gl_1k.jpg"))
@@ -91,9 +84,14 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 		materials.set_shader_parameter("needles",preload("nature/ground/forrest_ground_03_diff_2k.jpg"))
 	match kind:
 		"pine": _fir()
+		"birch","alder": Species.broad(self,kind=="alder")
+		"scots": Species.scots(self)
 		"sapling": _sapling()
 		"maple", "willow": _broadleaf(kind=="willow")
-		"shrub", "reeds", "grass": _heath(kind)
+		"reeds":
+			if level==0: _reed_bed()
+			else: _heath(kind)
+		"shrub", "grass": _heath(kind)
 		"tuft": _tuft()
 		"bracken": _fern()
 		"rock": _scree()
@@ -108,15 +106,21 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 	data[Mesh.ARRAY_TEX_UV2] = mode
 	var lods := {}
 	if not fine.is_empty():
-		lods[.039] = triangles
+		if distant.is_empty():
+			lods[.039] = triangles
+		else:
+			lods[.113] = triangles+distant
+			distant.clear()
 		data[Mesh.ARRAY_INDEX] = triangles+fine
 		fine.clear()
 	else:
 		data[Mesh.ARRAY_INDEX] = triangles
 	var tree := ArrayMesh.new()
 	tree.resource_name = key
+	if high_detail and level<2 and (kind in Species.KINDS or kind=="sapling"):
+		preload("canopy_light.gd").attach(data,key)
 	tree.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data,[],lods)
-	tree.surface_set_material(0,materials)
+	tree.surface_set_material(0,rushes if kind=="reeds" and level==0 else materials)
 	cache[key] = tree
 	v.clear()
 	n.clear()
@@ -163,17 +167,18 @@ func _wood(path: PackedVector3Array, width: float, tip: float, sides: int, root 
 			var ridge:=1.+.076*sin(a*3.+ratio)+.032*sin(a*5.-ratio*4.+variant)
 			var uv := Vector2(a*seam/TAU+.031*dist,dist*scale)+grain
 			_point(path[j]+normal*r*ridge,normal,
-				BARK.darkened(.14*(1.-ratio)),uv,.25 if pine_bark else 0.,-1. if root else 0.)
+				BARK.darkened(.14*(1.-ratio)),uv,0. if bark_kind==.0625 and width<.042 else bark_kind,-1. if root else 0.)
 
-func _roots(width:float) -> void:
+func _roots(width:float, neck:=Vector3.ZERO) -> void:
 	for i in 7:
 		var d:=_axis(i*TURN+variant*.61)
 		var s:=Y.cross(d)*sin(i*1.62+variant)*.22
 		var length:=.87+.24*cos(i*2.39)
-		var collar:=d*.12+Y*(.57+.19*sin(i*1.54))
+		var collar:=Vector3(neck.x,0.,neck.z)+Y*(.68+.15*sin(i*1.54))
 		var crook:=d*(length*.62)+Y*.23+s*.39
-		_wood([collar,d*.315+Y*.36,crook,d*length+s+Y*.115,
-			d*length*1.32+s*.57-Y*.13],width*(.85+.18*sin(i)),.014,6,true)
+		var knee:=collar*.63+d*.216+Y*.043+s*.27
+		_wood([collar,knee,knee.lerp(crook,.42)+s*.16-Y*.046,crook,d*length+s+Y*.115,
+			d*length*1.32+s*.57-Y*.13],width*(.85+.18*sin(i)),.014,8,true)
 		if i%2==1:
 			_wood([crook,crook+d*.25-s*1.17-Y*.044,crook+d*.57-s*2.02-Y*.33],.049,.009,4,true)
 
@@ -183,10 +188,23 @@ func _sprig(tile: int, p: Vector3, d: Vector3, width: Vector3, c: Color, wind :=
 	if tile in [Sprays.PINE,Sprays.MAPLE,Sprays.LEAF,Sprays.WILLOW]:
 		Crown.tuft(self,p,d,width,c,wind,tile==Sprays.PINE,tile==Sprays.MAPLE,tile==Sprays.WILLOW)
 		return
-	var u := Vector2(tile%4,tile>>2)
+	if tile in [Sprays.TURF,Sprays.PLUME]:
+		var which:=posmod(roundi(17.*p.x+p.y*37.+33.*p.z),Meadow.CLUMPS.size())
+		var rect:Vector4=Meadow.CLUMPS[which] if tile==Sprays.TURF else Vector4(.496,.307,.578,.594)
+		var parts:=2 if level==0 else 1
+		for j in parts+1:
+			var t:=float(j)/parts
+			var centre:=p+d*t+Y*.09*sin(t*PI)
+			var wing:=width.rotated(d.normalized(),sin(which+.92)*.58*t)
+			if j<parts:_quad(v.size(),2)
+			for sign_:float in [-1.,1.]:
+				var uv:=Vector2(rect.x if sign_<0. else rect.z,lerpf(rect.w,rect.y,t))
+				_point(centre+wing*sign_,Y+wing.normalized()*.61*sign_,c,uv,1.25 if level==0 else 1.5,wind*t)
+		return
+	var u := Vector2.ZERO
 	var axis := width.normalized()
 	var normal := Y*.96+d.normalized()*.43
-	var kind := 1.25 if tile==Sprays.TURF else 1.
+	var kind := 1.
 	_quad(v.size(),2)
 	_point(p-width,normal-axis*.36,c.darkened(.36),u+Vector2(.004,.996),kind)
 	_point(p+width,normal+axis*.36,c.darkened(.36),u+Vector2(.996,.996),kind)
@@ -280,38 +298,8 @@ func _fir() -> void:
 			if level==0 and high_detail:
 				Crown.bough(self,p,d,side,depth,tone,a+ring*1.43)
 				continue
-			if level==2:
-				# Retain real limbs throughout the silhouette layer. Split each
-				# tuft across the whorl instead of using one vertical cutout.
-				if j<5: _wood([p,p+d*.95],.056*depth,.007,3)
-				var wing := side.rotated(arm,.91*sin(a+ring))*(length*.71+.28)
-				_sprig(Sprays.PINE,p,d+Y*.15,wing,tone)
-				_sprig(Sprays.PINE,p+d*.17,d*.85-Y*depth*.55,wing.rotated(arm,1.41),tone.darkened(.09))
-				continue
-			if level==0:
-				var joint := p+d*.56-Y*.11
-				_wood([p,joint,p+d*.97],.062*depth,.007,4)
-				for sign_:float in [-1.,1.]:
-					var ray:=arm*.61+side*sign_*.79-Y*(.21+.26*depth)
-					var v2:=ray*(.41+length*.26)
-					_wood([joint,joint+v2],.026,.006,3)
-					_sprig(Sprays.PINE,joint,v2*1.36,arm*(.35+depth*.19),tone.darkened(.11))
-			elif j<8:
-				_wood([p,p+d*.94],.055*depth,.008,3)
-			var span := length*(.35 if level==0 else .64)+.19
-			var wing := side.rotated(arm,.62*sin(a+ring*1.26)+.24)*span
-			_sprig(Sprays.PINE,p,d,wing,tone)
-			_sprig(Sprays.PINE,p+d*.08,d*.97+Y*.23,wing.rotated(arm,1.39)*.79,tone.lightened(.035))
-			if level==1 or (ring<13 and slot%3==1):
-				var fall := Y*(.35+.57*depth)+side*(.25*sin(a))
-				_sprig(Sprays.PINE,p+d*.28,d*.66-fall,wing*.79,tone.darkened(.11))
-			if level==0 and j<10:
-				_sprig(Sprays.PINE,p+d*.38,arm*(length*.45)-Y*(drop*.93+.41),wing*.64,tone.darkened(.098))
-				# Two terminal sprays on the lit side of each lower bough.
-				for sign_:float in [-1.,1.]:
-					var shoot:=arm*(.43+.18*depth)+side*sign_*.32-Y*(.13+.23*sin(j+i))
-					var tip_pos:=p+d*(.81+.1*sign_)
-					_frond(tip_pos,shoot,side*.141,tone,true)
+			if level!=2 or j<5:_wood([p,p+d],.055*depth+.009,.006,3)
+			Crown.whorl(self,p,d,side,tone,a+ring*1.43)
 	if level==0 and high_detail:
 		for j in 11:
 			var side:=_axis(j*TURN)
@@ -352,28 +340,82 @@ func _broadleaf(wet: bool) -> void:
 			var kink := p.lerp(bend,.41)+side*.16-Y*.16
 			_wood([p,kink,bend,end],.13-.05*t,.037,6)
 		else: _wood([p,bend,end] if level==1 else [p,end],.13-.05*t,.037,3)
-		var tip := end+Y*.35+d*.31
-		var colour_tip := leaf.darkened(.17*(1.-t)+.1*sin(i*4.1))
-		if level==0:
-			for s: float in [-1.,1.]:
-				var v2 := bend.lerp(end,.48)+side*s*(.8+.35*cos(a))+Y*(.84+s*.32)
-				_wood([bend,v2],.071,.014,3)
-				_sprig(Sprays.BLOSSOM,v2-Y*.1,Y*1.19+d*.29,side*.68,BARK)
-				_sprig(Sprays.LEAF if wet else Sprays.MAPLE,v2-Y*.27,Y*1.21+side*s*.52,d*.69,colour_tip)
-				_leaf_tip(v2,d*.31+side*s*.38+Y*(.18+.19*sin(i+s)),colour_tip,wet)
-			_sprig(Sprays.BLOSSOM,end-Y*.27,Y*1.92+d*.56,side*1.12,BARK)
-		var fans: int = [8,5,4][level]
-		for j in fans:
-			var outward := _axis(a+TURN*j)
-			var radius: float = [1.24,1.69,1.92][level]
-			var height := radius*(.97+.37*cos(j+1.2*i))
-			var root := tip-outward*.39-Y*radius*.59
-			_sprig(Sprays.LEAF if wet else Sprays.MAPLE,root,Y*height+outward*radius,Y.cross(outward)*radius*.85,colour_tip)
-		if wet:
-			for j: int in [5,2,1][level]:
-				var offset := side*(j-2)*.41 if level == 0 else Vector3.ZERO
-				var root := tip+offset+d*.55
-				_sprig(Sprays.WILLOW,root,d*.17-Y*minf(root.y-.41,3.45+.7*sin(j+a)),side*(.51 if level==0 else 1.44),leaf,2.1)
+		var colour_tip:=leaf.darkened(.117*(1.-t)+.076*sin(i*4.1))
+		# Opposing scaffold branches fork again at different heights. Long
+		# willow shoots descend from these same joints, never from mid-air.
+		var forks:=PackedVector3Array([end])
+		for sign_:float in [-1.,1.]:
+			var v2:=bend.lerp(end,.48)+side*sign_*(.82+.31*cos(a))+Y*(.76+sign_*.32)
+			_wood([bend,v2],.065,.013,4 if level==0 else 3)
+			forks.append(v2)
+		for slot in (8 if wet else 10):
+			var phase:=a+TURN*slot+.33*sin(4.16*slot+i)
+			var outward:=_axis(phase)
+			var k:=slot%3
+			var origin:=bend.lerp(forks[k],.67+.31*sin(phase*3.86))
+			var shoot:=(outward*.69+d*.37+Y*(.53+.44*cos(phase*2.63))).normalized()
+			var length:=1.04+.37*sin(phase*4.01)
+			var arch:=origin+shoot*length*.49+Y*.196+side*.093*cos(phase)
+			var tip:=origin+shoot*length
+			if wet:tip+=d*.31-Y*.27
+			if level<2:_wood([origin,arch,tip],.022,.005,3)
+			Crown.spray(self,origin,arch,tip,colour_tip,phase,Crown.WILLOW if wet else Crown.MAPLE)
+
+# A single pivot in UV2 for every stem, its leaves and its spike. The GPU
+# places the pivot on the local grade, so the leaves never shear off when
+# the stand straddles a sloping bank. Reuse three prototypes for all tiles.
+func _reed_bed() -> void:
+	if not rushes.shader: rushes.shader = preload("rushes.gdshader")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1741+variant*87
+	var count := 23 if high_detail else 14
+	var sparse_end := 0
+	for i in count:
+		var d := _axis(TURN*i+variant)
+		var p := d*sqrt(((i*5)%count+.4)/count)*.37-Y*.046
+		var h := rng.randf_range(.63,1.16)
+		var lean := d*rng.randf_range(.043,.28)
+		var stalk := Y*h+lean
+		var straw := Color("747337").lerp(Color("c69751"),rng.randf_range(.07,.72))
+		var mature := i%6==0
+		_reed_stem(p,stalk*(1.27 if mature else .86),straw,mature)
+		for j in (5 if high_detail else 3):
+			var heading := _axis(i+variant+TURN*j)
+			var start := p+stalk*(.062+.134*j)
+			var span := heading*rng.randf_range(.14,.52)+Y*h*rng.randf_range(.39,.73)
+			var bend := h*rng.randf_range(.16,.79)
+			var edge := Y.cross(heading)*rng.randf_range(.007,.016)
+			var leaf := straw.lerp(Color("778542"),rng.randf())
+			var first := v.size()
+			var steps := 7 if high_detail else 4
+			for k in steps+1:
+				var t := float(k)/steps
+				var q := start+span*t-Y*bend*t*t+heading*(t*t-t)*.16
+				var wing := edge.rotated(heading,.63*t)*(1.-.97*t*t)*(.32+.68*smoothstep(.0,.32,t))
+				var up := (Y*(span.dot(heading)+.32*t-.16)-heading*(span.y-2.*bend*t)).normalized()
+				for side: float in [-1.,1.]:
+					_point(q+wing*side,up+edge.normalized()*.36*side,leaf.lightened(.13*t),
+						Vector2(side,1.),p.x,p.z)
+				if k: _quad(first+(k-1)*2,2)
+		if i==9: sparse_end = triangles.size()
+	# Keep a thinner subset in the same draw beyond the fine LOD.
+	fine = triangles.slice(sparse_end)
+	triangles.resize(sparse_end)
+
+func _reed_stem(p: Vector3, stalk: Vector3, straw: Color, mature: bool) -> void:
+	var first := v.size()
+	var sides := 6 if mature else 3
+	for ring in (5 if mature else 2):
+		var t: float = [0.,.83,.85,.977,1.][ring]
+		var width: float = [.008,.004,.019,.016,.004][ring]
+		var c := straw if ring<2 else Color("784633")
+		for j in sides:
+			var radial := _axis(TAU*j/sides)
+			_point(p+stalk*t+radial*width,radial,c,Vector2(0.,0.),p.x,p.z)
+			if ring:
+				var a := first+(ring-1)*sides+j
+				var b := first+(ring-1)*sides+(j+1)%sides
+				triangles.append_array(PackedInt32Array([a,b,a+sides,b,b+sides,a+sides]))
 
 func _heath(kind: String) -> void:
 	var shrub := kind == "shrub"
@@ -465,20 +507,24 @@ func _tuft() -> void:
 		var green:=Color("66713e").lerp(Color("ba984d"),rng.randf()*.73)
 		for i in 11:
 			var d:=_axis(rng.randf()*TAU)
-			var wing:=Y.cross(d)*rng.randf_range(.004,.012)
+			var wing:=Y.cross(d)*rng.randf_range(.004,.009)
 			var foot:=centre+d*rng.randf_range(.0,.264)-Y*.014
 			var lean:=d*rng.randf_range(.06,.213)
 			var h:=height*rng.randf_range(.64,1.45)
-			var knee:=foot+Y*h*.72+lean*.28
+			var mid:=foot+Y*h*.53+lean*.129
+			var knee:=foot+Y*h*.94+lean*.61
 			var nonuniform:=green.lightened(rng.randf()*.15)
 			var k:=v.size()
 			for side:float in [-1.,1.]:
 				_point(foot+wing*side,Y*.39+d,nonuniform.darkened(.45),Vector2(side,0.),6.)
 			for side:float in [-1.,1.]:
-				_point(knee+wing.rotated(d,.59)*side*.61,Y*.86+d*.61,nonuniform,Vector2(side,.68),6.,.12)
+				_point(mid+wing.rotated(d,.29)*side*.95,Y*.69+d*.83,nonuniform,Vector2(side,.41),6.,.059)
+			for side:float in [-1.,1.]:
+				_point(knee+wing.rotated(d,.59)*side*.61,Y*.86+d*.61,nonuniform,Vector2(side,.76),6.,.20)
 			_point(foot+Y*h+lean,Y+d*.32,nonuniform.lightened(.13),Vector2(0,1),6.,.36)
 			_quad(k,2)
-			triangles.append_array(PackedInt32Array([k+2,k+3,k+4]))
+			_quad(k+2,2)
+			triangles.append_array(PackedInt32Array([k+4,k+5,k+6]))
 
 func _litter() -> void:
 	# Windfall branches sit among small angular chips. A single prototype

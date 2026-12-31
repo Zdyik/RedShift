@@ -45,9 +45,6 @@ func build(palette: Dictionary, cell: Vector2i, corner: int) -> void:
 			for n in 3:
 				leaf.box(Vector3(x,1.43+n*.053,face),Vector3(1.22,.021,.012),accent if n == 0 else TRIM,leaf.glow if n == 0 else null)
 			leaf.box(Vector3(.105*s,1.63,face),Vector3(.024,3.11,.015),accent,leaf.glow)
-			for d: float in [-1.,1.]:
-				var tip := Vector3(s*.90,1.94,face)
-				leaf.beam(tip,tip+Vector3(-s*.14,d*.11,0.),.021,.022,accent,leaf.glow)
 		leaf.root.position.z = -.41
 		leaves.append(leaf.finish(true))
 		add_child(leaf.root)

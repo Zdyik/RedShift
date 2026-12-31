@@ -16,7 +16,7 @@ const LIGHT:=Color("ffd087")
 
 static func tea_service(f:F,p:Vector3):
 	f.paint(Color("804629"),.49,.04,0.,F.TIMBER)
-	f.bevel(p+Y*.014,Vector3(.551,.028,.358),Basis.IDENTITY,.006)
+	f.board(p+Y*.014,Vector3(.551,.028,.358),Basis.IDENTITY,.006)
 	f.paint(COPPER,.3,.74)
 	for side:float in [-1.,1.]:
 		f.bevel(p+Z*.167*side+Y*.034,Vector3(.56,.027,.016),Basis.IDENTITY,.003)
@@ -122,15 +122,62 @@ static func brewer()->Mesh:
 	var f:=F.new()
 	for s:float in [-1.,1.]:
 		f.paint(INK,.37,.42)
-		f.rod(Y*s*1.419,Y*s*1.481,.352,.374,28,false)
+		f.rod(Y*s*1.419,Y*s*1.491,.352,.374,40)
+		f.rod(Y*s*1.473,Y*s*1.556,.317,.228,40)
 		f.paint(COPPER,.31,.58)
-		f.rod(Y*s*1.42,Y*s*1.435,.363,-1.,28,false)
+		f.rod(Y*s*1.42,Y*s*1.435,.363,-1.,40,false)
+		f.ring(Y*s*1.367,Y,.341,.012,40,6)
+		f.paint(RUBBER,.61)
+		f.ring(Y*s*1.405,Y,.337,.016,40,6)
+		for k in 10:
+			var pad:=Basis(Y,k*TAU/10.).z*.358+Y*s*1.464
+			f.paint(METAL,.34,.65)
+			f.rod(pad,pad*Vector3(1.051,1.,1.051),.014,-1.,6)
 		var mast:=X*s*.332
 		f.paint(METAL,.37,.64)
 		f.rod(mast-Y*1.45,mast+Y*1.45,.026,-1.,9)
-		for i in 7:
-			var mount:=mast+Y*(i-3)*.424
+		for i in 4:
+			var mount:=mast+Y*(i-1.5)*.84
 			f.rod(mount-Y*.023,mount+Y*.023,.038,-1.,9)
+			f.paint(COPPER,.33,.68)
+			f.ring(mount-Y*.017,Y,.039,.004,10,5)
+	# Steam return with a swept top bend and two unions. All the
+	# runs land on real ferrules, including the rear feed in the headspace.
+	var front:=-Z*.073
+	f.paint(COPPER,.29,.69)
+	var path:=[front+Vector3(.317,1.287,0)]
+	for j in 7:
+		var t:=j*PI/12.
+		path.append(front+Vector3(.469+.155*sin(t),1.132+.155*cos(t),0))
+	path.append(front+Vector3(.624,-1.116,0))
+	for j in range(1,7):
+		var t:=j*PI/12.
+		path.append(front+Vector3(.469+.155*cos(t),-1.116-.155*sin(t),0))
+	path.append(front+Vector3(.314,-1.271,0))
+	f.pipe(path,.038,12)
+	for h:float in [1.287,-1.271]:
+		var seat:=front+Y*h
+		f.paint(INK,.39,.51)
+		f.rod(seat+X*.308,seat+X*.37,.083,-1.,12)
+		f.paint(METAL,.28,.71)
+		f.rod(seat+X*.365,seat+X*.436,.064,-1.,8)
+		f.ring(seat+X*.45,X,.041,.006,12,6)
+	for h:float in [.742,-.624]:
+		var tap:=front+Vector3(.624,h,0)
+		f.paint(INK,.4,.53)
+		f.rod(tap-Y*.086,tap+Y*.086,.049,-1.,12)
+		f.paint(METAL,.35,.63)
+		f.rod(tap-Y*.046,tap+Y*.046,.059,-1.,8)
+		f.rod(tap-X*.3,tap,.017,-1.,8)
+	f.paint(METAL,.27,.78)
+	f.rod(Y*1.456,Y*1.183,.059,.044,16)
+	f.paint(COPPER,.32,.61)
+	f.ring(Y*1.199,Y,.049,.009,18,6)
+	f.paint(INK,.43,.37)
+	f.rod(Y*1.188,Y*1.163,.044,.037,16)
+	f.paint(METAL,.37,.63)
+	f.ring(-Y*.372,Y,.344,.029,40,6)
+	f.ring(Y*1.29,Y,.344,.022,40,6)
 	f.paint(INK,.39,.37)
 	f.bevel(Vector3(0,-.393,-.334),Vector3(.202,.374,.078))
 	Print.display(f,0,Vector3(0,-.406,-.375),.164,.089,Basis(Y,PI))
@@ -139,10 +186,40 @@ static func brewer()->Mesh:
 		var key:=Vector3((i-1)*.053,-.528,-.372)
 		f.paint(METAL,.34,.66)
 		f.rod(key,key-Z*.022,.017,-1.,9)
-	f.paint(IVORY,.51,.14)
-	for i in 19:
-		var marker:=Vector3(-.131,-1.06+.115*i,-.314)
-		f.box(marker,Vector3(.059 if i%3==0 else .034,.008,.011),Basis(Y,.397))
+	# A narrow enamel scale follows the curvature of the jacket. The
+	# division changes length on each fifth of the measuring interval.
+	var rot:=Basis(Y,.629)
+	var rule:=-rot.z*.349
+	f.paint(INK,.47,.26)
+	f.bevel(rule,Vector3(.092,2.643,.021),rot,.007)
+	for i in 31:
+		var major:=i%5==0
+		var marker:=rule+Y*(-1.242+.083*i)-rot.z*.012
+		f.paint(LIGHT if major else IVORY,.43,.13,.19 if major else 0.)
+		f.box(marker+rot.x*(.0 if major else .014),
+				Vector3(.078 if major else .041,.016 if major else .009,.005),rot)
+	for h:float in [-1.29,1.29]:
+		f.paint(COPPER,.32,.6)
+		f.bevel(rule+Y*h,Vector3(.106,.041,.046),rot,.005)
+	# A mechanical pressure dial on the return. Recessed face, calibrated
+	# arc, red upper limit, spindle and needle below the crystal.
+	var dial:=front+Vector3(.624,.44,-.153)
+	f.paint(COPPER,.31,.66)
+	f.rod(dial+Z*.158,dial,.044,-1.,10)
+	f.rod(dial+Z*.089,dial,.137,.159,32)
+	f.paint(IVORY,.45,.06)
+	f.rod(dial,dial-Z*.006,.148,-1.,32)
+	f.paint(INK,.33,.49)
+	f.ring(dial,Z,.151,.012,32,6)
+	for i in 17:
+		var a:=Basis(Z,2.31-i*.289)
+		f.paint(INK if i>3 else Color("ba3f28"),.48)
+		f.box(dial+a.y*.111-Z*.008,Vector3(.009,.038 if i%4==0 else .019,.003),a)
+	var tilt:=Basis(Z,.58)
+	f.paint(Color("a5301d"),.36)
+	f.box(dial+tilt.y*.037-Z*.013,Vector3(.011,.158,.005),tilt)
+	f.paint(INK,.38,.57)
+	f.rod(dial-Z*.01,dial-Z*.024,.021,-1.,10)
 	return f.mesh()
 
 static func pod_badges(f:F):

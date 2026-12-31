@@ -61,8 +61,11 @@ var _view_yaw := 0.0
 var _view_pitch := deg_to_rad(pitch)
 var _facing := 0.0
 var _previous_feet := Vector3.ZERO
+var _grass_wake:=preload("res://scripts/grass_wake.gd").new()
 var _last_feet := Vector3.ZERO
 var _eye_y := 0.0
+var _water_level := -INF
+var _dip := 0.
 var _stepping := false
 var _blocked_time := 0.0
 var _blocked_at := Vector3.ZERO
@@ -133,6 +136,7 @@ func spawn_at(feet: Vector3, heading: float) -> void:
 ## A floating-origin shift moves the entire world together. Keep the camera,
 ## cached footholds and any jump or climb in the same reference frame.
 func shift_origin(delta: Vector3) -> void:
+	_grass_wake.shift(delta)
 	global_position += delta
 	cam.global_position += delta
 	_previous_feet += delta
@@ -143,7 +147,17 @@ func shift_origin(delta: Vector3) -> void:
 	mantle_to += delta
 	for i in _ground_history.size(): _ground_history[i] += delta
 
+## Opt in only on worlds with a wadeable, horizontal water table.
+func enable_water_view(level: float) -> void:
+	_water_level = level
+	if not InputMap.has_action(&"look_underwater"):
+		InputMap.add_action(&"look_underwater")
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_C
+		InputMap.action_add_event(&"look_underwater", key)
+
 func _reset_after_warp() -> void:
+	_dip=0.
 	rest_target=null
 	_seat_anchor=null
 	rest_blend=0.
@@ -438,6 +452,13 @@ func _mantle_step(delta: float) -> void:
 		mantle_t = -1.0; velocity = Vector3.ZERO; floor_snap_length = SNAP; air = false
 		game.sfx.play("step_" + surface, -6.0, 0.9)
 
+func _exit_tree()->void:
+	_grass_wake.clear()
+
+func _notification(what:int)->void:
+	if what==NOTIFICATION_DISABLED and _grass_wake:
+		_grass_wake.clear()
+
 func _process(delta: float) -> void:
 	if passenger:
 		# Camera and passenger sample the same carriage pose, even between physics ticks.
@@ -467,6 +488,7 @@ func _process(delta: float) -> void:
 	elif soft_depth>0. and is_on_floor():
 		feet-=up_direction*soft_depth
 	actor.global_position = feet
+	_grass_wake.follow(feet,delta,not passenger and not air and mantle_t<0. and (is_on_floor() or _stepping) and is_visible_in_tree())
 	actor.rotation.y = lerp_angle(actor.rotation.y, deg_to_rad(yaw) if armed else _facing, 1.0 - exp(-15.0 * delta))
 	if seated>0.:
 		var axis:=global_basis.inverse()*_seat_anchor.global_basis.z
@@ -478,6 +500,13 @@ func _process(delta: float) -> void:
 	var sprint := clampf((sp - jog) / (run - jog), 0.0, 1.0) if run > jog else 0.0
 	cam.fov = lerpf(cam.fov, lerpf(fov0+sprint*9.,zoom_fov,optic)+fov_kick, 1.0 - exp(-(16. if armed else 5.) * delta))
 	_eye_y = lerpf(_eye_y, feet.y + 1.60-.47*seated, 1.0 - exp(-18.0 * delta))
+	if is_finite(_water_level):
+		# Move the lens, never the capsule. The ordinary swept camera still
+		# prevents looking through rocks, bridge supports or a steep bank.
+		var target := 0.
+		if first_person>.99 and cam.current and control and not passenger and not armed and seated==0. and mantle_t<0. and is_on_floor() and Input.is_action_pressed(&"look_underwater"):
+			target = smoothstep(.35,.64,_water_level-feet.y)
+		_dip = move_toward(_dip, target, delta*1.4) if first_person>.99 else 0.
 	_place_camera(feet, global_basis * Basis.from_euler(Vector3(_view_pitch+recoil_view.y+shake.x, _view_yaw+recoil_view.x+shake.y, shake.z)), delta)
 
 # Cast from inside the actual capsule every frame. Even at a corner the shoulder
@@ -504,6 +533,13 @@ func _place_camera(feet: Vector3, view: Basis, delta: float) -> void:
 	var side_limit := maxf(0., reach * _lens.fraction(space, anchor, view.x * reach, CAMERA_GAP) - .62)
 	_side = minf(side_limit, lerpf(_side, shoulder, recover))
 	var eye := feet + up_direction * (_eye_y - feet.y)
+	if _dip>0.:
+		# Ease through the meniscus, keeping a small nonzero crossing speed
+		# so both sides of the waterline can be seen together at 30 Hz.
+		var low := feet+up_direction*.285-view.z.slide(up_direction)*.16
+		var cut := clampf((eye.y-_water_level)/maxf(.1,eye.y-low.y),.27,.77)
+		var span := cut*smoothstep(0.,.5,_dip)+(1.-cut)*smoothstep(.5,1.,_dip)
+		eye = eye.lerp(low,lerpf(span,smoothstep(0.,1.,_dip),.085))
 	var offset := eye - anchor + (view.x * _side + view.z * (cam_dist+step_back))*(1.-first_person)
 	# Pull in immediately. Only the return to full distance may be smoothed.
 	_boom = minf(0. if trapped else _lens.fraction(space, anchor, offset, CAMERA_GAP), lerpf(_boom, 1.0, recover))
@@ -513,6 +549,7 @@ func _place_camera(feet: Vector3, view: Basis, delta: float) -> void:
 	var distance := cam.global_position.distance_to(feet + up_direction * 1.5)
 	# Gone altogether at arm's length: the last few hundredths would hang in the picture as a tinted film.
 	var fade := 1.0 - smoothstep(0.62 if armed else 0.48, 0.95, distance)
+	if _dip>0. and first_person>.99: fade=1.
 	if not is_equal_approx(_fade, fade):
 		_fade = fade
 		actor.visible = fade < 1.0

@@ -20,7 +20,7 @@ var frame:Transform3D
 var architecture
 
 func build(host:Node3D,arch,origin:Transform3D,finish:Material,loading = null):
-	f=F.new(loading,"sky_exchange")
+	f=F.new(loading,"sky_exchange_optics")
 	frame=origin
 	architecture=arch
 	arch.frame=frame
@@ -46,12 +46,21 @@ func build(host:Node3D,arch,origin:Transform3D,finish:Material,loading = null):
 	f.box(Vector3(8.,7.11,0),Vector3(11.5,.49,4.22))
 	arch.block(Vector3(8.,6.1,0),Vector3(10.6,2.35,3.6))
 	arch.frame=Transform3D.IDENTITY
-	var shell:=f.place(host,"SkyExchange",finish,248.,false,loading)
+	# Keep illumination local to the bridge batch. The three lower halls
+	# and the gallery above them each have a different pool on the timber.
+	var strips:=[]
+	for hall in [[-14.,0.,12.64],[8.,0.,17.8],[8.,7.24,10.6],[-30.,0.,7.92],[30.,0.,7.92]]:
+		var centre:=Vector3(hall[0],hall[1]+1.48,1.04)
+		var span:Vector3=X*hall[2]*.477
+		strips.append([centre-span,centre+span,.126,2.31,PAPER,1.96])
+	strips.append([Vector3(-34.,-.73,2.58),Vector3(34.,-.73,2.58),.049,1.06,PAPER,1.84])
+	var shell:=f.place(host,"SkyExchange",Mats.tubes(finish.duplicate(),strips),248.,false,loading)
 	shell.transform=frame
 	shell.lod_bias=.62
 	var lantern:=F.new()
 	_pendant(lantern)
-	F.many(host,"ExchangePendents",lantern.mesh(),finish,lamps,[],175.,false,0.,230.)
+	var paper:=Mats.sm("relay_exchange_lantern",{"fibre":preload("res://assets/surfaces/rough_linen_diff_1k.jpg")})
+	F.many(host,"ExchangePendents",lantern.mesh(),paper,lamps,[],175.,false,.19,230.)
 	# Scatter the same four silhouettes at their real counter height.
 	# Independent range keeps the small wares out of the skyline batch.
 	for k in wares.size():
@@ -83,8 +92,12 @@ func _span():
 		var z:=s*2.39
 		f.paint(GOLD,.33,.64)
 		f.box(Vector3(0,-.21,z),Vector3(68.6,.25,.53))
-		f.paint(PAPER,.41,0.,1.71)
-		f.box(Vector3(0,-.78,s*2.586),Vector3(68.46,.067,.057))
+		for j in 23:
+			var lamp:=Vector3((j-11)*2.975,-.78,s*2.586)
+			f.paint(SLATE,.42,.53)
+			f.box(lamp,Vector3(2.945,.139,.091))
+			f.paint(PAPER,.41,0.,1.64)
+			f.box(lamp+Z*s*.049,Vector3(2.837,.061,.018))
 		# Paired load arches, with open triangular spandrels. Their
 		# underside rises out of the view of the express train.
 		var a:=Vector3(-28.31,-6.97,z)

@@ -205,8 +205,10 @@ static func _cup(f: Forge,p: Vector3,c: Color,full: bool,design := -1) -> void:
 		Vector2(0,.02)],24,c,9,{6:INDIGO,12:c.lerp(Color("8e522c"),.41)},16,Vector2(.165,.832),design)
 	if full:
 		f.paint(Color("71351a"),.065,0.,0.,20)
-		# Surface tension at the edge. The centre stays level as the lip dips.
-		f.turned(p,[Vector2(.061,.063),Vector2(.053,.061),Vector2(0,.061)],24,Basis.IDENTITY,true)
+		# Centre on the potter's offset wheel and bury the edge in the glaze.
+		var phase := p.dot(Vector3(7.26,17.67,-5.05))
+		var offset := Vector3(cos(phase),0.,sin(phase))*.0012
+		f.drink(p+offset+Y*.061,.0587,24,Forge.Drink.TEA)
 
 static func _plate(f: Forge,p: Vector3,r: float,c: Color,design := -1) -> void:
 	_wheel(f,p,[Vector2(.46,0)*r,Vector2(.53,0)*r,Vector2(.55,.018)*r,Vector2(.55,.07)*r,
@@ -469,7 +471,7 @@ static func cakes(f: Forge,p: Vector3) -> void:
 			f.paint(Color("f8d492") if j%5 else Color("633718"),.75)
 			f.ball(q,Vector3(.006,.0019,.0025),5,3,Basis(Y,a+j*8.1))
 
-static func fish(f: Forge,p: Vector3,angle: float,length: float,shade: Color,skin := 0) -> void:
+static func fish(f: Forge,p: Vector3,angle: float,length: float,shade: Color,skin := 0,bend := 0.) -> void:
 	var b := Basis(Y,angle)
 	var profile := [Vector2(-.49,.004),Vector2(-.466,.049),Vector2(-.41,.088),Vector2(-.28,.134),
 		Vector2(-.13,.154),Vector2(.074,.143),Vector2(.251,.09),Vector2(.353,.035),
@@ -481,9 +483,13 @@ static func fish(f: Forge,p: Vector3,angle: float,length: float,shade: Color,ski
 		var tail := i==profile.size()-1
 		for j in 17:
 			var a := j*TAU/16.
-			var normal := b*Vector3(0. if tail else -.68*slope.y/slope.x,sin(a),cos(a)*(.13 if tail else .68)).normalized()
+			var u := maxf(.0,band.x+.08)
+			var nx := .0 if tail else -.68*slope.y/slope.x
+			var normal := b*Vector3(nx-2.*u*bend*cos(a),sin(a),cos(a)*(.13 if tail else .68)).normalized()
 			var notch := .089*(1.-absf(cos(a))) if tail else .0
 			var q := Vector3(band.x-notch,band.y*sin(a)*(.13 if tail else .68),band.y*cos(a))
+			q.z += bend*u*u
+			q.y -= .077*smoothstep(.25,.48,band.x)
 			var tint := shade.lerp(Color("d6cfb6"),smoothstep(-.53,.93,cos(a)))
 			f.paint(tint.darkened(.24 if i>6 else .0),.27,.26,0.,18)
 			f._v(p+b*q*length,normal,Vector2(band.x,a*.11),Vector2(posmod(skin,3),cos(a)*.5+.5))
@@ -493,6 +499,18 @@ static func fish(f: Forge,p: Vector3,angle: float,length: float,shade: Color,ski
 	f.ball(eye,Vector3.ONE*(length*.023),7,4)
 	f.paint(Color("182022"),.16)
 	f.ball(eye+Y*length*.016,Vector3.ONE*(length*.014),6,4)
+	if absf(bend)>.01:
+		# Raised opalescent eye and the lip behind the gill cover.
+		f.paint(Color("cedad7"),.16,.19)
+		f.ball(eye+b*Vector3(.005,.028,-.004)*length,Vector3.ONE*(length*.0049),5,3)
+		var last := Vector3.ZERO
+		for j in 8:
+			var a := lerpf(.31,2.79,j/7.)
+			var gill := p+b*Vector3(-.323+.036*sin(a),.093*sin(a),.126*cos(a))*length
+			if j:
+				f.paint(Color("46514b"),.19,.22)
+				f.rod(last,gill,.007*length,.005*length,5,false)
+			last=gill
 	f.paint(shade,.36,.16)
 	for i in 6:
 		var t := i/5.
@@ -501,13 +519,21 @@ static func fish(f: Forge,p: Vector3,angle: float,length: float,shade: Color,ski
 		f.paint(shade.lightened(.04*t),.42,.11)
 		f.rod(root,tip,.012*length,.0035*length,4,false)
 
-static func fish_board(f: Forge,p: Vector3) -> void:
+static func fish_board(f: Forge,p: Vector3,serving := false) -> void:
 	var phase := p.x*11.+p.z*7.
+	var inverse := f.at.affine_inverse()
 	# End-grain chopping block with two through dowels. Most cuts cluster
 	# at the working edge; intermittent scoring catches light on one side.
 	for j in 5:
-		f.paint(BAMBOO.darkened(.19+.14*sin(phase+j*4.2)),.67,0.,0.,1)
+		var first := f._pos.size()
+		f.paint(BAMBOO.darkened(.19+.14*sin(phase+j*4.2)),.67,0.,0.,32)
 		f.bevel(p+X*(j-2)*.163+Y*.029,Vector3(.162,.058,.734+.009*cos(j+phase)),Basis.IDENTITY,.004)
+		for k in range(first,f._pos.size()):
+			# One wet patch across joints. Do not project onto the table,
+			# vertical edges or undersides of the chopping boards.
+			var point := inverse*f._pos[k]-p
+			f._uv2[k]=Vector2(point.x+(5. if serving else 3.),point.z)
+			if point.y<.053: f._uv2[k].y+=1.5
 	for s: float in [-1.,1.]:
 		var pin := p+X*.406*s+Y*.029
 		for v: float in [-.276,.26]:
@@ -519,9 +545,23 @@ static func fish_board(f: Forge,p: Vector3) -> void:
 		var end := nick+Vector3(.024+.043*sin(2.06*a),0,-.055-.031*sin(a))
 		f.paint(Color("412517"),.38)
 		f.rod(nick,end,.0017,.00042,4,false)
-	for i in 4:
-		var length := .472-.03*i+.027*cos(phase+i)
-		fish(f,p+Vector3(-.076+.043*sin(i*5.+phase),.058+.102*length,.162*(i-1.5)),.145*sin(i*2.+phase)+i*PI,length,Color("446366"),i+roundi(phase))
+	# The seller has lifted one fish onto the plate, leaving an empty wet
+	# patch on the right block. Loose scales remain at the cut end.
+	var stock := [Vector4(-.087,-.246,.49,.057),Vector4(-.04,-.082,.422,3.25),
+		Vector4(-.12,.079,.467,-.039),Vector4(-.056,.236,.343,2.97)]
+	if serving:
+		stock = [Vector4(-.116,-.219,.51,3.39),Vector4(-.049,.018,.407,-.24),Vector4(-.135,.217,.352,3.18)]
+	for i in stock.size():
+		var item: Vector4 = stock[i]
+		var center := p+Vector3(item.x,.058+.102*item.z,item.y)
+		var shade: Color = [Color("3c4c4d"),Color("738586"),Color("34545b"),Color("9c886e")][i]
+		fish(f,center,item.w,item.z,shade,i+roundi(phase),.24*cos(i*2.2+phase))
+	if serving:
+		for j in 19:
+			var t := j*2.4
+			var spot := p+Vector3(.096+.075*cos(t),.059,.21+.092*sin(1.91*t))
+			f.paint(Color("a9bdaf").darkened(.21+.16*cos(t)),.19,.46)
+			f.ball(spot,Vector3(.006,.0018,.004),5,3,Basis(Y,t))
 	f.paint(IRON,.38,.48)
 	var rot := Basis(Y,-.25+.101*sin(phase))
 	var blade := p+Vector3(.281,.063,.075)
@@ -537,19 +577,56 @@ static func fish_board(f: Forge,p: Vector3) -> void:
 		var rivet := grip+rot.z*v
 		f.rod(rivet+Y*.016,rivet+Y*.021,.005,.004,7)
 
-# Raised bamboo stakes follow the taper of the strips. Fine crossed weave
-# and grain are shaded from the metric cylindrical coordinates underneath.
+# Split cane passes alternately inside and outside an even set of stakes.
+# Four faces around each strip give the shadow pass the same openings as
+# the colour pass, including the edge seen when the sun grazes the basket.
+const STAKES := 32
+const COURSES := 18
+const WITHE := [Vector2(1,-1),Vector2(1,1),Vector2(-1,1),Vector2(-1,-1)]
+
+static func _withe(f: Forge,p: Vector3,row: int) -> void:
+	var base := .064+.032*row
+	var radius := .352+.202*base
+	var half := .0096+.0012*cos(row*2.49)
+	var weave := .0108 if row%2==0 else -.0108
+	f.paint(BAMBOO.darkened(.13+.065*sin(row*1.963)),.76,0.,0.,14)
+	var begin := f._pos.size()
+	for i in STAKES*2+1:
+		var a := PI*i/STAKES
+		var outward := Vector3(sin(a),0.,cos(a))
+		var tangent := Vector3(cos(a),0.,-sin(a))
+		var phase := i*PI*.5
+		var roll := weave*cos(phase)
+		var slope := -weave*STAKES*.5*sin(phase)/radius
+		var h := base+.0024*sin(4.*a+row*.7)+.0012*sin(a*7.-row)
+		var n := (outward-tangent*slope-Y*.202).normalized()
+		for corner: Vector2 in WITHE:
+			var height := h+half*corner.y
+			var r := .352+height*.202+roll+.0029*corner.x
+			var normal := (n*corner.x+Y*.39*corner.y).normalized()
+			f._v(p+outward*r+Y*height,normal,Vector2(a*radius,height),Vector2(7.,0.))
+		if i==0: continue
+		for j in 4:
+			var start := begin+(i-1)*4
+			var a0 := start+j
+			var a1 := start+(j+1)%4
+			f._idx.append_array(PackedInt32Array([a0,a1,a0+4,a0+4,a1,a1+4]))
+
 static func basket(f: Forge,p: Vector3) -> void:
+	# Only the base, fish tray and binding lip are closed. The middle of
+	# the hamper is hollow all the way through to the weave on the far side.
 	f.paint(BAMBOO.darkened(.2),.83,0.,0.,14)
 	var old := f.pivot
 	f.pivot = Vector2(7.,0.)
-	f.turned(p,[Vector2(.347,0),Vector2(.405,.313),Vector2(.491,.714),
-		Vector2(.506,.759),Vector2(.474,.759),Vector2(.44,.649),Vector2(0,.636)],26)
+	f.rod(p,p+Y*.04,.35,.359,STAKES)
+	f.turned(p,[Vector2(.479,.632),Vector2(.491,.714),Vector2(.506,.759),
+		Vector2(.474,.759),Vector2(.44,.649),Vector2(0,.636)],STAKES)
 	f.pivot = old
-	for i in 25:
-		var b := Basis(Y,i*TAU/25.)
+	for row in COURSES: _withe(f,p,row)
+	for i in STAKES:
+		var b := Basis(Y,i*TAU/STAKES)
 		f.paint(BAMBOO.darkened(.13+.08*sin(i)),.77)
-		f.rod(p+b.z*.351+Y*.023,p+b.z*.499+Y*.731,.013,.013,4,false)
+		f.rod(p+b.z*.357+Y*.023,p+b.z*.499+Y*.731,.009,.009,6,false)
 	for i in 7:
 		var h: float = [.042,.114,.282,.475,.664,.712,.753][i]
 		_line(f,p+Y*h,.352+h*.202,.012 if i<5 else .021,SHADE.lightened(.1),24)

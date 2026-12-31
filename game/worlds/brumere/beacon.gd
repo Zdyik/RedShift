@@ -79,6 +79,7 @@ func _deck() -> void:
 		if not batch.palette.has("quay"):
 			var boards := ShaderMaterial.new()
 			boards.shader = preload("quay.gdshader")
+			boards.set_shader_parameter("jetty",preload("atlas.gd").PIER)
 			boards.set_shader_parameter("worn",preload("res://worlds/jing/materials/weathered_planks_diff_2k.jpg"))
 			boards.set_shader_parameter("slope",preload("res://worlds/jing/materials/weathered_planks_nor_gl_2k.jpg"))
 			boards.set_shader_parameter("gloss",preload("res://worlds/jing/materials/weathered_planks_rough_2k.jpg"))
@@ -109,6 +110,14 @@ func _deck() -> void:
 		batch.palette.tide_iron = material
 		batch.palette.meshes.trestle_shoes = _pile_shoes()
 		batch.palette.meshes.trestle_bolt = _tie_bolt()
+		batch.palette.lip_drops = _lip_drops()
+		var lamp := MultiMesh.new()
+		lamp.mesh = batch.palette.lip_drops.mesh
+		lamp.transform_format = MultiMesh.TRANSFORM_3D
+		lamp.instance_count = 1
+		lamp.custom_aabb = AABB(Vector3(-.01,-3.41,-.01),Vector3(.02,3.42,.02))
+		lamp.set_instance_transform(0,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*.0037),Vector3.ZERO))
+		batch.palette.lamp_drop = lamp
 	for i in 17:
 		var z := i*8.
 		var half := 4.64 if z < 94. else 14.8
@@ -117,16 +126,25 @@ func _deck() -> void:
 			var post := Vector3(half*s,0,z)
 			if detail==0:
 				batch.part("pipe",post-Y*8.2,Vector3(.85,23.78,.85),Color("485151"),"tide_iron")
+				if z>=24.:
+					# All wet piers share a single stream. No per-drop nodes,
+					# physics or processing when the player leaves the collar.
+					var drops := MultiMeshInstance3D.new()
+					drops.multimesh = batch.palette.lip_drops
+					drops.position = post+batch.shift
+					drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					drops.visibility_range_end = 7.
+					batch.root.add_child(drops)
 			else:
 				_drum(post-Y*8.2,.85,23.78,INK)
 			if detail == 0: batch.solid(post-Y*8.2,Vector3(.81,23.78,.81))
 			if detail >= 2: continue
 			_drum(post+Y*3.,1.19,.59,IRON)
-			_drum(post+Y*.43,1.04,.22,OXIDE,"iron")
+			_drum(post+Y*.43,1.04,.22,OXIDE,"tide_iron" if detail==0 else "iron")
 			var joints: Batch
 			if detail==0:
 				joints = batch.detail(post+Y*1.71-Z*2.3,34.)
-				joints.part("trestle_shoes",post,Vector3.ONE,Color.WHITE,"iron",Basis(Y,PI if s<0 else 0.))
+				joints.part("trestle_shoes",post,Vector3.ONE,Color.WHITE,"tide_iron",Basis(Y,PI if s<0 else 0.))
 			if i == 0 or i == 12: continue
 			# Opposite cheeks of the same pin. Two 190 mm webs leave
 			# room for the spacer between them instead of intersecting.
@@ -158,6 +176,34 @@ func _deck() -> void:
 				for d: float in BOTH:
 					joints.part("shaft",clamp+v*d*.141,Vector3(.085,.433,.085),PALE,"iron",Basis(X,PI*.5))
 				joints.part("formed",head-Y*.098,Vector3(.612,.133,.574),Color("68554a"),"iron")
+
+func _lip_drops() -> MultiMesh:
+	var material := ShaderMaterial.new()
+	material.shader = preload("lip_drop.gdshader")
+	material.set_shader_parameter("jetty",preload("atlas.gd").PIER)
+	material.set_shader_parameter("tide",preload("terrain.gd").TIDE)
+	material.render_priority = -12
+	var ball := SphereMesh.new()
+	ball.radius = 1.
+	ball.height = 2.
+	ball.radial_segments = 8
+	ball.rings = 4
+	ball.material = material
+	var drops := MultiMesh.new()
+	drops.mesh = ball
+	drops.transform_format = MultiMesh.TRANSFORM_3D
+	drops.use_custom_data = true
+	drops.instance_count = 56
+	drops.custom_aabb = AABB(Vector3(-.56,-.57,-.56),Vector3(1.12,.9,1.12))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 352749
+	for i in drops.instance_count:
+		var angle := (i+rng.randf_range(-.33,.33))*TAU/drops.instance_count
+		var size := rng.randf_range(.0017,.0046)
+		var pos := X.rotated(Y,angle)*rng.randf_range(.532,.534)+Y*.285
+		drops.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*size),pos))
+		drops.set_instance_custom_data(i,Color(rng.randf(),rng.randf(),rng.randf(),rng.randf()))
+	return drops
 
 func _pile_shoes() -> ArrayMesh:
 	# One indexed casting shared by every iron pile. The lower knee faces
@@ -249,6 +295,13 @@ func _lantern(p: Vector3, s: float) -> void:
 	_drum(light-Y*.39,.531,.122,GILT,"brass")
 	batch.part("cone",light+Y*.5,Vector3(.689,.29,.689),VERDIGRIS,"brass")
 	if detail > 0: return
+	if p.z<94.:
+		var drip := MultiMeshInstance3D.new()
+		drip.multimesh = batch.palette.lamp_drop
+		drip.position = light+Vector3(-s*.20,-.451,.08)+batch.shift
+		drip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		drip.visibility_range_end = 8.
+		batch.root.add_child(drip)
 	for j in 6:
 		var offset := X.rotated(Y,j*PI/3.)*.226
 		batch.rod(light+offset-Y*.371,light+offset+Y*.368,.024,INK,"iron")
@@ -267,24 +320,69 @@ func _bollard(p: Vector3) -> void:
 		if p.z == 106. or p.z == 122.:
 			var b: Batch = batch.detail(p,23.)
 			var out := X*signf(p.x)
-			var start := p-out*.276+Y*.426
 			var end := p-out*1.397+Z*.775
-			_coil(b,end)
-			var last := start
-			for j in range(1,10):
-				var t := j*.111111
-				var q := start.lerp(end-Z*.391+Y*.039,t)-Y*.097*sin(t*PI)
-				b.rod(last,q,.036,HEMP,"rope")
-				last = q
+			_coil(b,end,signi(int(p.x)))
 
-func _coil(b: Batch, p: Vector3) -> void:
-	# Turns spiral in on the bottom, then double back above the first layer.
-	for j in 8:
-		var r := .413-.062*float(j if j<4 else 7-j)
-		var centre := p+Vector3(.016*sin(j),.038 if j<4 else .103,.018*cos(j))
-		b.part("torus",centre,Vector3(r*2.16,.704,r*2.25),HEMP.darkened(.021*j),"rope")
-	b.rod(p+Vector3(-.233,.127,-.349),p+Vector3(-.104,.191,.309),.032,HEMP,"rope")
-	b.rod(p+Vector3(-.104,.191,.309),p+Vector3(-.096,.041,.587),.032,HEMP,"rope")
+func _coil(b: Batch, p: Vector3, hand:=0) -> void:
+	var key:="hawser_"+str(hand)
+	if not b.palette.meshes.has(key):
+		b.palette.meshes[key]=_hawser(hand)
+	b.part(key,p,Vector3.ONE,HEMP,"rope")
+	b.footprint(p,.97,.91,.68,.86)
+
+# One swept length, including the hanging lead from the bollard. The
+# inner turn climbs onto the bottom flake; the free end drops to the deck.
+static func _hawser(hand:int) -> ArrayMesh:
+	var path:=PackedVector3Array()
+	var mirror:=-1. if hand<0 else 1.
+	if hand!=0:
+		for j in 16:
+			path.append(Vector3(1.121*mirror,.426,-.775).bezier_interpolate(
+				Vector3(1.11*mirror,.297,-.387),Vector3(.55*mirror,.03,-.391),
+				Vector3(.0,.03,-.391),j/16.))
+	for j in 317:
+		var t:=j/40.
+		var a:=t*TAU
+		var r:=.391-.066*minf(4.,minf(t,9.-t))
+		# Contract the rising turn so both neighbouring turns can pass.
+		r-=.041*sin(PI*clampf(t-4.,0.,1.))
+		var rise:=smoothstep(4.,5.,t)
+		var y:=.03+.061*rise+.002*sin(3.2*a)*rise
+		path.append(Vector3(-mirror*r*sin(a)*(1.+.042*sin(3.*a)),y,-r*cos(a)))
+	var end:=path[-1]
+	for i in range(1,19):
+		path.append(end.bezier_interpolate(Vector3(-.07*mirror,.137,-.49),
+			Vector3(-.18*mirror,.151,-.26),Vector3(-.296*mirror,.146,.019),i/18.))
+	end=path[-1]
+	for i in range(1,19):
+		path.append(end.bezier_interpolate(Vector3(-.342*mirror,.15,.174),
+			Vector3(-.315*mirror,.028,.455),Vector3(-.13*mirror,.03,.593),i/18.))
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var length:=.0
+	var stride:=13
+	for i in path.size():
+		var tangent:=(path[mini(i+1,path.size()-1)]-path[maxi(i-1,0)]).normalized()
+		var side:=tangent.cross(Y).normalized()
+		var up:=side.cross(tangent)
+		if i>0:length+=path[i].distance_to(path[i-1])
+		for j in stride:
+			var a:=TAU*j/(stride-1)
+			var n:=cos(a)*up+sin(a)*side
+			var radius:=.032+.0016*sin(3.*a+length*77.)
+			var point:=path[i]+n*radius*Vector3(1.,.885,1.)
+			st.set_normal(n)
+			st.set_uv(Vector2(length,a))
+			st.set_uv2(Vector2(2.,0.))
+			st.add_vertex(point)
+			if i>0 and j>0:
+				var k:=i*stride+j
+				for index in [k-stride-1,k-1,k-stride,k-stride,k-1,k]:st.add_index(index)
+	# Close the two cut ends with a fan, without crossing the UV seams.
+	for i in range(1,stride-2):
+		var k:=(path.size()-1)*stride
+		for index in [0,i,i+1,k,k+i+1,k+i]:st.add_index(index)
+	return st.commit()
 
 func _cargo(p: Vector3) -> void:
 	var b: Batch = batch.detail(p+Y,31.)

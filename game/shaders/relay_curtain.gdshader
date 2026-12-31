@@ -1,8 +1,11 @@
 shader_type spatial;
+#include "res://shaders/finish_detail.gdshaderinc"
+#include "res://shaders/horizon_surface.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_office.gdshaderinc"
 #include "res://shaders/relay_envelope.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
+#include "res://shaders/relay_skyline.gdshaderinc"
 uniform sampler2D office_bays : source_color, filter_linear_mipmap, repeat_disable;
 uniform int residential=0;
 varying vec3 pos;
@@ -21,7 +24,8 @@ void vertex(){
 	finish=int(CUSTOM0.w*32.+.5);
 	lamp=INSTANCE_CUSTOM;
 	// The station moves. Never choose tenants from floating world positions.
-	variant=hash12(vec2(float(INSTANCE_ID),dot(lamp.rgb,vec3(13.,37.,73.))));
+	int schedule=int(lamp.a+.5)>>8;
+	variant=hash12(vec2(float(schedule&63),float(schedule>>6)));
 }
 
 // Match the three spans on each side of the bridge and the two wings
@@ -69,6 +73,7 @@ void fragment(){
 	vec3 reflection=skylight(ray,1.18+far_*2.52);
 	vec3 c=pigment*pigment;
 	float gloss=.476;
+	float spec=finish==6?.371:.26;
 	float metal=.26;
 	vec3 lit=c*.1+reflection*.14*pigment;
 	if(abs(face.y)>.9){
@@ -146,9 +151,13 @@ void fragment(){
 		int meta=int(lamp.a+.5);
 		float style=float(meta&7)-1.;
 		float level=float((meta>>3)&3);
+		float storey=float((meta>>8)&63);
+		float storeys=float((meta>>14)&63);
+		float address=float(meta>>20);
 		bool ground=(meta&32)!=0;
 		bool top=(meta&64)!=0;
-		bool vent=(meta&128)!=0 && (wing || face.z<.5);
+		bool vent=(meta&128)!=0 && (residential==1 || wing || face.z<.5);
+		bool transfer=transfer_storey(storey,storeys,address);
 		float s=side?pos.z:pos.x;
 		vec2 bay_size=vec2(wide,3.8);
 		vec2 px=max(vec2(.0001),fwidth(vec2(s,pos.y))/bay_size);
@@ -160,7 +169,17 @@ void fragment(){
 		// independently. Keep the grouping anchored in local room space.
 		vec2 unit=hash22(vec2(floor((p.x+step(.5,variant))*.5)+span.x,variant*87.+face.x*7.+face.z*9.));
 		float occupied=smoothstep(.37,.67,.36*seed.x+.64*unit.x);
-		vec3 bulb=mix(vec3(1.,.577,.275),vec3(.586,.778,1.),smoothstep(.41,.84,unit.y));
+		float circuit=hash11(address*2.31+style*7.);
+		vec3 bulb=mix(vec3(1.,.73,.49),vec3(.59,.77,1.),.58*circuit+.42*unit.y);
+		if(vent){
+			bulb=vec3(.48,.67,.82);
+			occupied=.136+.21*unit.x;
+		}else if(ground){
+			bulb=mix(bulb,vec3(1.,.728,.452),.77);
+			occupied=.43+.54*occupied;
+		}else if(transfer){
+			occupied*=.64;
+		}
 		if(residential>0)bulb*=mix(vec3(1.),lamp.rgb,.23)*.86;
 		vec3 light=bulb*mix(.036,1.17,occupied)*(.38+.76*lamp.g);
 		float detail=1.-smoothstep(.042,.202,weight);
@@ -175,7 +194,19 @@ void fragment(){
 			float lane=mod(floor(p.x)+step(.5,variant),2.);
 			vec3 photo=workroom(q,tilt,unit,occupied,weight,vent,lane);
 			float share=vent?.96:(.55+.39*seed.y);
-			room=mix(room,photo,share*detail);
+			room=mix(room,photo*mix(vec3(1.),bulb*1.15,.46),share*detail);
+			if(!ground && !vent && !transfer){
+				// The occupants shade a pair of lights together, not a
+				// random succession of bright isolated panes. Keep the hem
+				// in the room, behind the unbroken reflection in the glass.
+				float drop=.59*smoothstep(.38,.79,unit.y)*(.91+.09*seed.y);
+				float from_hem=q.y-1.+drop;
+				float cloth=smoothstep(-px.y,px.y,from_hem);
+				float rail=1.-smoothstep(.006,.011+px.y,abs(from_hem));
+				vec3 fabric=vec3(.061,.064,.058)+bulb*(.022+.073*occupied);
+				room=mix(room,fabric,cloth*detail*.82);
+				room*=1.-.69*rail*detail*smoothstep(.02,.15,drop);
+			}
 		}
 		vec2 edge=min(q,1.-q);
 		float reveal=smoothstep(.0,.128,min(edge.x,edge.y));
@@ -204,11 +235,11 @@ void fragment(){
 		bool outer=(wing || face.z<.5) && style>=0.;
 		if(outer && ground)margin=vec2((style==3.?.102:.288)/wide,.089);
 		if(vent)margin=vec2(.18/wide,.327);
+		if(transfer)margin.y=.226;
 		float merge=outer?smoothstep(16.,71.,length(VERTEX)):far_;
 		margin=mix(vec2(.062,.127),margin,merge);
-		vec2 frame=smoothstep(margin-px*.6,margin+px*.6,edge);
-		vec2 blur=smoothstep(vec2(.24),vec2(.71),px);
-		frame=mix(frame,vec2(1.)-margin*2.,blur);
+		vec2 frame=window_coverage(p,margin,px);
+		vec2 blur=smoothstep(vec2(.18),vec2(.57),px);
 		float pane=frame.x*frame.y;
 		vec3 shell=style<0.?pigment*.24:(style<1.5?vec3(.148,.056,.036):(style==2.?vec3(.335,.241,.153):(style==4.?vec3(.283,.263,.236):vec3(.039,.063,.079))));
 		if(style>=0. && pane<.999){
@@ -236,17 +267,33 @@ void fragment(){
 		c=mix(shell,vec3(.005,.014,.022),pane);
 		gloss=mix(.72,.11+.066*seed.y+.146*far_+.244*dust,pane);
 		metal=mix(.044,.0,pane);
+		// Before geometry is replaced, converge to the same wall as the
+		// aggregate mesh. Derivatives must come from the unwrapped chart.
+		float transition=max(smoothstep(154.,371.,length(VERTEX)),smoothstep(.147,.38,weight));
+		if(transition>0. && (meta>>8)>0){
+			vec2 sheet=vec2(side?footprint.y:footprint.x,3.8*storeys);
+			vec2 point=vec2(s+(side?footprint.y:footprint.x*.5),pos.y+storey*3.8);
+			vec3 base_proxy,light_proxy;
+			float gloss_proxy,spec_proxy;
+			skyline_wall(point,sheet,abs(wall_dx)+abs(wall_dy),style,float(meta>>20),
+					face.x+2.*face.z,base_proxy,light_proxy,gloss_proxy,spec_proxy);
+			c=mix(c,base_proxy,transition);
+			lit=mix(lit,light_proxy,transition);
+			gloss=mix(gloss,gloss_proxy,transition);
+			spec=mix(spec,spec_proxy,transition);
+			metal=mix(metal,.004,transition);
+		}
 	}else if(finish==1){
 		lit=pigment*.59;
 	}else if(finish==31){
 		lit=c*.19+reflection*(.061+.1*f);
 		metal=.13;
 	}
-	SPECULAR=finish==6?.371:.26;
 	float trans=terrace_transmission(length(VERTEX));
 	ALBEDO=c*trans;
 	EMISSION=lit*trans+terrace_scatter(trans);
-	SPECULAR*=trans;
+	SPECULAR=spec*trans;
 	METALLIC=metal;
+	horizon_surface(VERTEX,pos,metal>.3?3.:.0,NORMAL,gloss);
 	ROUGHNESS=gloss;
 }

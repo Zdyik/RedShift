@@ -13,6 +13,8 @@ var age:=0.
 var attempts:=3
 var push:=0.
 var tug:=0.
+var splash_time:=-2.
+var splash_x:=0.
 func setup():
 	help=["Follow a fish with the mouse or A / D. Click or press F to drop the lure.",
 		"A fish must cross the moving hook. You have three casts.",
@@ -39,6 +41,8 @@ func click(p:Vector2):
 	press(KEY_F)
 func press(k:int):
 	if confirm(k) and cast==0:
+		splash_time=time
+		splash_x=hook.x
 		cast=1
 		remaining=0.
 func where(i:int)->Vector2:
@@ -105,6 +109,14 @@ func swimmer(p:Vector2,i:int,scale:float,dir:float,lit:bool):
 	dot(p+x*18.-y*3.,4.3*scale,PAPER)
 	dot(p+x*19.-y*3.,2.7*scale,INK)
 
+func waterline(x:float)->float:
+	var surface:=263.+sin(x*.021+time)*2.5+sin(x*.047-time*1.68)
+	var t:=time-splash_time
+	if t<1.15:
+		var d:=absf(x-splash_x)-t*166.
+		surface+=7.*cos(d*.158)*exp(-d*d*.0017)*(1.-t/1.15)
+	return surface
+
 func paint():
 	Ui.vgrad(ui,FIELD,Color("298079"),Color("081a2b"))
 	for i in 7:
@@ -115,9 +127,18 @@ func paint():
 		var h:=18.+32.*sin(i*7.)+22.
 		poly([Vector2(x-11,679),Vector2(x+sin(time+i)*16.,679-h),Vector2(x+10,679)],Color("0b3540"))
 		ring(Vector2(x,653.-fposmod(29.*time+i*91.,383.)),2.+i%4,Color(PAPER,.23),1.)
-	for i in 25:
-		var x:=197.+i*47.
-		line(Vector2(x,263.+sin(i+time)*3.),Vector2(x+45.,263.+sin(i+time+1)*3.),Color(PAPER,.69),2.)
+	var surface:=PackedVector2Array()
+	for i in 151:
+		var x:=197.+i*8.
+		surface.append(Vector2(x,waterline(x)))
+	ui.draw_polyline(surface,Color(PAPER,.69),2.,true)
+	var dt:=time-splash_time
+	if dt<.55:
+		for i in 8:
+			var speed:=114.+32.*sin(i*4.)
+			var rise:=dt*(speed-298.*dt)
+			if rise>0.:
+				dot(Vector2(splash_x+(i-3.5)*dt*44.,263.-rise),1.5+i%3,Color(PAPER,.72))
 	for i in 6:
 		if i!=caught:swimmer(where(i),i,fish[i].z,signf(fish[i].v),cast==0 and absf(fish[i].x-hook.x)<52.)
 	if caught<0:
@@ -125,9 +146,10 @@ func paint():
 			var x:=216.+i*198.
 			dot(Vector2(x,233),6.,SCALES[i] if ui.fish.has(i) else INK)
 			txt(x+16.,239,NAMES[i],16,PAPER if ui.fish.has(i) else Color("bfe4df"))
-		line(Vector2(hook.x,263),hook,accent,2.)
+		var float_y:=waterline(hook.x)
+		line(Vector2(hook.x,float_y),hook,accent,2.)
 		line(hook,Vector2(hook.x,657),Color(accent,.26),1.5)
-		dot(Vector2(hook.x,263),7.,CORAL)
+		dot(Vector2(hook.x,float_y),7.,CORAL)
 		ring(hook,7.,GOLD,3.)
 		glow(hook,28.,GOLD)
 	else:

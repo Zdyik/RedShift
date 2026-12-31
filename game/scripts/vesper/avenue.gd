@@ -1,6 +1,6 @@
 extends RefCounted
 ## Cast sections, glass lanterns and cableways shared between each district's
-## gates. Keep the traffic envelope at 9.38 m clear, including on the bends.
+## gates. Both through lanes pass below the gate between the kerbs.
 const Plan = preload("res://scripts/vesper/plan.gd")
 const F = preload("res://scripts/relay_forge.gd")
 const Type = preload("res://scripts/vesper/typecase.gd")
@@ -61,9 +61,9 @@ func build(b, c: Vector2i, district: int, lod: int) -> void:
 			var yaw := 0. if s>0 else PI
 			# Both faces land on the 34 mm steel insert at 580 mm.
 			Type.raised(b.root,Plan.NAMES[district].to_upper(),Type.house(district),
-				at+Vector3(0,13.89,s*.597),yaw,Vector2(8.92,1.17),.092,WARM,.62,true,260.)
-			Type.transfer(b.root,"N A C R E    /    %02d" % (district+1),Type.SERIAL,
-				at+Vector3(0,12.93,s*.597),yaw,5.18,.449,Plan.INK[district],"glass",158.)
+				at+Vector3(0,13.89,s*.597),yaw,Vector2(8.92,1.17),.162,WARM,.68,true,260.)
+			Type.raised(b.root,"N A C R E      %02d" % (district+1),Type.ADDRESS,
+				at+Vector3(0,12.93,s*.597),yaw,Vector2(5.18,.315),.047,Type.PORCELAIN,.28,true,158.)
 	# Short cable chains between lamp standards stop short of the street.
 	if not Plan.square(c):
 		if not wires.has(district): wires[district] = _festoon(district)
@@ -78,7 +78,7 @@ func build(b, c: Vector2i, district: int, lod: int) -> void:
 		if not chains.is_empty():
 			F.many(b.root,"Lanterns",wires[district],finish,chains,[],125.,false,0.,72.)
 		# The two 28 metre bays either side of the service alley are between
-		# lamp posts, away from the festoon chains and below the traffic lane.
+		# lamp posts, away from the festoon chains and above the road.
 		var runs := []
 		for side in 4:
 			var frame := Basis(Y,side*PI*.5)
@@ -130,13 +130,37 @@ func _line(gauge: int) -> Mesh:
 func _lamp(f: F, pos: Vector3, col: Color, r: float) -> void:
 	f.paint(BRONZE,.3,.6)
 	f.rod(pos-Y*r*1.25,pos+Y*r*1.25,r*.51,-1.,12)
-	f.paint(col,.42,.05,2.6,F.PULSE)
-	f.ball(pos,Vector3(r,r*1.09,r),14,9)
+	var hero := r>.4
+	var steps := 32 if hero else 16
+	var first := f._pos.size()
+	f.paint(col,.42,.05,1.83,F.PULSE)
+	f.ball(pos,Vector3(r,r*1.09,r),steps,20 if hero else 10)
+	for i in range(first,f._pos.size()):
+		f._uv2[i] = Vector2(1010.,r)
 	f.paint(BODY,.3,.65)
 	for j in [-2,-1,0,1,2]:
 		var h: float = j*.344
-		f.ring(pos+Y*r*h,Y,r*sqrt(1.-h*h/1.188),r*.028,14,4)
-	f.paint(WARM,.22,.32,1.4)
+		f.ring(pos+Y*r*h,Y,r*sqrt(1.-h*h/1.188),r*.021,steps,5)
+	if hero:
+		for j in 8:
+			var a := j*PI*.25
+			var spoke := Vector3(cos(a),0,sin(a))
+			var points := []
+			for k in 13:
+				var b := (k-6)*.175
+				points.append(pos+r*(spoke*cos(b)+Y*1.09*sin(b)))
+			f.paint(BODY,.37,.54)
+			f.pipe(points,.007,5)
+		for side: float in [-1.,1.]:
+			var cap := pos+Y*r*side
+			f.paint(BODY,.52,.38)
+			f.rod(cap-Y*.052,cap+Y*.052,.302,-1.,24)
+			f.paint(BRONZE,.26,.72)
+			f.ring(cap,Y,.304,.014,32,6)
+			for j in 12:
+				var turn := Basis(Y,j*TAU/12.)
+				f.box(cap+turn.z*.304+Y*.029*side,Vector3(.062,.017,.006),turn)
+	f.paint(WARM,.22,.32,.68)
 	f.ring(pos-Y*r*1.24,Y,r*.49,r*.046,12,4)
 	f.paint(col,.52,.22,.36)
 	f.rod(pos-Y*r*1.24,pos-Y*r*1.91,r*.055,r*.11,6)

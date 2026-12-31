@@ -25,6 +25,7 @@ varying vec2 point;
 varying vec2 margin;
 varying flat float outside;
 varying flat float horizontal;
+varying flat float riser;
 varying flat float offset_z;
 varying flat float quarry_lot;
 
@@ -32,8 +33,15 @@ void vertex(){
 	vec2 size = vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));
 	outside = step(18.,size.y);
 	horizontal = step(.7,NORMAL.y);
+	riser = 1.-step(.5,abs(NORMAL.y));
 	// Tile-local coordinates avoid sub-pixel crawl after a world origin shift.
 	point = VERTEX.xz * size;
+	if(riser>.5){
+		// The platform has a 200 mm vertical return. Give the exposed
+		// course real height and carry the top row's joints round it.
+		float height = length(MODEL_MATRIX[1].xyz);
+		point = vec2(abs(NORMAL.z)>.5 ? point.x : point.y, .212+(VERTEX.y-.5)*height);
+	}
 	margin = size*.5;
 	offset_z = INSTANCE_CUSTOM.x;
 	// Local plot dimensions and the railway side identify the order of
@@ -67,6 +75,8 @@ void fragment(){
 	// photographed joints and derivatives along both sides of each course.
 	vec2 dx = dFdx(brick)/6.;
 	vec2 dy = dFdy(brick)/6.;
+	vec2 cells_px = (abs(dx)+abs(dy))*6.;
+	float resolved = 1.-smoothstep(.2,.86,max(cells_px.x,cells_px.y));
 	vec2 offset = hash22(vec2(row,8.137));
 	brick.x += offset.x*4.47;
 	vec2 uv = (brick+vec2(0.,floor(offset.y*6.)))/6.;
@@ -75,20 +85,27 @@ void fragment(){
 	vec2 slope = textureGrad(facet,uv,dx,dy).rg;
 	float pores = textureGrad(dry,uv,dx,dy).r;
 	vec2 cell = hash22(floor(brick)+2.14);
+	// The quarry assignment stays fixed. A grazing pixel spanning several
+	// flags sees the mean grade and surface film, with the scan still visible.
+	vec2 grade_key = mix(vec2(.5),cell,resolved);
 	vec2 f = fract(brick);
 	float recess = texture(grit,p*.723).r;
-	float lime = texture(chalk,p*.435+cell*.06).r;
+	float lime = textureGrad(chalk,p*.435+grade_key*.06,dFdx(p)*.435,dFdy(p)*.435).r;
 	vec2 edge = min(f,1.-f)*vec2(.744,.462);
 	float seam = min(edge.x,edge.y);
 	float aa = max(.001,length(fwidth(p))*.46);
-	float joint = (1.-smoothstep(.001,.005+recess*.009+aa,seam))*close;
-	float flake = (1.-smoothstep(.0,.035,seam))*smoothstep(.22,.41,lime+.23*recess);
+	float joint = (1.-smoothstep(.001,.005+recess*.009+aa,seam))*close*resolved;
+	float flake = (1.-smoothstep(.0,.035,seam))*smoothstep(.22,.41,lime+.23*recess)*resolved;
 	float worn = smoothstep(.122,.29,lime+.43*recess)*close;
 	vec2 kerb = margin-abs(p);
 	float exposed = min(kerb.x,kerb.y);
 	float channel = outside*(1.-smoothstep(.4,1.06,exposed));
 	float base = vnoise2(p*.544)*.66+vnoise2(p*1.814)*.29;
-	float film = smoothstep(.58,.78,base+.12*cell.x+.22*channel-(h-.49)*.54)*mix(.4,1.,outside);
+	float film = smoothstep(.58,.78,base+.12*grade_key.x+.22*channel-(h-.49)*.54)*mix(.4,1.,outside);
+	// Broken ribbons of water in low paving. Cover the horizontal bed
+	// outside the shops without glazing stairs or platform edges.
+	float sheen = outside*horizontal*smoothstep(.36,.61,base+.12*channel-(h-.5)*.82);
+	film = max(film,sheen*(.87+.13*worn));
 	float occlusion = 0.;
 	float trapped = 0.;
 	float oxide = 0.;
@@ -131,6 +148,17 @@ void fragment(){
 		trapped = max(trapped,.54*puddle);
 	}
 	float grain_height = 0.;
+	if(riser>.5){
+		// Sawn coping over a recessed bed. Water and brake dust settle
+		// below the drip lip and along the bottom course.
+		float cut = 1.-smoothstep(.004,.013+aa,abs(p.y-.154));
+		float soot = 1.-smoothstep(.024,.118+.044*lime,p.y);
+		trapped = .51*soot+.39*cut;
+		occlusion = .37*soot+.42*cut;
+		grain_height = .004*recess-.006*cut-.005*joint;
+		face *= .88+.41*smoothstep(.155,.175,p.y);
+		film = max(film,.57*soot);
+	}
 	if(horizontal>.5 && close>.0){
 		// One photographic cut per whole flag, even at the kerb. Fossils
 		// are occasional; moss survives only in the wet outer courses.
@@ -148,13 +176,13 @@ void fragment(){
 		float reference = QUARRY[bed/3][bed%3];
 		vec3 grade = clamp((mineral+.037)/(reference+.037),vec3(.35),vec3(1.92));
 		float gain = dot(grade,vec3(.3,.6,.1))-1.;
-		float cut_weight = close*smoothstep(.004,.018+aa,seam);
+		float cut_weight = close*resolved*smoothstep(.004,.018+aa,seam);
 		face *= mix(vec3(1.),grade,.66*cut_weight);
 		pores = clamp(pores-.115*gain*cut_weight,.14,1.);
 		grain_height = .00069*gain*cut_weight*(1.-.84*film);
 	}
 	vec3 stone = mix(COLOR.rgb,face*.84,.68);
-	stone *= mix(.82,1.14,cell.y)*(.65+.86*lime+.36*recess);
+	stone *= mix(.82,1.14,grade_key.y)*(.65+.86*lime+.36*recess);
 	stone *= 1.-.52*joint-.16*flake;
 	stone *= mix(.97,.64,film)*mix(1.,.72,channel);
 	stone *= mix(.57,.86+.11*worn,horizontal);
@@ -163,8 +191,10 @@ void fragment(){
 	stone *= mix(vec3(1.),vec3(.48,.45,.42),trapped);
 	stone *= mix(vec3(1.),vec3(.91,.72,.59),oxide);
 	ALBEDO = stone;
-	NORMAL = relief_normal(VERTEX,bump_dd(VERTEX,NORMAL,grain_height,1.),p,slope,horizontal*(.35+1.11*close)*(1.-.79*film));
+	NORMAL = relief_normal(VERTEX,bump_dd(VERTEX,NORMAL,grain_height,1.),p,slope,(horizontal+.56*riser)*(.35+1.11*close)*(1.-.79*film));
 	AO = (1.-joint*.44)*(1.-occlusion);
 	AO_LIGHT_AFFECT = direct;
-	ROUGHNESS = filtered_roughness(clamp(mix(pores*.88+.04,.24+.09*pores,film)+.13*joint-.1*worn,.18,.98),NORMAL);
+	ROUGHNESS = filtered_roughness(clamp(mix(pores*.88+.04,.24+.09*pores,film)+.13*joint-.1*worn-.102*sheen,.105,.98),NORMAL);
+	CLEARCOAT = sheen*.61;
+	CLEARCOAT_ROUGHNESS = .14+.18*joint;
 }

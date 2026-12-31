@@ -65,8 +65,10 @@ func build(b,cell: Vector2i,district: int,lod: int,plots: Array) -> void:
 			var cover := (.0 if seed_value&256 else 1.) if covered else .5
 			climate.append(Color((seed_value%67)/66.,((seed_value>>9)%83)/82.,((seed_value>>16)%47)/46.,cover))
 			index += 1
-	F.many(b.root,"Terrace beds",beds[district][0],canopy,plantings,climate,95.,false,.12,44.)
-	F.many(b.root,"Sedge and litter",beds[district][1],turf,plantings,climate,33.,false,.12,14.)
+	# The leaf masks, flower stems and individual blades cast from the
+	# colour mesh. Retain the short 33 m residency of the densest growth.
+	F.many(b.root,"Terrace beds",beds[district][0],canopy,plantings,climate,95.,true,.12,44.)
+	F.many(b.root,"Sedge and litter",beds[district][1],turf,plantings,climate,33.,true,.12,14.)
 	if not main: return
 	if not shades.has(district):
 		shades[district] = _petal(district)

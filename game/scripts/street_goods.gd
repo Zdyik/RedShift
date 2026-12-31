@@ -20,7 +20,14 @@ static func material(lamps:Array,street:=true)->ShaderMaterial:
 
 static func board(f:F,at:Vector3,size:Vector3,c:Color,turn:=Basis.IDENTITY):
 	f.paint(c,.5,0.,0.,F.TIMBER)
-	f.bevel(at,size,turn,.007)
+	# Only long exposed stock warrants a swept profile. Preserve the
+	# dimensions and grain direction on the sides of the market stalls.
+	if size.x>=.62 and size.x>size.y*3. and size.x>=size.z:
+		f.board(at,size,turn,.007)
+	elif size.z>=.62 and size.z>size.y*3. and size.z>size.x:
+		f.board(at,Vector3(size.z,size.y,size.x),turn*Basis(Y,PI*.5),.007)
+	else:
+		f.bevel(at,size,turn,.007)
 
 static func tag(f:F,p:Vector3,cell:int,w:float,h:float,turn:=Basis.IDENTITY):
 	f.paint(INK,.47,.14)

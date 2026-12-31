@@ -201,10 +201,18 @@ func routes():
 	check(beam_slot>=0 and c.fx.beam_line==beam_slot,"Sustained beam reuses one ribbon")
 	check(c.stats[1]*(1.+1.5*c.ramp)>early*1.4,"The beam bites harder while it holds")
 	check(c.fx.streaks.held==2 and c.fx.streaks.at==trace_at,"One beam and filament reuse their slots without displacing tracers")
+	check(c.fx.contact_light.visible and c.fx.contact_light.light_energy>0.,"Beam illuminates its contact")
+	if DisplayServer.get_name()!="headless" and "emitter_review" in OS.get_cmdline_user_args():
+		await RenderingServer.frame_post_draw
+		var out:=ProjectSettings.globalize_path("res://../qa/emitters/")
+		DirAccess.make_dir_recursive_absolute(out)
+		var filename:="helion_fine.jpg" if "emitter_fine" in OS.get_cmdline_user_args() else "helion.jpg"
+		check(root.get_texture().get_image().save_jpg(out+filename,.97)==OK,"Beam first person")
 	check(c.fx.struck.has(dummy) and c.fx.struck[dummy].shield>0. and c.fx.struck[dummy].flash==0.,"Shield absorbs the beam without a health flash")
 	await settle(3.)
 	var left:int=c.clip[C.BEAM]
 	check(c.vent>0. and c.fx.streaks.held==0,"Overheating cuts the beam")
+	check(not c.fx.contact_light.visible,"Beam contact fades after release")
 	await settle(.3)
 	check(c.clip[C.BEAM]==left,"Nothing fires while it vents")
 	Input.action_release("fire")

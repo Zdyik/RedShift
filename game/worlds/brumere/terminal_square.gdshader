@@ -6,9 +6,12 @@ uniform sampler2D grain : hint_normal, repeat_enable, filter_linear_mipmap_aniso
 uniform sampler2D aggregate : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D scour : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec2 plan;
+varying vec2 absolute_plan;
+uniform vec2 origin;
 
 void vertex(){
 	plan = VERTEX.xz * 68.;
+	absolute_plan = (MODEL_MATRIX*vec4(VERTEX,1.)).xz+origin;
 }
 
 void fragment(){
@@ -53,6 +56,7 @@ void fragment(){
 	float proximity = 1.-smoothstep(.012,.07,px);
 	vec2 slope = scan.slope*(1.-.74*brass)+relief_xy*proximity*(.091-.086*wet);
 	if(parallax && close>0.) slope += disturbance(plan,TIME)*wet*close;
+	slope -= wake_slope(absolute_plan)*wet*close;
 	NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(slope.x,0.,slope.y));
 	ROUGHNESS = mix(scan.rough,.236+.13*verdigris,brass)+.097*pit;
 	AO = mix(scan.ao,1.,brass);

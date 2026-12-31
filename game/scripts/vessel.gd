@@ -84,7 +84,7 @@ var sweep: float:
 	get: return smoothstep(0.0, 1.0, sweep_travel)
 var coatings := {}
 var engine_nodes: Array[Node3D] = []
-var engine_mat: StandardMaterial3D
+var engine_mat: ShaderMaterial
 var engines_wanted := true
 var base_throttle := 0.6
 var drive_power := 0.6
@@ -92,7 +92,7 @@ var engine_k := 1.0
 var navs: Array = []
 var dirs := {"shell": 1.0, "legs": 1.0, "ramp": 1.0, "vtol": 1.0, "iris": 1.0}
 var strobes: Array = []           # [MeshInstance3D, OmniLight3D]
-var cyan_mat: StandardMaterial3D
+var cyan_mat: ShaderMaterial
 var sink := 0.0                    # suspension compression (m)
 var sink_v := 0.0
 var sink_t := 0.0
@@ -112,8 +112,8 @@ static func gv(a) -> Vector3:
 	# Blender (x, y, z) -> Godot (x, z, -y)
 	return Vector3(float(a[0]), float(a[2]), -float(a[1]))
 
-# The surface cutaways and the standalone orbit never have a pedestrian
-# aboard. Only those two callers can omit the walkable collision mesh.
+# Orbit and surface cutaways never have a pedestrian aboard, so these
+# callers can omit the walkable collision mesh.
 static var _hull_scene: PackedScene
 const MODEL := "res://assets/models/vessel.glb"
 const OUTER := "res://assets/models/vessel_masks.png"
@@ -139,21 +139,19 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 	var int_m: Texture2D = load(INNER)
 	# one-way canopy: reflective tinted glass from outside, nearly clear from inside
 	var glass := ShaderMaterial.new(); glass.shader = load("res://shaders/glass_oneway.gdshader")
-	cyan_mat = Mats.std(Color(0.05, 0.22, 0.26), 0.3, 0.0, Color(0.35, 0.9, 1.0), 3.0)
-	engine_mat = StandardMaterial3D.new()
-	engine_mat.albedo_color = Color(0.1, 0.14, 0.2); engine_mat.emission_enabled = true
-	engine_mat.emission = Color(0.5, 0.8, 1.0); engine_mat.emission_energy_multiplier = 6.0; engine_mat.roughness = 0.3
+	cyan_mat = Mats.fixture(Color(0.05, 0.22, 0.26), 0.3, 0.0, Color(0.35, 0.9, 1.0), 3.0)
+	engine_mat = Mats.fixture(Color(.1,.14,.2),.3,.08,Color(.5,.8,1.),6.)
 	var overrides := {
 		"SCREEN": _screen_mat(),
-		"EMIT_RED": Mats.std(Color(0.4, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.15, 0.1), 4.0),
+		"EMIT_RED": Mats.fixture(Color(0.4, 0.05, 0.05), 0.3, 0.0, Color(1.0, 0.15, 0.1), 4.0),
 		"EMIT_ENGINE": engine_mat,
-		"EMIT_GREEN": Mats.std(Color(0.05, 0.25, 0.1), 0.3, 0.0, Color(0.3, 1.0, 0.5), 1.35),
+		"EMIT_GREEN": Mats.fixture(Color(0.05, 0.25, 0.1), 0.3, 0.0, Color(0.3, 1.0, 0.5), 1.35),
 		"EMIT_CYAN": cyan_mat,
 	}
 	# Interior fixtures must not share the exterior strobes or their animation.
 	var inner_coats := overrides.duplicate()
 	inner_coats["EMIT_WHITE"] = Mats.lamp(Color(0.92, 0.96, 1.0), 1.7, {"case_col": Color(.62, .62, .60)})
-	inner_coats["EMIT_CYAN"] = Mats.std(Color(0.05, 0.2, 0.25), 0.5, 0.0, Color(0.23, 0.72, 1.0), 0.85)
+	inner_coats["EMIT_CYAN"] = Mats.fixture(Color(0.05, 0.2, 0.25), 0.5, 0.0, Color(0.23, 0.72, 1.0), 0.85)
 	inner_coats["EMIT_GREEN"] = Mats.std(Color(0.30, 0.46, 0.34), 0.6, 0.0, Color(0.30, 0.95, 0.55), 0.16)     # photoluminescent tape
 	inner_coats["FLOOR"] = Mats.sm("floor", {"kind": 1, "col_a": Color(0.25, 0.255, 0.26), "col_b": Color(0.21, 0.215, 0.22), "tile": 0.9, "grime": 0.35, "wet": 0.0, "line_col": Color(0.06, 0.06, 0.06)})
 	inner_coats["EMIT_AMBER"] = Mats.lamp(Color(1.0, 0.54, 0.19), 1.3)
@@ -210,7 +208,6 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 			sb.add_child(cs); n.add_child(sb)
 	if loading: await loading.step()
 	# markers
-	var blue := Color(0.45, 0.72, 1.0)
 	var quality := clampi(game.quality,0,2) if game else 1
 	var pa := {}; var pb := {}
 	for n in model.find_children("*", "Node3D", true, false):
@@ -287,6 +284,7 @@ func build(g: Node, with_pit: bool, loading = null, walkable := true) -> void:
 	if with_pit:
 		if loading: await loading.step()
 		await preload("res://scripts/kestrel_interior.gd").new().fit(model, loading)
+		_fit_passage()
 		if walkable:
 			if loading: await loading.step(0.88)
 			living = Living.new()
@@ -378,6 +376,20 @@ func fit_ship(index: int) -> void:
 		pit.projections.last_travel = INF
 		if not fixed_hull: pit.projections.read_arms(wings,sweep_travel,ch.legs)
 	if cabin: cabin.fit(spec)
+	_fit_passage()
+
+# Keep the short-throw lamps on their section when changing the panel kit.
+# The regional cabins hide the entire section, including its lights.
+func _fit_passage() -> void:
+	var systems := model.get_node_or_null("KestrelSystems")
+	if not systems: return
+	var courier := ship_index == 0
+	systems.get_node("CourierLining").visible = courier
+	for section in systems.get_children():
+		if not section.name.begins_with("passage_"): continue
+		section.layers = 0 if courier else 4
+		for part in section.get_children():
+			if part is GeometryInstance3D: part.layers = section.layers
 
 func _make_strobes() -> void:
 	# amber warning strobes on the hull, live while the ship reconfigures
@@ -527,9 +539,7 @@ func liftoff() -> void:
 	sink_t = 0.0; sink_v = -0.8
 
 func _screen_mat() -> Material:
-	var m := StandardMaterial3D.new(); m.albedo_color = Color(0.02, 0.05, 0.07)
-	m.emission_enabled = true; m.emission = Color(0.3, 0.8, 1.0); m.emission_energy_multiplier = 1.6; m.roughness = 0.15
-	return m
+	return Mats.fixture(Color(.02,.05,.07),.19,.04,Color(.3,.8,1.),1.6)
 
 func _make_static(mi: MeshInstance3D) -> void:
 	var sb := StaticBody3D.new()
@@ -553,7 +563,11 @@ func _sign(par: Node3D, p: Vector3, ex: Dictionary, id := "") -> void:
 	var ink := Color(0.45, 1.0, 0.6) if c == "green" else (Color(1.0, 0.7, 0.3) if c == "amber" else Color(0.9, 0.93, 0.97))
 	l.modulate = Color(ink.r, ink.g, ink.b) * .92
 	l.outline_size = 0
-	l.double_sided = false; l.shaded = false
+	l.double_sided = false
+	# Cabin labels are etched, edge-lit inserts in the interior mask. The
+	# emergency legends stay on a steady circuit, independent of shop wear.
+	l.layers=4
+	Kit.Type.apply(l,"glass")
 	l.position = p; l.rotation_degrees.y = float(ex.get("yaw", 0.0))
 	par.add_child(l)
 	if l.text.begins_with("EXIT"): l.position.z = -25.412
@@ -564,7 +578,15 @@ func _sign(par: Node3D, p: Vector3, ex: Dictionary, id := "") -> void:
 	box.at = Transform3D(l.basis, l.position)
 	box.box("graphite", Vector3(0, 0, -.034), Vector3(wide, tall, .058), Vector3.ZERO, .010)
 	box.box("dark", Vector3(0, 0, -.0045), Vector3(wide - .035, tall - .035, .004), Vector3.ZERO, .002)
+	# Hemmed steel, black gaskets and four recessed pan-head fixings. The
+	# two return strips stay clear of the left and right glyph bearings.
 	for s in [-1., 1.]:
+		box.box("steel",Vector3(0,s*(tall*.5-.009),-.005),Vector3(wide-.021,.012,.014),Vector3.ZERO,.002)
+		box.box("graphite",Vector3(s*(wide*.5-.014),0,-.005),Vector3(.018,tall-.029,.014),Vector3.ZERO,.003)
+		for y in [-1.,1.]:
+			var screw:=Vector3(s*(wide*.5-.036),y*(tall*.5-.033),-.001)
+			box.box("steel",screw,Vector3(.016,.016,.007),Vector3.ZERO,.003)
+			box.box("dark",screw+Vector3.BACK*.0035,Vector3(.009,.002,.001),Vector3.ZERO,0.)
 		if id == "SIGN_9": box.box("steel", Vector3(s * wide * .36, -tall * .5 - .012, -.044), Vector3(.030, .10, .010))
 		elif absf(l.position.x) < 1.: box.box("steel", Vector3(s * wide * .36, tall * .5 + .10, -.034), Vector3(.016, .22, .016))
 	var frame := box.place(par, "SignBox", 4, 40., false)
@@ -651,6 +673,7 @@ func _jet_power(e:Node3D,power:float) -> void:
 		(e.get_meta("wake") as GPUParticles3D).emitting=lit
 	(e.get_meta("plume") as ShaderMaterial).set_shader_parameter("throttle",power)
 	(e.get_meta("core") as ShaderMaterial).set_shader_parameter("throttle",power)
+	if e.has_meta("burner"):(e.get_meta("burner") as ShaderMaterial).set_shader_parameter("throttle",power)
 	var wake := e.get_meta("wake") as GPUParticles3D
 	(wake.process_material as ShaderMaterial).set_shader_parameter("throttle",power)
 
@@ -744,7 +767,7 @@ func _process(delta: float) -> void:
 			var on := not fixed_hull and fx_busy > 0.05 and fmod(tt * 1.4 + i * 0.37, 1.0) < 0.16
 			(strobes[i][0] as Node3D).visible = on
 			(strobes[i][1] as OmniLight3D).light_energy = 3.0 * fx_busy if on else 0.0
-		cyan_mat.emission_energy_multiplier = 3.0 * (1.0 + fx_busy * 1.4 * pow(0.5 + 0.5 * sin(tt * 7.0), 6.0))
+		cyan_mat.set_shader_parameter("power", 3.0 * (1.0 + fx_busy * 1.4 * pow(0.5 + 0.5 * sin(tt * 7.0), 6.0)))
 	if changed:
 		_apply()
 		_sfx_t -= delta
@@ -759,11 +782,11 @@ func _process(delta: float) -> void:
 	engine_k = move_toward(engine_k, want, delta * 1.5)
 	drive_power = lerpf(drive_power,base_throttle,1.-exp(-9.*delta))
 	var exhaust := engine_k*(.22+.86*drive_power+ign*.76)
-	var brightness := 6.*engine_k*(.51+.78*exhaust)
+	var brightness := engine_k*(.094+1.42*exhaust)
 	# The smoothing accumulator stays at full precision. Re-submit the
 	# shader parameters only when the GPU's float values change.
 	var levels := Vector2(brightness, exhaust)
-	if levels.x != _last_drive.x:engine_mat.emission_energy_multiplier = brightness
+	if levels.x != _last_drive.x: engine_mat.set_shader_parameter("power", brightness)
 	_last_drive = levels
 	# ventral lift jets: lit with the drive during vertical flight
 	var lw := 1.0 if (engines_wanted and ch["vtol"] > 0.35 and ch["shell"] < 0.05) else 0.0
@@ -862,6 +885,9 @@ func _apply() -> void:
 				var axx: Vector3 = x["ax"]
 				if str(x["k"]) == "slide": org += axx * float(x["a"]) * fx
 				else: bas = bas * Basis(axx, deg_to_rad(float(x["a"]) * fx))
+		if n.name.begins_with("G_NOZ_"):
+			# Main shaft points aft. The original motor rotates around Y.
+			bas=rest.basis*Basis(Vector3.BACK,PI/3.*(fr+float(ch.iris)))
 		if n.name.begins_with("IRIS_"):
 			# Nest the opened petals under the lip while retaining full reach when sealed.
 			bas = bas.scaled(Vector3(1,1,lerpf(1.0,0.21,smoothstep(0.6,1.0,fr - float(ch.iris)))))

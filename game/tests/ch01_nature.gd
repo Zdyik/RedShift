@@ -3,6 +3,7 @@ extends "res://tests/ch01_surfaces.gd"
 const Park = preload("res://scripts/relay_garden.gd")
 
 func _capture_dir() -> String:
+	if "botany" in OS.get_cmdline_user_args(): return "res://../qa/evidence/botany/park_"+("before/" if "tag=before" in OS.get_cmdline_user_args() else "after/")
 	if "allworlds" in OS.get_cmdline_user_args(): return "res://../qa/evidence/maps/park_"+("before/" if "tag=before" in OS.get_cmdline_user_args() else "after/")
 	return "res://../qa/evidence/nature/park_"+("before/" if "tag=before" in OS.get_cmdline_user_args() else "after/")
 
@@ -38,6 +39,10 @@ func tour():
 		if kind=="Oak":
 			await shoot("foot",base+Vector3(.91,.62,1.28),base+Vector3(.25,.22,.41),54.)
 			await shoot("leaves",base+Vector3(1.24,1.37,1.54),base+Vector3(-1.4,5.95,-2.3),60.)
+	if "details" in OS.get_cmdline_user_args():
+		var near_bank := Park.spot(-29.,Park.stream_z(-29.)-Park.stream_half(-29.)-1.4,0.,.59).origin
+		await place_on(st,near_bank)
+		await shoot("rush",near_bank,Park.spot(-30.4,Park.stream_z(-30.4)-Park.stream_half(-30.4)+.19,0.,.47).origin,49.)
 	for row in [
 		["creek",-21.,442.,1.65,-47.,467.,1.71,62.],
 		["bank",-28.,Park.stream_z(-28.)-Park.stream_half(-28.)-1.72,.93,-36.,Park.stream_z(-36.)-2.,.37,53.],

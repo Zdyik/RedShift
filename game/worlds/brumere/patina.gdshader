@@ -1,8 +1,10 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/task_lighting.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 #include "workshop_sheet.gdshaderinc"
 uniform sampler2D freestone : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D coach_paint : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
@@ -45,7 +47,9 @@ float hash(vec2 q) {
 }
 
 #include "wear.gdshaderinc"
+#include "lamp_optics.gdshaderinc"
 
+#include "res://shaders/horizon_surface.gdshaderinc"
 void vertex() {
 	vec3 size = max(vec3(.00001),vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz)));
 	finish = INSTANCE_CUSTOM.x;
@@ -100,7 +104,10 @@ void fragment() {
 		NORMAL = normalize(NORMAL + rolled*.83*close);
 		edge_glint = length(bevel)*close;
 	}
-	if (id >= 9) {
+	if (id == 20) {
+		vessel_surface(model.xz,UV,cut.x,VERTEX,VIEW,NORMAL,c,rough);
+		SPECULAR=.36;
+	} else if (id >= 9) {
 		vec2 tex = uv*2.2 + edges.xy*.37+cut;
 		if (id==9) tex = uv*1.54 + vec2(.667,cut.y);
 		vec2 fibre = vec2(0.);
@@ -150,6 +157,23 @@ void fragment() {
 			}
 			rough += clamp((tooth-.15)*.56,-.1,.13);
 			c += vec3(.068,.043,.024)*edge_glint;
+		} else if (id==12 && UV2.x>2.9) {
+			// Damp translucent edges and branching veins on the raised
+			// blades. UVs follow the centre rib through the bend.
+			vec2 leaf_uv=UV*vec2(.25,1.)+cut;
+			float freckle=texture(grit,leaf_uv*2.4).r;
+			float margin=abs(UV.x);
+			float vein=abs(fract((UV.y-margin*.113)*7.+.5)-.5);
+			float ribs=1.-smoothstep(.021,.053+fwidth(vein),vein);
+			float midrib=1.-smoothstep(.013,.051+fwidth(UV.x),margin);
+			float resolved=1.-smoothstep(.05,.19,fwidth(UV.y));
+			float veins=(midrib+.47*ribs)*resolved;
+			float edge=smoothstep(.68,1.,margin);
+			float wet=1.-smoothstep(.001,.016,model.y);
+			c*=clamp(.67+1.67*freckle+.42*veins-.27*edge,.44,1.53);
+			c*=1.-.26*wet;
+			rough=.55+.19*freckle-.289*wet;
+			NORMAL=bump_dd(VERTEX,NORMAL,veins+.61*freckle,.00039*close);
 		} else if (id==12 || id==16) {
 			vec2 weave = tex*(id==16 ? vec2(2.7,1.7) : vec2(.89));
 			float thread = texture(linen_d,weave).g;
@@ -158,6 +182,17 @@ void fragment() {
 			fibre = (texture(linen_n,weave).rg-.5)*1.35;
 			if (id==16) {
 				float lay = sin(uv.y*807.+atan(local_normal.z,local_normal.x+.00001)*3.);
+				if (UV2.x>1.9) {
+					// A three-strand lay follows arc length around the coil.
+					float angle = 3.*UV.y+77.*UV.x;
+					float visible = 1.-smoothstep(.72,3.1,fwidth(angle));
+					lay = sin(angle)*visible;
+					float damp = 1.-smoothstep(.015,.093,model.y);
+					float twist = lay+.21*sin(angle*4.)*visible;
+					c *= (.76+.28*max(local_normal.y,0.))*(1.-.24*damp);
+					rough = .69-.16*damp+.09*thread;
+					NORMAL = bump_dd(VERTEX,NORMAL,twist,.0013*close);
+				}
 				c *= 1.+.205*lay*close;
 				fibre.y += .29*lay;
 			}
@@ -193,12 +228,17 @@ void fragment() {
 		}
 		NORMAL = normalize(NORMAL+(u*fibre.x+v*fibre.y)*close);
 	} else if (id == 8) {
-		float rim = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),2.);
-		float soot = texture(shop_floor,uv*1.32+cut).r;
-		float height = abs(model.y)/max(.001,edges.y);
-		float mantle = mix(1.,.66+exp(-5.*height*height)*1.23,step(.5,edges.y/edges.x));
-		light = c * vec3(1.12,.99,.935)*(3.15-rim*2.37) * (.68+.96*soot)*mantle;
-		rough = .29;
+		vec3 eye = vec3(dot(VIEW,axis_x),dot(VIEW,axis_y),dot(VIEW,axis_z));
+		float facing = clamp(dot(NORMAL,VIEW),0.,1.);
+		float opacity;
+		light = lamp_glass(model,edges,local_normal,eye,facing,squared,cut,c,rough,opacity);
+		// Direct and reflected light sees the glass, not a second painted
+		// source on top of its own flame.
+		// The shared light between three chimneys would otherwise show up
+		// as a second white flame on the inner side of both glass sleeves.
+		bool chimney = squared<0. && edges.y>1.16*edges.x && edges.x>.61*edges.z;
+		c = (vec3(.009)+c*.046)*(chimney ? .11 : .53);
+		SPECULAR = chimney ? .0 : .104;
 	} else if (id == 7) {
 		rough = .18;
 		metal = .26;
@@ -244,12 +284,18 @@ void fragment() {
 				// stop the coloured oil paint breaks through to raw oak.
 				vec2 board=(span.x>span.y ? uv.yx : uv)*vec2(.73,-.61);
 				vec3 coat=workshop_sheet(coach_paint,board,cut*79.);
+				// The outer few millimetres weather along the grain. A closed
+				// paint film and an exposed fibre have different roughness.
+				float lip=exposed_edge(model,edges,squared)*close;
+				vec2 strip=(span.x>span.y ? uv : uv.yx)*vec2(.41,.64)+cut;
+				float split=texture(sawn,strip).r;
+				float fibre_loss=lip*smoothstep(.074,.235,split+.46*scuffed);
 				float thinning=smoothstep(.95,2.33,coat.r+.38*edge_glint);
 				vec3 enamel=COLOR.rgb*(.2+.89*coat)*(.88+.94*scuffed);
-				vec3 bare=vec3(.132,.067,.027)*(.61+3.2*fibre.r);
-				c=mix(c,mix(enamel,bare,.61*thinning),detail);
-				rough=mix(rough,.26+.19*coat.g+.14*thinning,detail);
-				NORMAL=bump_dd(VERTEX,NORMAL,coat.g,.00074*detail);
+				vec3 bare=vec3(.132,.067,.027)*(.61+3.2*fibre.r+split*.78);
+				c=mix(c,mix(enamel,bare,max(.61*thinning,.78*fibre_loss)),detail);
+				rough=mix(rough,.26+.19*coat.g+.14*thinning+.23*fibre_loss,detail);
+				NORMAL=bump_dd(VERTEX,NORMAL,coat.g-1.85*fibre_loss,.00074*detail);
 			}
 		}
 		float speck = texture(grit,tex).r;
@@ -303,6 +349,20 @@ void fragment() {
 		float scar = squared==3. ? UV2.x : 0.;
 		contact_wear(id,int(service),model,edges,local_normal,uv,cut,lip,scar,close,VERTEX,NORMAL,c,rough,metal);
 	}
+	if (finish_detail && detail>0. && (id==1 || id==2 || id==3 || id==4 || id==5 || id==6 || id==14 || id==18)) {
+		bool casting=id==1 || id==2 || id==14 || id==18;
+		float layer=casting ? 3. : (id==5 ? 2. : (id==6 ? 4. : 1.));
+		vec2 span_m=end ? edges.xz : (side ? edges.zy : edges.xy);
+		vec2 stock=(span_m.x>span_m.y ? uv : uv.yx);
+		vec2 detail_uv=casting ? stock*vec2(2.13,4.67) : (id==5 ? stock*vec2(1.09,3.08) : p*1.36);
+		// Frequent touch is localised on the crown of a rail and the
+		// accessible face of a handle. Oxides remain dull underneath.
+		float grip=service==7. ? smoothstep(-.18,.86,normal.y) : (service==1. ? .71 : .0);
+		float rubbed=casting ? (.17+.69*grip)*metal : (id==5 ? .49*grip : .0);
+		float wet=1.-smoothstep(.19,.43,rough);
+		float amount=detail*(1.-smoothstep(12.,33.,dist));
+		tooling(VERTEX,detail_uv+cut,layer,amount,rubbed,wet,NORMAL,rough);
+	}
 	if (beam_count>0 && id!=8 && dist<13.) {
 		vec3 wn = mat3(INV_VIEW_MATRIX)*NORMAL;
 		vec3 wv = mat3(INV_VIEW_MATRIX)*VIEW;
@@ -311,5 +371,6 @@ void fragment() {
 	ALBEDO = c;
 	EMISSION = light;
 	METALLIC = metal;
+	horizon_surface(VERTEX,(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz,metal>.3?3.:(id==5?2.:1.),NORMAL,rough);
 	ROUGHNESS = filtered_roughness(clamp(rough,.08,1.),NORMAL);
 }

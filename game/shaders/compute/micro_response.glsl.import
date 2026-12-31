@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bjtx3gj1q8553"
+path="res://.godot/imported/micro_response.glsl-fb7f2f4ce3c3f2ef41bc8c24006be0e5.res"
+
+[deps]
+
+source_file="res://shaders/compute/micro_response.glsl"
+dest_files=["res://.godot/imported/micro_response.glsl-fb7f2f4ce3c3f2ef41bc8c24006be0e5.res"]
+
+[params]
+

@@ -103,11 +103,10 @@ func make_env(sky_mat: Material, opts := {}) -> Environment:
 		e.sdfgi_use_occlusion = true; e.sdfgi_cascades = 4; e.sdfgi_min_cell_size = opts.get("sdfgi_cell", 0.2)
 		e.sdfgi_energy = opts.get("sdfgi_energy", 1.0); e.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
 	e.glow_enabled = true
-	e.glow_intensity = opts.get("glow", 0.6); e.glow_strength = 1.0; e.glow_bloom = opts.get("bloom", 0.05)
+	e.glow_intensity = opts.get("glow", 0.39); e.glow_strength = 1.0; e.glow_bloom = minf(.01,opts.get("bloom", 0.0))
 	e.glow_hdr_threshold = opts.get("glow_thr", 1.0)
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT if opts.get("softlight", false) else Environment.GLOW_BLEND_MODE_ADDITIVE
-	for i in 7: e.set_glow_level(i, 0.0)
-	e.set_glow_level(1, 0.6); e.set_glow_level(2, 0.8); e.set_glow_level(3, 1.0); e.set_glow_level(4, 0.8); e.set_glow_level(5, 0.5)
+	Mats.lens_response(e)
 	if opts.has("fog"):
 		e.volumetric_fog_enabled = q >= 1
 		e.volumetric_fog_density = opts["fog"]

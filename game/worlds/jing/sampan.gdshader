@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/lantern_light.gdshaderinc"
+#include "res://worlds/jing/river_level.gdshaderinc"
 varying vec3 local;
 uniform sampler2D planks : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D grain_rough : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -84,15 +86,16 @@ void fragment() {
 			vec3 paper = silk_paint(UV,design);
 			float join = smoothstep(.0,.018,min(UV.x,1.-UV.x));
 			float shade = smoothstep(.0,.2,min(UV.y,1.-UV.y));
-			float rib = pow(abs(cos(PI*16.*UV.y)),9.)*fine;
-			float stay = pow(abs(cos(PI*12.*UV.x)),32.)*fine;
-			float density = (.66+.34*shade)*(1.-.24*rib-.21*stay);
+			float wick = fract(design*.372+.051*vessel);
+			vec2 st = vec2(UV.x,1.-UV.y);
+			vec4 frame = jing_paper(st,wick,16.,12.);
+			float rib = frame.x;
+			float stay = frame.y;
+			float density = (.58+.42*shade)*(1.-.24*rib-.21*stay+.35*frame.w);
 			c = mix(vec3(.145,.014,.006),paper,join)*density;
-			relief = .0014*rib+.0009*stay+.00044*paper.g;
+			relief = .0014*rib+.0009*stay+.00044*paper.g+.00051*frame.w;
 			gloss = .71+.13*(1.-shade)-.12*paper.g;
-			float core = pow(max(0.,dot(NORMAL,VIEW)),1.4);
-			EMISSION = (c*vec3(1.52,1.22,.74)+vec3(.128,.068,.017)*density)
-				*lamplight*(.71+.67*core);
+			EMISSION = jing_shade(st,mix(c,paper,.7),dot(NORMAL,VIEW),lamplight*.86,wick,frame);
 		} else {
 			EMISSION = (c+vec3(.12,.065,.013))*(1.82+.26*sin(local.y*152.));
 		}
@@ -112,7 +115,8 @@ void fragment() {
 	if (photo && kind<=4) {
 		// Work in hull coordinates so grain crosses all twenty curved segments.
 		bool crossboard = kind == 1 && local.y>.385 && abs(local.z)<3.345;
-		vec2 wood = crossboard ? local.zx : vec2(kind==0 ? local.y : local.x,local.z);
+		bool bottom = kind==0 && local.y<-.409;
+		vec2 wood = crossboard ? local.zx : vec2(kind==0 && !bottom ? local.y : local.x,local.z);
 		if (kind==4) wood = vec2(local.x+local.z,local.y);
 		float row = wood.x*6.29;
 		float plank = hash11(floor(row)+11.);
@@ -121,10 +125,10 @@ void fragment() {
 		vec2 chart = vec2(.117+.112*floor(plank*7.)+(fract(row)-.5)*.062,wood.y*.25+plank);
 		if (kind>=2) chart = wood*vec2(.44,.26);
 		vec3 board = texture(planks,chart).rgb;
-		float dry = smoothstep(.053,.317,local.y+.15*board.g);
+		float dry = kind==0 ? 1. : smoothstep(.053,.317,local.y+.15*board.g);
 		c = mix(pigment*.57,board,kind==3 ? .21 : .67)*(.49+.51*dry);
 		if (kind<=1) c *= (.82+.34*plank)*(1.-.71*joint);
-		if (kind==0) c *= .62;
+		if (kind==0) c *= bottom ? 1.32 : .86;
 		relief = .008*board.g-(kind<=1 ? .005*joint : 0.);
 		gloss = .31+.52*texture(grain_rough,chart).r;
 		if (kind==2 || kind==3) {
@@ -136,7 +140,25 @@ void fragment() {
 			gloss = mix(gloss,.85,exposed);
 		}
 	}
-	NORMAL = bump_dd(VERTEX,NORMAL,relief,fine);
-	ROUGHNESS = mix(.24,gloss,smoothstep(.08,.32,local.y));
+	float wet = 0.;
+	if (kind==0 && length(VERTEX)<54.) {
+		vec3 world = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+		float gap = world.y-level_at(world.xz,0.);
+		float wick = vnoise2(local.zy*vec2(11.,2.65))+.13*gloss;
+		vec3 water = dampness(gap,wick,underway ? 1.47 : .93);
+		c *= 1.-.21*water.x-.13*water.y-.06*water.z;
+		// Green bounce from the river under the curve of the lower planks.
+		c += vec3(.006,.017,.014)*(.36+.84*wick)*water.x*(1.-.55*water.z);
+		wet = .48*water.x+.52*water.y;
+		// Diffuse green bounce from the channel reaches even the underside.
+		// Let direct light and the boat's own shadow control the result.
+		float submerged = 1.-smoothstep(-.36,-.043,gap);
+		c *= 1.+submerged*(.53+.47*wick);
+		BACKLIGHT = c*vec3(.32,.53,.44)*submerged;
+		wet *= 1.-.73*submerged;
+	}
+	NORMAL = bump_dd(VERTEX,NORMAL,relief,fine*(1.-.58*wet));
+	ROUGHNESS = mix(gloss,.157,wet);
+	SPECULAR = (photo && kind==8) ? .145 : mix(.38,.29,wet);
 	ALBEDO = c;
 }

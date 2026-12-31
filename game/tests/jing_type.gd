@@ -55,7 +55,8 @@ func run() -> void:
 		print("JING TYPE ",faults," failures")
 		quit(faults)
 		return
-	contact_folder = "res://../qa/evidence/type/jing/"+("before/" if "baseline" in args else "after/")
+	var series := "lettering/final" if "lettering" in args else "type"
+	contact_folder = "res://../qa/evidence/"+series+"/jing/"+("before/" if "baseline" in args else "after/")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(contact_folder))
 	root.add_child(camera)
 	camera.far = 5100.
@@ -75,6 +76,16 @@ func run() -> void:
 		world.overlay.hide()
 		world.set_process(false)
 		camera.current = true
+		if mode=="photo" and "lettering" in args and ("all" in args or "courier" in args):
+			# Read the actual boarding fix before the first district rebase.
+			var port=world.get_node("SurfacePort")
+			port.hide()
+			var site:Dictionary=world.atlas.sites[SITES[0]]
+			var origin:=Vector3(site.pos.x,world.atlas.site_y(site),site.pos.y)
+			var board:=Transform3D(port.beacon.basis,port.anchor-origin)
+			var focus:=board*Vector3(.58,1.33,0)
+			await shoot(mode,["courier",0,board*Vector3(1.41,1.53,2.08),focus,45.,0])
+			await shoot(mode,["courier_back",0,board*Vector3(1.34,1.43,-1.96),focus,47.,0])
 		for row in TYPE_SHOTS:
 			if mode=="base" and not row[0] in ["pier","reverse","tablet","gate"]: continue
 			var shot: Array = row.duplicate()

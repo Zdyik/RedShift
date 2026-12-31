@@ -242,7 +242,7 @@ func _link(deck:int):
 	t.origin+=L.shift(deck)
 	_box(DARK,t.origin+Y*3.34-Z*.071,Vector3(4.86,.624,.134),false)
 	for side in [-1.,1.]:_box(STEEL,t.origin+Vector3(side*2.32,1.54,-.07),Vector3(.075,3.08,.08),false)
-	_sign("ATRIUM   /   "+("NORTH" if deck==2 else "NORTH  >"),t.origin+Y*3.34,0.,c,65)
+	_sign("ATRIUM   /   "+("NORTH" if deck==2 else "NORTH THEN RIGHT"),t.origin+Y*3.34,0.,c,65)
 	for j in int(street_z-end):
 		var z:=end+j+.5
 		var xx:=lerpf(x,street_x,smoothstep(340.,349.,z))

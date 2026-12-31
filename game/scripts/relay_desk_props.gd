@@ -6,13 +6,15 @@ const RANGEFINDER := "res://assets/furniture/Camera_01/Camera_01_1k.gltf"
 const FIELD_GLASSES := "res://assets/furniture/binoculars/binoculars_1k.gltf"
 const UP := Vector3.UP
 
-static func place(kit,kind:int,deck:int):
+static func place(kit,kind:int,deck:int,work:=0):
 	var variation:=sin(deck*2.09)
 	if kind==6:
-		var left:=Vector3(-2.419,.9,-.28)
-		var right:=Vector3(.821,.9,-.28)
-		_scatter(kit,PENS,left,.16*variation)
-		_scatter(kit,RANGEFINDER,right,-.31+.17*variation)
+		# The journal occupies the front left corner. Keep the eraser and
+		# loose pen within reach beside it, below the edge of the display.
+		var left:=Vector3(-2.492,.9,-.345+.052*work)
+		var right:=Vector3(.777,.9,-.24)
+		_scatter(kit,PENS,left,-.64+.266*work+.083*variation)
+		_scatter(kit,FIELD_GLASSES if work==1 else RANGEFINDER,right,-.31+.17*variation+.307*work)
 	elif kind==5:
 		_scatter(kit,FIELD_GLASSES,Vector3(1.742,.9,-1.788),.27+.16*variation)
 

@@ -3,6 +3,7 @@ extends RefCounted
 ## of the flower beds never follow streaming boundaries. Coordinates remain
 ## absolute until the last step to avoid moving patches when the origin shifts.
 const Plants = preload("wilds_plants.gd")
+const FloorField = preload("forest_floor.gd")
 const BED := [Color("ffede0"),Color("ffb53e"),Color("f87c74"),
 		Color("bbaaff"),Color("fbdee2"),Color("f78f3b")]
 const RHODO := [Color("e84954"),Color("d9618d"),Color("fcb196")]
@@ -11,6 +12,7 @@ const CHANNEL := Rect2(-11,578,22,157)
 const WHARF := Rect2(34,534,191,116)
 const SANCTUARY := Rect2(540,418,204,83)
 var _plants := Plants.new()
+var woodland: FloorField
 var _rng := RandomNumberGenerator.new()
 var _patches := FastNoiseLite.new()
 
@@ -34,6 +36,9 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground,
 		_rng.seed = seed0+j*12285823
 		var p := start+Vector2(_rng.randf(),_rng.randf())*64.
 		var h: float = ground.height(p)
+		if atlas.photo and lod==0 and h< -1.3:
+			# Keep these independent of the colony seed used by lilies.
+			_bed_drift(batches,ground,p,start,seed0+j*7039)
 		if h < -5. or h > 453.: continue
 		var road: float = atlas.road_distance(p)
 		if not _clear(site,p,road,atlas): continue
@@ -124,8 +129,8 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground,
 			if lod==1: scale *= 1.18
 			var basis := Basis(Vector3.UP,angle)
 			if item in [Plants.LOTUS,Plants.PADS]:
-				# Water is flat, in contrast to the sloping river bed below it.
-				y = .007+.027*noise
+				# Each leaf follows the water in the vertex stage.
+				y = 0.
 			else:
 				var gradient := slope
 				if atlas.photo and steep>.16 and item not in [Plants.REEDS,Plants.SHINGLE]:
@@ -164,6 +169,9 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground,
 	if atlas.photo and lod==0:
 		_understory(batches,start,site,seed0,atlas,ground)
 		_thickets(batches,start,site,atlas,ground,trees)
+	if atlas.photo and batches.has(Plants.SHINGLE):
+		var rocks := _clear_wet_stone(batches,lod)
+		if woodland and lod==0: woodland.record_cobbles(key,start,rocks)
 	for item: int in batches:
 		var transforms: Array = batches[item][0]
 		var colours: PackedColorArray = batches[item][1]
@@ -181,15 +189,82 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground,
 		# Culling uses the centre of this 64 m batch, not the individual
 		# roots. Allow its diagonal and the overhang of the longest drift.
 		if item==Plants.SEDGE: layer.visibility_range_end = 110.
+		if item in [Plants.GRAVEL,Plants.TAPEGRASS]:
+			layer.visibility_range_end = 63.
 		if Plants.COLONY_REACH.has(item):
-			# Only the taller stools cast extra shadows. Fern leaves and
-			# herb stems sit inside the existing canopy and grass shadows.
 			layer.visibility_range_end = 52.+Plants.COLONY_REACH[item]
-		if lod==1 or item not in [Plants.AZALEA,Plants.SHINGLE,Plants.ROSETTE,Plants.FERN,Plants.BRUSH]:
+		# High-frequency flowers, plumes and herbs cast from their normal
+		# geometry, including the leaf cutouts. Limit the next 64 m ring to
+		# persistent/tall species; omit submerged grass and luminous spores.
+		if item in [Plants.TAPEGRASS,Plants.MOONCAP]:
 			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif item==Plants.FERN and not atlas.photo:
+		elif lod>0 and item not in [Plants.AZALEA,Plants.REEDS,Plants.SILVER,Plants.ROSETTE,Plants.FERN]:
 			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(layer)
+
+# Reed clumps and cobbles can come from different drifts. Keep the
+# seeds of both intact, removing only roots buried in an exposed rock.
+func _clear_wet_stone(batches: Dictionary,lod: int) -> PackedVector3Array:
+	# Include dry and sloping banks. Each satellite has its own footprint
+	# so live shoots still occupy the gaps between adjacent cobbles.
+	var stones := PackedVector3Array()
+	var grid := {}
+	for stone: Transform3D in batches[Plants.SHINGLE][0]:
+		var scale_m := maxf(stone.basis.x.length(),stone.basis.z.length())
+		for j in (5 if lod==0 else 2):
+			var p := stone*_plants.cobble_center(j)
+			var radius := _plants.cobble_radius(j)*scale_m*1.085
+			var mark := Vector3(p.x,p.z,radius)
+			stones.append(mark)
+			var cell := Vector2i(floori(p.x*.25),floori(p.z*.25))
+			if not grid.has(cell): grid[cell]=[]
+			grid[cell].append(mark)
+	for kind: int in [Plants.REEDS,Plants.SILVER,Plants.SEDGE,Plants.OATS,Plants.HAIRGRASS,Plants.FLOWERS,Plants.FERN,Plants.ROSETTE]:
+		if not batches.has(kind): continue
+		var poses: Array=batches[kind][0]
+		var colours: PackedColorArray=batches[kind][1]
+		for i in range(poses.size()-1,-1,-1):
+			var pose: Transform3D=poses[i]
+			var width := .285 if kind in [Plants.REEDS,Plants.SILVER] else .13
+			if _in_stone(grid,pose.origin,width*pose.basis.x.length()):
+				poses.remove_at(i)
+				colours.remove_at(i)
+		if poses.is_empty(): batches.erase(kind)
+	return stones
+
+func _in_stone(grid: Dictionary,root: Vector3,width: float) -> bool:
+	var cell := Vector2i(floori(root.x*.25),floori(root.z*.25))
+	for i in range(-1,2):
+		for j in range(-1,2):
+			var bin := cell+Vector2i(i,j)
+			if not grid.has(bin): continue
+			for rock: Vector3 in grid[bin]:
+				var distance2 := Vector2(root.x-rock.x,root.z-rock.y).length_squared()
+				if distance2<(rock.z+width)*(rock.z+width): return true
+	return false
+
+func _bed_drift(batches: Dictionary, ground, p: Vector2, start: Vector2, seed_id: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_id
+	# Gravel travels in loose bars. Each cluster is seated on the
+	# rendered triangles, not at the interpolated central elevation.
+	for j in 11:
+		var pos := p+Vector2(rng.randf_range(-6.,6.),rng.randf_range(-4.,4.))
+		var h: float = ground.height(pos)
+		if h> -1.13: continue
+		var n := Vector3(h-ground.height(pos+Vector2(.34,0.)),.34,h-ground.height(pos+Vector2(0.,.34))).normalized()
+		if n.y<.49: continue
+		var size := .46+1.26*pow(rng.randf(),2.71)
+		var slope := Basis(Quaternion(Vector3.UP,n))*Basis(Vector3.UP,rng.randf()*TAU)
+		var root := Vector3(pos.x-start.x,h-.035*size,pos.y-start.y)
+		var basis := slope*Basis.from_scale(Vector3(size,size*.77,size*.87))
+		if j%3==0 and h> -7.:
+			var flow: Vector2 = ground.current.velocity(pos)
+			var dye := Color(flow.x,flow.y,rng.randf(),rng.randf())
+			var tuft := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.83,1.61))
+			_add(batches,Plants.TAPEGRASS,Transform3D(tuft,root),dye)
+		else:
+			_add(batches,Plants.GRAVEL,Transform3D(basis,root),Color(1.,1.,1.,rng.randf()))
 
 func _add(batches: Dictionary,item: int,t: Transform3D,tint: Color) -> void:
 	if not batches.has(item): batches[item] = [[],PackedColorArray()]
@@ -198,6 +273,20 @@ func _add(batches: Dictionary,item: int,t: Transform3D,tint: Color) -> void:
 
 # Scatter rooted, ground-hugging colonies, independent of the flower seed
 # sequence. Sample the visible terrain instead of projecting a flat carpet.
+static func ground_flora(h:float,steep:float,wood:float,patch:float,sample:float) -> int:
+	# Damp silt, sheltered gullies, clearings and windward scree have
+	# different plants. Patches come from a continuous atlas-space field.
+	if h<1.24 or h>290. or steep>1.05: return -1
+	if h>135. or steep>.58:
+		return Plants.OATS if sample<.68 else Plants.SEDGE
+	if h<4.65 or wood>.22:
+		if sample<.37+.17*patch: return Plants.NETTLE
+		return Plants.HAIRGRASS if sample<.83 else Plants.BRAKE
+	if patch<-.19 or wood<-.11:
+		return Plants.DANDELION if sample<.24 else Plants.OATS
+	if sample<.23: return Plants.NETTLE if wood>.07 else Plants.DANDELION
+	return Plants.HAIRGRASS if sample<.81 else Plants.HERBS
+
 func _understory(batches: Dictionary,start: Vector2,site: Dictionary,seed0: int,atlas,ground) -> void:
 	for j in 168:
 		# A steep edge can gain or lose a root when neighbouring terrain
@@ -217,7 +306,7 @@ func _understory(batches: Dictionary,start: Vector2,site: Dictionary,seed0: int,
 		var h: float = ground.height(p)
 		if h<1.32 or h>284.: continue
 		var patch := _patches.get_noise_2d(p.x+73.,p.y-129.)
-		if not garden and patch<-.13 and road>12.: continue
+		if not garden and patch<-.13 and road>12. and j%3==0: continue
 		var slope := Vector2(ground.height(p+Vector2.RIGHT)-h,ground.height(p+Vector2.DOWN)-h)
 		# Let occasional leaf mats cling to cut banks above the grass line.
 		var bank := slope.length_squared()>.44
@@ -266,7 +355,12 @@ func _understory(batches: Dictionary,start: Vector2,site: Dictionary,seed0: int,
 				var wood: float = atlas.woods.get_noise_2d(at.x,at.y)
 				if wood>.18: species = Plants.FERN if age<.14 else Plants.ROSETTE
 				elif age<.19: species = Plants.SILVER
-			if bank or border:
+			var cover := ground_flora(y,slope.length(),wooded,patch,age)
+			if cover>=0 and species==Plants.SEDGE and i%2==0:
+				species = cover
+				if species==Plants.DANDELION and i>0: species=Plants.OATS
+				if species in [Plants.OATS,Plants.HAIRGRASS]: t=t.scaled_local(Vector3(1.,.84,1.))
+			if bank or border or Plants.COLONY_REACH.has(species):
 				var dye := Color(1.14,1.,.72).lerp(Color(.64,.86,.81),shade)
 				dye.a = -3.-age
 				_add(batches,species,t,dye)
@@ -278,7 +372,7 @@ func _understory(batches: Dictionary,start: Vector2,site: Dictionary,seed0: int,
 # 64 m square. Their seed is independent of draw order, LOD and origin.
 func _thickets(batches: Dictionary,start: Vector2,site: Dictionary,atlas,ground,trees: Dictionary) -> void:
 	for family: Array in trees.values():
-		if family[0] not in ["pine","maple","willow","blossom","jl_tree"]: continue
+		if family[0] not in ["dawn_redwood","hackberry","juniper","pine","maple","willow","blossom","jl_tree"]: continue
 		for t: Transform3D in family[2]:
 			var root := start+Vector2(t.origin.x,t.origin.z)
 			var loc: Vector2 = (root-site.pos).abs()

@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/finish_detail.gdshaderinc"
+#include "res://shaders/horizon_surface.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/relay_air.gdshaderinc"
 #include "res://shaders/relay_envelope.gdshaderinc"
@@ -105,7 +107,10 @@ void fragment(){
 		bars=abs(mod(y-sill,.248)-.124)*.73;
 	}
 	float line_width=mix(.016,.035,fine);
-	if(opening && bars>line_width && upright>line_width)discard;
+	// A binary slit thinner than a pixel can flash between metal and a
+	// lit office. Retire the bars before the whole screen is culled.
+	float line_keep=1.-smoothstep(.045,.136,footprint);
+	if(opening && (line_keep<=.0 || min(bars,upright)>line_width*line_keep))discard;
 	// One broad band of discoloration runs down multiple storeys. Dirt
 	// collects below projecting stone, especially under the ends of sills.
 	float runoff=vnoise2(p*vec2(.72,.061)+exposure_age*31.);
@@ -184,15 +189,6 @@ void fragment(){
 			pores=0.;
 			depth_scale=0.;
 			bump=.004*rebate*fine;
-		}else if(edge>jamb-.17 && ((lintel>0. && lintel<.16) || (sill-y>0. && sill-y<.14))){
-			base=(iron || tower)?bronze:pearl;
-			base*=.76+.21*age;
-			float lip=1.-smoothstep(.0,.028+footprint,abs(abs(reveal)-.104));
-			base*=1.-.36*lip*fine;
-			bump+=.008*lip*fine;
-			metal=(iron || tower)?.714:.003;
-			rough=(iron || tower)?.376:.688;
-			depth_scale*=.28;
 		}else if((deco || iron) && edge>jamb-.025 && !ground){
 			// Cast chevrons beneath the tall windows.
 			float flute=abs(fract((y+x*.62)*5.)-.5);
@@ -200,17 +196,36 @@ void fragment(){
 			metal=.5;
 			rough=.351;
 			depth_scale=0.;
-		}else if(abs(reveal)<.046)base=steel;
+		}else{
+			float seal=(1.-smoothstep(.028,.064+footprint,abs(reveal)))*.058/(.058+footprint);
+			base=mix(base,steel,seal);
+		}
 		if(!opening){
-			float shadow=(1.-smoothstep(.14,.43,sill-y))*step(.14,sill-y)*smoothstep(jamb-.28,jamb+.04,edge);
+			// A 16 cm sill flashes white against the brick if selected
+			// with a point test. Integrate the stripe across the pixel.
+			float reach=max(lintel,sill-y);
+			float radius=max(.004,.58*pixel.y);
+			float share=clamp((min(reach+radius,.16)-max(reach-radius,0.))/(2.*radius),0.,1.);
+			share*=smoothstep(jamb-.17-.5*pixel.x,jamb-.17+.5*pixel.x,edge);
+			float lip=1.-smoothstep(.0,.028+footprint,abs(abs(reveal)-.104));
+			vec3 cap=(iron || tower)?bronze:pearl;
+			base=mix(base,cap*(.76+.21*age)*(1.-.36*lip*fine),share);
+			bump+=.008*lip*fine*share;
+			metal=mix(metal,(iron || tower)?.714:.003,share);
+			rough=mix(rough,(iron || tower)?.376:.688,share);
+			depth_scale*=1.-.72*share;
+			float shadow=(1.-smoothstep(.14,.43,sill-y))*smoothstep(.14-radius,.14+radius,sill-y)*smoothstep(jamb-.28,jamb+.04,edge);
 			float stain=(1.-smoothstep(.025,.19,corner))*step(y,sill-.14);
 			base*=1.-shadow*.41-stain*(.11+deposit*.72);
 			base*=.61+.39*smoothstep(.025,.39,edge);
 		}
 	}
 	if(part==3){
-		base=deco || iron?bronze:(loft?steel:pearl);
-		metal=deco || iron?.774:(loft?.37:.03);
+		// The 56 mm folds lie on a continuous pier. As they become
+		// unresolved use the pier finish to avoid a bright line of brass.
+		float fold=smoothstep(.041,.209,pixel.x);
+		base=mix(deco || iron?bronze:(loft?steel:pearl),base,fold);
+		metal=mix(deco || iron?.774:(loft?.37:.03),metal,fold);
 		rough=(deco || iron?.362:(loft?.47:.639))+deposit*.16;
 		depth_scale=0.;
 		pores=0.;
@@ -231,11 +246,22 @@ void fragment(){
 		rough=.635-.23*occlusion;
 		depth_scale=0.;
 	}
-	if(y>3.48 || level==1. && y<.22 || top && y>3.12){
-		base=(loft || stone?pearl:steel)*(.46+.34*age);
-		if(y>3.69)base*=.32;
+	// Integrate both the head flashing and its 11 cm shadow return over
+	// the pixel. Carry the shadow across the wrapped storey coordinate.
+	float r=clamp(.5*pixel.y,.003,1.9);
+	float upper=top?3.12:3.48;
+	float cap_bottom=max(y-r,upper);
+	float cap_top=min(y+r,3.8);
+	float lip_width=max(.0,cap_top-cap_bottom)+min(.32,max(.0,r-y));
+	float dark_width=max(.0,cap_top-max(cap_bottom,3.69))+min(.11,max(.0,r-y));
+	if(level==1.)lip_width+=max(.0,min(y+r,.22)-max(.0,y-r));
+	float scale=.5/r;
+	vec3 flashing=(loft || stone?pearl:steel)*(.46+.34*age);
+	base=mix(base,flashing,clamp(lip_width*scale,.0,1.))-flashing*.68*dark_width*scale;
+	if((top || ground) && part==3){
+		float lamp=max(.0,min(y+r,3.14)-max(y-r,2.62))*scale;
+		led=vec3(.52,.264,.089)*lamp;
 	}
-	if((top || ground) && part==3 && y>2.62 && y<3.14)led=vec3(.52,.264,.089);
 	if(!opening && part!=3 && !service){
 		float weathered=clamp(.54*batch+.46*exposure_age,0.,1.);
 		base*=mix(vec3(.852,.896,.936),vec3(1.148,1.083,1.025),weathered);
@@ -303,7 +329,7 @@ void fragment(){
 	// Keep the head flashing and continuous transfer beams readable from
 	// the neighbouring roofs, after the small stonework has filtered away.
 	if(!opening && floors>8. && part!=3){
-		float transfer=1.-step(1.,mod(level+vent_phase+1.,6.));
+		float transfer=mechanical_floor(level+1.,floors,vent_phase) || level==1. ? 1. : 0.;
 		float upstand=smoothstep(3.08,3.49+pixel.y,y);
 		float shadow=smoothstep(2.96,3.48+pixel.y,y)*(1.-upstand*.74);
 		float key=max(transfer,top?1.:.0);
@@ -320,11 +346,17 @@ void fragment(){
 	// a sunlit shopfront. Soften the unshadowed shell without veiling the sky.
 	float distant=smoothstep(64.,346.,length(VERTEX));
 	float trans=terrace_transmission(length(VERTEX));
-	ALBEDO=base*trans*(1.-.24*distant);
-	EMISSION=(base*(.057-.019*distant)+led)*trans+terrace_scatter(trans);
-	SPECULAR=mix(.296,.422,metal)*trans;
+	// Beyond the sun's shadow splits keep the soffits and unlit stone
+	// below the roof distinct. Avoid a full-strength specular return
+	// from a subpixel piece of brass or zinc.
+	float unresolved=max(smoothstep(.041,.24,footprint),distant*.86);
+	float relief=mix(.61,.84,smoothstep(.05,.94,height));
+	ALBEDO=base*trans*mix(1.,relief,distant);
+	EMISSION=(base*(.057-.019*distant)+led*(1.-.39*unresolved))*trans+terrace_scatter(trans);
+	SPECULAR=mix(.296,.422,metal)*trans*(1.-.47*unresolved);
 	METALLIC=metal;
 	float grain=pores*(1.-far_)*.74;
-	float floor_roughness=depth_scale>.01?.563:.303;
+	horizon_surface(VERTEX,local,metal>.3?3.:1.,NORMAL,rough);
+	float floor_roughness=max(depth_scale>.01?.563:.303,.303+.238*unresolved);
 	ROUGHNESS=filtered_roughness(clamp(rough+grain,floor_roughness,.946),NORMAL);
 }

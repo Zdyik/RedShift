@@ -1,10 +1,13 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "res://worlds/jing/silk_motion.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/lantern_light.gdshaderinc"
 #include "res://worlds/jing/wear.gdshaderinc"
 #include "res://worlds/jing/workshop.gdshaderinc"
 #include "res://worlds/jing/quarry.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 uniform sampler2D wrapper_sheet : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D loom_sheet : source_color, filter_linear_mipmap, repeat_disable;
 
@@ -25,16 +28,16 @@ uniform sampler2D leaf_litter : source_color, repeat_enable, filter_linear_mipma
 uniform sampler2D path_diff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D path_nor_gl : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D path_arm : repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D art_porcelain : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_labels : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_silk : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_lamps : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_valance : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_canopy : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_tea : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_cakes : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_scales : source_color, repeat_disable, filter_linear_mipmap;
-uniform sampler2D art_harvest : source_color, repeat_disable, filter_linear_mipmap;
+uniform sampler2D art_porcelain : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_labels : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_silk : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_lamps : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_valance : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_canopy : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_tea : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_cakes : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_scales : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D art_harvest : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D art_rush : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying flat vec4 finish;
@@ -64,16 +67,14 @@ void vertex() {
 	float stagger = floor((bay.x+bay.y)/(finish.w==6. ? 8. : 5.));
 	edition = harbour ? round(INSTANCE_CUSTOM.r) : stagger+step(.0,MODEL_MATRIX[2].x);
 	if (!harbour && finish.w == 5.) {
-		float loose = clamp((6.18-VERTEX.y)*.38,0.,1.);
-		VERTEX.z += loose * (.18*sin(2.7*VERTEX.y+TIME*2.2+seed*6.28)
-			+ .09*sin(3.*VERTEX.x+TIME*4.6));
+		silk_motion(VERTEX,NORMAL,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+				seed*TAU,clamp((6.025-VERTEX.y)/4.16,0.,1.),.368,TIME);
 	} else if (harbour && (finish.w == 3. || finish.w == 7. || finish.w == 9.)) {
-		float loose = max(0.,2.67-VERTEX.y);
-		VERTEX.z += .115*loose*sin(TIME*2.1+seed*7.+VERTEX.x*3.);
-		VERTEX.y += .053*loose*sin(TIME*4.2+VERTEX.x*5.);
+		silk_motion(VERTEX,NORMAL,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+				seed*TAU,clamp((2.72-VERTEX.y)/.61,0.,1.),.104,TIME);
 	} else if (finish.w == 7. || finish.w == 9.) {
-		float loose = 1.-smoothstep(2.005,2.398,VERTEX.y);
-		VERTEX.z += sign(VERTEX.z)*.032*loose*sin(TIME*2.1+seed*7.+VERTEX.x*3.);
+		silk_motion(VERTEX,NORMAL,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+				seed*TAU,1.-smoothstep(2.005,2.398,VERTEX.y),.057,TIME);
 	} else if (harbour && finish.w == 4.) {
 		VERTEX.y += .025*sin(TIME*1.52+VERTEX.x*.9+seed*4.);
 	}
@@ -113,19 +114,19 @@ void hewn(vec2 st, float shoulder, float polish, float visibility,
 	gloss = clamp(gloss+cut*(.09*pits_on_face-.13*rock+.07*tool),.19,.97);
 }
 
-// One colour plate per UV island. Measure the footprint before crossing a
-// cylindrical join, and keep both trilinear samples inside this plate.
+// Preserve the short axis of an oblique sign. Take both derivatives before
+// a cylindrical join or edge clamp, with a continuous guard for the upper mip.
 vec3 plate_color(sampler2D sheet, vec2 count, float tile, vec2 st, bool cylindrical) {
 	vec2 pixels = vec2(textureSize(sheet,0))/count;
-	vec2 dx = dFdx(st)*pixels;
-	vec2 dy = dFdy(st)*pixels;
-	float span_px = max(length(dx),length(dy));
-	float level = log2(clamp(span_px,1.,min(pixels.x,pixels.y)*.0625));
-	vec2 guard = (1.5*exp2(ceil(level))+.5)/pixels;
+	vec2 dx = dFdx(st);
+	vec2 dy = dFdy(st);
+	float span_px = max(1.,max(length(dx*pixels),length(dy*pixels)));
+	float limit = min(1.,min(pixels.x,pixels.y)*.125/span_px);
+	vec2 guard = (1.5*span_px*limit+.5)/pixels;
 	if (cylindrical) st.x = fract(st.x);
 	vec2 origin = vec2(mod(tile,count.x),floor(tile/count.x));
 	vec2 coord = origin+clamp(st,guard,1.-guard);
-	return textureLod(sheet,coord/count,level).rgb;
+	return textureGrad(sheet,coord/count,dx*limit/count,dy*limit/count).rgb;
 }
 
 void fragment() {
@@ -167,7 +168,94 @@ void fragment() {
 	} else if (finish.w >= 14.) {
 		// Hand-scale profiles use their own metric coordinates. Raised bamboo
 		// strips trade places as they pass over and under the vertical stakes.
-		if (finish.w==31.) {
+		if (finish.w==32. && UV2.x>2.5) {
+			// Counter block. Wet prints follow the same axes as the fish,
+			// including one impression left by the fish now on the plate.
+			bool serving = UV2.x>4.;
+			vec2 block_at = UV2-vec2(serving ? 5. : 3.,0.);
+			vec2 grain_uv = UV.yx*vec2(.54,1.23)+vec2(COLOR.r,seed);
+			vec3 cutwood = texture(boards_diff,grain_uv).rgb;
+			float score = texture(scoring,grain_uv*1.73).r;
+			float runoff = texture(grit,block_at*2.84+seed).g;
+			float drop = .0;
+			for(int i=0;i<4;i++){
+				float n = float(i);
+				vec2 plank = block_at+vec2(.076,.246-.162*n);
+				float slope = .075;
+				if(serving){
+					plank = block_at+vec2(.1,.219-.22*n);
+					slope = i==0 ? .23 : (i==1 ? -.24 : .04);
+					if(i==3) plank=block_at-vec2(.094,.218);
+				}
+				plank.y += plank.x*slope;
+				float radial = length(plank*vec2(4.24,11.28));
+				float print_d = radial+.27*score-.69*runoff;
+				drop = max(drop,1.-smoothstep(.82,1.16,print_d));
+			}
+			drop *= hand;
+			base = mix(tint,cutwood*vec3(1.69,1.36,.98),.77)*(.79+.38*score);
+			base *= (1.-.51*drop)*(.88+.26*runoff);
+			rough = mix(.64+.18*score,.118+.089*runoff,drop);
+			h = (.0048*cutwood.r-.0018*score+.0012*drop)*hand;
+			SPECULAR = .28+.29*drop;
+		} else if (finish.w==32.) {
+			// Muster yard. Work in object metres so marks are independent of
+			// instance scale, arc tessellation and the direction of the end cap.
+			vec2 pos = local.xy-vec2(0.,UV2.x>1.5 ? 1.77 : 2.05);
+			float radius = length(pos);
+			float angle = atan(pos.y,pos.x+.000001);
+			vec2 uv = pos+vec2(seed,local.z);
+			float stain = texture(grit,uv*.68).g;
+			float worn = texture(scoring,uv*1.8).g;
+			float hide_grain = texture(flaked_wood,uv*.84).r;
+			if(UV2.x<.5){
+				// Stretched hide. A darkened, burnished patch centred a little
+				// off the painted circle, plus puckering at each tension nail.
+				float edge_fold = smoothstep(.82,.985,radius);
+				float draw = pow(max(.0,cos(angle*36.)),4.)*edge_fold;
+				float strike = 1.-smoothstep(.08,.51,length(pos+vec2(.057,-.088))+.14*stain-.11*hide_grain);
+				float ink = 1.-smoothstep(.013,.022,abs(radius-.502+.009*stain));
+				float wrap = smoothstep(.968,1.06,radius);
+				base *= (.78+.31*stain+.23*hide_grain+.13*worn)*(1.-.45*strike-.26*draw-.34*wrap);
+				base = mix(base,vec3(.221,.033,.018),ink*(.9-.46*hide_grain));
+				rough = .77-.23*strike+.092*stain;
+				h = near*(.0016*worn+.002*stain-.004*draw-.002*strike);
+				shelter = .18*edge_fold;
+			}else if(UV2.x<1.5){
+				vec2 barrel = vec2(angle*1.17,local.z);
+				vec2 wood_uv = barrel.yx*vec2(.41,.88)+seed;
+				float timber = texture(boards_diff,wood_uv).r;
+				float loss = texture(flaked_wood,wood_uv*1.21).r;
+				float seam = 1.-smoothstep(.006,.037,abs(fract(angle*3.81972+.5)-.5));
+				float band = 1.-smoothstep(.032,.093,abs(abs(local.z)-.547));
+				float bare = smoothstep(.64,.91,loss+.26*band+.083*timber);
+				base = mix(base,vec3(.35,.167,.073),bare)*(.59+timber*1.25+.23*loss);
+				base *= 1.-.42*seam-.2*band;
+				rough = .38+.26*bare+.16*loss;
+				h = near*(timber*.009-.004*seam+.0011*loss);
+			}else{
+				// The colour sinks into wound straw, broken by real fibre
+				// direction and a seeded cluster of punctures on each target.
+				vec2 reeds = vec2(angle*.34,radius)*vec2(1.8724,3.2)+seed;
+				float flax = texture(weave_diff,reeds).r;
+				float coil = radius*17.+angle*.159155+.063*(stain-.2);
+				float ridge = .5+.5*cos(6.283185*coil);
+				float fade = 1.-smoothstep(.17,.56,fwidth(radius)*17.);
+				float tint_r = radius+.021*(hide_grain-.3)+.021*(flax-.24);
+				float red = (1.-smoothstep(.074,.102,abs(mod(tint_r+.17,.34)-.17)))*(1.-smoothstep(.776,.813,radius));
+				float wear = smoothstep(.36,.88,.61*hide_grain+.53*stain+.18*(1.-smoothstep(.21,.6,radius)));
+				vec2 grid = (pos+seed)*9.2;
+				vec2 cell = floor(grid);
+				vec2 offset = vec2(hash12(cell),hash12(cell+16.));
+				float wound = length(fract(grid)-.24-.52*offset);
+				float hits = (1.-smoothstep(.057,.218,wound))*step(radius,.16+offset.y*.43);
+				base = mix(vec3(.526,.354,.166),vec3(.286,.036,.013),red*(.98-.64*wear));
+				base *= (.51+1.27*flax+.27*stain)*mix(.88,.58+.55*ridge,fade);
+				base *= 1.-.93*hits;
+				h = near*(.006*flax+.006*ridge*fade-.014*hits);
+				rough = .79+.11*wear;
+			}
+		} else if (finish.w==31.) {
 			// The same projection works for a pressed crust and a heap in
 			// the open bin. Physical sesame and loose grains still cast shade.
 			if (UV2.y>.5) {
@@ -415,7 +503,11 @@ void fragment() {
 			base += vec3(.056,.097,.131)*trunk*angle*angle;
 			float scute = dot(skin,vec3(.17,.69,.14));
 			h = .0014*trunk*scute*near;
-			rough = .34-.143*trunk*scute;
+			float film = texture(grit,skin_uv*vec2(1.45,.63)+seed).g;
+			rough = .283-.104*trunk*scute-.103*film;
+			SPECULAR = .52;
+			CLEARCOAT = .41*near;
+			CLEARCOAT_ROUGHNESS = .26;
 		} else if (finish.w == 19.) {
 			float lay = (UV.x*.81+UV.y)*235.;
 			float visible = 1.-smoothstep(.75,3.5,fwidth(lay));
@@ -429,8 +521,8 @@ void fragment() {
 			h = (.0027*cord+.00058*thread+.0018*flax)*near;
 			rough = .65+.19*dyed;
 		} else if (finish.w == 20.) {
-			base *= .69+.31*clamp(dot(NORMAL,VIEW),0.,1.);
-			rough = .065;
+			vessel_surface(UV,UV2,seed,VERTEX,VIEW,NORMAL,base,rough);
+			SPECULAR=.36;
 		} else {
 			vec2 curl = UV+vec2(.17*UV.y,0.);
 			float fold = abs(UV.x+.025*sin(UV.y*7.));
@@ -528,19 +620,26 @@ void fragment() {
 		} else {
 			// Vary the length, joint width and stone tone along staggered courses.
 			// Non-periodic hash inputs are reduced modulo the rebase period.
-			float width = max(.0008,length(fwidth(p))*.51);
-			vec2 cell = p*vec2(.875,1.6875);
+			vec2 metres_px = fwidth(p);
+			float width = max(.0008,length(metres_px)*.51);
+			vec2 courses = vec2(.875,1.6875);
+			vec2 cells_px = metres_px*courses;
+			float resolved = 1.-smoothstep(.2,.86,max(cells_px.x,cells_px.y));
+			vec2 cell = p*courses;
 			cell.y += .104*sin(p.y*(TAU*183./512.));
 			float row = mod(floor(cell.y),864.);
 			float slide = hash11(row);
 			cell.x += .5*mod(row,2.)+.37*slide+.153*sin(p.x*(TAU*107./512.)+slide*19.);
 			vec2 id = vec2(mod(floor(cell.x),448.),row);
-			float slab = hash12(id);
+			// Keep the physical quarry cut fixed while its colour and wet
+			// response converge to the course average at subpixel scale.
+			float slab_key = hash12(id);
+			float slab = mix(.5,slab_key,resolved);
 			vec2 joint = (.5-abs(fract(cell)-.5))*vec2(1.143,.593);
 			float seam = min(joint.x,joint.y)+.021*(grain-.25)+.009*(aggregate.r-.18);
 			float gap = .0035+.008*slab;
-			float intact = smoothstep(gap-width,gap+.007+width,seam);
-			float grit_line = smoothstep(.003,.067+width,seam);
+			float intact = mix(.945,smoothstep(gap-width,gap+.007+width,seam),resolved);
+			float grit_line = mix(.83,smoothstep(.003,.067+width,seam),resolved);
 			float valid = 1.-smoothstep(.035,.29,width);
 			float chalk = grain+aggregate.g*.36;
 			vec3 rock = mix(vec3(.072,.083,.092),vec3(.19,.178,.15),.12+slab*.72);
@@ -553,6 +652,44 @@ void fragment() {
 			float track = wear*float(finish.w == 10.);
 			base = mix(rock,mix(moss,rock*(.89+.11*grit_line),intact),valid);
 			base *= (1.-.29*wet)*(.81+.19*smoothstep(0.,.44,margin))*(1.+.11*track);
+			if (!harbour && finish.w==10. && bearings.z>.5 && span.x>14. && !riser) {
+				// Same 15 m plots and three transfer landings as _avenue().
+				// Loading carts swing out of the through lane. Tea wash and
+				// spilled dust run downhill to the corresponding side drain.
+				float station=bearings.x+face.y;
+				float plot=floor((station-37.5)/15.);
+				float z=station-45.-plot*15.;
+				float x=abs(face.x);
+				float trade=mod(plot+bearings.y+sign(face.x)+2.,7.);
+				bool transfer=plot==6. || plot==15. || plot==22.;
+				bool recess=plot==0. || plot==13. || plot==25.;
+				float run=1.-smoothstep(5.1,7.48,abs(z));
+				float detail_mix=run*smoothstep(1.7,4.4,x)*(.84+.16*valid);
+				float rill=clamp((x-5.76)*.186,.0,1.);
+				float noise=.31*(chalk-.32)+.16*(slab-.5);
+				float footway=exp(-abs(z+.74*rill+noise)*.52);
+				float flow=0.;
+				if (transfer) {
+					float lane=z-4.+1.9*pow(clamp((10.7-x)*.146,0.,1.),2.);
+					float wheel=1.-smoothstep(.044,.238+width,abs(abs(lane+.26*noise)-.717));
+					float mark=detail_mix*wheel*(1.-smoothstep(10.,12.9,x));
+					track=max(track,mark);
+					base*=1.-.36*mark;
+					footway=.28+.36*exp(-abs(lane)*.68);
+					flow=.36*smoothstep(8.2,10.6,x);
+				} else if (!recess && (trade==1. || trade==5.)) {
+					footway=.57*exp(-abs(z-2.28*rill+noise)*.57)+.74*exp(-abs(z+1.42+noise)*.73);
+					float trail=abs(z-1.95*rill+noise+.21*sin(2.3*x));
+					flow=(1.-smoothstep(.076,.74+.24*grain,trail))*smoothstep(5.42,5.94,x)*(1.-smoothstep(10.1,11.38,x));
+				} else if (recess) {
+					footway*=1.5;
+				}
+				float polish=detail_mix*footway;
+				track=max(track,polish*.79);
+				wet=max(wet,flow*detail_mix);
+				base*=1.+.24*polish-.23*flow*detail_mix;
+				bump*=1.-.39*polish;
+			}
 			if (finish.w==12. && abs(span.x-75.5)<.08 && abs(span.y-36.)<.08) {
 				// The audience court's first riser measures 64 x 44 m.
 				vec2 q = abs(face-vec2(0.,-12.))-vec2(32.,22.);
@@ -571,16 +708,16 @@ void fragment() {
 			}
 			rough = clamp(.44+.43*abrasion+.17*(1.-intact)-.23*wet-.105*track,.32,.96);
 			h = ((bevel-1.)*.0085+.0053*(slab-.5)*intact+.0028*chalk)*valid;
-			vec2 slab_uv = fract(cell)*vec2(1.143,.593)+vec2(slide,slab)*4.17;
+			vec2 slab_uv = fract(cell)*vec2(1.143,.593)+vec2(slide,slab_key)*4.17;
 			float bank_d = abs(abs(face.x)-5.76)-1.36;
 			float waterway = float(finish.w==10. && bank_d<0.);
-			float bed_id = (finish.w==12. ? 6. : 3.*waterway)+floor(slab*3.);
+			float bed_id = (finish.w==12. ? 6. : 3.*waterway)+floor(slab_key*3.);
 			float strength = finish.w==10. ? smoothstep(0.,.41,abs(bank_d)) : 1.;
 			quarry_cut(bed_id,slab_uv,width*2.3,.69*strength*near*valid*intact,base,rough,h);
 			if (hand>0.) {
 				// Use the slab's own coordinates: neighbouring stones come
 				// from different beds and carry distinct dressed margins.
-				vec2 tool_uv = slab<.26 ? slab_uv.yx : slab_uv;
+				vec2 tool_uv = slab_key<.26 ? slab_uv.yx : slab_uv;
 				hewn(tool_uv,1.-smoothstep(.015,.079,seam),track,
 					hand*valid*intact,base,rough,h);
 			}
@@ -752,7 +889,15 @@ void fragment() {
 		base *= (.44+.62*linen.g+ripple+.53*patina)*(.83+.17*smoothstep(.01,.17,edge));
 		rough = .63+.31*fold_rough;
 		NORMAL = mapped(VERTEX,NORMAL,uv,fold,.35*near);
-		if (finish.w==7. || finish.w==9.) {
+		if (!harbour && finish.w==3. && UV2.x>=12. && UV2.x<=19.) {
+			float bolt=floor((UV2.x-12.)*.5+.05);
+			vec2 st=UV2-vec2(12.+bolt*2.,0.);
+			vec3 print_color=plate_color(art_silk,vec2(4.,1.),mod(bolt+edition,4.),st,false);
+			vec2 margin=min(st,1.-st);
+			float hem=1.-smoothstep(.006,.021,min(margin.x,margin.y));
+			base=print_color*(.65+.43*linen.g+.19*patina-.28*hem);
+			h=(.0014*linen.g+.0018*hem)*hand;
+		} else if (finish.w==7. || finish.w==9.) {
 			// The broad canopy and narrow drop use different paintings. UV2
 			// keeps one image continuous over folds and separate sewn panels.
 			float bolt = floor(UV2.x*.5+.15);
@@ -766,24 +911,26 @@ void fragment() {
 			base = dye*(.80+.36*linen.g+ripple+.19*patina-.14*seam)*crease;
 			h = (.0012*linen.r+.0009*seam)*hand;
 		} else if (finish.w == 6.) {
-			float rib = 1.-.32*pow(.5+.5*cos(local.y*91.),4.)*near;
 			float shade = 1.;
+			vec2 lantern = vec2(.5);
+			float phase = seed;
 			if (UV2.x<5.01 && UV2.y<1.01) {
-				float wire = pow(abs(cos(PI*16.*UV2.y)),12.);
-				float seam = pow(abs(cos(PI*8.*UV2.x)),23.);
-				rib = 1.-(.41*wire+.26*seam)*near;
 				shade = smoothstep(.0,.27,min(UV2.y,1.-UV2.y));
 				float skin = floor(UV2.x*.5+.15);
 				float style = mod(skin+(harbour ? 0. : edition),3.);
 				vec2 st = vec2(UV2.x-skin*2.,UV2.y);
+				lantern = vec2(st.x,1.-st.y);
+				phase = fract(seed+style*.303);
 				base = plate_color(art_lamps,vec2(1.,3.),style,st,false)*(.83+.31*linen.g+.13*patina);
 				base *= (.67+.33*shade)*(.83+.19*seed);
 			}
+			vec4 frame = jing_paper(lantern,phase,16.,8.);
+			float rib = 1.-(.31*frame.x+.19*frame.y+.13*frame.z-.35*frame.w)*near;
 			float fibre = .67+.47*linen.r+.12*patina;
-			float core = pow(max(.0,dot(NORMAL,VIEW)),1.7);
+			glow = jing_shade(lantern,base*fibre,dot(NORMAL,VIEW),lamplight,phase,frame);
+			h = (.00141*frame.x+.0013*frame.y+.00046*frame.w)*hand;
+			SPECULAR = .145;
 			base *= rib*vec3(.82,.65,.52);
-			glow = (base*vec3(1.23,.59,.27)+vec3(.11,.019,.004))*rib*fibre*
-					(.008+(1.4+core*2.55)*lamplight)*(.74+.41*seed)*(.39+.61*shade);
 		} else if (!harbour && finish.w==5.) {
 			// Topstitched woven borders. Individual hanging loops pull the
 			// satin into small pleats that relax lower down the cloth.

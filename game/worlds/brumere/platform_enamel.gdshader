@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D works : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -29,5 +30,10 @@ void fragment(){
 	ALBEDO = mix(vec3(.14,.066,.032),glaze*(.95-.13*chip),intact);
 	METALLIC = .08+.39*gilt*intact+.21*spall;
 	NORMAL = bump_dd(VERTEX,NORMAL,.00032*gilt*intact-.00081*spall,1.);
-	ROUGHNESS = filtered_roughness(clamp(.39+.28*chip+.24*scuff-.12*gilt,.24,.90),NORMAL);
+	float glaze_r=clamp(.39+.28*chip+.24*scuff-.12*gilt,.24,.90);
+	if(finish_detail && length(VERTEX)<24.){
+		float mask=1.-smoothstep(9.,24.,length(VERTEX));
+		tooling(VERTEX,UV*vec2(3.6,1.81)+seed,3.,mask,.28*gilt*intact,.0,NORMAL,glaze_r);
+	}
+	ROUGHNESS=filtered_roughness(glaze_r,NORMAL);
 }

@@ -39,10 +39,14 @@ var cruise_entry_speed := 0.0
 var jump_field: MeshInstance3D
 var jump_material: ShaderMaterial
 var dash_light: OmniLight3D
+const Spill=preload("res://scripts/cockpit_spill.gd")
+var canopy_bounce: OmniLight3D
+var home_body:Vector4
+var home_sun:Vector3
+const DASH_MASK := Spill.DASH_MASK
 var window_fill: AreaLight3D
 var planet_centre: Vector3
 var screen_lights: Array[AreaLight3D] = []
-const DASH_MASK := 1 << 10
 var traffic: Array = []
 var ext_cam: Camera3D
 var dock_state := ""             # "", approach, enter, docked, out
@@ -56,6 +60,40 @@ var opening := false
 const Outbound = preload("res://scripts/chapters/ch01_outbound.gd")
 var outbound: Outbound
 var orbit: Array[MeshInstance3D] = []
+var _street_sampling: Array = []
+var _street_mask: CompositorEffect
+
+func _street_optics(active:bool)->void:
+	if active==(not _street_sampling.is_empty()):return
+	var vp:=get_viewport()
+	if active:
+		if vp.transparent_bg or not RenderingServer.get_rendering_device() or RenderingServer.get_current_rendering_method()!="forward_plus":return
+		_street_sampling=[vp.scaling_3d_mode,vp.scaling_3d_scale,vp.fsr_sharpness,vp.use_taa]
+		vp.use_taa=false
+		vp.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR2
+		vp.scaling_3d_scale=preload("res://scripts/planet_environment.gd").reconstruction_scale()
+		# RCAS strength runs in reverse in Godot. At native resolution the
+		# film pass already restores edge contrast on fine rails and cables.
+		vp.fsr_sharpness=1.94 if vp.scaling_3d_scale>=.999 else 1.47
+		if not world_env.compositor:world_env.compositor=Compositor.new()
+		_street_mask=preload("res://scripts/micro_response.gd").new()
+		# High-contrast grilles on the ring repeat more densely than the
+		# planetary facades. Only velocity- and depth-validated taps survive.
+		_street_mask.set("history_weight",.845)
+		var passes:=world_env.compositor.compositor_effects
+		passes.append(_street_mask)
+		world_env.compositor.compositor_effects=passes
+	else:
+		vp.scaling_3d_mode=_street_sampling[0]
+		vp.scaling_3d_scale=_street_sampling[1]
+		vp.fsr_sharpness=_street_sampling[2]
+		vp.use_taa=_street_sampling[3]
+		_street_sampling.clear()
+		if is_instance_valid(world_env) and world_env.compositor:
+			var passes:=world_env.compositor.compositor_effects
+			passes.erase(_street_mask)
+			world_env.compositor.compositor_effects=passes
+		_street_mask=null
 
 func _init() -> void:
 	title_key = "c1_name"
@@ -63,6 +101,7 @@ func _init() -> void:
 func time_away() -> String: return ""
 
 func _exit_tree() -> void:
+	_street_optics(false)
 	# A window close can interrupt assembly before the vessel joins the ship.
 	if is_instance_valid(vessel) and not vessel.get_parent(): vessel.free()
 
@@ -92,6 +131,11 @@ var _preset := -1
 func apply_quality() -> void:
 	var q := clampi(game.quality, 0, 2)
 	if _preset == q: return
+	# The graphics menu assigns the new AA preset before asking the chapter
+	# to refresh. Do not restore a previous high preset when leaving FSR2.
+	if not _street_sampling.is_empty() and q < 2:
+		_street_sampling[3] = false
+		_street_optics(false)
 	var initial := _preset < 0
 	_preset = q
 	if not initial and _bounce:
@@ -138,6 +182,8 @@ func setup() -> void:
 	hud.show_weapon = false
 	var sky := Mats.sm("sky_space", {"neb_a": Color(0.08, 0.14, 0.32), "neb_b": Color(0.3, 0.12, 0.25), "neb_amt": 0.72, "star_amt": 1.55, "band_dir": Vector3(-0.3, 0.9, 0.3), "sun_size": 0.006, "sun_glow": 2.0})
 	make_env(sky, {"amb": 0.25, "sky_amb": 0.4, "exposure": 1.0, "glow": 0.20, "glow_thr": 1.7, "bloom": 0.006, "ssr": true, "ssil": true, "contrast": 1.08, "fog": 0.0, "fog_len": 280.0, "fog_amb": 0.05})
+	const AirCycle=preload("res://scripts/air_cycle.gd")
+	AirCycle.install(self,env,AirCycle.Climate.STATION)
 	var sunl := make_sun(Vector3(13.0, 118, 0), Color(1.0, 0.86, 0.7), 3.2, true, 30.0)
 	sunl.light_specular = 0.34
 	# put the sun over the pilot's left shoulder on the way in, so the ring's front face is lit, not backlit
@@ -203,9 +249,11 @@ func setup() -> void:
 	cam.rotation_degrees.x = -7.0
 	ext_cam = Camera3D.new(); ext_cam.fov = 50; ext_cam.far = 200000.0; add_child(ext_cam)
 	shots = Shots.new(ext_cam, vessel, station)
+	home_body=Vector4(planet.global_position.x,planet.global_position.y,planet.global_position.z,radius)
+	home_sun=psd
 	for coating: ShaderMaterial in vessel.coatings.values():
 		coating.set_shader_parameter("world_to_bay", station.global_transform.affine_inverse())
-		coating.set_shader_parameter("relay", true)
+	_home_reflections()
 	_make_rcs()
 	player = ship
 	_make_windshield_fx()
@@ -271,8 +319,7 @@ func _make_windshield_fx() -> void:
 	jump_field.visible = false
 	# A separate light link lets a blue wash pass over the control surfaces
 	# without leaking out through the pressure liner or changing the HUD.
-	for surface: GeometryInstance3D in pit.find_children("*", "GeometryInstance3D", true, false):
-		surface.layers |= DASH_MASK
+	Spill.link(pit)
 	for lamp: Light3D in vessel.interior_lights:
 		lamp.light_cull_mask |= DASH_MASK
 	# Screen spill follows the three upright displays. The short throw
@@ -299,6 +346,7 @@ func _make_windshield_fx() -> void:
 	dash_light.light_cull_mask = DASH_MASK
 	dash_light.light_specular = 0.4
 	dash_light.light_volumetric_fog_energy = 0.0
+	canopy_bounce=Spill.attach(dash_light)
 
 func _deck_source(parent: Node3D, size: Vector2, reach: float) -> AreaLight3D:
 	var source := AreaLight3D.new()
@@ -344,8 +392,7 @@ func _windshield_fx() -> void:
 		var tunnel := smoothstep(640, 675, z) * (1.0 - smoothstep(839, 865, z))
 		flash = 1.65 * exp(-absf(z - Station.PORTAL_Z) * 0.075)
 		flash += tunnel * (0.32 + 0.16 * sin(z * TAU / 48.0))
-	dash_light.light_energy = 0.19 + flash + charge * charge * 0.85 + 1.2 * smoothstep(0.0, 2.1, jump_t)
-	dash_light.position.x = lerpf(-0.45, 0.35, charge)
+	Spill.apply(dash_light,canopy_bounce,charge,jump_t,0.,.19+flash)
 
 func _make_rcs() -> void:
 	# reaction-control thruster puffs: short white jets at the nose and tail quads
@@ -393,6 +440,7 @@ func _adapt(delta: float):
 
 func update(delta: float) -> void:
 	if outbound:
+		_street_optics(false)
 		outbound.tick(delta)
 		_adapt(delta)
 		return
@@ -419,12 +467,20 @@ func update(delta: float) -> void:
 	# occluding hull into four overlapping cascades. Keep the full reach,
 	# filtering and contact pass, and use cascades for all other cameras.
 	var seated: bool = cam.current and game.quality >= 2
+	var outdoor:bool=game.quality>=2 and not seated and dock_state=="docked" and (station.on_street or ext_cam.current)
+	_street_optics(outdoor)
 	var projection := DirectionalLight3D.SHADOW_ORTHOGONAL if seated else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	if sun_light.directional_shadow_mode != projection:
 		sun_light.directional_shadow_mode = projection
 	var reach := 235.0 if ext_cam.current else 30.0
+	if outdoor:
+		var lens:=get_viewport().get_camera_3d()
+		if lens:reach=preload("res://scripts/micro_sun.gd").extended(235.,lens.fov,0.,lens.far)
 	if sun_light.directional_shadow_max_distance != reach:
 		sun_light.directional_shadow_max_distance = reach
+		if game.quality >= 2:
+			preload("res://scripts/micro_sun.gd").direct(sun_light,reach)
+			sun_light.directional_shadow_mode = projection
 	_fx(delta)
 	if not leg:_windshield_fx()
 	_update_bay()
@@ -1267,6 +1323,7 @@ func _jump(delta: float) -> void:
 		hud.flash_col = Color(0.85, 0.92, 1.0)
 		hud.flash = smoothstep(2.2, 2.72, jump_t)
 	if jump_t > 2.8:
+		Spill.apply(dash_light,canopy_bounce,0.,0.,0.,.19)
 		jumping = false
 		jump_hold = 0.0
 		jump_t = 0.0
@@ -1385,6 +1442,14 @@ func _board_for_trip() -> void:
 		dock_t=.0
 		game.sfx.play("jump",-14.,1.5))
 
+func _home_reflections():
+	for coating:ShaderMaterial in vessel.coatings.values():
+		coating.set_shader_parameter("relay",true)
+		if coating.get_shader_parameter("finish")!=1:continue
+		coating.set_shader_parameter("orbital_body",home_body)
+		coating.set_shader_parameter("orbital_key",home_sun)
+		coating.set_shader_parameter("orbital_destination",-1)
+
 func stow_flight() -> void:
 	if leg:leg.queue_free()
 	leg=null
@@ -1394,7 +1459,8 @@ func stow_flight() -> void:
 	jump_material.set_shader_parameter("veil",1.)
 	pit.data.erase("vector_error")
 	pit.data.erase("destination")
-	dash_light.light_energy=.19
+	_home_reflections()
+	Spill.apply(dash_light,canopy_bounce,0.,0.,0.,.19)
 	cam.fov=74.
 	ext_cam.fov=50.
 	cam.position=Vector3.ZERO

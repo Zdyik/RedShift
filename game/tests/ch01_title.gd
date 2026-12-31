@@ -52,6 +52,16 @@ func _run() -> void:
 		return _fail("missing title actions or preloader")
 	if not orbit or not orbit.cam.current or not home.wordmark.texture:
 		return _fail("missing orbit or wordmark")
+	# A first-frame chart can close while the GLBs are still streaming.
+	await process_frame
+	await _key(KEY_M)
+	var early_chart := game.chart as Control
+	if not early_chart or not paused or game.loading.prepared:
+		return _fail("early chart did not open during preload")
+	await _key(KEY_ESCAPE)
+	if game.chart or paused or not home.is_visible_in_tree():
+		return _fail("early chart did not release input")
+	print("Title: chart closed during preload, menu active")
 	var eye: Transform3D = orbit.cam.global_transform
 	await create_timer(1.45).timeout
 	await RenderingServer.frame_post_draw
@@ -111,6 +121,13 @@ func _run() -> void:
 	if game.planet_panel or not home.is_visible_in_tree() or paused: return _fail("flight plan return")
 	if game.loading != loader or game.title_scene != orbit or not orbit.cam.current:
 		return _fail("navigation replaced the preloader or orbit")
+	var load_deadline := Time.get_ticks_msec() + 60000
+	while not game.loading.prepared:
+		if Time.get_ticks_msec() > load_deadline: return _fail("preloader stalled")
+		await process_frame
+	await process_frame
+	if is_instance_valid(early_chart): return _fail("early chart retained after preload")
+	print("Title: early chart released after preload")
 	var original: int = game.ship_index
 	await _point(home._item_rect(5).get_center(),true)
 	if game.menu_root.screen != "fleet": return _fail("fleet entry")

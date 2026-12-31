@@ -36,8 +36,17 @@ varying flat vec3 stock;
 void vertex() {
 	stock=vec3(1.);
 	if(kind==8) stock=vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
-	P=VERTEX*scale*stock;
 	local_n=NORMAL;
+	// The same die serves narrow rails and long columns. Rebuild the roll
+	// in metres so a 10 m member never stretches its corners lengthwise.
+	if(kind==8 && UV2.x < -42.5){
+		vec3 dims=max(stock,vec3(.0001));
+		float radius=min(.11,min(dims.x,min(dims.y,dims.z))*.165);
+		vec3 radial=normalize(NORMAL);
+		VERTEX=sign(VERTEX)*(.5-radius/dims)+radial*radius/dims;
+		NORMAL=normalize(radial*dims);
+	}
+	P=VERTEX*scale*stock;
 }
 float press(float d,float radius,float pixel) {
 	return (1.-smoothstep(radius-.48*pixel,radius+.48*pixel,abs(d)))*min(1.,2.*radius/pixel);
@@ -175,15 +184,18 @@ void fragment() {
 			// One tone per sheet. Its centre is recovered in ship space, so
 			// the two sides of the aisle do not share a grunge pattern.
 			float batch=hash12(vec2(floor((P.z-sign(P.x)*UV.x)*4.+.5),sign(P.x)));
-			float soot=.17*rolloff+.37*seat+.37*exhaust+.145*wash*(.45+n1);
+			// Blue-grey service replacements have the same contact shadows
+			// as the original ivory enamel, with fewer deposits and wipes.
+			float age=mix(.18,1.,smoothstep(.60,.74,COLOR.r));
+			float soot=.17*rolloff+.37*seat+age*(.37*exhaust+.145*wash*(.45+n1));
 			c*=mix(vec3(.78,.753,.697),vec3(.992,1.,1.034),batch);
 			c*=1.-.076*inset-.19*dust_line-.28*latch-.079*handled;
 			// Pulls are repeatedly wiped above the striker. On the lower
 			// return, water and dust follow the two pressed corners.
 			vec2 wipe=catch_pos*vec2(1.,.62);
-			float rubbed=(1.-smoothstep(.13,.30,length(wipe)))*grain_fade;
+			float rubbed=(1.-smoothstep(.13,.30,length(wipe)))*grain_fade*age;
 			float swath=vnoise2(vec2(wipe.x*23.,length(wipe+vec2(.16,.01))*86.));
-			float washline=press(abs(catch_pos.x+.002*(swath-.5))-.138,.006,px)
+			float washline=age*press(abs(catch_pos.x+.002*(swath-.5))-.138,.006,px)
 				*smoothstep(.14,.22,-catch_pos.y)*(1.-smoothstep(.23,.41,-catch_pos.y));
 			c*=1.-.13*rubbed*swath-.21*washline*n1;
 			r+=rubbed*(swath*.22-.19)+washline*.09;

@@ -50,6 +50,24 @@ static func canopy(f: Forge, swatch: int) -> void:
 				f._v(Vector3(x,h,z),n,Vector2(x,(.5-v)*3.43),cloth+Vector2(2.*swatch,0.))
 				if i and j: _join(f,k,ROWS,true)
 
+# Scalloped openwork is sewn to the last row of the real drape. Material
+# 3 shares the valance's cloth deformation in both depth and colour passes.
+# Each pair of short loops is enclosed by one longer loop of dyed braid.
+static func _loop(f: Forge, a: Vector3, b: Vector3, drop: float, half: float, steps: int) -> void:
+	var span := b-a
+	var normal := span.cross(Y).normalized()
+	for i in steps+1:
+		var t := PI*i/steps
+		var u := .5-.5*cos(t)
+		var p := a+span*u+Y*(.002-drop*sin(t))
+		var along := (span*(.5*sin(t))-Y*(drop*cos(t))).normalized()
+		var across := normal.cross(along)
+		var k := f._pos.size()
+		for sign_x: float in [-1.,1.]:
+			var v := p+across*half*sign_x
+			f._v(v,(normal+across*.28*sign_x).normalized(),Vector2(t*drop,sign_x*half),Vector2.ONE)
+		if i: f._idx.append_array(PackedInt32Array([k-2,k-1,k,k,k-1,k+1]))
+
 # The full frontage is 15:1. Reserve the central four drops for a single
 # 4:1 painting and use offcuts from the canopy for the two side wings.
 static func drop(f: Forge, x: float, swatch: int, index: int) -> void:
@@ -59,6 +77,7 @@ static func drop(f: Forge, x: float, swatch: int, index: int) -> void:
 	# The teahouse doorway sits to the right of the counter.
 	var start := 5 if swatch==1 else 4
 	var centre := index>=start and index<start+4
+	var hem := PackedVector3Array()
 	for j in 13:
 		var u := j/12.
 		var t := 2.*u-1.
@@ -72,6 +91,7 @@ static func drop(f: Forge, x: float, swatch: int, index: int) -> void:
 			var v: float = rows[i]
 			var z := 1.632+wrinkle*(1.+v)+.036*sin(v*PI)+.016*v*cos(shift)
 			var a := Vector3(x+.337*t+.012*v*sin(shift),2.756-v*h,z)
+			if i==rows.size()-1: hem.append(a)
 			var n := Vector3(-slope*(1.+v),(.113*cos(v*PI)+wrinkle+.016*cos(shift))/h,1.).normalized()
 			var shade := .96+.024*ripple-.21*pow(absf(t),8.)-(.215 if i==rows.size()-1 else .0)
 			f.paint(Color(shade,shade,shade),.77,0.,0.,7 if centre else 9)
@@ -83,6 +103,13 @@ static func drop(f: Forge, x: float, swatch: int, index: int) -> void:
 			var k := f._pos.size()
 			f._v(a,n,Vector2(x+.337*t,(.5-v)*height),art)
 			if i and j: _join(f,k,rows.size(),true)
+	if swatch in [1,3] or centre:
+		f.paint(Color("dbc393"),.82,0.,0.,3)
+		for j in 12:
+			_loop(f,hem[j],hem[j+1],.032+.003*sin(j+shift),.0033,7)
+		f.paint(Color("bb8a51"),.79,0.,0.,3)
+		for j in range(0,12,2):
+			_loop(f,hem[j],hem[j+2],.073+.004*sin(j+shift),.0045,12)
 	# One narrow cane carrying the weight and two ties at the top.
 	f.paint(OAK,.72,0.,0.,1)
 	f.rod(Vector3(x-.34,2.746,1.623),Vector3(x+.34,2.746,1.623),.017,.014,7)

@@ -103,8 +103,8 @@ func _many(mesh: Mesh, mat: Material, at: Array, title: String, parent: Node3D =
 static func _at(p: Vector3, turn := Basis.IDENTITY) -> Transform3D:
 	return Transform3D(turn,p)
 
-static func _lit(tint: Color, power: float) -> StandardMaterial3D:
-	return Mats.std(tint*.35,.3,0.,tint,power)
+static func _lit(tint: Color, power: float) -> ShaderMaterial:
+	return Mats.fixture(tint*.35,.3,0.,tint,power)
 
 func _holo(art: String, centre: Vector3, size: Vector2, turn := Basis.IDENTITY, energy := 1.1, backed := true, single := true) -> MeshInstance3D:
 	var quad := QuadMesh.new()
@@ -187,7 +187,7 @@ func _counter():
 		var at := Vector3(p.x,0,.3-p.y+.08)
 		orbs[i%5].append(_at(at+Vector3(0,1.46,0)))
 		rings.append(_at(at+Vector3(0,1.15,0)))
-	for i in 5: _many(_ball(.135),Mats.sm("relay_brew",{"tint":TEAS[i],"bob":.035,"power":1.1}),orbs[i],"Brew%d" % i)
+	for i in 5: _many(_ball(.135),Mats.sm("relay_brew",{"tint":TEAS[i],"bob":.035,"power":1.1,"infusion":true}),orbs[i],"Brew%d" % i)
 	_many(Geo.torus(.12,.016,32,6),_lit(Color(1.,.74,.46),2.4),rings,"BrewRings")
 	_many(Street.halo(.17),Street.glow_mat(Color(1.,.6,.3),.5),rings.map(func(f): return f.translated(Vector3(0,.004,0))),"BrewGlow")
 	var service:=Forge.new()
@@ -213,29 +213,40 @@ func _counter():
 			Vector3(side*2.6,.15,-3.3), Vector2(3.34,.085), Color("ff995e"), 1.18, 2.82)
 
 func _teas():
-	# Five teas in five columns, the full height of the room.
-	var tube := CylinderMesh.new()
-	tube.top_radius = .27
-	tube.bottom_radius = .27
-	tube.height = 3.05
-	tube.radial_segments = 28
-	tube.rings = 1
-	tube.cap_top = false
-	tube.cap_bottom = false
-	var shell := tube.duplicate()
+	# Each brew has its own fill line. The pressure jackets share a die,
+	# independent of the liquid, with real space for the inlet above it.
+	var shell := CylinderMesh.new()
+	shell.height=2.92
+	shell.radial_segments=48
+	shell.cap_top=false
+	shell.cap_bottom=false
 	shell.top_radius = .335
 	shell.bottom_radius = .335
+	var sight:=glass.duplicate() as StandardMaterial3D
+	sight.albedo_color=Color(.54,.73,.73,.155)
+	sight.rim=.39
+	sight.roughness=.132
+	var levels:=[.756,.337,.972,.527,.169]
 	var caps := []
 	var lamps := []
 	var jackets := []
 	for i in 5:
 		var p := Vector3(-4.+2.*i,1.9,.95+.12*absf(i-2.))
-		_mi(tube,Mats.sm("relay_brew",{"tint":TEAS[i],"power":1.15}),"Tea%d" % i,_at(p))
+		var top:float=levels[i]
+		var tube:=Forge.new()
+		tube.paint(Color.WHITE)
+		# Rolled meniscus. Keep vertex space fixed at the centre of
+		# the vessel so the depth shading and gauge share one datum.
+		tube.turned(Vector3.ZERO,[Vector2(.302,-1.442),Vector2(.306,-1.39),
+				Vector2(.306,top-.028),Vector2(.306,top+.009),Vector2(.301,top+.012),
+				Vector2(.287,top+.001),Vector2(.262,top),Vector2(0,top)],48)
+		_mi(tube.mesh(),Mats.sm("relay_brew",{"tint":TEAS[i],"power":.48,"infusion":true,
+				"fill_height":top}),"Tea%d" % i,_at(p))
 		jackets.append(_at(p))
 		caps.append(_at(p+Vector3(0,-1.76,0)))
 		caps.append(_at(p+Vector3(0,1.78,0),Basis(Vector3.RIGHT,PI)))
 		for s in [-1.,1.]: lamps.append(_at(p+Vector3(0,s*1.50,0)))
-	_many(shell,glass,jackets,"TeaJackets")
+	_many(shell,sight,jackets,"TeaJackets")
 	_many(Street.dish(.46,.26,.05),pearl,caps,"TeaCollars")
 	_many(Geo.torus(.36,.014,36,6),_lit(Color(1.,.86,.68),2.),lamps,"TeaRings")
 	Forge.many(host,"PressureControls",Details.brewer(),District.art_mat([],{"wear":.19}),jackets,[],75.)
@@ -356,8 +367,7 @@ func _street_side():
 	var line := []
 	for x in [-5.7,.3]: line.append(Transform3D(Basis.from_scale(Vector3(.05,.012,7)),Vector3(x,.006,6.7)))
 	for z in [3.2,10.2]: line.append(Transform3D(Basis.from_scale(Vector3(6.05,.012,.05)),Vector3(-2.7,.006,z)))
-	var unit := BoxMesh.new()
-	unit.size = Vector3.ONE
+	var unit := Kit.unit_box()
 	_many(unit,_lit(Color(1.,.62,.18),1.5),line,"BayLine")
 	# A grav pallet waiting to go in.
 	var p := Vector3(2.75,0,4.55)

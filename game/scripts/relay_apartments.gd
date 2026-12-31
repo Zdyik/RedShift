@@ -34,7 +34,10 @@ func box(c:Color,p:Vector3,size:Vector3,finish:=25,turn:=Basis.IDENTITY,radius:=
 	var stock:=finish==32 and (c==BRASS or c==ALLOY)
 	shell.paint(c,.33 if stock else .5,.87 if stock else .12,0.,finish)
 	# Reserve the round profile for exposed worktops and hand-level fittings.
-	if radius>0.:
+	if finish==23 and size.x>=.74 and size.y>=.035 and size.y<=.128 and size.z>.16:
+		# Shelves and serving boards retain the flat, load-bearing top.
+		shell.board(p,size,turn,maxf(.007,radius),.68)
+	elif radius>0.:
 		shell.soft_box(p,size,radius,turn)
 	elif finish in [23,27,32] and size[size.min_axis_index()]>.037 and size[size.max_axis_index()]<3.25:
 		shell.bevel(p,size,turn,.009 if finish==23 else .014)
@@ -615,6 +618,3 @@ func kiln():
 		f.turned(p,[Vector2(.301,0),Vector2(.278,.184),Vector2(.185,.29),Vector2(.091,.305)],20)
 		f.paint(light,.22,.13,.91)
 		f.ball(p,Vector3(.236,.09,.236),16,8)
-
-
-

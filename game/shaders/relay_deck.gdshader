@@ -8,6 +8,7 @@ uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
 #include "res://shaders/relay_mill.gdshaderinc"
+#include "res://shaders/relay_diode.gdshaderinc"
 uniform vec3 origin = vec3(0.);          // where this plate's middle is, station-local
 uniform float rough = .42;
 uniform float grime = .55;
@@ -226,6 +227,13 @@ void fragment(){
 	float painted=clamp(max(max(paint,white),edge_mark*chip),0.,1.)*(1.-pad);
 	r=mix(r,.564,painted);
 	m=mix(m,.018,painted);
+	if(studs>0. && pad<.5 && px<.13){
+		vec2 at_stud=vec2(mod(p.y,6.)-3.,lane-1.557);
+		vec2 lens=relay_diffuser(at_stud,vec2(.594,.073),vec2(px*.71),clamp(dot(NORMAL,VIEW),0.,1.));
+		c=mix(c,vec3(.035,.062,.079),studs*(.56+.36*lens.y));
+		r=mix(r,.246+.237*lens.y,studs);
+		studs*=lens.x;
+	}
 	// Dirt settles in the seams; feet and wheels keep the open plate clean.
 	float dirt=grime*(.45*smoothstep(.4,.75,fbm2(p*.13+31.,2))+.4*exp(-edge*7.)*near);
 	c*=1.-dirt*.7;

@@ -53,7 +53,7 @@ func _machine() -> void:
 		for j in 3:
 			var y := .609+.181*j
 			main.paint(Color("e1caa6").darkened(.04*j),.49,0.,0.,F.TIMBER)
-			main.bevel(run+Y*y,Vector3(3.644,.153,.101),Basis.IDENTITY,.009)
+			main.board(run+Y*y,Vector3(3.644,.153,.101),Basis.IDENTITY,.009)
 			for x: float in [.069,2.86]:
 				for face: float in [-1.,1.]:
 					_head(trim,Vector3(x*side,y,.0505*face),Z*face)
@@ -61,7 +61,7 @@ func _machine() -> void:
 			for j in 3:
 				var z := (.18+.2*j)*row
 				main.paint(Color("ffe5c4").darkened(.056*j),.41,0.,0.,F.TIMBER)
-				main.bevel(run+Vector3(0,.447,z),Vector3(3.644,.085,.18),Basis.IDENTITY,.01)
+				main.board(run+Vector3(0,.447,z),Vector3(3.644,.085,.18),Basis.IDENTITY,.01)
 				for x: float in [.069,2.86]:
 					_head(trim,Vector3(x*side,.4895,z),Y)
 		var rail := Vector3(0,.367,.594*side)

@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, skip_vertex_transform;
 #include "res://shaders/arsenal_fx.gdshaderinc"
+#include "res://shaders/beam_profile.gdshaderinc"
 uniform float optic = 0.;
 varying flat vec4 info;
 varying flat vec3 body;
@@ -10,6 +11,7 @@ varying flat vec3 deep;
 varying flat vec4 span;       // length, travel, sway, half width
 varying float age;
 varying vec2 at;
+varying vec3 air_point;
 vec3 unhue(float h) { vec3 k = abs(fract(vec3(h) + vec3(0., .6667, .3333)) * 6. - 3.) - 1.; return clamp(k, 0., 1.); }
 void vertex() {
 	info = INSTANCE_CUSTOM;
@@ -46,20 +48,27 @@ void vertex() {
 		}
 		p += (e1 * drift.x + e2 * drift.y) * q.y;
 	} else if (kind == 6) {                     // helix
-		float a = m * 5.2 + info.w * 6.2832 - age * 9.;
-		p += (e1 * cos(a) + e2 * sin(a)) * q.y * (.35 + t * 1.1) * smoothstep(0., .12, u);
+		// Only a faint curl of ionised air around the collimated beam.
+		float a = u * min(L * 3.6, 33.) + info.w * 6.2832 - age * 9.;
+		float pin = smoothstep(0., .11, u) * smoothstep(0., .11, 1. - u);
+		p += (e1 * cos(a) + e2 * sin(a)) * q.y * (.55 + t * .9) * pin;
 	} else if (kind == 3) {                     // smoke veil drifts apart
 		p += (e1 * (vnoise2(vec2(m * .7, info.w * 30. + age)) - .5) + e2 * (vnoise2(vec2(m * .7 + 50., info.w * 30. + age)) - .5)) * q.y * t * 1.6;
 	}
 	vec3 eye = INV_VIEW_MATRIX[3].xyz;
 	float far = distance(p, eye);
-	vec3 side = cross(dir, normalize(p - eye));
+	vec3 side = cross(dir, (p - eye)/max(far,.0001));
 	side = length(side) > .001 ? normalize(side) : e1;
 	float w = q.x * (kind == 3 ? 1. + t * 2.6 : 1.);
 	// A round starts a hand's breadth from the eye in first person, so no ribbon may fill more than a sliver of the view.
-	w = min(w, far * (kind == 4 ? .050 : (kind == 7 ? .030 : .020)));
-	w = max(w * smoothstep(0., .02 + .5 / L, u + .15), far * .0011);
+	float cap = kind == 4 ? .026 : (kind == 7 ? .018 : .012);
+	if (kind == 8 || kind == 6) cap = .005;
+	w = min(w, far * cap);
+	float pixel = 2.*far/(VIEWPORT_SIZE.y*PROJECTION_MATRIX[1][1]);
+	w = max(w * smoothstep(0., .02 + .5 / L, u + .15), pixel*.84);
+	if (kind == 4 || kind == 7 || kind == 5 || kind == 9) w *= 1.96;
 	if (age < 0. || age >= info.y) w = 0.;
+	air_point=p;
 	p += side * v * w;
 	VERTEX = (VIEW_MATRIX * vec4(p, 1.)).xyz;
 	NORMAL = vec3(0., 0., 1.);
@@ -68,6 +77,11 @@ void fragment() {
 	float u = at.x, v = abs(at.y), t = clamp(age / info.y, 0., 1.), m = u * span.x;
 	int kind = int(info.z + .5);
 	float head = age / max(span.y, .001);       // where the round has got to
+	float footprint = max(.001,fwidth(at.y));
+	float axial_px = max(.00001,fwidth(m));
+	float tip = min(m,span.x-m);
+	float stop = smoothstep(-.5*axial_px,min(.034,span.x*.18)+.45*axial_px,tip);
+	float fine = 1.-smoothstep(.034,.31,axial_px);
 	vec3 tone = body;
 	if (kind == 0 || kind == 8) {               // Integrate a short stretch behind the round, even on short shots.
 		float delay = age - u * span.y;
@@ -75,22 +89,24 @@ void fragment() {
 		float wake = (1. - smoothstep(.0, life, delay)) * (1. - smoothstep(.0, .003, -delay));
 		float pin = exp(-abs(delay) * 220.);
 		float cone = kind == 8 ? mix(.20, 1., pin) : .72;
-		float filament = exp(-v * 4.8 / cone) * wake;
+		float gain = kind == 8 ? mix(.12, .62, smoothstep(.0, .85, m)) : 1.;
+		wake *= gain * stop * (1. - smoothstep(.60, 1., t));
+		float filament = beam_lobe(v, .235 * cone, footprint) * wake;
 		ALBEDO = tone * (filament * .82 + (1. - v) * wake * .12) + vec3(1.65 * pin * filament);
 		ALPHA = filament * .28;
 	} else if (kind == 1) {                     // ion: line, then beads running along it
-		float lit = step(u, head) * (1. - t) * (1. - t);
+		float lit = (1.-smoothstep(-.033,.033,(u-head)*span.x)) * (1. - t) * (1. - t);
 		float bead = pow(.5 + .5 * sin(m * 5.5 - age * 60.), 6.);
-		float tip = (u - head) * span.x * .8;
-		float pin = exp(-v*4.3) * max(lit*(.73+.72*bead), exp(-tip*tip));
+		float dist = (u - head) * span.x * .8;
+		float pin = beam_lobe(v, .25, footprint) * max(lit * (.81 + fine * .61 * (bead - .16)), exp(-dist * dist)) * stop;
 		float haze = (1.-v)*(1.-v)*lit;
 		ALBEDO = tone * (pin + haze*.26) + vec3(1.31*pin);
 		ALPHA = pin*.33;
 	} else if (kind == 2) {                     // dashes that drop out
 		float c = floor(m * 2.6);
 		float on = step(hash11(c + info.w * 91. + floor(t * 5.)), .86 - t * .95) * step(fract(m * 2.6), .74);
-		float pixel = on * step(u, head) * (1. - t);
-		float pin = cut(v, .21) * pixel;
+		float pixel = on * step(u, head) * (1. - t) * stop;
+		float pin = beam_lobe(v, .24, footprint) * pixel;
 		tone = mix(body, deep * 1.3, step(.55, hash11(c * 1.7 + info.w)));
 		ALBEDO = tone * (.16 * pixel * (1. - v) + .59 * pin) + vec3(pin * .57);
 		ALPHA = pin * .46;
@@ -100,28 +116,31 @@ void fragment() {
 		float edge = smoothstep(.0, .22, body_) * (1. - smoothstep(.22, .75, body_));
 		ALBEDO = (deep * .18 * body_ + tone * edge * 1.15) * (1. - t * t);
 		ALPHA = clamp(body_ * .88 * (1. - t), 0., 1.);
-	} else if (kind == 4 || kind == 7) {        // A rail discharge collapses, Helion keeps feeding its column.
-		float fade = kind == 4 ? pow(1. - t, 1.55) : 1. - smoothstep(.5, 1., t);
-		float wave = vnoise2(vec2(m * 3.1 - now * 32., at.y * 2.5 + now * 4.));
-		float ripple = sin(m * 6.7 - now * 56.);
-		float width = kind == 4 ? mix(1., .24, t) : .87 + wave * .16;
-		float cell = abs(at.y + .065 * ripple) / width;
-		float pin = cut(cell, .094) * .86;
-		float corona = exp(-cell * 3.2) * (.58 + wave * .43);
-		float strand = exp(-abs(cell - (.49 + .16 * ripple)) * 22.) * wave;
-		ALBEDO = (tone * (corona + strand * .55) + vec3(1.65 * pin)) * fade;
-		ALPHA = corona * .46 * fade;
-	} else if (kind == 5 || kind == 9) {
+	} else if (kind == 4 || kind == 7) {        // a white filament inside a coloured sheath
+		float fade = kind == 4 ? pow(1. - t, 1.65) : 1.;
+		// Haze in world space: turning the gun sweeps through it without
+		// dragging the pattern. No high frequency travelling sine bands.
+		vec2 air=air_point.xz+air_point.y*vec2(.72,-.94)+vec2(.084,-.062)*now;
+		float fog=vnoise2(air*1.46);
+		float dust=vnoise2(air*8.8);
+		float haze=.45+fog*fog*1.27+fine*.38*(dust-.5);
+		float end_spill=exp2(-tip*9.3);
+		float waist=kind==4 ? mix(.95,.34,t) : .58+.24*end_spill;
+		float transmission=.4+.56*haze+.37*end_spill;
+		ALBEDO = beam_scatter(soft(body,2.8),v,footprint,stop*fade*transmission,haze,waist);
+		// Add radiance, never erase the object seen through the sheath.
+		ALPHA = .0;
+	} else if (kind == 5 || kind == 9) {       // lightning and its tapering forks
+		float arc = .55 + fine * .81 * vnoise2(vec2(m * 9.1,info.w + floor(age * 26.)));
 		float pulse = 1. - smoothstep(.13, 1., t);
-		float taper = kind == 9 ? (1. - u) * .82 : 1.;
-		float filament = exp(-v * 4.2) * taper;
-		float stem = kind == 9 ? .23 : 1.;
-		ALBEDO = (tone * (.16 * (1. - v) * taper + filament) + vec3(2.4 * stem * filament)) * pulse;
-		ALPHA = pulse * filament * .40;
-	} else {                                    // helix winding around the hot core
-		float wire = (1. - v) * (1. - t) * step(u, head);
-		ALBEDO = tone * wire * .73;
-		ALPHA = wire * .3;
+		float taper = kind == 9 ? (1. - u) * .82 : stop;
+		float waist = kind == 9 ? .49 : .65;
+		ALBEDO = beam_scatter(soft(body, 3.1), v, footprint, arc * pulse * taper, arc, waist);
+		ALPHA = 0.;
+	} else {                                    // helix
+		float curl=smoothstep(.34,.85,vnoise2(vec2(m*2.32,now*.54)));
+		ALBEDO=body*beam_lobe(v,.37,footprint)*(.019+.23*curl)*fine*stop*(1.-t)*(span.y<=.0011?1.:step(u,head));
+		ALPHA=0.;
 	}
 	if (optic > .0) {
 		float radius = length((SCREEN_UV - .5) * VIEWPORT_SIZE) / VIEWPORT_SIZE.y;

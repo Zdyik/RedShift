@@ -44,6 +44,10 @@ func _check_marker(expected: int, position: Vector3, blocks: Dictionary) -> void
 func _waypoints() -> void:
 	var position: Vector3 = world.player.position
 	var blocks: Dictionary = world.blocks.duplicate()
+	_key(KEY_7)
+	check(world.hud.interchange and world.hud._target()==Vector2(214.,213.),"interchange compass")
+	_key(KEY_7)
+	_check_marker(-1,position,blocks)
 	check(world.hud.waypoint == -1, "start without a waypoint")
 	for i in Plan.STOPS.size():
 		_key(KEY_M)
@@ -95,6 +99,17 @@ func _stream_turnaround() -> void:
 
 func _check_storefronts() -> void:
 	check(world.street.sign_center==world.center,"reflection data follows the active block")
+	check(world.street.sign_origin==world.origin,"reflections use current world origin")
+	for z in 5:
+		for x in 5:
+			var absolute:Vector2i=world.center+Vector2i(x-2,z-2)
+			var node:Node3D=world.blocks.get(absolute)
+			var page:Image=world.street.reflection_map.get_region(Rect2i(0,(z*5+x)*8,384,8))
+			if node and node.has_meta("frontages"):
+				var actual:Image=node.get_meta("frontages")
+				check(page.get_data()==actual.get_data(),"reflection page "+str(absolute))
+			else:
+				check(not page.get_used_rect().has_area(),"empty reflection page "+str(absolute))
 	var facade_count := 0
 	for y in 3:
 		for x in 3:
@@ -158,6 +173,13 @@ func _run() -> void:
 	_key(KEY_B)
 	check(p.cam.current and p.control,"return to street")
 	await _waypoints()
+	var gate:Vector3=p.position
+	p.position=Vector3(214.,.123,213.)
+	_key(KEY_B)
+	check(world.overlook.current and world.overlook.position.is_equal_approx(Vector3(185.,81.,353.)),"transfer overlook")
+	_key(KEY_B)
+	check(p.cam.current and p.position.is_equal_approx(Vector3(214.,.123,213.)),"return to transfer")
+	p.position=gate
 	_check_storefronts()
 	await _stream_turnaround()
 	await _walk_to_plaza(p)
@@ -357,12 +379,13 @@ func _audit_routes() -> void:
 			for id in body.get_shape_owners():
 				var frame := pose * body.shape_owner_get_transform(id)
 				for j in body.shape_owner_get_shape_count(id):
-					var shape: BoxShape3D = body.shape_owner_get_shape(id,j)
-					var extent := frame * AABB(-shape.size*.5,shape.size)
+					var shape:Shape3D=body.shape_owner_get_shape(id,j)
+					var bounds:AABB=AABB(-shape.size*.5,shape.size) if shape is BoxShape3D else shape.get_debug_mesh().get_aabb()
+					var extent:=frame*bounds
 					for lane: AABB in routes[c]:
 						if lane.intersects(extent):
 							check(false,"obstruction in %s at %s along %s" % [c,extent,lane])
 					count += 1
 		check(count > before,"near collision shapes in %s" % c)
 		block.free()
-	print("Checked ",routes.size()," blocks, ",count," collision boxes linking all six plazas to the 2 m avenue")
+	print("Checked ",routes.size()," blocks, ",count," collision shapes linking all six plazas to the 2 m avenue")

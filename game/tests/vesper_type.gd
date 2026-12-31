@@ -16,7 +16,9 @@ func _plate(id: String, eye: Vector3, mark: Vector3, focal := 43., space := Tran
 
 func _run() -> void:
 	slot = "before" if "before" in OS.get_cmdline_user_args() else "after"
-	output = ProjectSettings.globalize_path("res://../qa/evidence/type/vesper/")+slot+"/"
+	var series := "lettering/final" if "lettering" in OS.get_cmdline_user_args() else "type"
+	var directory := ProjectSettings.globalize_path("res://../qa/evidence/"+series+"/vesper/")
+	output = directory+slot+"/"
 	DirAccess.make_dir_recursive_absolute(output)
 	city = load("res://scenes/vesper.tscn").instantiate()
 	city.review_quality = 2
@@ -32,6 +34,8 @@ func _run() -> void:
 	await _settle()
 	await _plate("gate",Vector3(5.8,4.52,47.91),Vector3(0,13.1,34.),29.)
 	await _plate("entry",Vector3(6.72,2.47,54.75),Vector3(11.81,4.06,52.5),39.)
+	if series=="lettering/final":
+		await _plate("door",Vector3(9.72,1.58,51.97),Vector3(13.97,1.72,52.5),47.)
 	await _plate("number",Vector3(11.90,1.83,54.70),Vector3(13.68,1.94,55.26),37.)
 	await _plate("fascia",Vector3(7.3,2.76,71.2),Vector3(12.32,4.32,74.37),37.)
 	await _plate("traffic",Vector3(4.,1.71,70.),Vector3(14.,4.66,68.05),54.)
@@ -60,15 +64,30 @@ func _run() -> void:
 	await _plate("suite",Vector3(14.78,1.81,-12.39),Vector3(15.5,2.94,-9.17),39.,s)
 	await _plate("index",Vector3(6.8,.89,-12.46),Vector3(6.28,.521,-14.83),31.,s)
 	if slot == "after":
-		output = ProjectSettings.globalize_path("res://../qa/evidence/type/vesper/extra/")
+		output = directory+"extra/"
 		DirAccess.make_dir_recursive_absolute(output)
 		var desk := s*Transform3D(Basis(Vector3.UP,-.69),Vector3(5.89,0.,-5.42))
+		if series=="lettering/final":
+			var badge:=city.visits.storey.find_child("ConciergeAddress",true,false) as MeshInstance3D
+			if not badge or not badge.is_visible_in_tree() or badge.mesh.get_surface_count()!=2:
+				printerr("Missing brass address or contact shadow")
+				failures+=1
+			else:
+				var material:=badge.get_surface_override_material(0) as ShaderMaterial
+				if not material or material.get_shader_parameter("lacquer").w!=0.:
+					printerr("Unexpected backlight on brass address")
+					failures+=1
+			await _plate("desk_address",Vector3(.34,.50,1.45),Vector3(0,.392,.495),35.,desk)
+			await _plate("brass_edge",Vector3(-.72,.51,1.04),Vector3(-.09,.392,.495),39.,desk)
 		await _plate("directory",Vector3(.62,1.426,.49),Vector3(.76,1.394,-.113),37.,desk)
 		await _plate("poster_case",Vector3(-8.37,1.43,-3.42),Vector3(-10.722,1.865,-4.76),67.,s)
 		await _plate("lift_front",Vector3(0,2.14,-17.262),Vector3(0,4.695,-22.),47.,s)
 		var count := 0
 		for line: Label3D in city.find_children("*","Label3D",true,false):
 			if not line.has_meta(&"type_finish"): continue
+			if series=="lettering/final" and ("<" in line.text or ">" in line.text):
+				printerr("Unexpected angle bracket on a physical sign: ",line.text)
+				failures+=1
 			if not line.has_meta(&"type_pages") or line.get_meta(&"type_pages").is_empty():
 				printerr("Unbound legend ",line.text)
 				failures += 1
@@ -89,7 +108,28 @@ func _run() -> void:
 		_look(Vector3(-4.6,.01,37.),-5.,-13.)
 		await _settle()
 		await _plate("taxi",Vector3(-6.17,1.99,38.14),Vector3(-6.7,1.605,37.17),28.)
+		if "lettering" in OS.get_cmdline_user_args():
+			await _inserts()
+	await process_frame
 	city.queue_free()
 	for i in 10: await process_frame
 	print("VESPER TYPE ",failures," errors")
 	quit(int(failures>0))
+
+func _inserts()->void:
+	const Access=preload("res://scripts/vesper/access.gd")
+	for i in Access.TITLES.size():
+		var cell:Vector2i=Plan.STOPS[i]
+		city.arrive(cell)
+		await _settle()
+		var lot:=Access.public_corner(cell)
+		var axes:=Basis(Vector3.UP,Access.side(cell,lot)*PI*.5)
+		var wall:=Access.centre(lot)+axes.z*(Plan.LOT*.5+2.2365)
+		var panel:=wall+axes.x*2.43+Vector3.UP*4.37
+		var street:=wall+axes.z*3.
+		_look(Vector3(street.x,.14,street.z),-90.,0.)
+		await _settle()
+		var tag: String=["glass_open","dot_matrix","projector","lucid","iris","brass"][i]
+		if i<3:
+			await _plate(tag,panel+axes.z*1.83-axes.x*.43-Vector3.UP*.38,panel,38.)
+		await _plate(tag+"_frontage",wall+axes.z*6.38+Vector3.UP*2.-axes.x*2.28,wall+Vector3.UP*4.,43.)

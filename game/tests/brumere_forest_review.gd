@@ -11,7 +11,9 @@ func run() -> void:
 		quit(1)
 		return
 	output_dir="res://../qa/evidence/nature/brumere_"+("before/" if "tag=before" in OS.get_cmdline_user_args() else "after/")
+	if "botany" in OS.get_cmdline_user_args(): output_dir=output_dir.replace("/nature/","/botany/")
 	if "allworlds" in OS.get_cmdline_user_args(): output_dir=output_dir.replace("/nature/","/maps/")
+	if "micro" in OS.get_cmdline_user_args(): output_dir="res://../qa/evidence/micro/after/"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_dir))
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	root.content_scale_size=Vector2i(1600,960)
@@ -28,6 +30,8 @@ func run() -> void:
 	await survey("roots",tree+Vector2(.36,1.97),.95,tree,.38,53.)
 	await survey("shale",rock+Vector2(2.,1.6),1.18,rock,.4,53.)
 	await survey("meadow",centre+Vector2(-5.,13.),.85,centre+Vector2(3.,19.),.19,58.)
+	if "details" in OS.get_cmdline_user_args():
+		await survey("spikes",centre+Vector2(-5.,13.),.44,centre+Vector2(-4.,13.77),.15,49.)
 	await start_fixture(7)
 	if not valid_site():return
 	centre=world.atlas.stops[7]
@@ -35,9 +39,17 @@ func run() -> void:
 	await survey("alpine",tree+Vector2(-3.1,7.6),1.66,tree,3.15,60.)
 	await survey("ridge",centre+Vector2(125.,167.),166.,centre,36.,52.)
 	await survey("pass",centre+Vector2(36.,-42.),30.,centre,6.,60.)
-	world.free()
-	lens.free()
-	for frame in 3:await process_frame
+	if "details" in OS.get_cmdline_user_args():
+		tree=centre+Vector2(-22.86816,-7.342773)
+		await survey("scots",tree+Vector2(.84,9.83),1.44,tree,4.8,62.)
+		await start_fixture(8)
+		if not valid_site(): return
+		tree=world.atlas.stops[8]+Vector2(-18.86955,-23.11914)
+		await survey("alder",tree+Vector2(1.8,9.85),1.52,tree,4.3,62.)
+	# Drain the final view, including compositor and terrain resource releases.
+	world.queue_free()
+	lens.queue_free()
+	for frame in 8:await process_frame
 	print("FOREST REVIEW OK")
 	quit()
 

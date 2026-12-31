@@ -43,13 +43,15 @@ func setup(palette: Dictionary) -> void:
 func advance(player: Vector2, origin: Vector2, dt: float) -> void:
 	var city := atlas.nearest(player)
 	var centre: Vector2 = Atlas.CITIES[city]
-	visible = player.distance_squared_to(centre) < 2900. * 2900.
-	if not visible: return
+	# Keep the two mail runs alive as far out as the station skyline.
+	# Advance the timetable without drawing while the city is unloaded.
 	if city != _city:
 		_city = city
 		_elapsed = 0.
 		_silk.set_shader_parameter("pennant", ENSIGNS[city])
 	_elapsed += dt
+	visible = player.distance_squared_to(centre) < 4200. * 4200.
+	if not visible: return
 	for i in _ships.size():
 		var phase := .68 + city*1.227 - _elapsed * .022 if i == 0 else 2.39 + _elapsed * .0094
 		var orbit := Vector2(sin(phase), -cos(phase)) * (140. if i == 0 else 586.)

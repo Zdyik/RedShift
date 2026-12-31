@@ -225,7 +225,7 @@ func _balcony():
 	f.box(Vector3(0,3.94,199.36),Vector3(12.6,1.15,.24))
 	for dx:float in [-5.313,5.313]:
 		f.box(Vector3(dx,4.581,199.462),Vector3(.138,.291,.204))
-	_label("WING   <     SKY WALK     >   ECHO",Vector3(0,3.96,199.2394),.51,IVORY,180.,90.,"glass",11.73)
+	_label("LEFT TO WING       SKY WALK       RIGHT TO ECHO",Vector3(0,3.96,199.2394),.51,IVORY,180.,90.,"glass",11.73)
 	_finish(170.)
 
 func _bay_details(s:float):
@@ -481,9 +481,9 @@ func _market():
 	_light(Y*5.6,ROSE,16.,3.)
 	f.place(host,"NightHall",D.art_mat(lamps),225.)
 
-func _lantern(q:Vector3,c:Color,r:float):
+func _lantern(q:Vector3,c:Color,r:float,drop:=1.86):
 	f.paint(INK,.34,.44)
-	f.rod(q,q+Y*1.86,.019)
+	f.rod(q,q+Y*drop,.019)
 	f.paint(c,.38,.09,1.24,F.PULSE)
 	f.ball(q,Vector3(r,r*1.44,r),14,10)
 	for k in range(-3,4):
@@ -492,9 +492,11 @@ func _lantern(q:Vector3,c:Color,r:float):
 	f.rod(q-Y*r*1.3,q-Y*r*1.94,.044,.021,6)
 
 func _exchange(hot:bool):
+	const Specimen = preload("res://scripts/relay_exchange.gd")
 	var id:="Foundry" if hot else "SeedVault"
 	var x:=404. if hot else -398.
 	_start(world.shore.cy.canyon,id,D.street(x,398),PEACH if hot else JADE)
+	f=F.new(loader,"walk_"+id+"_specimens_v2")
 	for s:float in [-1.,1.]:
 		for z in [-8.,8.]:
 			var q:=Vector3(s*10.,0,z)
@@ -503,15 +505,12 @@ func _exchange(hot:bool):
 			f.truss(q+Y*10.,q+Y*10.-X*s*10.,1.32,1.05,.094,6)
 		for k in 5:
 			var o:=Vector3(s*8.,0,(k-2)*3.)
-			_column(o,4.85,1.16,INK if hot else MOSS)
-			for j in 7:
-				f.paint(tint,.26,.18,1.54 if hot else .83,F.PULSE)
-				f.ring(o+Y*(.73+j*.54),Y,1.19,.078,18)
+			Kit.cylinder_part(body,o+Y*2.425,1.16,4.85)
+			Specimen.vessel(f,o,s,k,hot)
 			if hot:
 				f.paint(STEEL,.3,.54)
 				f.pipe([o+Y*4.8,o+Y*(7.+k*.26),o+Vector3(s*2.,8.,0)],.32)
-			else:_palm(o+Y*4.67,2.2)
-		_light(Vector3(s*6.,6.,0),tint,14.,3.)
+		_light(Vector3(s*5.4,6.3,1.4*s),IVORY if hot else Color("bde8e3"),12.,2.7)
 	for side:float in [-1.,1.]:
 		var v:=Z*side*8.
 		f.paint(INK,.29,.51)
@@ -524,26 +523,17 @@ func _exchange(hot:bool):
 		f.ring(Y*(10.5+k*.56),Y,10.1-k*1.24,.32,40)
 		f.paint(tint,.3,.24,1.62)
 		f.ring(Y*(10.19+k*.56),Y,10.1-k*1.24,.056,40)
-	_column(Vector3.ZERO,1.12,3.4,INK)
+	Kit.cylinder_part(body,Y*.56,3.4,1.12)
+	Specimen.dais(f,hot)
 	var g:=F.new()
-	if hot:
-		for i in 3:
-			var b:=Basis(Y,i*TAU/3.)
-			g.paint(BRASS,.27,.71)
-			g.ring(Vector3.ZERO,b*X,2.25,.141,36)
-			g.paint(PEACH,.23,.21,2.22)
-			g.ring(Vector3.ZERO,b*X,2.05,.053,36)
-		g.paint(Color("ff593a"),.29,.17,1.8,F.PULSE)
-		g.rod(-Y*1.68,Vector3.ZERO,0.,1.23,6)
-		g.rod(Vector3.ZERO,Y*1.68,1.23,0.,6)
-	else:
-		for j in 12:
-			var turn:=Basis(Y,j*TAU/12.)*Basis(Z,-.57)
-			g.paint(JADE if j%2==0 else Color("77be45"),.28,.38,.47)
-			g.ball(turn*Y*1.57-Y*1.65,Vector3(.39,2.16,.59),12,7,turn)
-		g.paint(PEACH,.29,.12,1.6,F.PULSE)
-		g.ball(Y*.83,Vector3.ONE*.97)
-	var obj:=g.place(host,"Capsule",W.lit([[Y*4.,10.,IVORY,2.]]),174.)
+	if hot: Specimen.crystal(g)
+	else: Specimen.pod(g)
+	var core:=Color("ff8136") if hot else Color("f6d585")
+	# Project the lower tip onto the receiver. Falloff reaches zero before
+	# the rim, so the brass insert picks up colour without tinting the sign.
+	lamps.append([Y*2.37,3.06,core,4.32])
+	var obj:=g.place(host,"Capsule",W.lit([[Vector3(-2.,3.,2.),9.,IVORY,2.3],
+		[Vector3(2.,.45,-2.),6.3,SKY,1.7],[Y*.24,2.75,core,2.3]],{"wear":.04}),174.)
 	obj.position=Y*4.04
 	world.rotors[id]=obj
 	world.action(id,host,Y+Z*3.18,3.6)
@@ -700,6 +690,33 @@ func _park():
 	world.action("Moonwell",host,Y*.91-Z*4.39,3.1)
 	_finish()
 
+func _orchard_fronds(root:Vector3,h:float):
+	# A bent midrib carries paired leaflets. Leave gaps to transmit light.
+	f.paint(WOOD,.76,.0,.0,F.TIMBER)
+	var head:=root+Y*h
+	f.rod(root,head,.156,.093,10)
+	for j in 9:
+		var b:=Basis(Y,j*2.4)
+		var prev:=head
+		for n in range(1,10):
+			var t:=n/9.
+			var p:=head+b.z*(2.06*t)+Y*(t*(2.98-.167*j)-2.07*t*t)
+			f.paint(Color("50552b"),.73)
+			f.rod(prev,p,.038-.026*t,.034-.026*t,5,false)
+			for s:float in [-1.,1.]:
+				var a:=s*b.x
+				var reach:=.14+.45*sin(t*PI)
+				var tip:=p+(a+b.z*.59-Y*(.29+t*.49))*reach
+				f.paint([Color("476538"),Color("668143"),Color("416333")][(n+j)%3],.71)
+				var v:=f._pos.size()
+				var normal:Vector3=(tip-p).cross(b.z).normalized()*(-s)
+				f._tag=0.
+				for u:Vector3 in [p-b.z*.111,p+b.z*.107,tip,(tip+p)*.5+Y*.033]:
+					f._v(u,normal,Vector2.ZERO,Vector2(1e3,1e3))
+				for pair:Array in [[0,1],[1,2],[2,0]]:
+					f._idx.append_array(PackedInt32Array([v+pair[0],v+pair[1],v+3,v+pair[1],v+pair[0],v+3]))
+			prev=p
+
 func _orchard(s:float):
 	var id:="Lanterns" if s<0 else "Kites"
 	_start(world.shore.cy.terrace,id,G.spot(s*203,404),ROSE if s<0 else SKY)
@@ -711,11 +728,24 @@ func _orchard(s:float):
 		var b:=Basis(Y,j*TAU/16.)
 		var o:=b*Z*9.
 		_column(o,6.3,.17,WOOD)
-		_lantern(o+Y*4.7-b*Z*.82,tint,.42)
+		# Tie the post cap into each roof hoop. The inboard hanger
+		# terminates in a ferrule rather than disappearing into empty air.
+		var arm:=o+Y*6.14
+		f.paint(WOOD,.52,.0,.0,F.TIMBER)
+		f.board(arm-b.z*.37,Vector3(.17,.18,1.76),b,.012)
+		f.rod(arm-Y*.77,arm-b.z*.76-Y*.084,.065,.049,9)
+		for r in 5:
+			var foot:=b.z*(9.34-r*.96)+Y*(6.27+r*.42)
+			f.rod(foot,foot-b.z*.96+Y*.42,.094,-1.,8)
+		f.paint(BRASS,.36,.76)
+		for h in [5.32,5.97,6.22]:f.rod(o+Y*h,o+Y*(h+.068),.198,-1.,14)
+		var hook:=arm-b.z*.82
+		f.rod(hook-Y*.14,hook+Y*.141,.054,-1.,10)
+		_lantern(o+Y*4.7-b*Z*.82,tint,.42,1.44)
 		Kit.box_part(body,o*.81+Y*.28,Vector3(2.48,.56,1.22),b)
 		rests.append(Transform3D(b,o*.81))
 		if j%4==2:
-			_palm(o*1.14,3.7)
+			_orchard_fronds(o*1.14,3.7)
 	F.many(host,"OrchardBenches",rest.mesh(),W.lit([]),rests,[],97.)
 	for j in 6:
 		f.paint(IVORY if j%2==0 else WOOD,.4,.28)

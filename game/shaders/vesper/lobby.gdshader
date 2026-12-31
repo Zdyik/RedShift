@@ -1,4 +1,6 @@
 shader_type spatial;
+#include "res://shaders/vesper/lamp_return.gdshaderinc"
+#include "res://shaders/emitter.gdshaderinc"
 uniform sampler2D poster : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 instance uniform vec4 entry_prints = vec4(18.,19.,20.,21.);
 instance uniform vec4 rear_prints = vec4(22.,23.,2.,5.);
@@ -81,6 +83,9 @@ void fragment(){
 	float detail = 1.0 - smoothstep(.007,.042,px);
 	vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX);
 	vec3 light = ink * stock.b * 12.0;
+	if(stock.b>.001 && finish!=3 && finish!=13 && finish!=7) {
+		light = led_lens(light,UV,UV2,px*.71,dot(NORMAL,VIEW),lot);
+	}
 	float blocked=0.;
 	if(finish == 13){
 		// The 6 x 4 atlas has no gutters. Allow 1.2% bleed under glass,
@@ -265,7 +270,9 @@ void fragment(){
 		rough=.42+.09*rib;
 		light+=ink*.091;
 	} else if(finish == 11){
-		light *= 0.69 + 0.31 * cos(TIME*1.55 + p.x*1.7 + p.z + p.y);
+		// Frosted decorative fittings retain a soft edge in bright interiors.
+		light *= .63+.047*grain*detail;
+		rough = max(rough,.31);
 	} else if(finish == 0 || finish == 6){
 		if(metallic>.25){
 			vec3 alloy=texture(satin,metres*.57+lot).rgb;
@@ -287,5 +294,6 @@ void fragment(){
 	ALBEDO = ink*(1.-blocked);
 	ROUGHNESS = clamp(rough+.19*blocked,0.09,1.0);
 	METALLIC = metallic;
+	light+=nearby_strips(VERTEX,VIEW,NORMAL,INV_VIEW_MATRIX,ALBEDO,ROUGHNESS,METALLIC);
 	EMISSION = light*(1.-blocked);
 }

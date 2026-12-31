@@ -24,9 +24,9 @@ void fragment() {
 	float width = clamp(fwidth(panel), .012, .37);
 	float rib = 1. - smoothstep(.032, .032 + width, seam);
 	float stripe = smoothstep(-width, width, cos(panel * 3.141593));
-	vec3 cream = vec3(.71, .514, .301);
-	vec3 dye = mix(pennant.rgb, cream, stripe);
-	vec3 braid = vec3(.857, .418, .106);
+	vec3 cream = vec3(.132,.123,.093);
+	vec3 dye = mix(mix(vec3(.049,.064,.061),pennant.rgb,.27), cream, stripe*.53);
+	vec3 braid = vec3(.241,.152,.062);
 	// Laced cloth, binding straps, end bands and gold piping.
 	float straps = 1. - smoothstep(.007, .015, abs(fract(x * 4. + .5) - .5) * .25);
 	float edging = min(min(abs(a - .621), abs(a - .776)), abs(a - .927));
@@ -45,5 +45,8 @@ void fragment() {
 	ALBEDO = mix(dye * (.75 + .73 * grain), braid, gold);
 	ROUGHNESS = .86 - .48 * gold;
 	METALLIC = gold * .62;
-	EMISSION = ALBEDO * (.053 + .176 * gold);
+	// The gilded seams only reflect the sky. The actual beacons on the
+	// nose and gondola remain visible when the hull goes into cloud.
+	ALBEDO*=.84+.22*texture(weave,UV*vec2(15.,4.)).g;
+	EMISSION = vec3(.0);
 }

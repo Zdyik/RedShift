@@ -79,7 +79,8 @@ static func finish(piece: MeshInstance3D, coatings: Dictionary, kind := "trim") 
 			var mat := Mats.sm("kestrel_finish")
 			var badge := original.resource_name == "R7_Livery"
 			var slot := KEYS.find(original.resource_name)
-			if slot >= 8: slot = 7 if slot == 11 else 0
+			# Keep R7_Flux on the drive-controlled emission slot.
+			if slot >= 9: slot = 7 if slot == 11 else 0
 			mat.set_shader_parameter("finish",slot)
 			mat.set_shader_parameter("insignia",preload("res://assets/models/kestrel_insignia.svg"))
 			mat.set_shader_parameter("livery",badge)
@@ -163,7 +164,7 @@ static func propulsion(model: Node3D, wings: Array[Arc], kit: Dictionary,
 		marker.reparent(bell,false)
 		marker.position = Vector3.BACK*Arc.EXIT
 		var drive := Kit.engine(bell,marker.position,THROAT,Color(.37,.7,1.),
-				25. if lateral else 32.,Vector3.BACK,2.52,true,quality)
+				25. if lateral else 32.,Vector3.BACK,2.52,true,quality,preload("res://scripts/kestrel_burner.gd").mesh())
 		(drive.get_meta("light") as OmniLight3D).light_cull_mask = EXT_MASK
 		drive.set_meta("race",ring)
 		(drive.get_meta("wake") as GPUParticles3D).amount_ratio = .46

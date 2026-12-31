@@ -67,7 +67,7 @@ func _ready() -> void:
 	_apply_settings()
 	# These server overrides outlive the scene and its viewport. Release
 	# them on both title departures and parked trips, then reapply only
-	# the shadows when resuming the same chapter.
+	# the shadow and fog budgets when resuming the same chapter.
 	tree_exiting.connect(_restore_project_shadows)
 	tree_entered.connect(_apply_chapter_shadows)
 	if get_tree().root.has_meta("relay_arrival"):
@@ -162,12 +162,14 @@ func _apply_settings() -> void:
 		chapter.apply_quality()
 
 func _apply_chapter_shadows() -> void:
+	preload("res://scripts/local_air.gd").resolution(quality)
 	var filter := RenderingServer.SHADOW_QUALITY_SOFT_HIGH if quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW
-	RenderingServer.directional_shadow_atlas_set_size(8192 if quality >= 2 else (4096 if quality == 1 else 2048), true)
+	RenderingServer.directional_shadow_atlas_set_size(8192 if quality >= 2 else (4096 if quality == 1 else 2048), quality < 2)
 	RenderingServer.directional_soft_shadow_filter_set_quality(filter)
 	RenderingServer.positional_soft_shadow_filter_set_quality(filter)
 
 func _restore_project_shadows() -> void:
+	preload("res://scripts/local_air.gd").restore_resolution()
 	const DIR := "rendering/lights_and_shadows/directional_shadow/"
 	const LOCAL := "rendering/lights_and_shadows/positional_shadow/"
 	RenderingServer.directional_shadow_atlas_set_size(
@@ -311,8 +313,16 @@ func open_chart(archive := false, progress := 0, on_close := Callable()) -> void
 	take_mouse()
 	chart.closed.connect(func(stage: int, read_log: bool):
 		chart_target = chart.selected
+		# A Forward+ viewport teardown can stall while the title loader is
+		# uploading ship models. Restore input now, retire the 3D world later.
+		if loading and not loading.prepared:
+			overlay.hide()
+			chart.set_process(false)
+			chart.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			loading.staging_finished.connect(overlay.queue_free, CONNECT_ONE_SHOT)
+		else:
+			overlay.queue_free()
 		chart = null
-		overlay.queue_free()
 		hud.visible = true
 		menu_layer.visible = true
 		set_ui_mouse(old_mouse)

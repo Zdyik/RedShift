@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>林间遮蔽实机对照 · REDSHIFT</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;flex-wrap:wrap;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#past{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+[hidden]{display:none!important}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#zoom{border:1px solid #557365;color:#bed5c0;padding:4px 11px}
+#zoom[aria-pressed=true]{background:#c1dec2;color:#142820}
+#lens{position:absolute;top:0;left:0;pointer-events:none;width:min(39%,320px);aspect-ratio:1;border-radius:50%;border:2px solid #eadfbf;background-color:#142820;background-repeat:no-repeat;box-shadow:0 5px 22px #000b}
+figure.inspection,figure.inspection #split{cursor:crosshair;touch-action:none}
+#now,#past{object-fit:contain}
+#strip button[aria-current=true]{border-color:var(--gold)}
+</style>
+</head>
+<body><main>
+<header><div><h1>树冠与树根的光影</h1><small>Godot 4.8　/　Forward+　/　1920 × 1080　/　15 组同机位实机画面　/　SDFGI 开启</small></div>
+<div><a href="叶簇透光实机对照.html#shoot">叶簇透光 ↗</a>　<a href="水面反射实机对照.html#river">水面修复 ↗</a></div></header>
+<nav aria-label="场景类别"></nav>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><img id="past" alt="调整前">
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="50" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence 目录。</div>
+<div id="lens" hidden aria-hidden="true"></div>
+</figure>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="tools"><button type="button" id="zoom" aria-pressed="false">放大镜　Z</button>
+<div class="switch"><button data-show="100">调整前</button><button data-show="50">滑动对照</button><button data-show="0">本轮</button></div></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="repeat" target="_blank" rel="noopener">关闭后复拍 ↗</a>　<a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动比较　·　按住 Q 看调整前　·　A / D 切换机位　·　1 – 4 切换分组　·　Z 放大镜</span>
+<span>放大镜按原图像素显示指针所在一侧</span>
+</footer>
+<small>每组只切换一项效果。复拍图再次关闭该项，用于检查渲染本身的波动。左右画面均为游戏直接输出的 PNG。　<a href="GROVE_LIGHT.md">实测记录与范围 ↗</a></small>
+</main>
+<script>
+const frames=[
+ ["jing_hackberry","朴树向阳面","看左侧密叶和右上方伸向天空的枝梢。邻树挡住的散射光主要影响叶丛内部，向阳的叶尖仍然明亮。","镜岚 · 树冠","canopy"],
+ ["jing_inner","听雨榕谷 · 树心","沿树干向上看，比较气根之间的叶片，以及左下方穿过树冠的阳光。","镜岚 · 树冠","canopy"],
+ ["jing_east","榕冠东侧","在右侧枝条和天空之间拖动分界线。贴近邻树的叶片比高处外伸的叶片更暗。","镜岚 · 树冠","canopy"],
+ ["jing_park","林缘远山","从林外看朴树。对照前景树干、交叉枝上的叶簇和远山，观察变化集中在哪里。","镜岚 · 树冠","canopy"],
+ ["brumere_pair","松冠交界","两株松树在画面中部交叠。比较中央针叶、两侧树梢和枝间空隙。","布吕梅尔 · 树冠","canopy"],
+ ["brumere_gap","针叶之间","从树冠内部看向林外。横枝上方与左下方的密集针叶受邻树影响最明显。","布吕梅尔 · 树冠","canopy"],
+ ["brumere_grove","雾中双松","后退几步看两株松树的整体亮度。留意两冠之间的暗部和外侧的金色叶尖。","布吕梅尔 · 树冠","canopy"],
+ ["brumere_sunward","白桦透光","观察白桦两侧的黄叶和透过叶缝露出的树干。这里保留了已有的逆光透射。","布吕梅尔 · 树冠","canopy"],
+ ["brumere_stands","铁轨对岸","远处的树隔着一层薄雾，差别较小。沿轨道上方的枝叶轮廓比较。","布吕梅尔 · 树冠","canopy"],
+ ["jing_root","榕根入土","放大画面下半部，沿正中的板根看苔藓与落叶交接的位置。细窄的阴影跟着根缘走。","镜岚 · 树根","root"],
+ ["jing_buttress","板根分叉","注意右下方分叉根下的空隙。根部逐渐离开地面时，接触阴影随之减弱。","镜岚 · 树根","root"],
+ ["jing_soil","根间落叶","看右下方能透光的泥地。旧的圆形暗区在空隙处减弱，贴着土壤的根脚仍有阴影。","镜岚 · 树根","root"],
+ ["brumere_edge","贴地根须","放大左侧向外伸展的细根和树干底部，比较根的侧面与地面的明暗衔接。","布吕梅尔 · 树根","root"],
+ ["brumere_roots","林下分叉根","沿树干两旁的根系看向根尖。观察分叉附近窄而深的暗边和根缝里的亮土。","布吕梅尔 · 树根","root"],
+ ["brumere_foot","铁道旁树脚","贴近铁道旁的树脚，比较前景细根两侧。这里保留了原有的草叶投影。","布吕梅尔 · 树根","root"]]
+const el=id=>document.getElementById(id)
+const nav=document.querySelector('nav'),panel=el('strip'),slider=el('split')
+let current=0,group=''
+const options={
+ canopy:['关闭邻冠遮蔽','开启邻冠遮蔽'],
+ root:['原有根部遮蔽','细化根部遮蔽']
+}
+function path(version,id){return 'qa/evidence/grove/'+version+'/'+id+'.png'}
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:50))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ el('lens').hidden=true
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,mode]=frames[current]
+ const [label,right]=options[mode]
+ document.querySelector('[data-show="0"]').textContent=right
+ el('lt').textContent=label
+ el('rt').textContent=right
+ el('left').textContent=label+'原图 ↗'
+ el('right').textContent=right+'原图 ↗'
+ slider.setAttribute('aria-label',label+'画面占比')
+ document.querySelector('[data-show="100"]').textContent=label
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path('after',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ el('repeat').href=path('repeat',id)
+ el('problem').hidden=true
+ compare(slider.valueAsNumber)
+ for(const [key,link,version] of [['past','left','before'],['now','right','after']]){
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?label:right)
+  el(link).href=img.src=path(version,id)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ el('timing').textContent=category+'　·　'+(mode==='canopy'?'相邻树冠':'根部接地')+'　/　1080p'
+}
+const fig=document.querySelector('figure'), lens=el('lens'), zoom=el('zoom')
+let magnifying=false
+function examine(event){
+ if(!magnifying)return
+ const r=fig.getBoundingClientRect()
+ const x=event?(event.clientX-r.left)/r.width:.5, y=event?(event.clientY-r.top)/r.height:.5
+ const past=!slider.hidden&&x*100<slider.valueAsNumber
+ const source=el(past?'past':'now')
+ const imageX=x
+ if(!source.naturalWidth)return
+ lens.hidden=false
+ const diameter=lens.offsetWidth
+ const left=Math.min(r.width-diameter,Math.max(0,x*r.width-diameter*.5))
+ const top=Math.min(r.height-diameter,Math.max(0,y*r.height-diameter*.5))
+ lens.style.transform='translate('+left+'px,'+top+'px)'
+ lens.style.backgroundImage='url("'+source.src+'")'
+ lens.style.backgroundPosition=(x*r.width-left-imageX*source.naturalWidth-2)+'px '+(y*r.height-top-y*source.naturalHeight-2)+'px'
+}
+zoom.onclick=()=>{
+ magnifying=!magnifying
+ zoom.setAttribute('aria-pressed',String(magnifying))
+ fig.classList.toggle('inspection',magnifying)
+ lens.hidden=true
+ if(magnifying)examine()
+}
+fig.addEventListener('pointermove',examine)
+fig.addEventListener('pointerdown',event=>{if(magnifying){event.preventDefault();examine(event)}})
+fig.addEventListener('pointerleave',()=>lens.hidden=true)
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+let saved=null
+function release(){if(saved!==null){compare(saved);saved=null}}
+window.addEventListener('blur',release)
+window.addEventListener('keyup',e=>{if(e.code==='KeyQ')release()})
+window.addEventListener('keydown',e=>{
+ if(e.code==='KeyQ'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+  e.preventDefault()
+  if(!e.repeat){saved=slider.valueAsNumber; compare(100)}
+  return
+ }
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='z')zoom.click()
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(/^[1-4]$/.test(e.key))nav.querySelectorAll('button')[Number(e.key)-1].click()
+})
+compare(50)
+display()
+</script>
+</body>
+</html>

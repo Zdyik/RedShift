@@ -4,27 +4,53 @@ extends RefCounted
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
+const Profiles = preload("timber_profiles.gd")
 
-# An adzed rail or stile has two eased arrises on the exposed side. A second
-# section is worthwhile on long pieces where the weight has bowed the span.
+# Sawn shoulders change width along the grain. On long rails one adze
+# runout bites the exposed edge while leaving the back and both tenons true.
 static func rail(k,mat: int,p: Vector3,size: Vector3,r: float,upright := false,bow := 0.) -> void:
 	var long := Y if upright else X
 	var across := X if upright else -Y
 	var a := (size.y if upright else size.x)*.5
 	var b := (size.x if upright else size.y)*.5
 	var d := size.z*.5
-	var grain := sin(p.dot(Vector3(7.81,8.67,3.14))+k._style)
+	var phase: float = p.dot(Vector3(7.81,8.67,3.14))+k._style
+	var grain := sin(phase)
+	var timber: bool = mat==k.TIMBER or mat==k.POST
 	var count := 1 if bow == 0. else 2
+	if timber and a>.35:
+		count = clampi(ceili(a*2.8),2,9)
+	var mark := posmod(roundi(phase*6.58),count)
 	var prev := PackedVector3Array()
-	for i in count+1:
-		var t := 2.*i/count-1.
+	var sections := PackedFloat32Array([-1.])
+	var cut := -1
+	for i in count:
+		if timber and a>.57 and i==mark:
+			var mid := 2.*(i+.52+.117*grain)/count-1.
+			var run := minf(.127,.24*a/count)/a
+			sections.append(mid-run)
+			cut = sections.size()
+			sections.append(mid)
+			sections.append(mid+run*.68)
+		sections.append(2.*(i+1)/count-1.)
+	for i in sections.size():
+		var t := sections[i]
 		var q := p+long*(t*a)+across*((1.-t*t)*bow)
 		var left := r*(1.+.22*grain*t+.17*sin(i*4.7+p.x))
 		var right := r*(1.-.31*grain*t)
+		var edge := b
+		var nose := d
+		if timber:
+			var axe := sin(phase*2.16+i*5.32)
+			var loss := minf(r*.67,.011) if i==cut else 0.
+			left = minf(left*(1.+.23*axe)+loss,b*.74)
+			right = minf(right*(1.+.25*cos(phase+3.81*i)),b*.69)
+			edge -= (.53+.47*axe)*minf(.003,b*.046)+loss*.69
+			nose += minf(.0028,r*.3)*(.88*axe-.12)-loss*.33
 		var pts := PackedVector3Array([
-			q-across*(b-left)+Z*d,q+across*(b-right)+Z*d,
+			q-across*(edge-left)+Z*nose,q+across*(b-right)+Z*nose,
 			q+across*b+Z*(d-right),q+across*b-Z*d,
-			q-across*b-Z*d,q-across*b+Z*(d-left)])
+			q-across*edge-Z*d,q-across*edge+Z*(d-left)])
 		if i == 0:
 			k._quad(pts[3],pts[2],pts[1],pts[0],mat)
 			k._quad(pts[0],pts[5],pts[4],pts[3],mat)
@@ -33,6 +59,9 @@ static func rail(k,mat: int,p: Vector3,size: Vector3,r: float,upright := false,b
 				var n := (j+1)%6
 				if upright: k._quad(prev[j],prev[n],pts[n],pts[j],mat)
 				else: k._quad(prev[n],pts[n],pts[j],prev[j],mat)
+				# A short cut must not turn the projected grain across a board.
+				if timber and not upright and (t-sections[i-1])*a<size.y:
+					for v in range(-4,0): k._uv[v] += Vector2.RIGHT
 		prev = pts
 	k._quad(prev[0],prev[1],prev[2],prev[3],mat)
 	k._quad(prev[3],prev[4],prev[5],prev[0],mat)
@@ -84,7 +113,7 @@ static func _boards(k,p: Vector3,width: float,h: float,count: int,paired := true
 		# The adze encounters a knot along one side of the board. Take a
 		# deeper shaving there. Retain a tight weather joint at the back.
 		var knot := -.42+.53*sin(seed*2.11)
-		var bite := .004+.011*absf(sin(seed*4.71))
+		var bite := .007+.016*absf(sin(seed*4.71))
 		var courses := [-1.,-.57,-.1,.41,1.]
 		if paired:
 			courses.append_array([knot-.073,knot,knot+.15])
@@ -95,15 +124,17 @@ static func _boards(k,p: Vector3,width: float,h: float,count: int,paired := true
 			last_t = t
 			var q := p+Y*(t*h*.5)+Z*(.004*sin(seed*4.2)+.007*(1.-t*t)*cos(seed*2.45))
 			var chop := bite if t==knot else 0.
-			var edge := .009+.0031*sin(seed+t*9.21)
+			var edge := .014+.0042*sin(seed+t*9.21)
 			var le := edge+.0026*cos(seed*4.+t*5.1)+(chop if i%2==0 else 0.)
 			var re := edge-.0031*cos(seed*2.+t*4.6)+(chop if i%2==1 else 0.)
-			var twist := .0038*sin(seed+.84*t)
+			var twist := .006*sin(seed+.84*t)
+			var cup := .006+.005*sin(seed*3.03+t*1.62)
 			var row := PackedVector3Array([
 				q+X*left-Z*.021,q+X*(left+le)+Z*twist,
+				q+X*lerpf(left,right,.51+.08*sin(seed))+Z*cup,
 				q+X*(right-re)-Z*twist,q+X*right-Z*.021])
 			if not line.is_empty():
-				for u in 3:
+				for u in 4:
 					k._quad(line[u],line[u+1],row[u+1],row[u],k.DOOR)
 					for v in 2:
 						var idx := u+v
@@ -111,7 +142,7 @@ static func _boards(k,p: Vector3,width: float,h: float,count: int,paired := true
 						var tag := (8. if paired else -8.)*(i+1)
 						k._uv[-4+v] = Vector2(tag+line[idx].x-p.x,line[idx].y-pivot)
 						k._uv[-1-v] = Vector2(tag+row[idx].x-p.x,row[idx].y-pivot)
-						var color := seam if idx==0 or idx==3 else wood
+						var color := seam if idx==0 or idx==4 else wood
 						k._color[-4+v] = color
 						k._color[-1-v] = color
 			line = row
@@ -142,14 +173,26 @@ static func gable_ends(k,w: float,d: float,eave: float) -> void:
 						k._box(k.FASCIA,s*.87,eave+.45+j*.12,z+.113,1.11,.067,.133)
 	k._rot = old
 
-# Fine rushes and their ties are shaded on this panel. The projecting
-# valance, weighted bottom rail and roll remain readable as silhouettes.
+# Split bamboo above the rolled hem. The slats are closed, slightly
+# tilted sections so both the light and the viewer see through the gaps.
 static func blind(k,x: float,y: float,z: float,w: float,h: float) -> void:
 	var length := h*(.59+.24*sin(x*7.+y*2.+k._form))
 	var top := y+h+.087
 	var depth := z+.283
 	k._box(k.TIMBER,x,top,depth,w+.22,.117,.24)
-	k._panel(k.REED,x,top-length*.5,depth,w+.055,length)
+	var run := length-.187
+	var count := maxi(1,roundi(run/.031))
+	var pitch := run/count
+	var old: Basis = k._rot
+	for i in count:
+		var turn := Basis(X,.125+.024*sin(5.17*i+x))
+		var row := top-.053-(i+.5)*pitch
+		var center := turn.transposed()*Vector3(x,row,depth)
+		k._rot = old*turn
+		k._box(k.REED,center.x,center.y,center.z,w+.055,pitch*.58,.0038)
+	k._rot = old
+	for sign_x: float in [-1.,1.]:
+		k._box(k.TIMBER,x+sign_x*(w+.055)*.355,top-length*.5,depth+.005,.013,length,.007)
 	k._box(k.FASCIA,x,top-length,depth,w+.16,.081,.089)
 	var left := Vector3(x-w*.5-.044,top-length+.077,depth)
 	for i in 8:
@@ -244,16 +287,14 @@ static func threshold(k,x: float,y: float,z: float,w: float,h: float) -> void:
 		rail(k,k.IRON,Vector3(end,y+.137,z+.324),Vector3(.127,.218,.018),.006,true)
 		for oy: float in [.077,.195]:
 			stud(k,Vector3(end+.006*cos(oy*74.+s),y+oy,z+.334),.016,k.IRON)
-		rail(k,k.ASHLAR,Vector3(post,y+.213,z+.24),Vector3(.39,.426,.49),.034,true)
-		rail(k,k.COPING,Vector3(post,y+.44,z+.24),Vector3(.43,.071,.53),.012)
-		rail(k,k.POST,Vector3(post,y+h*.5+.15,z+.13),Vector3(.182,h-.29,.226),.015,true,.004*s)
+		Profiles.door_jamb(k,Vector3(post,y,z),h)
 		for yy: float in [center.y-.885,center.y+.697]:
 			rail(k,k.IRON,Vector3(x+s*(w*.25),yy,z+.057),Vector3(w*.5-.124,.087,.029),.006)
 			for i in floori(count*.5):
 				var xx := s*(i+.5)*w/count
 				var drift := sin(26.*xx+yy)
 				stud(k,Vector3(x+xx+.006*cos(7.*xx),yy+.003*drift,z+.071),.034+.0028*drift,k.GILT)
-			stud(k,Vector3(post,yy,z+.244),.024,k.TIMBER)
+			stud(k,Vector3(post,yy,z+.246),.024,k.TIMBER)
 		_knocker(k,Vector3(x+s*.189,y+1.372,z+.067))
 
 static func _knocker(k,p: Vector3) -> void:
@@ -346,8 +387,87 @@ static func shutters(k,x: float,y: float,z: float,w: float,h: float) -> void:
 			var xx: float = x+s*(w*.5+.115)
 			k._box(k.TIMBER,xx,y+h*.48,z+.16,.204,h,.158)
 			k._box(k.IRON,xx,y+h*.49,z+.242,.223,.132,.056,false)
-		else:
-			k._box(k.POST,x+s*w*.376,y+h*.49,z+.066,.055,h,.061,false)
+		# The oak mullions on the plain facade now belong to the sash.
+
+# Timber gallery at the second-storey shopfront. Both ends of the top rail
+# die into the existing round columns. The recessed upper storey leaves an
+# exposed strip of deck behind each return, so turn back to its corner posts.
+static func gallery(k,w: float,d: float) -> void:
+	var old: Basis = k._rot
+	var front := d*.5+1.09
+	var rear := d*.5-.14
+	var end := w*.5-.14
+	var inset: bool = k._form==2
+	var half := w*.5-(1.3 if inset else .2)
+	var bays := 5 if k._form==1 else 3
+	var joints := PackedFloat32Array([-end])
+	for j in range(0 if inset else 1,bays+int(inset)):
+		var x := half*(2.*j/bays-1.)
+		joints.append(x)
+		_gallery_post(k,x,front)
+	joints.append(end)
+	_gallery_run(k,joints,front)
+	# Protect the deck end grain below the little gap under the foot rail.
+	if not k._street: rail(k,k.TIMBER,Vector3(0.,4.443,front+.073),Vector3(w-.012,.068,.067),.008)
+	for s: float in [-1.,1.]:
+		k._rot = old*k.ROT[1 if s>0. else 3]
+		var a := -s*front
+		var b := -s*rear
+		_gallery_run(k,PackedFloat32Array([minf(a,b),maxf(a,b)]),end)
+		if inset:
+			_gallery_post(k,b,end)
+			# The newel's projecting crown covers the right-angle splice.
+			k._rot = old*k.ROT[2]
+			a = -s*end
+			b = -s*half
+			_gallery_run(k,PackedFloat32Array([minf(a,b),maxf(a,b)]),-rear)
+	k._rot = old
+
+static func _gallery_post(k,x: float,z: float) -> void:
+	if k._street:
+		k._box(k.TIMBER,x,4.951,z,.167,.892,.165)
+		return
+	# Mortised shoe on the 4.51 m deck, with a shoulder under the handrail.
+	Profiles.newel(k,Vector3(x,4.505,z))
+	k._box(k.IRON,x,4.602,z,.181,.029,.167)
+	stud(k,Vector3(x,4.602,z+.083),.013,k.IRON)
+	stud(k,Vector3(x,5.228,z+.075),.017,k.IRON)
+
+static func _gallery_run(k,joints: PackedFloat32Array,z: float) -> void:
+	var span := joints[-1]-joints[0]
+	var x := .5*(joints[0]+joints[-1])
+	# Continuous backing strips below a separate handrail for each bay.
+	if k._street:
+		k._box(k.POST,x,5.288,z,span-.052,.127,.137)
+		k._box(k.TIMBER,x,5.102,z,span-.094,.054,.077)
+		k._box(k.TIMBER,x,4.594,z,span-.083,.096,.102)
+	else:
+		rail(k,k.POST,Vector3(x,5.254,z),Vector3(span-.092,.055,.099),.007)
+		rail(k,k.TIMBER,Vector3(x,5.102,z),Vector3(span-.094,.054,.077),.008)
+	for j in joints.size()-1:
+		var run := joints[j+1]-joints[j]
+		var centre := joints[j]+run*.5
+		if not k._street:
+			Profiles.grip(k,Vector3(centre,5.272,z),run-.052)
+			rail(k,k.TIMBER,Vector3(centre,4.594,z),Vector3(run-.083,.096,.102),.009)
+			if j>0:
+				stud(k,Vector3(joints[j],5.36,z+.106),.023,k.IRON)
+		var n := 2*maxi(2,roundi(run/.548))
+		# Every second baluster continues through the crossbar to form a
+		# short row of open rectangles. Bury both ends inside the rails.
+		for i in range(1,n):
+			var tall := i%2==0
+			var at := joints[j]+run*i/n
+			var wood := sin(at*14.52+z*3.73)
+			if k._street:
+				# Preserve the exact centre and winding of each baluster,
+				# including both return runs. Only the turned bead changes.
+				var h := .632 if tall else .466
+				k._box(k.TIMBER,at+.006*wood,4.627+h*.5,z,.087 if tall else .064,h,.073,false)
+			else: Profiles.baluster(k,Vector3(at+.006*wood,4.627,z),tall)
+		if run>1.6:
+			# Small carved infill, leaving the street and window visible.
+			k._box(k.CARVED,joints[j]+run*.5,5.18,z-.041,run*2./n,.143,.043)
 
 static func bracket(k,p: Vector3,s: float) -> void:
 	# Squared bearing block, crossed arms, two stepped projections, and the
@@ -391,9 +511,20 @@ static func rafters(k,half: float,y: float,lift: float,z: float) -> void:
 		var tip := Vector3(x+.009*sin(grain),y+lift*pow(x/half,4.)-.115+.008*sin(grain*4.),z-.066+.026*cos(grain*.81))
 		var foot := Vector3(x*.92,y-.084,z-1.3)
 		var width := .142+.006*cos(grain*4.71)
-		k._rib(k.TIMBER,foot,tip,width,.153,true)
-		# Orient the abacus to the rafter itself, including the splayed ends.
+		# Splay with the beam and ease the two vulnerable lower corners.
 		var axis := Y.cross(tip-foot).normalized()
+		var left_cut := .017+.007*cos(grain*6.27)
+		var right_cut := .018+.006*sin(grain*2.47)
+		var side := axis*(width*.5)
+		var contour := PackedVector3Array([tip-side+Y*left_cut,tip-side+axis*left_cut,
+				tip+side-axis*right_cut,tip+side+Y*right_cut,
+				tip+side+Y*.153,tip-side+Y*.153])
+		for i in 6:
+			var a := contour[i]
+			var b := contour[(i+1)%6]
+			k._quad(b,a,a+(foot-tip),b+(foot-tip),k.TIMBER)
+		k._quad(contour[0],contour[1],contour[2],contour[3],k.TIMBER)
+		k._quad(contour[0],contour[3],contour[4],contour[5],k.TIMBER)
 		var face := tip+axis.cross(Y)*.006
 		var left := face-axis*(width*.39)
 		var right := face+axis*(width*.39)
@@ -514,14 +645,28 @@ static func gatehouse(k) -> void:
 			k._column(x,5.133,7.85,3.88,.217)
 			if k._lod==0: bracket(k,Vector3(x,11.865,5.133),1.134)
 		var fence = k.POST if k._style!=1 else k.TIMBER
-		k._box(fence,0,8.996,5.372,23.39,.116,.144)
-		k._box(fence,0,8.32,5.35,23.39,.125,.123)
+		if k._lod==0:
+			rail(k,fence,Vector3(0,8.32,5.35),Vector3(23.39,.125,.123),.017)
+			for i in 7:
+				var x:float=(i-3.)*22./7.
+				var extra:=.69 if i in [0,6] else .0
+				Profiles.grip(k,Vector3(x+signf(x)*extra*.5,8.931,5.372),22./7.+extra)
+		else:
+			k._box(fence,0,8.996,5.372,23.39,.116,.144)
+			k._box(fence,0,8.32,5.35,23.39,.125,.123)
 		for j in 22:
 			var x := (j-10.5)*1.06
-			k._box(fence,x,8.51,5.37,.115,1.213,.125,false)
 			if k._lod == 0:
-				k._box(k.CARVED,x,9.17,5.37,.16,.128,.174)
-				if j>0: k._panel(k.CARVED,x-.53,8.64,5.39,.899,.355)
+				Profiles._turned(k,Vector3(x,7.88,5.37),[
+					Vector4(.0,.067,.066,fence),Vector4(.4,.067,.066,fence),
+					Vector4(.52,.049,.058,fence),Vector4(1.,.054,.058,fence),
+					Vector4(1.17,.069,.067,fence),Vector4(1.213,.109,.105,fence),
+					Vector4(1.274,.108,.103,k.TIMBER),Vector4(1.315,.063,.062,fence),
+					Vector4(1.349,.036,.036,fence)],true)
+				if j>0:
+					k._box(k.CARVED,x-.53,8.64,5.37,.961,.355,.038)
+					rail(k,fence,Vector3(x-.53,8.816,5.388),Vector3(.975,.043,.069),.007)
+			else:k._box(fence,x,8.51,5.37,.115,1.213,.125,false)
 		if k._style==0:
 			for s: float in [-1.,1.]:
 				for i in 3: k._lantern(s*(1.571+3.14*i),11.22,5.759,1.116)

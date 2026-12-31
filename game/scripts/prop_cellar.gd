@@ -21,10 +21,12 @@ static func bottle(f:F,p:Vector3,i:int,r:float,h:float,display:=false,yaw:=0.):
 	var taper:=lip-shoulder
 	var glass:Color=TONES[i]
 	var tag:=F.GLASS if display else GLASS
-	# Preserve local bottle radius in millimetres through the static batch.
+	# Preserve the radius in millimetres and the liquid level in metres
+	# through the static batch. Only the citrus pressure flask is fizzy.
 	# Forge.turned writes angle * .2 and height in its first UV channel.
 	var previous:=f.pivot
-	f.pivot=Vector2(982.,r*1000.)
+	var fill:=shoulder+taper*(.56 if i==3 else .68)
+	f.pivot=Vector2((983. if i==3 else 982.)+fill,r*1000.)
 	f.paint(glass.darkened(.43),.18,0.,0.,tag)
 	f.turned(Vector3.ZERO,[Vector2(0.,r*.096),Vector2(r*.68,r*.017),Vector2(r*.845,0.),
 		Vector2(r*.929,r*.025),Vector2(r*.99,r*.105),Vector2(r,r*.217)],steps)

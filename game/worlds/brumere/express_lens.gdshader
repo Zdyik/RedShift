@@ -49,9 +49,12 @@ void fragment() {
 		float x = h + dh * t;
 		vec3 offset = (radial + step_r * t) / max(.01, r + dr * t);
 		float scatter = max(0., 1. - dot(offset, offset));
-		fog += scatter * scatter * (1. - smoothstep(8., 21., x)) / (1. + x * .67);
+		float profile = scatter*scatter;
+		// A broad weak fringe and an axial lobe, both cut off by
+		// the first opaque surface and by the rim of the reflector.
+		fog += profile*(.53+.61*profile*profile)*(1. - smoothstep(8., 21., x)) / (1. + x * .67);
 	}
-	float strength = (.19 - .051 * dh) * step_size * fog * (1. - smoothstep(74., 117., length(source)));
+	float strength = (.128 - .032 * dh) * step_size * fog * (1. - smoothstep(74., 117., length(source)));
 	ALBEDO = vec3(1., .64, .294) * strength;
 	ALPHA = 1.;
 }

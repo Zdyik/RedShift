@@ -4,6 +4,7 @@ extends Node3D
 const Atlas = preload("atlas.gd")
 const Bridge = preload("bridge.gd")
 const Horse = preload("mounts_horse.gd")
+const Ferry = preload("mounts_sampan.gd")
 const Effects = preload("mounts_fx.gd")
 const UP := Vector3.UP
 const HORSE := 17.0
@@ -17,6 +18,8 @@ var camera := Camera3D.new()
 var horse := Horse.new()
 var effects := Effects.new()
 var boat := MeshInstance3D.new()
+var _spray: MeshInstance3D
+var _spray_finish := ShaderMaterial.new()
 var _boat_finish: ShaderMaterial
 var _oar := MeshInstance3D.new()
 var world: Node3D
@@ -52,14 +55,20 @@ func setup(host: Node3D) -> void:
 	_hull.size = Vector3(2.32,2.61,7.97)
 	add_child(horse)
 	add_child(effects)
-	var ferry := preload("mounts_sampan.gd").new()
+	var ferry := Ferry.new()
 	boat.mesh = ferry.mesh()
+	if world.photo: preload("paper_lights.gd").submit(boat,boat.mesh,[Transform3D.IDENTITY])
 	_boat_finish = ferry.material
+	world.ground.bind_bank(_boat_finish)
 	world.daylight.period_changed.connect(_boat_light)
 	_boat_light(world.daylight.period)
 	_oar.mesh = ferry.paddle()
 	_oar.position = ferry.PIVOT
 	boat.add_child(_oar)
+	const Jets = preload("breaking_water.gd")
+	var sheet := Jets.new().build(Jets.HULL,_spray_finish)
+	world.ground.bind_bank(_spray_finish)
+	_spray = Jets.attach(boat,sheet,AABB(Vector3(-4.,-1.,-10.),Vector3(8.,3.,20.)))
 	add_child(boat)
 	effects.setup(world.sfx)
 	reset()
@@ -68,8 +77,8 @@ func _boat_light(hour: int) -> void:
 	_boat_finish.set_shader_parameter("lamplight",world.district.LAMP_LEVELS[hour])
 
 func reset() -> void:
-	if mode == "boat" and world.photo:
-		world.ground.water.mesh.material.set_shader_parameter("vessel",Vector4.ZERO)
+	if mode == "boat":
+		world.ground.current.vessel(Vector4.ZERO)
 	mode = "foot"
 	hint = ""
 	speed = 0.0
@@ -280,6 +289,10 @@ func _sail(dt: float,steer: float,throttle: float,fast: bool) -> void:
 		p.position += step
 	else: _drive = 0.0
 	_bank = lerpf(_bank,steer*_drive*.006,1.0-exp(-3.7*dt))
+	var at: Vector2 = world.at()
+	world.ground.centre_water(at)
+	var heading := Vector2(-sin(_heading),-cos(_heading))
+	world.ground.current.sail(dt,at,heading,_drive,_age+dt,_bank)
 	_splash += dt*absf(_drive)
 	if _splash>4.5:
 		_splash -= 4.5
@@ -345,20 +358,21 @@ func display(dt: float) -> void:
 			focus.y += .64
 			fov += .41*speed
 		"boat":
-			var sway := Basis(Vector3.RIGHT,sin(_age*1.6)*.017)*Basis(Vector3.BACK,sin(_age*1.26)*.022)
-			var boat_pose := Transform3D(turn*sway,feet+UP*(sin(_age*2.15)*.047))
+			var boat_pose := Transform3D(turn*Ferry.sway(_age),feet+UP*Ferry.heave(_age))
 			boat.transform = boat_pose.rotated_local(UP,PI)
 			rider = boat_pose.translated_local(Vector3(.146,.275,-1.93))
-			var rowing := smoothstep(0.,3.,absf(_drive))
-			var stroke := _age*4.12
-			_oar.rotation = Vector3(.14*cos(stroke),.32*sin(stroke)*signf(_drive),.06*cos(stroke))*rowing
+			_oar.rotation = world.ground.current.oar_rotation(_age,_drive)
+			var wake_speed := 0. if world.overhead else _drive
+			_spray.visible = absf(wake_speed)>1.
+			if _spray.visible:
+				var flow: Vector2 = world.ground.current.waves.flow
+				var local_flow: Vector3 = boat.basis.transposed()*Vector3(flow.x,0.,flow.y)
+				_spray_finish.set_shader_parameter("sweep",Vector4(_drive,_age,local_flow.x,local_flow.z))
 			distance = 10.8
 			focus.y += .25
-			effects.wake(boat_pose,_drive,_age)
-			if world.photo:
-				var bow := -turn.z*_drive
-				var p: Vector2 = world.at()
-				world.ground.water.mesh.material.set_shader_parameter("vessel",Vector4(p.x,p.y,bow.x,bow.z))
+			var bow := -turn.z*wake_speed
+			var p: Vector2 = world.at()
+			world.ground.current.vessel(Vector4(p.x,p.y,bow.x,bow.z))
 		"sword":
 			rider = Transform3D(turn,feet+UP*(.08+.075*sin(_age*3.1)))
 			effects.flight(rider,speed,_age,dt)

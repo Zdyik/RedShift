@@ -1,58 +1,58 @@
-# 镜岚 · 第九轮林冠与岩壁
+# 镜岚 · 从草坡到听雨榕谷
 
-[启动镜岚写实版](Run_Jinglan_Photo.bat)　[39 组实机对照](镜岚林岩对照.html)　[原图目录](qa/evidence/jing_forest/)　[返回世界说明](JINGLAN.md)
+[坡面疏密](镜岚林地质感对照.html#fronds)　·　[榕树分叉](镜岚林地质感对照.html#trunk)　·　[叶柄](镜岚林地质感对照.html#petiole)　·　[芭蕉假茎](镜岚林地质感对照.html#paddle)　·　[实景与游戏并排看](镜岚林地质感对照.html#real_trunk)
 
-## 先看这三处
+在镜岚按 **J** 标记林口，沿绛京南侧大路过长桥，再向树下走。再按一次可取消。标记只改变指南针，仍在同一张连续地图内。
 
-| 机位 | 主要变化 |
-| --- | --- |
-| [松林 380 米](镜岚林岩对照.html#pine380) | 远树保留主干弯折、分枝和梢头，叶色随冠层遮挡变化。树脚有柔和投影，画面右边的石头保留了扫描形状。 |
-| [松林 150 米](镜岚林岩对照.html#pine150) | 原先几张大叶片之间能看见断开的树枝。现在枝束从实体枝条伸出，可以沿着树干向上看冠内的空隙。 |
-| [问剑崖断口](镜岚林岩对照.html#split) | 检查从崖面上伸出的松枝、薄层翘边、暗缝与断口。另有[石峰全景](镜岚林岩对照.html#needle)。 |
+## 哪些地方适合大叶植物
 
-前三个松林机位瞄准绛京南郊同一棵松，水平距离为 25、150、380 米。视场角分别为 36°、9°、4.3°，用于放大远树缺陷。每组前后的机位、视场角、时段相同。七组远近复查的左图是本轮第一版，右图是收到远景反馈后的最终版。其余 32 组从本轮开始前比到最终版。风、日照云影、水和行人一直在动，部分机位也会看到同期的建筑和路面更新。
+普通山坡保留松、秋枫、朴树及当地的低草、灌木。开敞路肩留出视野。绛京桥外只有一处近水且背风的低地保留榕树与大叶植物。湿润范围由美术指定，范围内的候选根点还要通过地形测试。它是这个虚构世界的局部小气候设定，没有模拟全年气温、土壤水分或真实水文。
 
-![松林 150 米、松林 380 米和问剑崖断口，左首版，右最终版](qa/evidence/jing_forest/preview.png)
+| 生境 | 安排 | 依据 |
+| --- | --- | --- |
+| 树下低洼处 | 少量海芋、竹芋、蕨类 | 地势、林冠距离、林地噪声和周围较高的地形。参考[北卡州立大学海芋资料](https://plants.ces.ncsu.edu/plants/alocasia/common-name/giant-taro/) |
+| 靠水的缓坡 | 芭蕉与散生小灌丛 | 先在 12 个方向离散采样。芭蕉要求 58 米内采到水面、坡度比小于等于 0.18、根点高度低于 4.2 米，并留出树冠间隙 |
+| 高坡、城门、其他城镇、村落 | 保留原有群落 | 禁止按相同城镇偏移量复制这块湿地，远景和近景使用相同的候选点 |
+| 桥头到林口的缓弯 | 低草、枯枝和碎叶 | 海芋、芭蕉、补植灌木和蕨丛的根点离通行线分别至少约 1.65、2.7、1.9 和 1.1 米。叶尖可以伸入空隙 |
 
-## 树冠与林线
+同样四个 64 米见方的近景分区中，海芋由 214 丛减到 8 丛，芭蕉由 50 株减到 4 株，榕树由 24 株减到 3 株，附生叶丛由 120 处减到 15 处。海芋与芭蕉合计减少约 95.5%。这些数值只统计回归样本。相应的布置与测试见 [rainforest.gd](game/worlds/jing/rainforest.gd) 和 [jinglan_monsoon.gd](game/tests/jinglan_monsoon.gd)。
 
-- [整树](game/worlds/jing/trees/SOURCES.md)有松、枫、花树、柳各三种。12 个近景模型共 317,682 个顶点、217,305 个三角形。松树每棵有 6,097 枚独立三角形针叶，幼松每棵 1,500 枚。阔叶有卷曲单叶，柳有分段垂条，花瓣按枝梢方向生长。贴近松枝时大枝束逐渐隐去，保留独立针叶。
-- 中远树复用整树的分枝位置。16 组实拍枝叶组合保留针束间的透光孔，内侧和梢端使用不同的受光强度。中景松树有 2,464 个三角形，远景 402 个。距离以 64 米地块中心估算，原先的约 110 米和 317 米分界还在。问剑崖的松树按更小的空间分组独立切换。
-- [远山林线](game/worlds/jing/ridgeline.gd)按海拔、坡度和背风程度布置松林，避开耕地、城镇、河面与道路。在原 830 米边界内外交叠，最远约 1.87 公里渐隐。西部、梯田、绛京南门三处在 731 至 1,870 米环带内分别生成 5,801、4,266、4,039 棵。这些数目包含相机后方和遮挡中的树。
-- 344 米实时阴影范围以外，[地面投影](game/worlds/jing/stand_shade.gd)按常规地块里的树干坐标缓存树冠覆盖，随太阳方向偏移。它是软阴影近似，至常规林区外缘逐步淡出。最远山脊上的树主要靠树冠受光和空气透视表现，仍能看出简化，过渡距离也可能有可见的枝叶变化。
+## 从根部到树冠
 
-## 山石与地面
+- 榕树有三种树形，每种近景网格 126,121 个三角形。沿弯曲树干安排枝领、气根、树皮损伤和附生叶。普通林地的松、枫、花树、柳、水杉、朴树和圆柏也重新烘焙了 21 棵整树。枝条按母枝曲线定位，分叉保留局部增厚。[普通树木记录](game/worlds/jing/materials/canopy_detail/SOURCES.md)
+- 海芋增加膨大的叶柄基部、纵槽、叶片背脊和弯曲的连接段。芭蕉的外层是向外翻卷的干叶鞘，内侧保留青绿新鞘。形态参考[佛罗里达大学的芭蕉资料](https://edis.ifas.ufl.edu/publication/MG040/pdf#page=3)。芭蕉目前复用其他植物的扫描表面，近看纤维方向仍易重复。[素材和授权](game/worlds/jing/materials/monsoon/SOURCES.md)
+- 叶片区分正背面受光，反射随观察方向、叶面起伏和时段变化，夜间关闭日间环境反射。林下调整天空补光、间接光与遮蔽，地面补入卷曲落叶。[Godot 空间着色器](https://docs.godotengine.org/en/4.8/tutorials/shaders/shader_reference/spatial_shader.html)
+- 参考[《地平线》重制团队的制作说明](https://blog.playstation.com/2024/10/17/horizon-zero-dawn-remastered-a-deep-dive-into-its-enhancements/)，把地区植被层次和局部补光一起检查。游戏对照中不含其他作品的模型和画面。
 
-- 问剑崖和浮岛使用[岩壁高度图与四通道扫描](game/worlds/jing/materials/forest/OUTCROP.md)。圈层共边，岩面按地层起伏，近处有内陷断口与翘起岩片。侧壁细节参与渲染与阴影，崖顶、栈道和踏脚处保留原有行走边界。
-- 西部等野外陡坡另外使用[地形三角网格](game/worlds/jing/terrain.gd)细分。只改陡坡内部点，避开道路、农田与城镇。碰撞、画面和高度查询共享每个细分点。西部 64 米样方增加 197 个中心点，2,442 个碰撞面逐面核对，最大高度误差约 0.016 毫米。岸边鹅卵石也改为闭合多环网格。
-- 树根附近分布小灌丛、蕨类、草本、苔土、落叶、[扫描倒木](game/worlds/jing/materials/forest/deadwood/SOURCES.md)和分层菌盖。[林下覆盖图](game/worlds/jing/forest_floor.gd)由实际树位生成，跨地块衔接。倒木用七点检查坡度，限制在所属地块内，作为装饰不加碰撞。
-- 六个 64 米样方内，以 55 棵树为圆心，半径 2.5 米。只开关新增林下群落，其他种子与位置固定。计数从 255 增至 562，平均每平方米从 0.2361 增至 0.5204 簇。重叠区域按各自样圆计入，结果代表样本树周围的野生植物簇。另一次 12 个样方测试核对了 31 根倒木、16 组菌盖和 217 个远景树影锚点。
+## 实拍对照与局限
 
-## 性能与复查
+实景取自 Poly Haven 的 [Rainforest Trail](https://polyhaven.com/a/rainforest_trail)（CC0）。六个方向来自同一张 2K HDR 全景，经 Godot 60° 视角与 AgX 映射取景。实景与游戏的地点、天气和曝光条件不同。适合看前后层次、树皮受光、草木间隙，不适合逐像素比相似度。实景中阳光穿过枝叶形成了更小、更亮的光斑。游戏的阴影仍偏整片，草层高度偏齐，部分树干交界能看出网格相交，远树也仍使用简化枝束。
 
-Godot 4.8、Vulkan Forward+，RTX 5070 Ti Laptop，1600 × 900，关闭垂直同步。固定画面稳定后，每处取 31 帧的 GPU 时间中位数。下表再取 32 处的中位数。两轮独立运行包含同期环境改动，成绩反映整幅画面。连续移动时的 CPU 流送开销另计。
+用 1920 × 1080 原图中央约七成宽高区域做检查。从 (292,172) 起每 12 像素取样，到 x 小于 1632、y 小于 918，每张共 7,056 点。用 8 位显示值计算 0.2126 R + 0.7152 G + 0.0722 B，低于 45 记作暗点。此指标只用于发现成片压暗，植被疏密、遮挡与光照都会影响它。
 
-| 指标 | 本轮开始前 | 最终版 |
+| 机位 | 旧版暗点 | 本轮暗点 |
 | --- | ---: | ---: |
-| GPU 时间 | 7.16 ms | 9.10 ms |
-| 绘制调用 | 1,622 | 2,010 |
-| 渲染图元 | 6,185,211 | 8,561,497 |
+| 榕干分叉 | 69.5% | 6.0% |
+| 仰看榕冠 | 63.7% | 1.2% |
+| 过桥入林 | 43.1% | 14.3% |
+| 榕树前的空地 | 41.5% | 22.7% |
+| 海芋叶面 | 12.7% | 36.6% |
 
-最重机位为问剑崖近景，GPU 用时 14.02 ms。[分机位记录](qa/evidence/jing_forest/gpu.csv)和[亮度抽样](qa/evidence/jing_forest/exposure.csv)均在本机。对照页需要保留工作区的 `qa/evidence/jing_forest`，项目默认忽略 `qa`。单独运行游戏无需这些截图。
+榕干暗点减少，细脉近景反而偏暗。下一次应优先看叶面在直射、天光和背光下的差异，补足局部透光和枝影细节。全局提亮会压低树冠与天空之间的对比。
 
-绛京至浮鹤院连续步行测试走过 1,589 米，路网检查可从绛京到达 961 个地点。写实场景的移动、原点切换、渡船与峡谷测试均通过。下列命令在工程根目录执行，重拍只更新右侧图。树和岩石的素材授权在各自目录中记录。
+## 复查
+
+Godot 4.8 Forward+，RTX 5070 Ti Laptop GPU，1920 × 1080，关闭垂直同步。12 个固定机位各采三次，36 次 GPU 时间的中位数从 16.52 毫秒变为 15.42 毫秒。这个样本不包含连续穿林、分区加载尖峰或不同硬件的表现。实机关闭了界面和角色显示，风与云会变化。
+
+- 本地对照页有 29 对同机位、17 张额外实机和 6 张实景，共 81 张原图。按 A / D 换机位，1 到 4 换分组，Z 查看原始像素。实景默认并排，游戏前后可拖动分隔线。
+- Git 忽略 `qa/`。分享页面时需保留 `qa/evidence/monsoon/after/` 的历史原图和 `qa/evidence/canopy/` 的当前图与参照图。历史原图需要旧版游戏才能重拍。
+- 运行 [实机取景脚本](game/tests/monsoon_review.gd) 时加上 `canopy`，以免写入历史目录。[取景检查](game/tests/canopy_proof.gd) 会核对原图尺寸及每组变化。地表附着测试要使用图形设备。
 
 ```powershell
-godot --headless --path game --import
-godot --headless --path game -s res://tests/jinglan_trees.gd
-godot --headless --path game -s res://tests/jinglan_biomes.gd
-godot --headless --path game -s res://tests/jinglan_ridgeline.gd
-godot --headless --path game -s res://tests/jinglan_outcrop.gd
-godot --path game -s res://tests/jinglan_understory.gd
-godot --headless --path game --fixed-fps 60 -s res://tests/jinglan_continuity.gd -- photo foot
-godot --path game --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo forest
-godot --path game --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo distance
-godot --path game --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo macro
-godot --headless --path game -s res://tests/jinglan_nature.gd -- forest preview
-godot --path game --resolution 1600x900 --disable-vsync -s res://tests/jinglan_photo.gd -- photo forest timing
+godot --path game --headless -s res://tests/jinglan_monsoon.gd
+godot --path game --windowed --resolution 960x540 --fixed-fps 60 -s res://tests/jinglan_nature.gd
+godot --path game --windowed --resolution 1920x1080 --disable-vsync --fixed-fps 60 -s res://tests/monsoon_review.gd -- canopy tag=after details
+godot --path game --windowed --resolution 1920x1080 --disable-vsync --fixed-fps 60 -s res://tests/monsoon_review.gd -- canopy tag=after timing
+godot --path game --windowed --resolution 1920x1080 --fixed-fps 60 -s res://tests/jinglan_probe.gd
+godot --path game --headless -s res://tests/canopy_proof.gd
 ```

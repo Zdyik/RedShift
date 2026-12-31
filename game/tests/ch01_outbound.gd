@@ -14,6 +14,8 @@ func capture(id):
 	if DisplayServer.get_name()=="headless": return
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_jpg(folder+id+".jpg",.94)
+	# Let the render callback finish before the next input opens an overlay.
+	await process_frame
 
 func fail(msg):
 	printerr("OUTBOUND FAILURE ",msg)
@@ -67,8 +69,8 @@ func run():
 	if game.targs.has("atlas"): folder = ProjectSettings.globalize_path("res://../qa/evidence/atlas/")
 	await create_timer(1.).timeout
 	await capture("menu")
-	await key(KEY_DOWN)
-	await key(KEY_DOWN)
+	# Free flight and Chapter select now precede the star map.
+	for i in 3: await key(KEY_DOWN)
 	await key(KEY_ENTER)
 	if not game.chart or game.chart.archive: return await fail("star map menu item")
 	await key(KEY_ESCAPE)
@@ -107,6 +109,10 @@ func run():
 	await key(KEY_I)
 	if not ch.shore.cargo.menu or not paused:return await fail("ship inventory")
 	await key(KEY_I)
+	# The game stays paused until the glove has finished lowering.
+	var lower_timeout := create_timer(1.)
+	while ch.shore.cargo.menu and lower_timeout.time_left > 0.:
+		await process_frame
 	if paused or ch.shore.cargo.menu:return await fail("close ship inventory")
 	await capture("bridge")
 	for p in [Vector2(1.15,-29.8),Vector2(1.15,-26.9),Vector2(0,-25.95),Vector2(0,-21.5),Vector2(0,-18.92),Vector2(-2.04,-18.92)]:

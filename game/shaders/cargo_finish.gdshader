@@ -3,10 +3,18 @@ shader_type spatial;
 #include "res://shaders/prop_print.gdshaderinc"
 #include "res://shaders/prop_bottle.gdshaderinc"
 #include "res://shaders/task_lighting.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
+// Only the held dish receives an impulse. Inventory and the other copies
+// of the same mesh/material on the counter keep the default resting state.
+instance uniform vec2 vessel_tilt = vec2(0.);
+instance uniform vec2 vessel_rate = vec2(0.);
+varying flat vec3 mould_right;
+varying flat vec3 mould_up;
 
 // Brushed alloys, painted cases and paper all use the same per-vertex
 // material data. The softbox reflection is only present in the turntable.
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/edge_finish.gdshaderinc"
 uniform sampler2D metal_plate_02_d : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D metal_plate_02_r : repeat_enable, filter_linear_mipmap;
@@ -38,6 +46,25 @@ void vertex(){
 	paint=COLOR.rgb;
 	finish=CUSTOM0.xyz;
 	surface_id=int(CUSTOM0.w*32.+.5);
+	mould_right=normalize(MODELVIEW_MATRIX[0].xyz);
+	mould_up=normalize(MODELVIEW_MATRIX[1].xyz);
+	if(surface_id==TEA){
+		vec2 q=UV/UV2.y;
+		float edge=1.-dot(q,q);
+		float mode=1.+.5*edge;
+		// The secondary lobe vanishes with zero slope at the wall. Both
+		// modes are odd across the cup so no net volume is added.
+		vec2 tilt=vessel_tilt*(UV2.x<971.?1.38:1.);
+		vec2 rebound=vessel_rate*.032;
+		float lift=dot(tilt,UV)*mode+dot(rebound,UV)*edge*edge;
+		VERTEX.y+=lift;
+		// The noodle bowl widens towards its rim (19 mm per 21.77 mm).
+		if(UV2.x>=973.) VERTEX.xz+=.873*lift*q;
+		vec2 slope=mode*tilt-dot(tilt,q)*q;
+		slope+=edge*(edge*rebound-4.*dot(rebound,q)*q);
+		NORMAL.xz-=slope*NORMAL.y;
+		NORMAL=normalize(NORMAL);
+	}
 	pos=VERTEX;
 	seat_height=dot(INSTANCE_CUSTOM.xyz,VERTEX)+INSTANCE_CUSTOM.w;
 	seat_side=dot(INSTANCE_CUSTOM.xyz,INSTANCE_CUSTOM.xyz)>.9 ? 1.-abs(dot(INSTANCE_CUSTOM.xyz,NORMAL)) : 0.;
@@ -78,7 +105,7 @@ void fragment(){
 		patina=.055*streak;
 		metal=0.;
 		coating*=.28+.44*edge;
-		pressed_glass(UV,UV2,pixel,coating,rough,height);
+		pressed_glass(UV,UV2,vessel_tilt,1.-edge,pixel,coating,rough,height);
 		spec=.55;
 	}else if(surface_id==PRODUCE){
 		float bloom=vnoise3(pos*67.)-.5;
@@ -184,19 +211,31 @@ void fragment(){
 			float chip=(1.-smoothstep(.002,.005+pixel,nick+.0015*mark))*fine;
 			float thumb=smoothstep(.084,.106,pos.x)*smoothstep(.08,.12,pos.y);
 			coating*=1.-vec3(.22,.43,.58)*stain;
+			float line=pos.y-.16245-1.38*dot(pos.xz,vessel_tilt);
+			float wet=(1.-smoothstep(.0002,.0026+pixel,line))*(1.-smoothstep(.0625,.064,r));
+			coating*=1.-vec3(.15,.32,.5)*wet;
+			rough-=.09*wet;
 			coating=mix(coating,vec3(.45,.262,.132),chip);
 			height-=.00068*chip;
 			rough+=.36*chip+.12*stain-.09*thumb;
 		}
 		spec=.43;
 	} else if(surface_id==TEA){
-		float distance_=length(pos.xz);
-		float lip=smoothstep(.056,.062,distance_);
-		coating*=mix(vec3(.32,.26,.13),vec3(.84,.62,.22),smoothstep(.018,.059,distance_))*(1.-.64*lip);
+		coating=base;
 		patina=0.;
-		height=.0007*lip;
-		rough=.117;
-		spec=.33;
+		height=0.;
+		vessel_surface(UV,UV2,0.,VERTEX,VIEW,NORMAL,coating,rough);
+		if(UV2.x<971.){
+			vec2 q=UV/UV2.y;
+			float wall=max(0.,UV2.y-length(UV));
+			float returning=wall*322.;
+			// Phase quadrature makes a returning wave travel radially
+			// between the moving contact line and the centre of the cup.
+			height=.0041*fine*(dot(q,vessel_tilt)*cos(returning)
+				-dot(q,vessel_rate)*.059*sin(returning));
+			height+=.0004*fine*exp(-wall*442.);
+		}
+		spec=.36;
 	} else if(surface_id==RUBBER){
 		rough=.673-.096*worn+.11*mark;
 		coating*=1.+.16*worn;
@@ -206,6 +245,10 @@ void fragment(){
 		coating=mix(coating,vec3(.29,.325,.335),chip);
 		metal=mix(.02,.81,chip);
 		rough=.455+.178*mark-.162*chip;
+	}
+	if(!printed && (surface_id==0 || surface_id==ENAMEL || surface_id==LACQUER)){
+		int casing=metal>.18 || surface_id==ENAMEL?CUT_ALLOY:CUT_RESIN;
+		height+=edge_finish(pos,remain,UV2,pixel,casing,.49,coating,rough);
 	}
 	NORMAL=bump_dd(VERTEX,NORMAL,height,1.);
 	ALBEDO=coating*(1.+patina*fine);
@@ -226,6 +269,25 @@ void fragment(){
 		float portal=1.-smoothstep(.028,.095,abs(ray.x+.58+ray.y*.095));
 		float rim=1.-smoothstep(.016,.049,abs(ray.x-.81+ray.y*.04));
 		EMISSION+=base*(.099+.32*fres)+vec3(.77,.87,1.)*(portal+.49*rim)*(.075+fres*.43);
+		if(UV2.x>=982. && UV2.x<984. && fract(UV2.x)>.01 && pixel<.009){
+			// Looking down a coloured neck, the plane at the back of the
+			// bottle projects above its near meniscus. Account for the
+			// refracted path along the chord instead of a flat painted band.
+			float r=UV2.y*.00051;
+			float a=UV.x*5.;
+			vec2 outward=vec2(cos(a),sin(a));
+			vec2 sight=vec2(dot(VIEW,mould_right),dot(VIEW,cross(mould_right,mould_up)));
+			float up=dot(VIEW,mould_up)*.74;
+			float span=max(0.,2.*dot(outward,normalize(sight+vec2(.00001))))*r;
+			float y=UV.y-fract(UV2.x)-r*dot(outward,vessel_tilt)-.00024*sin(a*3.+TIME*7.+r*111.765);
+			float far_y=y-span*(up-dot(sight,vessel_tilt))/sqrt(max(.35,1.-up*up));
+			float pad=.0004+.64*pixel;
+			float wafer=abs(smoothstep(-pad,pad,y)-smoothstep(-pad,pad,far_y));
+			float ring=1.-smoothstep(.0,.00059+pad,abs(y));
+			float back=1.-smoothstep(.0,.00086+pad,abs(far_y));
+			EMISSION+=(.063*wafer+.17*ring+.072*back)*(.18+.82*span/(2.*r))
+				*vec3(.63,.9,1.)*(1.-smoothstep(.001,.008,pixel));
+		}
 	}
 	if(surface_id==TEA && !studio){
 		// Broad window fill in the liquid, attenuated at the inner wall.
@@ -233,6 +295,27 @@ void fragment(){
 		float fres=pow(1.-clamp(dot(VIEW,NORMAL),0.,1.),4.);
 		float window_light=smoothstep(.26,.75,reflection.y+.17*reflection.x);
 		EMISSION+=vec3(.51,.62,.76)*(.018+fres*.32)*window_light;
+		if(UV2.x<971. && pixel<.006){
+			mat3 mould=transpose(mat3(mould_right,mould_up,cross(mould_right,mould_up)));
+			vec3 under=mould*refract(-VIEW,NORMAL,.75019);
+			float r=UV2.y;
+			// Intersection with the inner glaze at the other side of the tea.
+			float b=dot(UV,under.xz);
+			float a=max(.00001,dot(under.xz,under.xz));
+			float path=min(.14,(sqrt(max(.0,b*b+a*(r*r-dot(UV,UV))))-b)/a);
+			vec3 amber=vec3(.33,.102,.012)*exp(-max(.0,path)*vec3(27.,43.,70.));
+			vec3 ray=mould*reflection;
+			vec2 mouth=UV+ray.xz*max(.0,.174-pos.y)/max(.07,ray.y);
+			float open_lip=1.-smoothstep(.058,.063+pixel,length(mouth));
+			float lamp=ray.x-.14*ray.z;
+			float pair=abs(lamp)-.037;
+			float strip=.61*exp(-152.*lamp*lamp)+2.42*exp(-4420.*pair*pair);
+			float edge=exp(-max(.0,r-length(UV))*530.);
+			float rim_glint=edge*smoothstep(.18,.68,ray.y);
+			float highlight=(.044+.62*fres)*strip*open_lip+.095*rim_glint;
+			ALBEDO*=vec3(.83,.57,.39);
+			EMISSION+=fine*(amber*(1.-edge)*.59+vec3(.96,.93,.86)*highlight);
+		}
 	}
 
 	// Reserve the alloy scan for hard goods. Paper, liquid and glaze

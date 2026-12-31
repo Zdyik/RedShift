@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 路肩实测 | REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0f13;color:#ecf1f5;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;--hot:#ffc17f;--line:#293139;--cool:#abb9c4}main{width:min(94%,max(950px,138vh),1600px);margin:auto;padding:24px 0 55px}
+header,.bar,.actions,nav,.intro{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}small,.counter,.meta{font:12px/1.6 Consolas,monospace;color:var(--cool);letter-spacing:.09em}
+em{font-style:normal;color:var(--hot)}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.035em;font-weight:560}h2{font-size:18px;font-weight:520}
+button,a{color:inherit;font:inherit;cursor:pointer;border:1px solid #3c4852;background:transparent;padding:6px 14px;border-radius:5px;white-space:nowrap;text-decoration:none}button:hover,a:hover,button:focus-visible,a:focus-visible{color:var(--hot);border-color:var(--hot)}
+button[aria-pressed=true]{color:#15181b;background:var(--hot);border-color:var(--hot)}.play{color:var(--hot)}.bar{margin:16px 0 12px}.actions{gap:5px;font-size:13px}
+.frame{background:#12181f;position:relative;aspect-ratio:16/9;overflow:hidden;--cut:50%;isolation:isolate}
+.frame img,.frame input{width:100%;height:100%;position:absolute;inset:0;display:block;object-fit:contain;margin:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;z-index:4;touch-action:pan-y}
+.frame:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rule{position:absolute;inset:0 auto 0 var(--cut);background:#f3f5f4;width:2px;transform:translateX(-1px);box-shadow:0 0 16px #111}
+#rule::after{content:"‹  ›";text-align:center;line-height:36px;position:absolute;width:36px;top:50%;border-radius:50%;font-size:22px;background:#f3f5f4;color:#222;transform:translate(-47%,-50%);box-shadow:0 0 12px #0008}
+#was,#now{position:absolute;top:15px;background:#060b10c9;padding:4px 10px;font-size:13px;border-radius:3px}#was{left:15px}#now{right:15px;color:var(--hot)}
+nav{gap:6px}nav button{font-size:19px;padding:4px 15px}.intro{margin:14px 0 16px}.intro p{color:#ccd6dc;max-width:76ch}.counter{min-width:67px;text-align:center}
+#roll{display:flex;gap:10px;overflow-x:auto;scrollbar-color:#475668 transparent;padding-bottom:10px}
+#roll button{padding:0;border-radius:3px;font-size:12px;text-align:left;overflow:hidden;flex:none;line-height:2.3;color:var(--cool);border-color:var(--line)}#roll button[aria-current=true]{border-color:var(--hot);color:var(--hot)}#roll img{width:164px;display:block;aspect-ratio:16/9}#roll span{padding:0 8px}#roll b{font:11px Consolas,monospace;color:#85939e;margin-right:7px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;color:var(--cool);font-size:14px}summary{cursor:pointer;color:#e3e9ec}details p{margin:9px 0}details a{border:0;padding:0;color:#ffca93}dialog{background:#080c10;color:white;width:min(96%,155vh,1600px);border:1px solid #38444c;padding:10px}dialog::backdrop{background:#04070cef}video{width:100%;display:block;max-height:78vh}dialog .bar{margin:0 0 10px}
+@media(max-width:720px){main{padding:12px 0 32px;width:96%}small,.meta{font-size:10px}.bar,.intro{flex-wrap:wrap}.actions button{padding:5px 11px}h1{font-size:19px}h2{font-size:16px}#roll img{width:136px}header button{font-size:13px;padding:7px 9px}.intro p{font-size:14px}#now,#was{font-size:11px;padding:2px 6px;top:6px}#now{right:6px}#was{left:6px}nav{margin:auto}}
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}.more a{padding:0;overflow:hidden;font-size:13px;display:block}.more img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover}.more span{display:block;padding:5px 9px}.jump{display:flex;gap:7px;margin:0 0 11px;flex-wrap:wrap}.jump button{font-size:13px;padding:3px 10px}.jump button[aria-current=true]{border-color:#ffc17f;color:#ffc17f}.jump button:last-child{margin-left:auto}.jump span{flex:1}h3{font-size:16px;font-weight:500;margin:18px 0 9px}</style></head>
+<body><main>
+<header><div><small><em>REDSHIFT</em>　 /　 VESPER　 /　 SHOULDERS</small><h1>维斯珀 · 路肩实测</h1></div><button class="play" id="play">▶　实拍 00:21</button></header>
+<div class="bar"><div><small id="where"></small><h2 id="title"></h2></div>
+<div class="actions"><button data-cut="100">改前</button><button data-cut="50">拖动对比</button><button data-cut="0">改后</button><a id="full" target="_blank" rel="noopener">改后原图 ↗</a></div></div>
+<div class="jump"><button data-jump="shoulder">01　高架主线</button><button data-jump="cross">02　匝道</button><button data-jump="drain">03　地面桥</button><button data-jump="bend">04　回转桥</button><button data-jump="extra">紧急停车区与实测 ↓</button></div><div class="frame" id="stage"><img id="new" alt="改后实机截图"><img id="old" alt="改前实机截图"><span id="was">改前</span><span id="now">改后</span><div id="rule"></div><input type="range" id="cut" min="0" max="100" value="50" aria-label="调整改前画面的可见比例"></div>
+<div class="intro"><p id="comment" aria-live="polite"></p><nav><button id="prev" aria-label="上一组">←</button><span class="counter" id="count"></span><button id="next" aria-label="下一组">→</button></nav></div>
+<div id="roll" aria-label="选择机位"></div>
+<h3 id="extra">南北高架 · 紧急停车区</h3>
+<p>直线桥段向外渐宽，停车区沿行车方向留出 48 米等宽段。两端各有 72 米渐变，车道中心保持不变。点选下图查看原图。</p>
+<div class="more" style="margin-top:12px"><a href="qa/vesper/roads/shoulder_after/refuge_approach.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/shoulder_after/refuge_approach.jpg" alt="渐变入口"><span>渐变入口</span></a><a href="qa/vesper/roads/shoulder_after/refuge_above.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/shoulder_after/refuge_above.jpg" alt="俯视宽度"><span>俯视宽度</span></a><a href="qa/vesper/roads/shoulder_after/refuge.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/shoulder_after/refuge.jpg" alt="停车区与主线"><span>停车区与主线</span></a><a href="qa/vesper/roads/shoulder_after/apron.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/shoulder_after/apron.jpg" alt="末端斜纹"><span>末端斜纹</span></a><a href="qa/vesper/roads/shoulder_after/emergency.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/shoulder_after/emergency.jpg" alt="应急专用标志"><span>应急专用标志</span></a><a href="qa/vesper/roads/shoulder_after/reverse.jpg" target="_blank" rel="noopener"><img loading="lazy" src="qa/vesper/roads/shoulder_after/reverse.jpg" alt="对向桥面"><span>对向桥面</span></a></div><details open><summary>从边线外沿到护栏底脚有多宽</summary>
+<p>下图按同一尺度绘制，白色为边线，金色为边线以外的路面，灰色为护栏底脚。数值取自本次模型的典型断面，取整到厘米。分合流开口另行处理。</p>
+<div style="display:grid;grid-template-columns:auto minmax(64px,1fr) auto;gap:8px 16px;align-items:center"><span>南北主线外侧</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:19.25925925925926%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>0.78 m</em><span>东西主线外侧</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:17.037037037037038%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>0.69 m</em><span>中央分隔一侧</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:12.345679012345679%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>0.50 m</em><span>跨线匝道</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:12.345679012345679%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>0.50 m</em><span>下层匝道</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:12.839506172839506%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>0.52 m</em><span>地面桥最窄处</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:13.827160493827162%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>0.56 m</em><span>停车区等宽段</span><div style="display:flex;height:13px;background:#121920"><div style="width:3.7%;background:#ecf1f5"></div><div style="width:87.90123456790124%;background:#c68945"></div><div style="width:8%;background:#82919c"></div></div><em>3.56 m</em></div>
+<p>抽测覆盖 14,412 次高架路面及碰撞边界检查、28,728 个地面桥车辆位置。初次检测发现灯罩向外突出和部分轨道斜撑侵入，加以调整后再测通过。<a href="qa/vesper/sr_shoulders.log">高架 ↗</a>　<a href="qa/vesper/sr_arch_shoulders.log">地面桥 ↗</a>　<a href="qa/vesper/sr_rail_clearance.log">轨道 ↗</a>　<a href="qa/vesper/sr_network.log">路网 ↗</a></p>
+<p>全城有 4,368 段南北高架设置双侧应急停车区。抽查外墙时采用构件包围盒，并复拍最紧张的街段。停车区具备铺装、坡面、护栏和碰撞，当前车流没有模拟抛锚及救援。<a href="qa/vesper/facade_refuge_after.log">邻楼间距 ↗</a></p></details>
+<details open><summary>工程参考与游戏中的取舍</summary>
+<p>城市高架有多种断面。宁波的双向六车道实例将 0.5 米路缘带和防撞墙分别计宽。无锡望江立交西接线的一条单车道匝道则配有 3 米宽的右侧硬路肩。游戏把主线边缘和可停车区域分开处理，受轨道与楼面限制的窄匝道只保留侧向余量。<a href="https://zjjcmspublic.oss-cn-hangzhou-zwynet-d01-a.internet.cloud.zj.gov.cn/jcms_files/jcms1/web3429/site/attach/0/22e7c4a6498d40b8a0f20115d409fc17.pdf#page=27">宁波奉化高架 ↗</a>　<a href="https://bigdata.wuxi.gov.cn/uploadfiles/202211/15/2022111516290712385981.pdf#page=22">无锡望江立交 ↗</a></p>
+<p>停车区尺寸借鉴公路路线设计中的宽度、有效长度和过渡段做法，结合 192 米街区布置。等宽段路面朝护栏方向下倾 2%，设排水槽、雨箅与道钉。游戏未对所有路段按现实道路标准进行工程验算，也未模拟排水流量。<a href="https://big5.mot.gov.cn/gate/big5/xxgk.mot.gov.cn/2020/jigou/glj/202006/P020230330590791909604.pdf">《公路路线设计规范》第 6.4.3、6.5 节 ↗</a>　<a href="https://td.gd.gov.cn/attachment/0/510/510510/4076126.pdf#page=76">广东钢桥排水设计 ↗</a></p>
+<p>左右方向键切换机位。对比截图的相机位置保持一致，过往车辆和降雨会变化。影片使用实机自由镜头，以每秒 30 帧固定步进录制。</p>
+</details></main>
+<dialog id="screen"><div class="bar"><small>VESPER　 /　 6 个移动镜头　 ·　 无声</small><button id="close">关闭 ×</button></div><video id="movie" controls playsinline preload="none" poster="qa/vesper/roads/shoulder_after/shoulder.jpg" src="qa/vesper/roads/shoulder.mp4"></video></dialog>
+<script>
+const shots=[["shoulder","01　/　MERIDIAN","白线与护栏之间","把分界线左右拖动。南北上层外侧白线与混凝土之间，现在有约 0.78 米连续硬质铺装，反光道钉落在白线外侧。"],
+["north_lane","01　/　MERIDIAN","行车视角","看右侧边线与车轮的关系。上层三条车道的中心间距为 3.51 米，外侧留出独立的路肩。"],
+["north_deck","01　/　MERIDIAN","南北上层","主线的外侧余量大于中央分隔一侧，路牌立柱和照明跟着栏杆外移。"],
+["north_inner","01　/　MERIDIAN","中央分隔一侧","左侧黄线外留出约半米，护栏基座本身不计入这个数值。"],
+["east_deck","01　/　AXIAL","东西上层","双车道的车流、分界线与导向箭头同步调整。外侧白线到栏杆约 0.70 米。"],
+["east_lane","01　/　AXIAL","跨街直行段","路肩在混凝土底脚下接入排水带。沿边缘看，使用较少的沥青带与车辙有色泽差异。"],
+["lower_road","01　/　DISTRIBUTOR","下层双向道路","每侧白线到护栏约 0.52 米，临边花箱仍在外侧。"],
+["cross","02　/　CROSSOVER","桁架内的匝道","窄匝道也为两侧留出连续铺装。桁架下弦和转接支撑同步调整。"],
+["south_split","02　/　CROSSOVER","主线与匝道并行","在两幅桥之间检查内侧护栏的起点。分流端的开口长度按照曲线位置计算。"],
+["fork","02　/　CROSSOVER","分流鼻端","直行线与分流线分开时护栏逐渐展开，分流口不按连续路肩计宽。"],
+["west_lane","02　/　AXIAL","西行引导","驶向指示牌，留意车道中心与门架立柱的相对位置。"],
+["drain","03　/　STREET BRIDGE","地面桥边缘","地面桥白线外侧至少保留约 0.56 米，灯座移至护栏上。","shoulder_bridge"],
+["rise","03　/　STREET BRIDGE","桥头过渡","用 36 米渐变调整车流和轮迹，避免车辆突然横移。","shoulder_bridge"],
+["arch","03　/　STREET BRIDGE","拱肋侧面","外侧悬挑边座加宽 15 厘米，并核对花箱与拱脚位置。","shoulder_bridge"],
+["portal","03　/　STREET BRIDGE","进桥方向","从引道驶向拱桥，观察边线和路面衔接。","shoulder_bridge"],
+["bend","04　/　QUAY","海岸回转","弯道边缘和白线沿同一条曲线布置。反光诱导标随栏杆一起移动。"],
+["return_lane","04　/　QUAY","进入回转桥","分层回转桥与内陆高架使用相同的车道间距。"],
+["quay","04　/　QUAY","转弯外侧","道路两侧的白线、黄线和防撞墙分别沿各自半径展开。"]];
+const el=id=>document.getElementById(id), roll=el('roll'), cut=el('cut'), screenBox=el('screen'),movie=el('movie');
+const pad=n=>String(n).padStart(2,'0'), path=(id,step='after')=>{
+ const dir=(shots.find(s=>s[0]===id)[4]||'shoulder')+'_'+step;
+ return 'qa/vesper/roads/'+dir+'/'+id+'.jpg'
+};
+let index=0;
+function slide(v){
+ cut.value=v;el('stage').style.setProperty('--cut',v+'%');
+ el('was').hidden=v<18;el('now').hidden=v>82;el('rule').hidden=v===0||v===100;
+ document.querySelectorAll('[data-cut]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.cut===50?v>0&&v<100:+b.dataset.cut===v));
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [id,where,title,note]=shots[index];
+ const group=index<7?'shoulder':index<11?'cross':index<15?'drain':'bend';
+ document.querySelectorAll('[data-jump]').forEach(b=>b.setAttribute('aria-current',b.dataset.jump===group));
+ el('old').src=path(id,'before');el('new').src=path(id);el('full').href=path(id);
+ el('where').textContent=where;el('title').textContent=title;el('comment').textContent=note;
+ el('count').textContent=pad(index+1)+' / '+shots.length;
+ Array.from(roll.children).forEach((b,j)=>b.setAttribute('aria-current',index===j));
+ const b=roll.children[index];roll.scrollLeft=b.offsetLeft-roll.offsetLeft-(roll.clientWidth-b.offsetWidth)/2;
+ if(location.hash!=='#'+id)location.replace('#'+id);
+}
+function fromHash(){show(Math.max(0,shots.findIndex(s=>s[0]===location.hash.slice(1))))}
+shots.forEach(([id,where,title],i)=>{
+ const b=document.createElement('button');b.innerHTML='<img alt="" loading="lazy" src="'+path(id)+'"><span><b>'+pad(i+1)+'</b>'+title+'</span>';
+ b.onclick=()=>show(i);roll.append(b);
+});
+cut.oninput=()=>slide(+cut.value);
+document.querySelectorAll('[data-cut]').forEach(b=>b.onclick=()=>slide(+b.dataset.cut));
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{screenBox.showModal();movie.play().catch(()=>{})};
+el('close').onclick=()=>screenBox.close();screenBox.onclose=()=>movie.pause();
+window.onhashchange=fromHash;
+window.onkeydown=e=>{
+ if(screenBox.open || e.target===cut || e.ctrlKey || e.altKey || e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+};
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{
+ if(b.dataset.jump==='extra'){el('extra').scrollIntoView({behavior:'smooth'});return}
+ show(shots.findIndex(s=>s[0]===b.dataset.jump))
+});
+slide(0);fromHash();
+</script></body></html>

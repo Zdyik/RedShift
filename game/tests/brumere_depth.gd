@@ -7,14 +7,18 @@ layout(set=0, binding=0) uniform sampler2D depth_tex;
 layout(set=0, binding=1, std430) writeonly buffer Output { uint pixels[]; };
 layout(push_constant, std430) uniform Params { ivec2 size; float near_z; float far_z; };
 float read_z(ivec2 xy) {
-	float raw=texelFetch(depth_tex,min(size-1,xy),0).r;
+	vec4 sample_data=texelFetch(depth_tex,min(size-1,xy),0);
+	// Optional Forward+ material check. Decode the packed roughness
+	// without treating the hemisphere flag as a polished surface.
+	if (near_z<0.) return min(sample_data.a,1.-sample_data.a)*(255./127.);
+	float raw=sample_data.r;
 	return near_z*far_z/(near_z+raw*(far_z-near_z));
 }
 void main() {
 	ivec2 xy = ivec2(gl_GlobalInvocationID.xy) * ivec2(4,1);
 	if (any(greaterThanEqual(xy,size))) return;
 	vec4 metres=vec4(read_z(xy),read_z(xy+ivec2(1,0)),read_z(xy+ivec2(2,0)),read_z(xy+ivec2(3,0)));
-	pixels[xy.y*((size.x+3)/4)+xy.x/4]=packUnorm4x8(metres*(4./255.));
+	pixels[xy.y*((size.x+3)/4)+xy.x/4]=packUnorm4x8(near_z<0. ? metres : metres*(4./255.));
 }"""
 var clip := Vector2.ZERO
 var result: Image
@@ -58,14 +62,14 @@ func _render_callback(stage: int, data: RenderData) -> void:
 	tex.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
 	tex.binding = 0
 	tex.add_id(_sampler)
-	tex.add_id(frame.get_depth_layer(0))
+	tex.add_id(frame.get_texture("forward_clustered","normal_roughness") if needs_normal_roughness else frame.get_depth_layer(0))
 	var buf := RDUniform.new()
 	buf.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
 	buf.binding = 1
 	buf.add_id(output)
 	var uniforms := rd.uniform_set_create([tex,buf],_shader,0)
 	var pc := PackedInt32Array([size.x,size.y]).to_byte_array()
-	pc.append_array(PackedFloat32Array([clip.x,clip.y]).to_byte_array())
+	pc.append_array(PackedFloat32Array([-clip.x if needs_normal_roughness else clip.x,clip.y]).to_byte_array())
 	clip = Vector2.ZERO
 	var cl := rd.compute_list_begin()
 	rd.compute_list_bind_compute_pipeline(cl,_pipeline)

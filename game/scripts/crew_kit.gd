@@ -14,6 +14,7 @@ const TREAD := 13
 const RUBBER := 18
 const FELT := 19
 const COATS := {
+	"glaze_blue": [Color(.10, .235, .33), .16, 0.], "case_slate": [Color(.20, .265, .27), .51, .12],
 	"enamel": [Color(.76, .745, .70), .45, 0.], "graphite": [Color(.165, .175, .185), .52, .10], "dark": [Color(.058, .061, .066), .56, 0.],
 	"steel": [Color(.56, .56, .55), .36, .62], "galv": [Color(.46, .47, .475), .50, .28], "alu": [Color(.53, .545, .56), .42, .78], "copper": [Color(.62, .37, .23), .35, .9], "brass": [Color(.66, .52, .29), .33, .9],
 	"rubber": [Color(.060, .060, .064), .80, 0., RUBBER], "tyre": [Color(.052, .052, .055), .88, 0., RUBBER],
@@ -51,6 +52,14 @@ static func coat(finish: String) -> Material:
 		s.roughness = .55; s.cull_mode = BaseMaterial3D.CULL_DISABLED
 		s.backlight_enabled = true; s.backlight = Color(.20, .32, .06)
 		m = s
+	elif finish == "med_glazing":
+		m = Mats.sm("med_glazing")
+	elif finish == "med_stock":
+		var s:=StandardMaterial3D.new()
+		s.albedo_texture=preload("res://assets/ui/prints/stock.png")
+		s.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		s.roughness=.67
+		m=s
 	elif finish == "glass":
 		var s := StandardMaterial3D.new()
 		s.albedo_color = Color(.62, .72, .74, .16); s.roughness = .05; s.metallic_specular = .6

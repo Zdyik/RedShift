@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d0eg1rprx5d6k"
+path="res://.godot/imported/micro_luma.glsl-d74b149cd54d138e83261cce7879cb31.res"
+
+[deps]
+
+source_file="res://shaders/compute/micro_luma.glsl"
+dest_files=["res://.godot/imported/micro_luma.glsl-d74b149cd54d138e83261cce7879cb31.res"]
+
+[params]
+

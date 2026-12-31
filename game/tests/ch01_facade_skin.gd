@@ -2,6 +2,8 @@ extends "res://tests/ch01_surfaces.gd"
 ## --resolution 1600x960 --fixed-fps 60 --script res://tests/ch01_facade_skin.gd -- test=districts ch=1 q=2 docked=1 manual_dialog=1 tag=after
 
 func _capture_dir()->String:
+	if "relief2" in OS.get_cmdline_user_args():
+		return "res://../qa/evidence/relief2/fronts/"
 	return "res://../qa/evidence/skins/facade_"+("before/" if "tag=before" in OS.get_cmdline_user_args() else "after/")
 
 func tour():

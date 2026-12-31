@@ -30,6 +30,8 @@ var glazing := {}                         # matched glass finish per train, shar
 var legs := []                            # [start time, from, to, how long, starts here, stops there, top speed]
 var round_time := 0.
 var boards := []                          # [Label3D, way, stop index]
+var sill_light := []                      # one receiver per stop and direction
+var _berth:=PackedVector2Array()
 var shown := -1
 
 func build(architecture, canyon: Node3D, loading = null):
@@ -111,7 +113,7 @@ func _beams():
 		var mi := MeshInstance3D.new()
 		mi.name = "BeamOut" if s<0. else "BeamIn"
 		mi.mesh = X.sweep(tube,Vector2(1,0),deg_to_rad(-39.75),deg_to_rad(39.75),212)
-		mi.material_override = Mats.sm("relay_shell",{"belt":Vector2(0,0),"rails":Vector2(.25,.75),"plate":12.,"flow":240.*-s,"drive":.7,"rail":.04,"carry":1.5,"haze":1.,"energy":Color(.10,.62,1.) if s<0. else Color(1.,.46,.12)})
+		mi.material_override = Mats.sm("relay_shell",{"passenger_guides":true,"belt":Vector2(0,0),"rails":Vector2(.25,.75),"plate":12.,"flow":240.*-s,"drive":.7,"rail":.04,"carry":1.5,"haze":1.,"energy":Color(.10,.62,1.) if s<0. else Color(1.,.46,.12)})
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 	# A crosshead on every support, with the bearings the beams ride on.
@@ -127,10 +129,9 @@ func _beams():
 	for j in range(-26,27): at.append(RingCity.Tf(j*1.5,RingCity.TF,430))
 	Forge.many(root,"Crossheads",f.mesh(),District.art_mat([]),at,[],1500.)
 
-static func _car_mesh(lead: int, panes: Forge = null, loading = null) -> ArrayMesh:
+static func _car_mesh(lead: int, panes: Forge = null, loading = null, shade:Forge = null) -> ArrayMesh:
 	# The station, seats, door leaves and rider share the old local frame.
-	var f := Forge.new(loading,"train_body_%d"%lead)
-	if f.is_cached() and panes and panes.is_cached(): return f.mesh()
+	var f := Forge.new(loading,"train_body_optics_%d"%lead)
 	var hx := CAR*.5-.15
 	var a := -hx+(2.6 if lead<0 else 0.)
 	var b := hx-(2.6 if lead>0 else 0.)
@@ -139,30 +140,46 @@ static func _car_mesh(lead: int, panes: Forge = null, loading = null) -> ArrayMe
 	var doors := [mid-long*.24,mid+long*.24]
 	if panes==null:panes=Forge.new()
 	panes.paint(Color.BLACK)
-	TrainShell.new().build(f,panes,a,b,doors,lead)
-	Carriage.fit(f,a,b,doors,lead)
+	if not f.is_cached() or not panes.is_cached():
+		TrainShell.new().build(f,panes,a,b,doors,lead)
+		Carriage.fit(f,a,b,doors,lead)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90+lead
 	for i in 7:
 		var x := a+1.1+i*(long-2.2)/6.
 		if absf(x+long*.24)>1.85:
-			if rng.randf()<.66: Crowd.still(f,Vector3(x,.0,1.05),0.,rng.randi()%3,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)),1)
-			if rng.randf()<.45: Crowd.still(f,Vector3(x+.5,.02,rng.randf_range(-.5,.2)),rng.randf()*TAU,rng.randi()%4,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)))
+			if rng.randf()<.66:
+				var seat:=Vector3(x,.012,1.05)
+				Crowd.still(f,seat,0.,rng.randi()%3,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)),1)
+				if shade:Fittings.passenger_contact(shade,seat,0.,true)
+			if rng.randf()<.45:
+				var pos:=Vector3(x+.5,.012,rng.randf_range(-.5,.2))
+				var yaw:=rng.randf()*TAU
+				Crowd.still(f,pos,yaw,rng.randi()%4,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)))
+				if shade:Fittings.passenger_contact(shade,pos,yaw,false)
 	return f.mesh()
 
 func _trains(loading = null):
 	var meshes := {}
 	var windows := {}
+	var feet := {}
+	var touch:=Mats.sm("relay_room_contact")
 	for lead:int in [1,0,-1]:
 		if loading: await loading.step()
-		var panel := Forge.new(loading,"train_glass_%d"%lead)
-		meshes[lead]=_car_mesh(lead,panel,loading)
+		var panel := Forge.new(loading,"train_glass_optics_%d"%lead)
+		var shade:=Forge.new()
+		meshes[lead]=_car_mesh(lead,panel,loading,shade)
+		if not shade.empty():feet[lead]=shade.mesh()
 		windows[lead]=panel.mesh()
 	var lamps := []
-	for x in [-6.,-2.,2.,6.]: lamps.append([Vector3(x,2.5,0),5.,Color(1.,.86,.66),2.2])
+	for x in [-6.,-2.,2.,6.]: lamps.append([Vector3(x,2.5,0),5.,Color(1.,.84,.62),1.55])
+	var guides:=[[Vector3(-7.5,2.56,0),Vector3(7.5,2.56,0),.091,1.52,Color("ffedd4"),1.66]]
+	for side:float in [-1.,1.]:
+		for pair in [[2.5,.963,.036,.83,1.78],[-.221,1.552,.031,.48,1.51]]:
+			guides.append([Vector3(-7.45,pair[0],side*pair[1]),Vector3(7.45,pair[0],side*pair[1]),pair[2],pair[3],Color("97e8ff"),pair[4]])
 	for ti in SERVICE*2:
-		var mat := District.art_mat(lamps,{"wear":.15,"grime":.35,"train_lot":float(ti)})
-		var glass := Finish.material("relay_train_glass",2)
+		var mat := Mats.tubes(District.art_mat(lamps,{"wear":.24,"grime":.39,"train_lot":float(ti)}),guides)
+		var glass := Finish.material("relay_train_glass",2,{"rain_film":preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg")})
 		glazing[mat]=glass
 		var cars := []
 		for c in 4:
@@ -179,6 +196,14 @@ func _trains(loading = null):
 			pane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			pane.visibility_range_end=115.
 			mi.add_child(pane)
+			if feet.has(lead):
+				var patch:=MeshInstance3D.new()
+				patch.name="SoleContacts"
+				patch.mesh=feet[lead]
+				patch.material_override=touch
+				patch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				patch.visibility_range_end=24.
+				mi.add_child(patch)
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.visibility_range_end = 1500.
@@ -241,11 +266,13 @@ static func _line_guide(f:Forge,p:Vector3):
 		f.rod(pin,pin+z*.007,.013,-1.,8)
 	f.at=keep
 
-func _half(side: int, loading = null) -> ArrayMesh:
+func _half(side: int, loading = null, shade:Forge = null) -> ArrayMesh:
 	# One platform, its canopy and its stair. The other side is the same thing turned round.
 	# x along the platform, z 0 at the platform edge, the street side toward -z.
-	var f := Forge.new(loading,"platform_%d"%side)
-	if f.is_cached(): return f.mesh()
+	var f := Forge.new(loading,"platform_optics_%d"%side)
+	if not shade:shade=Forge.new()
+	_platform_contacts(shade,null if f.is_cached() else f)
+	if f.is_cached():return f.mesh()
 	var wide := 4.4
 	var steel := Color(.30,.34,.38)
 	f.paint(Color(.34,.36,.38),.38,.1)
@@ -293,8 +320,11 @@ func _half(side: int, loading = null) -> ArrayMesh:
 			f.panel(edge+Vector3(0,.002,k*.053),Vector2(1.942,.019),flat)
 			f.paint(Fittings.STEEL,.48,.42)
 			f.panel(edge+Vector3(k*.913,.002,0),Vector2(.103,.089),flat)
-		f.paint(Color(.30,.85,1.),.3,0.,2.4,Forge.LAMP)
-		f.box(Vector3(seam+1.,DECK-.02,-.03),Vector3(1.917,.05,.05))
+		f.paint(Fittings.FRAME,.49,.36)
+		f.box(Vector3(seam+1.,DECK-.017,-.03),Vector3(1.966,.048,.062))
+		for k:float in [-.478,.478]:
+			f.paint(Color("81dfff"),.36,.08,1.87,Forge.LAMP)
+			f.panel(Vector3(seam+1.+k,DECK+.008,-.03),Vector2(.915,.041),flat)
 	# legs down to the street
 	f.paint(steel,.42,.5)
 	for i in 5:
@@ -322,36 +352,29 @@ func _half(side: int, loading = null) -> ArrayMesh:
 			var rib:=x+(k*.25-.5)*(w-.072)
 			f.box(Vector3(rib,DECK+4.72,-wide+2.2),Vector3(.062,.087,2.1),Basis(Vector3.RIGHT,.34))
 			f.box(Vector3(rib,DECK+5.14,-.35),Vector3(.062,.087,1.9),Basis(Vector3.RIGHT,-.05))
-		f.paint(Color(1.,.90,.74),.3,0.,3.2,Forge.LAMP)
-		f.box(Vector3(x,DECK+4.86,-wide*.38),Vector3(w,.05,.12))
+		Fittings.canopy(f,Vector3(x,DECK+4.83,-wide*.38),w)
 		# back screens: map, notices, a picture of somewhere with weather
 		var cell: int = [side,District.MAP,District.OXYGEN,District.CROSS,District.RINSE,District.MAP,District.COLA,District.GAP][i]
-		District.sign_(f,cell,Vector3(x,DECK+1.85,-wide+.42),Vector2(3.4,1.7),Basis.IDENTITY,1.15)
+		Fittings.sign_mount(f,Vector3(x,DECK,-wide+.29))
+		Fittings.lightbox(f,cell,Vector3(x,DECK+1.85,-wide+.42),Vector2(3.4,1.7),Basis.IDENTITY,1.15)
 		# Keep alternating stop names. Each reverse face between them now
 		# has a different photograph, with a second set across the tracks.
 		var ads:=[District.OUTBOUND,District.RACER,District.SEEDS,District.CLOTH] if side==District.SIDE_A else [District.FRUIT,District.NOODLE,District.OXYGEN,District.COLA]
 		var reverse:int=District.CROSS if i%2==0 else ads[i>>1]
-		District.sign_(f,reverse,Vector3(x,DECK+1.85,-wide+.16),Vector2(3.4,1.7),Basis(Vector3.UP,PI),1.0)
+		Fittings.lightbox(f,reverse,Vector3(x,DECK+1.85,-wide+.16),Vector2(3.4,1.7),Basis(Vector3.UP,PI),1.0)
 	f.paint(steel,.42,.5)
 	Works.railing(f,Vector3(-HALF+3.4,DECK,-wide+.15),Vector3(HALF,DECK,-wide+.15),1.1,3.)
 	Fittings.shoes(f,Vector3(-HALF+3.4,DECK,-wide+.15),Vector3(HALF,DECK,-wide+.15),1.1,3.)
 	f.paint(steel,.42,.5)
 	for x in [HALF-.05]: Works.railing(f,Vector3(x,DECK,-wide+.15),Vector3(x,DECK,-1.2),1.1,1.5)
 	# name over the street, big enough to steer by
-	District.sign_(f,District.CROSS,Vector3(-HALF+13.,DECK-2.6,-wide-.2),Vector2(7.2,3.6),Basis(Vector3.UP,PI),1.5)
+	Fittings.lightbox(f,District.CROSS,Vector3(-HALF+13.,DECK-2.6,-wide-.2),Vector2(7.2,3.6),Basis(Vector3.UP,PI),1.5)
 	f.paint(steel,.42,.5)
 	for x in [-HALF+10.4,-HALF+15.6]: f.rod(Vector3(x,DECK-.4,-wide+.1),Vector3(x,DECK-1.,-wide-.1),.05,.05,6)
 	# benches, and people who have just missed one
 	for x in [-24.,-16.4,-8.,0.,8.,24.]:
 		Fittings.bench(f,Vector3(x,DECK,-wide+1.1),3.,.46,.5,true)
 	for x in [-28.,28.]:_line_guide(f,Vector3(x,DECK,-3.622))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 303
-	for i in 5: Crowd.still(f,Vector3(-24.7+i*12.3-(i%2)*4.,DECK+.02,-wide+1.02),PI,i%3,Color.from_hsv(rng.randf(),.35,.40),1)
-	for i in 13:
-		var x := rng.randf_range(-33.,33.)
-		if absf(x-DOOR)<2.4:continue
-		Crowd.still(f,Vector3(x,DECK,rng.randf_range(-2.2,-.95)),PI+rng.randf_range(-.7,.7),i%4,Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5)))
 	# the stair, at the -x end: a flight, a landing, a flight
 	var run := 22.
 	var steps := 64
@@ -376,7 +399,7 @@ func _half(side: int, loading = null) -> ArrayMesh:
 		for i in 12: f.rod(Vector3(-HALF-run+run*i/11.,DECK*i/11.,-wide*.5-.55+s),Vector3(-HALF-run+run*i/11.,DECK*i/11.+1.05,-wide*.5-.55+s),.025,.025,5,false)
 	f.paint(steel,.42,.5)
 	f.pipe([Vector3(-HALF-9.,0,-wide*.5-.55),Vector3(-HALF-9.,6.9,-wide*.5-.55)],.24,10)
-	District.sign_(f,side,Vector3(-HALF-run+.4,3.0,-wide*.5-2.6),Vector2(2.6,1.3),Basis(Vector3.UP,-PI*.5),1.5)
+	Fittings.lightbox(f,side,Vector3(-HALF-run+.4,3.0,-wide*.5-2.6),Vector2(2.6,1.3),Basis(Vector3.UP,-PI*.5),1.5)
 	f.paint(steel,.42,.5)
 	f.rod(Vector3(-HALF-run+.5,0,-wide*.5-2.6),Vector3(-HALF-run+.5,3.6,-wide*.5-2.6),.06,.06,8)
 	# the lift for everyone who is not taking the stairs: the car and controls live in relay_passenger
@@ -386,9 +409,38 @@ func _half(side: int, loading = null) -> ArrayMesh:
 		for t in 4: f.box(Vector3(HALF+1.6,y,-wide*.5)+Basis(Vector3.UP,t*PI*.5)*Vector3(0,0,1.1),Vector3(2.2,.10,.08),Basis(Vector3.UP,t*PI*.5))
 	return f.mesh()
 
+static func _platform_contacts(shade:Forge,f:Forge):
+	# The baked crowd and the contact pass consume the same seed, including
+	# on a cache hit when only the receiver pass needs to be recreated.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=303
+	for i in 5:
+		var seated:=Vector3(-24.7+i*12.3-(i%2)*4.,DECK+.003,-3.38)
+		var cloth:=Color.from_hsv(rng.randf(),.35,.40)
+		if f:Crowd.still(f,seated,PI,i%3,cloth,1)
+		Fittings.passenger_contact(shade,seated,PI,true)
+	for i in 13:
+		var x:=rng.randf_range(-33.,33.)
+		if absf(x-DOOR)<2.4:continue
+		var p:=Vector3(x,DECK+.003,rng.randf_range(-2.2,-.95))
+		var yaw:=PI+rng.randf_range(-.7,.7)
+		var cloth:=Color.from_hsv(rng.randf(),.35,rng.randf_range(.25,.5))
+		if f:Crowd.still(f,p,yaw,i%4,cloth)
+		Fittings.passenger_contact(shade,p,yaw,false)
+	for x in [-24.,-16.4,-8.,0.,8.,24.]:
+		var base:=Vector3(x,DECK+.003,-3.3)
+		shade.support_patch(base,Vector2(2.83,.47),Fittings.FLOOR,.38,.33,.46,Fittings.FRAME)
+		for dx:float in [-1.23,1.23]:
+			shade.support_patch(base+Vector3.RIGHT*dx,Vector2(.195,.426),Fittings.FLOOR,.088,.77,.18,Fittings.FRAME)
+	for x in [-28.,28.]:
+		shade.support_patch(Vector3(x,DECK+.004,-3.622),Vector2(1.079,.605),Fittings.FLOOR,.271,.68,.12,Fittings.FRAME)
+	for i in 8:
+		for dx:float in [-1.19,1.19]:
+			shade.support_patch(Vector3(-31.5+i*9.+dx,DECK+.003,-4.11),Vector2(.24,.23),Fittings.FLOOR,.133,.68,.25,Fittings.FRAME)
+
 func _stations(loading = null):
 	var lamps := []
-	for x in [-30.,-10.,10.,30.]: lamps.append([Vector3(x,DECK+4.3,-1.8),16.,Color(1.,.88,.70),2.6])
+	for x in [-31.5,-13.5,13.5,31.5]: lamps.append([Vector3(x,DECK+4.73,-1.67),14.,Color(1.,.83,.61),1.91])
 	lamps.append([Vector3(-HALF-11.,9.5,-2.7),15.,Color(.6,.85,1.),2.2])
 	lamps.append([Vector3(-HALF-19.,4.,-2.7),9.,Color(.6,.85,1.),2.])
 	lamps.append([Vector3(-20.,6.,-9.),18.,Color(.55,.82,1.),1.6])
@@ -409,10 +461,23 @@ func _stations(loading = null):
 				var x := -HALF+3.+rib*(HALF*2.-6.)/16.
 				fixtures.mount(2, f, Vector3(x,DECK-1.01,-3.79),Vector3(x+1.8,.1,-6.6),
 					Color("ffca91"), 20.2, 20., 51., .254, .163)
+	var contact:=Mats.sm("relay_room_contact")
 	for s in 2:
 		if loading: await loading.step()
-		var platform := _half([District.SIDE_A,District.SIDE_B][s],loading)
-		Forge.many(root,["PlatformsA","PlatformsB"][s],platform,District.art_mat(lamps,{"lamp_soft":.03,"wear":.25,"train_lot":100.+s}),at[s],[],900.,true,0.,93.,&"street_reflector")
+		var shade:=Forge.new()
+		var platform := _half([District.SIDE_A,District.SIDE_B][s],loading,shade)
+		Forge.many(root,"DeckContacts",shade.mesh(),contact,at[s],[],61.)
+		for i in STOPS.size():
+			# Stations were already separate spatial batches. Share geometry
+			# but give each platform its own train offset and door aperture.
+			var mat:=District.art_mat(lamps,{"lamp_soft":.035,"wear":.32,"train_lot":100.+s})
+			Mats.tubes(mat,[
+				[Vector3(-36.,DECK+4.75,-1.67),Vector3(36.,DECK+4.75,-1.67),.073,1.74,Color("ffedd4"),2.17],
+				[Vector3(-38.,DECK+.047,-.03),Vector3(38.,DECK+.047,-.03),.023,.55,Color("70dfff"),2.81],
+				[Vector3(-28.5,DECK-3.67,-4.73),Vector3(-21.5,DECK-3.67,-4.73),.054,1.06,Color("85daff"),.74]])
+			sill_light.append([mat,1 if s==0 else -1,STOPS[i],Vector2(128.,0.)])
+			Forge.many(root,["PlatformsA","PlatformsB"][s]+str(i),platform,mat,[at[s][i]],[],900.,true,0.,93.,&"street_reflector")
+	_berth.resize(sill_light.size())
 
 func _solid(f: Transform3D):
 	arch.frame = f
@@ -467,9 +532,15 @@ func _board(f: Transform3D, stop: int, way: int):
 
 # ------------------------------------------------------------------ per frame
 func tick(t: float):
+	_berth.fill(Vector2(128.,0.))
 	for tr in trains:
 		var way: int = tr[2]
 		var now := _place(way,fposmod(t+tr[3],round_time))
+		for i in sill_light.size():
+			var slot:Array=sill_light[i]
+			if way!=slot[1]:continue
+			var dx:float=way*(now.x-slot[2])
+			if absf(dx)<absf(_berth[i].x):_berth[i]=Vector2(dx,now.y)
 		tr[1].set_shader_parameter("door",now.y)
 		glazing[tr[1]].set_shader_parameter("door",now.y)
 		for c in 4:
@@ -477,6 +548,10 @@ func tick(t: float):
 			var f := RingCity.Tf(x/M_DEG,RingCity.TF-RingCity.PAVING-DECK,430.-way*TRACK)
 			if way<0: f.basis = f.basis*Basis(Vector3.UP,PI)
 			tr[0][c].transform = f
+	for i in sill_light.size():
+		if sill_light[i][3]!=_berth[i]:
+			sill_light[i][3]=_berth[i]
+			sill_light[i][0].set_shader_parameter("berth",_berth[i])
 	var beat := int(t)
 	if beat==shown: return
 	shown = beat

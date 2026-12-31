@@ -146,7 +146,7 @@ func _change_floor(world, target: int) -> void:
 	portal.get_parent().get_node("Crown").visible = level == 1
 	if inside: world.crowd.indoor_y = Access.BASE+Access.level_y(level)
 	storey = Interior.new()
-	storey.build(world.street.palette,cell,corner,level)
+	storey.build(world.street.palette,cell,corner,level,level==top)
 	portal.add_child(storey)
 	if trip <= 0.: return
 	var p: PlayerTP = world.player

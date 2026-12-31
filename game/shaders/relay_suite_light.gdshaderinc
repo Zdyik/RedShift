@@ -3,6 +3,26 @@
 // A normal offset selects free space instead of the inside of a worktop.
 uniform sampler3D suite_field : filter_linear, repeat_disable;
 uniform bool use_suite_field=false;
+// The side diffuser in relay_floorplate._room ends 50 cm short of each
+// corner. Integrate a thin downward emitter over its visible length. For
+// the perpendicular planes the integrand is inset * drop / distance^4.
+vec3 suite_wall_wash(float inset, float height, float along, float half_run) {
+	float drop=max(3.436-height,0.);
+	float r2=inset*inset+drop*drop;
+	vec2 ends=vec2(half_run-.5)+vec2(along,-along);
+	vec2 u=ends*inversesqrt(ends*ends+vec2(r2));
+	// Approximate the normalised antiderivative 2*(asin(u)+u*sqrt(1-u*u))/pi.
+	vec2 coverage=u*(1.27324-.27324*u*u);
+	float extent=.5*(coverage.x+coverage.y);
+	float direct=inset*drop*inversesqrt(r2)/r2*extent;
+	// Timber trim masks grazing rays. Reflected light from the lower
+	// panelling is warmer and loses sky access at the two returns.
+	float reveal=smoothstep(.045,.21,drop);
+	float corner=smoothstep(.025,.53,half_run-abs(along));
+	float bounce=exp2(-1.31*max(height-.92,0.))*(.49+.51*corner);
+	return vec3(1.,.74,.49)*(.48*direct*reveal)+vec3(.084,.042,.021)*bounce;
+}
+
 vec4 suite_probe(vec3 p, vec3 n) {
 	vec3 uv=(p+.079*n+vec3(3.42,0.,2.7))/vec3(6.84,3.6,5.4);
 	return textureLod(suite_field,uv,0.);

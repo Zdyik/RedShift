@@ -16,6 +16,7 @@ const Service = preload("res://scripts/relay_service.gd")
 const Dressing = preload("res://scripts/bay_dressing.gd")
 const Structure = preload("res://scripts/bay_structure.gd")
 const TugForge = preload("res://scripts/relay_forge.gd")
+const LocalAir = preload("res://scripts/local_air.gd")
 var service: Service
 # Build the full deterministic instance buffers once. Changing a preset
 # only changes draw counts, without touching physics or streaming state.
@@ -36,7 +37,18 @@ var beacon_paint: ShaderMaterial
 var clamps: Array = []
 var clamp_stroke := 0.0
 var bay_lights: Array[SpotLight3D] = []
-var guide: Array[StandardMaterial3D] = []
+# Keep the approach signal readable by flight instrumentation. Both the
+# live hoop and telemetry receive the same commanded intensity.
+class GuideLight:
+	extends ShaderMaterial
+	var emission_energy_multiplier := 5.0:
+		set(value):
+			emission_energy_multiplier = value
+			set_shader_parameter("power", value)
+	func _init():
+		shader = preload("res://shaders/relay_guide.gdshader")
+
+var guide: Array[GuideLight] = []
 var guiding := false
 var inbound_z := 0.0
 const GUIDE_START := 160.0
@@ -63,7 +75,7 @@ var outside: Exterior
 var exterior: Array[Node3D] = []                 # everything out of sight from the sealed decks
 var mouth := Vector3(0, -140.0, 861.0)            # the portal (Dock 3)
 var pad := Vector3(88.0, -204.8, 410.0)           # pad 3 in the hangar hall
-var pad_mats: Array = []
+var pad_mats: Array = []  # [shader material, nominal power, colour uniform]
 var deck_materials: Array[ShaderMaterial] = []
 var pad_light: OmniLight3D
 var service_key: SpotLight3D
@@ -142,7 +154,6 @@ func build(loading = null) -> void:
 	var MET := Mats.sm("hull", {"base_col": Color(0.56, 0.56, 0.57), "alt_col": Color(0.51, 0.51, 0.52), "accent_col": Color(0.85, 0.45, 0.12), "accent": 0.0, "scale": 0.09, "grime": 0.45, "wear": 0.35, "metal": 0.78, "rough": 0.40, "macro_var": 0.12, "lights": 0.012, "light_col": Color(1.0, 0.85, 0.6), "emit_e": 6.0, "world_space": true, "groove": 2.0})
 	var DK := Mats.sm("hull", {"base_col": Color(0.17, 0.175, 0.18), "alt_col": Color(0.13, 0.135, 0.14), "scale": 0.25, "grime": 0.4, "wear": 0.4, "metal": 0.8, "rough": 0.35, "macro_var": 0.15, "world_space": true})
 	var BRZ := Mats.sm("hull", {"base_col": Color(0.52, 0.4, 0.26), "alt_col": Color(0.44, 0.33, 0.21), "scale": 0.3, "grime": 0.3, "wear": 0.3, "metal": 0.9, "rough": 0.3, "macro_var": 0.2, "world_space": true})
-	var LIT := Mats.std(Color(0.2, 0.18, 0.15), 0.3, 0.0, Color(1.0, 0.86, 0.62), 5.0)
 	var H := MET; var D := DK
 	_mega()
 	if loading: await loading.step(0.15)
@@ -168,7 +179,7 @@ func build(loading = null) -> void:
 		if l.is_in_group(&"task_light"):continue
 		if l.light_indirect_energy > 0. and (l.shadow_enabled or l is SpotLight3D): l.add_to_group("gi_source")
 		l.light_cull_mask = Vessel.OUTSIDE_MASK
-	_dressing(H, D, LIT, rng)
+	_dressing()
 	if loading: await loading.step(0.78)
 	await _weld(hangar, guide_floor, 90.0, loading)
 	await _weld(get_node("Approach"), guide_floor, 90.0, loading)
@@ -183,14 +194,14 @@ func _mega() -> void:
 	# the trade belt: big warm shop windows; the living band: many small homes, most lit
 	var trade := Mats.sm("hull", {"base_col": Color(0.2, 0.18, 0.16), "alt_col": Color(0.15, 0.14, 0.13), "scale": 0.135, "grime": 0.2, "wear": 0.1, "metal": 0.47, "rough": 0.52, "windows": 0.31, "emit_col": Color(1.0, 0.74, 0.46), "emit_e": 1.25, "lights": 0.02, "light_col": Color(0.5, 0.85, 1.0), "world_space": true, "groove": 0.6, "seed": 3.0})
 	var res := Mats.sm("hull", {"base_col": Color(0.55, 0.56, 0.58), "alt_col": Color(0.46, 0.47, 0.5), "scale": 0.3, "grime": 0.25, "wear": 0.2, "metal": 0.3, "rough": 0.4, "windows": 0.3, "emit_col": Color(1.0, 0.86, 0.66), "emit_e": 1.5, "world_space": true, "groove": 0.8, "seed": 7.0})
-	var glass := Mats.std(Color(0.12, 0.2, 0.18), 0.08, 0.4, Color(0.55, 0.85, 0.7), 1.1)
+	var glass := Mats.fixture(Color(0.12, 0.2, 0.18), 0.08, 0.4, Color(0.55, 0.85, 0.7), 1.1)
 	var mats := {
 		"ST_WHITE": white, "ST_GREY": grey, "ST_DARK": dark, "ST_TRADE": trade, "ST_RES": res, "ST_GLASS": glass,
-		"ST_WIN_B": Mats.std(Color(0.1, 0.2, 0.35), 0.3, 0.0, Color(0.42, 0.72, 1.0), 2.5),
-		"ST_WIN_W": Mats.std(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.5),
+		"ST_WIN_B": Mats.fixture(Color(0.1, 0.2, 0.35), 0.3, 0.0, Color(0.42, 0.72, 1.0), 2.5),
+		"ST_WIN_W": Mats.fixture(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.5),
 		"ST_GOLD": Mats.solid(Color(0.78, 0.58, 0.3), 0.28, 0.95),
-		"ST_LIGHT": Mats.std(Color(0.7, 0.75, 0.8), 0.3, 0.0, Color(0.85, 0.93, 1.0), 4.0),
-		"ST_AMBER": Mats.std(Color(0.5, 0.3, 0.1), 0.3, 0.0, Color(1.0, 0.6, 0.25), 4.0)}
+		"ST_LIGHT": Mats.fixture(Color(0.7, 0.75, 0.8), 0.3, 0.0, Color(0.85, 0.93, 1.0), 4.0),
+		"ST_AMBER": Mats.fixture(Color(0.5, 0.3, 0.1), 0.3, 0.0, Color(1.0, 0.6, 0.25), 4.0)}
 	var mg := ShipModel.instance("station_ring", mats)
 	mg.name = "Ring"; mg.position = Vector3(0, AY, RING_CZ); add_child(mg)
 	_trim_ring(mg, glass)          # its roof glass was a flat tint; the new skin has parks behind it
@@ -314,7 +325,7 @@ func _catwalk(parent: Node3D, origin: Vector3, length: float, mat: Material, rai
 	for k in int(length / 12.0) + 1:
 		var z := -length * 0.5 + k * 12.0
 		Kit.beam(cw, Vector3(-0.2 if along_z else 3.8, -0.2, z), Vector3(-3.8 if along_z else 0.2, -3.0, z), 0.3, 0.3, mat)
-		Kit.box(cw, Vector3(0.5, 0.1, 1.0), Mats.std(Color(0.5, 0.3, 0.1), 0.3, 0.0, Color(1.0, 0.65, 0.3), 5.0), Vector3(-2.0 if along_z else 2.0, -0.26, z + 6), Vector3.ZERO, 0.02)
+		Kit.box(cw, Vector3(0.5, 0.1, 1.0), Mats.fixture(Color(0.5, 0.3, 0.1), 0.3, 0.0, Color(1.0, 0.65, 0.3), 5.0), Vector3(-2.0 if along_z else 2.0, -0.26, z + 6), Vector3.ZERO, 0.02)
 
 func _case(parent: Node3D, p: Vector3, mat: Material, rng: RandomNumberGenerator, orange: bool) -> void:
 	var n := Node3D.new(); n.position = p; n.rotation_degrees.y = rng.randf_range(-6, 6) + (90.0 if rng.randf() < 0.3 else 0.0); parent.add_child(n)
@@ -507,7 +518,7 @@ func _pad_tick(delta: float) -> void:
 		"launch":
 			col = Color(1.0, 0.85, 0.6).lerp(Color(1.0, 0.8, 0.5), clampf(pad_t / 4.0, 0.0, 1.0)); k = 0.3 + clampf(pad_t / 4.0, 0.0, 1.0) * 0.7
 	for i in pad_mats.size():
-		var pm: StandardMaterial3D = pad_mats[i][0]
+		var pm: ShaderMaterial = pad_mats[i][0]
 		var kk := k
 		if pad_state == "approach":
 			# rings chase inward, the boundary markers blink
@@ -517,8 +528,8 @@ func _pad_tick(delta: float) -> void:
 			var age := pad_t - (3 - i) * .085
 			kk += 1.5 * exp(-pow((age - .11) / .11, 2.0))
 			kk += .95 * exp(-pow((pad_t - 2.0 - .052*i) / .09, 2.0))
-		if prev==0. or pad_state=="launch":pm.emission = col
-		pm.emission_energy_multiplier = float(pad_mats[i][1]) * kk
+		if prev==0. or pad_state=="launch":pm.set_shader_parameter(pad_mats[i][2], col)
+		pm.set_shader_parameter("power", float(pad_mats[i][1]) * kk)
 	if pad_light:
 		pad_light.light_color = col
 		pad_light.light_energy = 0.6 * k * (1.4 if pad_state == "landed" else 1.0)
@@ -546,7 +557,7 @@ func tick(delta: float) -> void:
 	_pad_tick(delta)
 	for f in tun_frames:
 		var ph := fmod(tt * 1.4 - float(f[1]) * 0.06, 1.0)
-		(f[0] as StandardMaterial3D).emission_energy_multiplier = 0.88 + 3.4 * pow(1.0 - ph, 5.0)
+		(f[0] as ShaderMaterial).set_shader_parameter("power", 0.88 + 3.4 * pow(1.0 - ph, 5.0))
 	outside.tick(delta)
 	service.tick(delta)
 	if has_meta("field_age") and field_mat:
@@ -624,9 +635,7 @@ func _strip_box(st: SurfaceTool, c: Vector3, s: Vector3) -> void:
 		st.add_vertex(v[f[0]]); st.add_vertex(v[f[2]]); st.add_vertex(v[f[3]])
 
 # ---------------------------------------------------------------- sci-fi dressing
-func _dressing(H: Material, D: Material, LIT: Material, rng: RandomNumberGenerator) -> void:
-	var warm := Mats.std(Color(0.3, 0.25, 0.18), 0.4, 0.0, Color(1.0, 0.82, 0.55), 5.0)
-	var cool := Mats.std(Color(0.15, 0.2, 0.25), 0.4, 0.0, Color(0.55, 0.8, 1.0), 4.0)
+func _dressing() -> void:
 	# traffic lanes alongside the channel: shuttles running in and out
 	for k in 4:
 		var sh2 := Exterior.skiff(40 + k); sh2.scale = Vector3.ONE * 2.4
@@ -747,9 +756,9 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	FLOOR.set_shader_parameter("mill_stock",preload("res://assets/finishes/relay_3.png"))
 	deck_materials.append(FLOOR)
 	var LINER := Mats.sm("hull", {"base_col": Color(0.3, 0.31, 0.33), "alt_col": Color(0.28, 0.29, 0.31), "scale": 0.1, "grime": 0.35, "wear": 0.3, "metal": 0.6, "rough": 0.44, "macro_var": 0.10, "lights": 0.006, "light_col": Color(0.7, 0.85, 1.0), "emit_e": 5.0, "world_space": true, "groove": 1.8})
-	var CYAN := Mats.std(Color(0.1, 0.3, 0.4), 0.3, 0.0, Color(0.35, 0.85, 1.0), 3.2)
-	var AMB := Mats.std(Color(0.4, 0.25, 0.08), 0.3, 0.0, Color(1.0, 0.62, 0.22), 2.8)
-	var WARM := Mats.std(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.4)
+	var CYAN := Mats.fixture(Color(0.1, 0.3, 0.4), 0.3, 0.0, Color(0.35, 0.85, 1.0), 3.2)
+	var AMB := Mats.fixture(Color(0.4, 0.25, 0.08), 0.3, 0.0, Color(1.0, 0.62, 0.22), 2.8)
+	var WARM := Mats.fixture(Color(0.35, 0.28, 0.18), 0.3, 0.0, Color(1.0, 0.82, 0.58), 2.4)
 	# Light fittings, not neon: an extruded housing and a diffuser at the level a tube of that size really has.
 	var TUBE := Mats.lamp(Color(0.80, 0.93, 1.0), 2.6, {"pitch": .34})
 	var SODIUM := Mats.lamp(Color(1.0, 0.84, 0.62), 2.6, {"pitch": .34})
@@ -844,7 +853,11 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for k in 21:
 		Kit.box(dk, Vector3(1.0, GAL_WIN.y + 1.0, 0.8), D, Vector3(-GAL_WIN.x + k * GAL_WIN.x / 10.0, GAL_Y + GAL_WIN.y * 0.5, HALL_Z0 + 0.4), Vector3.ZERO, 0.05)
 	Kit.box(dk, Vector3(GAL_WIN.x * 2 + 12.0, 1.0, 5.0), H, Vector3(0, GAL_Y - 0.5, HALL_Z0 + 2.5), Vector3.ZERO, 0.1)
-	Kit.label(dk, "BAY 3 · DOCK CONTROL", Vector3(0, GAL_Y + GAL_WIN.y + 6.0, HALL_Z0 + 7.039), 1570, Color(0.85, 0.9, 1.0), 1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+	# Dock faces are backed by the gallery shadow box and the pressure
+	# lock in relay_outfit. Keep wayfinding on a separate, steady circuit.
+	const Letters = preload("res://scripts/vesper/typecase.gd")
+	Letters.raised(dk,"BAY 3 · DOCK CONTROL",Kit.Type.DIN,Vector3(0,GAL_Y+GAL_WIN.y+6.,HALL_Z0+7.025),0.,
+		Vector2(62.,4.66),.51,Color(.85,.90,1.),.93,false,1100.)
 	# concourse doorway: heavy frame with lit edges, sign above
 	for e in [[Vector3(2.0, DOOR_H + 2.0, 2.0), Vector3(-DOOR_HW - 1.0, HALL_Y0 + DOOR_H * 0.5 + 1.0, HALL_Z0 + 1.0)], [Vector3(2.0, DOOR_H + 2.0, 2.0), Vector3(DOOR_HW + 1.0, HALL_Y0 + DOOR_H * 0.5 + 1.0, HALL_Z0 + 1.0)],
 			[Vector3(DOOR_HW * 2 + 4.0, 2.0, 2.0), Vector3(0, HALL_Y0 + DOOR_H + 1.0, HALL_Z0 + 1.0)]]:
@@ -852,7 +865,8 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	for s in [-1.0, 1.0]:
 		Kit.box(dk, Vector3(0.3, DOOR_H, 0.3), WARM, Vector3(s * (DOOR_HW + 0.2), HALL_Y0 + DOOR_H * 0.5, HALL_Z0 + 2.05), Vector3.ZERO, 0.02, false)
 	# RelayOutfit adds a deep pressure-lock fascia ahead of the wall.
-	Kit.label(dk, "CONCOURSE  ·  CUSTOMS  ·  CANTINA  ·  LIFTS", Vector3(0, HALL_Y0 + DOOR_H + 5.39, HALL_Z0 + 7.464), 681, Color(1.0, 0.85, 0.6), 1.,Vector3.ZERO,Kit.Type.DIN,"glass")
+	Letters.raised(dk,"CONCOURSE  ·  CUSTOMS  ·  CANTINA  ·  LIFTS",Kit.Type.DIN,Vector3(0,HALL_Y0+DOOR_H+5.39,HALL_Z0+7.45),0.,
+		Vector2(50.4,2.14),.226,Color(1.,.85,.60),.99,false,820.)
 	# Recessed wayfinding panels sit between columns. Reserve amber for Bay 3.
 	var boards := ["HIGH COUNCIL RELAY", "WELCOME TO BAY 3", "KEEP RIGHT · INBOUND"]
 	for i in 3:
@@ -862,7 +876,8 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 			var pos := Vector3(s * (HALL_X - 1.4), HALL_Y0 + 65.0, bz)
 			Kit.box(dk, Vector3(0.65, 9.0, 33.0), D, pos, Vector3.ZERO, 0.16)
 			Kit.box(dk, Vector3(0.16, 0.26, 30.0), AMB if i == 1 else CYAN, pos + Vector3(-s * 0.36, -3.7, 0), Vector3.ZERO, 0.04, false)
-			Kit.label(dk, boards[i], pos + Vector3(-s * .334, 0, 0), 688, bc, 1., Vector3(0, -90.0 * s, 0),Kit.Type.DIN,"glass")
+			Letters.raised(dk,boards[i],Kit.Type.DIN,pos-Vector3.RIGHT*s*.325,-PI*.5*s,
+				Vector2(30.,2.21),.219,bc,.92,false,740.)
 	# the travelling cranes are in relay_service.gd; two draws kept so the parked traffic stays where it was
 	for draw in 2: rng.randf_range(99.0, 115.0)
 	# ---- floor: lanes, pads
@@ -879,7 +894,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	# guide chevrons on the floor from the tunnel mouth to pad 3 (blink in sequence while a ship is called in)
 	for k in 9:
 		var gp := Vector3(18.0 + k * 8.0, HALL_Y0 + 0.005, 640.0 - k * 26.0)
-		var ch := Kit.box(dk, Vector3(6.0, 0.05, 2.2), Mats.std(Color(0.1, 0.4, 0.2), 0.3, 0.0, Color(0.4, 1.0, 0.55), 2.2), gp, Vector3(0, -17.0, 0), 0.02, false)
+		var ch := Kit.box(dk, Vector3(6.0, 0.05, 2.2), Mats.fixture(Color(0.1, 0.4, 0.2), 0.3, 0.0, Color(0.4, 1.0, 0.55), 2.2), gp, Vector3(0, -17.0, 0), 0.02, false)
 		guide_floor.append(ch)
 	# parked ships, crews, ground equipment
 	var keel:=ConvexPolygonShape3D.new()
@@ -939,16 +954,10 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	if loading: await loading.step()
 	Dressing.berth(dk, PAD3)
 	if loading: await loading.step(0.17)
-	# Keep the sightline from the gallery to pad 3 clear. Haze builds at the tunnel mouth.
-	var fv := FogVolume.new(); fv.size = Vector3(W, Hh, L); fv.position = Vector3(0, hy, hz)
-	var fm := FogMaterial.new(); fm.density = 0.0013; fm.albedo = Color(0.80, 0.84, 0.88); fm.edge_fade = 0.2
-	fv.material = fm; dk.add_child(fv)
-	var mist := FogVolume.new()
-	mist.size = Vector3(160, Hh, 95)
-	mist.position = Vector3(0, hy, HALL_Z1 - 35)
-	var mist_mat := FogMaterial.new()
-	mist_mat.density = 0.005; mist_mat.albedo = Color(0.79, 0.85, 0.91); mist_mat.edge_fade = 0.5
-	mist.material = mist_mat; dk.add_child(mist)
+	# Keep the pressure hull clear between passes of intake dust.
+	if detail>.5:
+		LocalAir.pocket(dk,Vector3(0,hy,HALL_Z1-46.),Vector3(154.,Hh*.81,91.),
+			.0056,Color("cedbe9"),2.,8.4).add_to_group(&"relay_medium_fog")
 	# The approach stays visible at ranges where the enclosed hall is culled.
 	dk = Node3D.new(); dk.name = "Approach"; add_child(dk)
 	_tunnel(dk, H, D, LINER, CYAN, AMB)
@@ -963,8 +972,7 @@ func _dock(H: Material, D: Material, rng: RandomNumberGenerator, loading = null)
 	# guide rings on the approach: holographic hoops that pulse in sequence toward the portal
 	for k in 5:
 		var rz := PORTAL_Z + GUIDE_START + k * GUIDE_PITCH
-		var rm := Mats.std(Color(0.02, 0.08, 0.14), 0.3, 0.0, Color(0.16, 0.62, 1.0), 5.0)
-		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; rm.albedo_color.a = 0.42
+		var rm := GuideLight.new()
 		var ring_n := Kit.mi(dk, Geo.torus(58.0 + k * 4.0, 0.62, 128, 8), rm, Vector3(18.0, TUN_CY, rz), Vector3(90, 0, 0))
 		ring_n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		guide.append(rm)
@@ -1254,9 +1262,9 @@ func _berth_edges(p: Node3D, frame: Material) -> void:
 						center - normal*side*.93 + Vector3.UP*.01))
 	Kit.multi(p,Kit.unit_box(),frame,grooves,false)
 	Kit.multi(p,Kit.unit_box(),Mats.sm("floor_paint",{"colour":Color(.93,.81,.55)}),paint,false)
-	var lamps := Mats.std(Color(.31,.2,.07),.31,.04,Color(1.,.67,.26),3.4)
+	var lamps := Mats.fixture(Color(.31,.2,.07),.31,.04,Color(1.,.67,.26),3.4)
 	# Append after the four chase rings and all twenty beacon phases.
-	pad_mats.append([lamps,3.4])
+	pad_mats.append([lamps,3.4,&"source"])
 	Kit.multi(p,Kit.unit_box(),lamps,strips,false)
 
 func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng: RandomNumberGenerator) -> void:
@@ -1276,8 +1284,8 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 	var frame := Mats.solid(Color(0.30, 0.31, 0.32), 0.42, 0.75)
 	Kit.mi(p, Geo.lathe(PackedVector2Array([Vector2(30.46, -0.198), Vector2(30.42, -0.17), Vector2(30.06, -0.004), Vector2(30.0, 0.008), Vector2(29.90, 0.008), Vector2(29.89, 0.0)]), 128), frame)
 	for rr in [[27.5, 0.065, 1.05], [24.0, 0.055, 1.0], [16.0, 0.06, 0.95], [8.0, 0.055, 0.9]]:
-		var pm := Mats.std(Color(0.2, 0.15, 0.1), 0.3, 0, Color(1.0, 0.8, 0.5), rr[2])
-		if ours: pad_mats.append([pm, float(rr[2])])
+		var pm := Mats.sm("relay_pad", {"tint": Color(1.,.8,.5), "loop_radius":rr[0], "lip":rr[1], "power":rr[2]})
+		if ours: pad_mats.append([pm, float(rr[2]), &"tint"])
 		Kit.mi(p, Geo.torus(rr[0], rr[1], 128, 6), pm, Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1, 0.3, 1))
 	# Recess the diffuser in a turned, bolted steel bezel. Share the ring of
 	# twenty lenses on fixed pads. Only bay 3 needs separate chase intensities.
@@ -1302,13 +1310,13 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 		bezels.append(Transform3D(Basis.IDENTITY,center))
 		var lens:=center+Vector3.UP*.103
 		if ours:
-			var bm := Mats.std(Color(.3,.3,.3),.3,0.,Color(1.,.8,.5),4.)
-			pad_mats.append([bm,4.])
+			var bm := Mats.sm("relay_pad", {"tint": Color(1.,.8,.5)})
+			pad_mats.append([bm,4.,&"tint"])
 			Kit.mi(p,beacon_lens,bm,lens,Vector3.ZERO,Vector3.ONE,false)
 		else:
 			lenses.append(Transform3D(Basis.IDENTITY,lens))
 	Kit.multi(p,beacon_shell,beacon_paint,bezels,false)
-	if not ours:Kit.multi(p,beacon_lens,Mats.std(Color(.3,.3,.3),.3,0.,Color(1.,.8,.5),4.),lenses,false)
+	if not ours:Kit.multi(p,beacon_lens,Mats.sm("relay_pad", {"tint": Color(1.,.8,.5)}),lenses,false)
 	# number painted on the plate, and a hologram of it floating high above
 	# The long plate carries four worn shoulder stencils clear of the jets.
 	if not ours:
@@ -1350,19 +1358,7 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 			sp.shadow_bias = .024
 			sp.shadow_normal_bias = .69
 			bay_lights.append(sp)
-			# Limit suspended dust to the lit air under each truss. Stop
-			# above the hull so the cabin and the painted deck stay clear.
-			var cone := FogVolume.new()
-			var dust := FogMaterial.new()
-			dust.density = .00215
-			dust.albedo = Color(.79,.85,.94)
-			dust.edge_fade = .72
-			cone.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
-			cone.size = Vector3(46.,46.,94.)
-			cone.transform = sp.transform.translated_local(Vector3(0.,0.,-55.))
-			cone.material = dust
-			cone.add_to_group(&"relay_high_fog")
-			p.add_child(cone)
+			_pad_air(p, sp.transform, s)
 			sp.light_volumetric_fog_energy = .42
 		p.add_child(sp)
 	if ours:
@@ -1374,6 +1370,14 @@ func _pad(dk: Node3D, c: Vector3, label: String, ours: bool, YEL: Material, rng:
 		pad_light = OmniLight3D.new(); pad_light.position = Vector3(0, 2.0, 0); pad_light.omni_range = 34.0; pad_light.light_energy = 0.6
 		pad_light.light_color = Color(1.0, 0.8, 0.5); pad_light.shadow_enabled = false; pad_light.light_specular = 0.1
 		p.add_child(pad_light)
+
+static func _pad_air(p: Node3D, beam: Transform3D, side: float) -> void:
+	# Follow the flood's own axis to keep the suspended dust above the ship.
+	var dust := LocalAir.pocket(p, Vector3.ZERO, Vector3(46.,46.,94.), .00215,
+			Color("c6d1d6"), 2., 3.7*side)
+	dust.name = "ForeDust" if side < 0. else "AftDust"
+	dust.transform = beam.translated_local(Vector3(0.,0.,-55.))
+	dust.add_to_group(&"relay_high_fog")
 
 func _tunnel(dk: Node3D, H: Material, D: Material, LINER: Material, CYAN: Material, AMB: Material) -> void:
 	var tz := (HALL_Z1 + PORTAL_Z) * 0.5; var tl := PORTAL_Z - HALL_Z1
@@ -1394,7 +1398,7 @@ func _tunnel(dk: Node3D, H: Material, D: Material, LINER: Material, CYAN: Materi
 		for e in [[Vector3(TUN_HX * 2, 2.2, 2.4), Vector3(0, TUN_CY + TUN_HY - 1.1, z)], [Vector3(TUN_HX * 2, 2.2, 2.4), Vector3(0, TUN_CY - TUN_HY + 1.1, z)],
 				[Vector3(2.2, TUN_HY * 2, 2.4), Vector3(-TUN_HX + 1.1, TUN_CY, z)], [Vector3(2.2, TUN_HY * 2, 2.4), Vector3(TUN_HX - 1.1, TUN_CY, z)]]:
 			Kit.box(dk, e[0], D, e[1], Vector3.ZERO, 0.2)
-		var fm := Mats.std(Color(0.15, 0.3, 0.35), 0.3, 0.0, Color(0.55, 0.9, 1.0), 4.0)
+		var fm := Mats.fixture(Color(0.15, 0.3, 0.35), 0.3, 0.0, Color(0.55, 0.9, 1.0), 4.0)
 		var ins := 2.3
 		# Every third frame is lit all round. Between them only a mark low on each wall carries the chase, so the
 		# eye gets a rhythm to judge speed by instead of a cage of light.
@@ -1443,7 +1447,7 @@ func field_hit(world: Vector3) -> void:
 	set_meta("field_age", 0.0)
 
 func _hall_exterior(dk: Node3D, H: Material, D: Material, rng: RandomNumberGenerator) -> void:
-	var WB := Mats.std(Color(0.1, 0.2, 0.35), 0.3, 0.0, Color(0.42, 0.72, 1.0), 5.0)
+	var WB := Mats.fixture(Color(0.1, 0.2, 0.35), 0.3, 0.0, Color(0.42, 0.72, 1.0), 5.0)
 	var hz := (HALL_Z0 + HALL_Z1) * 0.5; var L := HALL_Z1 - HALL_Z0
 	var ox := HALL_X + WALL_T; var oy0 := HALL_Y0 - WALL_T; var oy1 := HALL_Y1 + WALL_T
 	# ribs over the top and down the sides, window bands, beacons on the corners

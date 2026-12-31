@@ -17,7 +17,10 @@ const FLAT=Basis(X,Vector3.FORWARD,Y)
 var f:Forge
 var kit:SuiteKit
 
-func place(k:SuiteKit,kind:int,deck:int):
+static func proof_station(work:int,side:float)->bool:
+	return (work==1 and side>0.) or (work==2 and side<0.)
+
+func place(k:SuiteKit,kind:int,deck:int,work:=0):
 	kit=k
 	f=k.shell
 	var old:=f.at
@@ -45,8 +48,13 @@ func place(k:SuiteKit,kind:int,deck:int):
 		6:
 			for side:float in [-1.,1.]:
 				var desk:=Vector3(side*1.62,.9,-.32)
-				_keyboard(desk,side)
-				_mail(desk+Vector3(.795,0,.142),side*.19)
+				if proof_station(work,side):_proofs(desk,side,deck)
+				else:_keyboard(desk,side,work)
+				if side<0.:_journal(desk+Vector3(-.546,0,.211),-.162+.123*work,26+work)
+				if work==0 or proof_station(work,side):
+					_mail(desk+Vector3(.794,0,.142),side*.19)
+				else:
+					_specs(desk+Vector3(.777,0,.198),.63*side)
 		7:
 			for side:float in [-1.,1.]:
 				var tray:=Vector3(side*1.59,.763,-.39)
@@ -288,12 +296,68 @@ func _throw(deck:int):
 		f.paint(PAPER.darkened(.14),.86,0.,0.,24)
 		f.rod(tip,tip+Vector3(.006*sin(i*7.),-.044+.009*cos(i*4.),.006),.0034,.0018,5,false)
 
+# Proofs for the district guide. Two oak feet and brass struts carry a
+# sloping pin board. The table's front edge is clear for the loose tablet.
+func _proofs(desk:Vector3,side:float,deck:int):
+	f.at=Transform3D(Basis.IDENTITY,desk)
+	var timber:=Color("815137")
+	for s:float in [-1.,1.]:
+		var foot:=Vector3(s*.443,0,-.102)
+		_shade(foot,Vector2(.076,.373),.028,.66,.08)
+		f.paint(timber,.66,0.,0.,23)
+		f.bevel(foot+Y*.019,Vector3(.069,.038,.373),Basis.IDENTITY,.005)
+		f.paint(GOLD,.36,.67,0.,32)
+		f.rod(foot+Vector3(0,.026,-.15),foot+Vector3(0,.489,-.03),.012,-1.,10)
+		f.rod(foot+Vector3(0,.026,.134),foot+Vector3(0,.237,.076),.014,-1.,10)
+	var tilt:=Basis(X,-.263)
+	f.at=Transform3D(tilt,desk+Vector3(0,.421,-.067))
+	f.paint(timber,.63,0.,0.,23)
+	f.soft_box(Vector3.ZERO,Vector3(1.382,.69,.045),.009)
+	f.paint(Color("53412e") if side>0. else TEAL,.89,0.,0.,24)
+	f.box(Z*.024,Vector3(1.335,.643,.006))
+	var frame:=Vector3(-.199*side,.02,.029)
+	f.paint(PAPER,.8,0.,0.,13)
+	f.box(frame,Vector3(.786,.498,.003))
+	# Use the unit chart of each portrait, not the board's metric UVs.
+	# The Exchange pins three contact proofs, the terraces a larger pair.
+	var count:=2 if deck>=3 else 3
+	var pitch:=.751/count
+	for i in count:
+		var image:=frame+Vector3((i-(count-1)*.5)*pitch,0,.0022)
+		f.paint(Color.WHITE,.7,0.,0.,18+posmod(deck+i+int(side),3))
+		f.panel(image,Vector2(pitch-.014,.439),Basis.IDENTITY,0)
+	for s:float in [-1.,1.]:
+		f.paint(GOLD,.32,.56,0.,32)
+		var clip:=frame+Vector3(s*.305,.245,.009)
+		f.rod(clip-Z*.01,clip,.009,-1.,10)
+		f.bevel(clip,Vector3(.061,.041,.006),Basis.IDENTITY,.002)
+		var card:=Vector3((.41+.103*s)*side,.102-.05*s,.035+.004*s)
+		var turn:=Basis(Z,.081*s)
+		f.paint(PAPER,.81,0.,0.,13)
+		f.box(card,Vector3(.181,.256,.002),turn)
+		Print.face(f,22+int(s*side),card+Z*.0017,.169,.241,turn)
+		f.paint(RUST,.43,.08,0.,32)
+		var pin:=card+Y*.12
+		f.rod(pin-Z*.012,pin+Z*.014,.007,-1.,9)
+	for i in 5:
+		var sample_pt:=Vector3((.251+.079*i)*side,-.201,.032)
+		f.paint([PAPER,GOLD,RUST,TEAL,INK][i],.56,0.,0.,13)
+		f.box(sample_pt,Vector3(.074,.112,.004))
+		f.paint(PAPER,.78,0.,0.,13)
+		f.box(sample_pt-Y*.034+Z*.0026,Vector3(.06,.014,.001))
+	f.at=Transform3D(Basis(Y,.17*side),desk+Vector3(.025,0,.231))
+	_shade(Vector3.ZERO,Vector2(.372,.181),.031,.65,.08)
+	f.paint(PAPER,.79,0.,0.,13)
+	f.soft_box(Y*.004,Vector3(.368,.008,.18),.002)
+	for i in 3:Print.face(f,21+i,Vector3((i-1)*.116,.0087,0),.105,.145,FLAT)
+	_pen(X*.204)
+
 # A compact keyboard under the monitor lip. The cabinet's centre stand,
 # left accessory and right-hand removable tablet all retain their footprints.
-func _keyboard(at:Vector3,side:float):
+func _keyboard(at:Vector3,side:float,work:int):
 	f.at=Transform3D(Basis.IDENTITY,at)
-	var centre:=Vector3(-.045,0,.244)
-	var yaw:=Basis(Y,side*.039)
+	var centre:=Vector3(-.045+.022*work,0,.244)
+	var yaw:=Basis(Y,side*(.039+.034*work))
 	_shade(centre,Vector2(.428,.146),.044,.58)
 	f.paint(INK,.46,.42,0.,32)
 	f.soft_box(centre+Y*.011,Vector3(.438,.022,.149),.005,yaw)
@@ -315,8 +379,8 @@ func _keyboard(at:Vector3,side:float):
 				f.paint(PAPER if colour!=Color("b3aba0") else INK,.74,0.,0.,13)
 				f.panel(key+yaw*Vector3(-.004,.00434,-.002),Vector2(.003+i%3*.001,.0024),yaw*FLAT)
 	# Pinned finish samples and a bent tab on the lower bezel.
-	var corner:=Vector3(.547,.143,.085)
-	for i in 3:
+	var corner:=Vector3(.547 if work==0 else -.47,.143,.085)
+	for i in 3-work:
 		var slip:=corner+Vector3((i-1)*.102,-.013*(i%2),0)
 		var turn:=Basis(Z,.09*cos(i*4.+side))*Basis(X,-.103)
 		f.paint([PAPER,Color("bea47d"),Color("92a7a1")][i],.86,0.,0.,13)

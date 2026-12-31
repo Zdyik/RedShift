@@ -8,6 +8,10 @@ static func material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("boughs.gdshader")
 	mat.set_shader_parameter("tufts",preload("bough_atlas.res"))
+	mat.set_shader_parameter("leaflet",preload("../materials/canopy_detail/LeafSet024_2K-JPG_Color.jpg"))
+	mat.set_shader_parameter("leaflet_a",preload("../materials/canopy_detail/LeafSet024_2K-JPG_Opacity.jpg"))
+	mat.set_shader_parameter("maple",preload("../materials/canopy_detail/LeafSet027_2K-JPG_Color.jpg"))
+	mat.set_shader_parameter("maple_a",preload("../materials/canopy_detail/LeafSet027_2K-JPG_Opacity.jpg"))
 	return mat
 
 static func limb(tree,j:int,count:int,phase:float,base:Vector3,fork:Vector3,tip:Vector3,tint:Color) -> void:
@@ -39,12 +43,20 @@ static func limb(tree,j:int,count:int,phase:float,base:Vector3,fork:Vector3,tip:
 		var index: int = (j+tree.style+k*3)%4
 		if middle:
 			h._stem([root,tip2],.039-.016*t,.006,3,tree.wood)
+			# Keep a free-standing twig at the end of every broadleaf
+			# lateral. The shared foreground builder supplies three leaves
+			# with independent axes, contours and attachment points here.
+			if not pine:
+				var axis := branch.normalized()
+				var wing := axis.cross(UP).normalized().rotated(axis,roll)
+				var twig := (axis+wing*.63*sign_x+UP*.18*cos(a)).normalized()
+				h._sprig(tip2,twig*(.62+.13*sin(a)),wing,hue,cos(a),.08,.94)
 			for m in 3:
 				var turn := (m-1)*.97+cos(a+m)*.2
 				var v := dir.rotated(UP,turn)+UP*(rise+.46*sin(k+m+phase))
 				var offset := root.lerp(tip2,.42 if m!=1 else .87)
 				var length_m := span*(.67+.21*sin(phase+k*3.7+m))
-				_spray(h,offset,v.normalized()*length_m,hue,roll+turn*.85,row,(index+m)%4,.62,true)
+				_spray(h,offset,v.normalized()*length_m,hue,roll+turn*.85,row,(index+m)%4,.62 if pine else .57,true)
 			_spray(h,root,branch*.81,hue.darkened(.18),roll-1.47,row,index,.52,true)
 		else:
 			_spray(h,root,branch*1.29,hue,roll,row,index,.53,false)
@@ -66,6 +78,9 @@ static func _spray(h,p:Vector3,v:Vector3,tint:Color,roll:float,row:int,index:int
 	var side := arm.rotated(axis,roll)
 	var length_m := v.length()
 	var rows := 2 if bent else 1
+	# Fold alternating sprays along their own ribs. Keep the outermost
+	# tier at two triangles per spray, including the skyline forest.
+	var columns := 3 if bent and index%2==0 else 2
 	var whole := Vector2(index,row)
 	var outward := Vector3(p.x,.0,p.z).normalized()
 	var crown := (outward*.72+UP*.67+axis*.5).normalized()
@@ -73,10 +88,13 @@ static func _spray(h,p:Vector3,v:Vector3,tint:Color,roll:float,row:int,index:int
 		var f := j/float(rows)
 		var wing := side.rotated(axis,(f-.5)*(.86*sin(roll+index)+.28))
 		var center := p+v*f+axis.cross(wing)*sin(f*PI)*length_m*.17
-		if j<rows: h._join(h._v.size(),2)
-		for x: float in [-1.,1.]:
+		var bow := axis.cross(wing)*length_m*width*.35*sin(f*PI)
+		for k in columns:
+			if j<rows and k+1<columns: h._join(h._v.size(),columns)
+			var x := 2.*k/(columns-1.)-1.
 			var n := crown+wing*x*.58+UP*(f-.63)*.84
 			var pos := center+wing*x*width*length_m*(.8+.24*f)
+			if columns==3: pos-=bow*absf(x)
 			var uv := (whole+Vector2(.5+.485*x,.982-.964*f))*.25
 			h._point(pos,n,tint.darkened(.16*(1.-f)),uv,3.,.12+.87*f)
 

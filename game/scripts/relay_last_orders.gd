@@ -4,6 +4,7 @@ extends RefCounted
 const F = preload("res://scripts/relay_forge.gd")
 const W = preload("res://scripts/relay_works.gd")
 const Dials = preload("res://scripts/relay_bar_dials.gd")
+const Sections=preload("res://scripts/relay_sections.gd")
 const Print = preload("res://scripts/prop_print.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
@@ -56,6 +57,20 @@ func _counter_lip(f:F):
 	# countersunk screw where the polishing cloth cannot reach.
 	for j in 10:
 		var at:=Vector3(.851,1.136,(j-4.5)*3.04)
+		var turn:=Basis(Y,PI*.5)
+		# The rail is fixed to independent lengths of walnut below the stone.
+		var apron:=Vector3(.759,1.039,at.z)
+		f.paint(Color("693a24").lerp(Color("996340"),.26+.21*sin(j*3.7)),.5,.03,0.,F.TIMBER)
+		Sections.length_of_stock(f,apron,Vector3(3.028,.122,.126),Sections.NOSING,turn,.004)
+		f.paint(Color("432319"),.56,.04,0.,F.TIMBER)
+		f.soft_box(apron+Vector3(-.027,-.07,0),Vector3(.06,.031,3.028),.012)
+		for dz:float in [-1.5,0.,1.5]:
+			var strap:=apron+Z*dz
+			f.paint(Color("734328"),.42,.58)
+			f.bevel(strap+Vector3(.002,-.023,0),Vector3(.138,.161,.038),Basis.IDENTITY,.01)
+			f.paint(GILT,.34,.72)
+			f.rod(strap+X*.07,strap+X*.077,.011,.008,8)
+			f.rod(strap+Vector3(-.012,-.104,0),strap+Vector3(.056,-.084,0),.017,.012,8)
 		f.paint(Color("603c2a"),.427,.51)
 		f.bevel(at,Vector3(.014,.053,3.035),Basis.IDENTITY,.003)
 		f.paint(GILT.lerp(COPPER,.27+.21*sin(5.3*j)),.311,.682)
@@ -339,14 +354,14 @@ func _cup(f:F,p:Vector3,yaw:float):
 	f.paint(GILT,.279,.42)
 	f.rod(p+Y*.061,p+Y*.065,.0535,-1.,16,false)
 	f.paint(Color("63311d"),.134)
-	f.rod(p+Y*.057,p+Y*.062,.047,-1.,16)
+	f.drink(p+Y*.062,.0466,16)
 	f.paint(Color("cf9258"),.44)
 	f.ring(p+Y*.062,Y,.043,.002,18,4,.42,5.65)
 	f.paint(IVORY,.421)
 	for i in 3:
 		f.ball(p+Vector3(0,.062,(i-1)*.009),Vector3(.022-.005*i,.0014,.005),10,3,side)
 
-func _tray(f:F,o:Vector3,yaw:float):
+func _tray(f:F,o:Vector3,yaw:float,clearing:=false):
 	_occlude(o,Vector2(.443,.602),.042,yaw,.13)
 	var frame:=Transform3D(Basis(Y,yaw),o)
 	f.at=frame
@@ -362,6 +377,20 @@ func _tray(f:F,o:Vector3,yaw:float):
 		f.rod(Vector3(-.102,.08,s*.298),Vector3(.102,.08,s*.298),.009,-1.,8)
 		var cup:=Vector3(.057,.024,s*.144)
 		_plate(f,cup)
+		if clearing:
+			# Stacked used saucers and the film left by a lifted cup.
+			var plates:=3 if s>0. else 2
+			for j in plates:_plate(f,cup+Y*(j+1)*.013)
+			var trace:=cup+Y*(.0126+plates*.013)
+			for j in 3:
+				var start:=j*1.67+1.91*s
+				f.paint(Color("ac6c4a").lightened(.081*j),.32)
+				f.ring(trace+X*.006*s,Y,.033+.001*j,.0016-.00032*j,12,4,start,start+1.27-.23*j)
+			for j in 6:
+				f.paint(Color("98572e").lightened(.084*(j%4)),.39)
+				var drop:=trace+Basis(Y,1.73*s+.713*j).x*(.044-.006*j)
+				f.ball(drop,Vector3(.002+.0011*(j%4),.0011,.003),7,3)
+			continue
 		_cup(f,cup+Y*.012,-.37*s)
 		_occlude(frame*cup,Vector2(.133,.133),.078)
 		shade.support_patch(frame*(cup+Y*.0126),Vector2(.06,.06),TOP,.026,.55,1.,IVORY)
@@ -371,6 +400,12 @@ func _tray(f:F,o:Vector3,yaw:float):
 	f.paint(PINE,.79)
 	for z in [.176,.189]:
 		f.box(Vector3(-.125,.056,z),Vector3(.13,.002,.007),Basis(Y,.053))
+	if clearing:
+		for s:float in [-1.,1.]:
+			var handle:=Vector3(-.132+.033*s,.066,.03*s)
+			f.paint(PEWTER,.28,.68)
+			f.rod(handle-Z*.118,handle+Z*.062,.008,.004,8)
+			f.ball(handle+Z*.09,Vector3(.022,.01,.036),12,6)
 	f.at=Transform3D.IDENTITY
 
 func _plate(f:F,p:Vector3):
@@ -406,26 +441,50 @@ func _booth(f:F,o:Vector3,i:int):
 				var peg:=end+Vector3(0,h,s)
 				f.rod(peg,peg+X*signf(x)*.019,.011,-1.,7)
 	_occlude(o,Vector2(.24,.24),.072)
-	# A wet glass lifted and set down twice, a few drops still on the wood.
-	var mark:=o+Vector3(.824-.14*i,.001,.247+.09*i)
+	# Four different moments at the Last Light. The bottle, lamp, tray of
+	# soup, empty dinner plate, tablet and two mugs belong to Serviceware.
+	match i:
+		0: # Reading between connections. Coffee is on the reader's side.
+			_folio(f,o+Vector3(.764,0,.726),-1.23,true)
+			_pot(f,o+Vector3(-.594,0,.388),-.49)
+			var cup:=o+Vector3(-.304,0,.629)
+			_plate(f,cup)
+			_cup(f,cup+Y*.012,1.42)
+			_occlude(cup,Vector2(.146,.146),.047)
+			_wet(f,cup+Vector3(.028,0,.169))
+		1: # Clearing from the aisle. Spoons returned, bill by the reader.
+			_tray(f,o+Vector3(.864,0,.632),-.142,true)
+			_folio(f,o+Vector3(.706,0,-.471),.84,false)
+			_wet(f,o+Vector3(.476,0,-.489))
+			_wet(f,o+Vector3(-.29,0,.566))
+		2: # Fresh setting. A propped menu, two coffees, no rings or spills.
+			_menu(f,o+Vector3(.42,0,-.407),1.022)
+			_tray(f,o+Vector3(.846,0,.586),.123)
+		3: # Dessert service, passed down towards the diner on the far bench.
+			_pot(f,o+Vector3(-.539,0,-.362),-2.39)
+			_dessert(f,o+Vector3(.81,0,-.594))
+			_wet(f,o+Vector3(-.353,0,-.501))
+
+func _wet(f:F,at:Vector3):
+	var mark:=at+Y*.001
 	f.paint(Color("57362d"),.182,.045)
 	for k in 2:
 		f.ring(mark+X*(k*.009),Y,.059,.0016,20,4,.6+k*2.8,3.+k*2.1)
 	for k in 4:
 		f.ball(mark+Vector3(sin(k*1.6)*.087,0,cos(k*2.1)*.073),Vector3(.006,.0019,.004),6,3)
-	if i in [0,2]:
-		_folio(f,o+Vector3(.737,0,-.517),.91 if i==0 else -.65,i==0)
-	else:
-		_biscuits(f,o+Vector3(.718,0,-.529))
-	if i in [0,3]:
-		_pot(f,o+Vector3(.363,0,.353),.57 if i==0 else -2.39)
-		_biscuits(f,o+Vector3(-.527,0,-.233))
-	else:
-		var cup:=o+Vector3(-.484,0,.453)
-		_plate(f,cup)
-		_cup(f,cup+Y*.012,1.6)
-		_occlude(cup,Vector2(.146,.146),.047)
-		_folio(f,o+Vector3(-.713,0,-.44),-1.31,i==1)
+
+func _menu(f:F,o:Vector3,yaw:float):
+	_occlude(o,Vector2(.257,.156),.042,yaw,.09)
+	f.at=Transform3D(Basis(Y,yaw),o)
+	for s:float in [-1.,1.]:
+		var frame:=Basis(Y,0. if s>0. else PI)*Basis(X,-.227)
+		var centre:=Vector3(0,.166,.038*s)
+		f.paint(JADE,.54)
+		f.bevel(centre,Vector3(.254,.337,.01),frame,.003)
+		Print.face(f,24 if s>0. else 2,centre+frame.z*.0057,.233,.304,frame)
+	f.paint(GILT,.35,.68)
+	f.rod(Vector3(-.13,.33,0),Vector3(.13,.33,0),.006,-1.,10)
+	f.at=Transform3D.IDENTITY
 
 func _folio(f:F,o:Vector3,yaw:float,passenger:bool):
 	_occlude(o,Vector2(.282,.37),.031,yaw,.12)
@@ -472,18 +531,39 @@ func _pot(f:F,o:Vector3,yaw:float):
 	f.rod(Vector3(0,.103,.109),Vector3(0,.103,.128),.013,-1.,8)
 	f.at=Transform3D.IDENTITY
 
-func _biscuits(f:F,o:Vector3):
-	_occlude(o,Vector2(.153,.153),.033)
-	_plate(f,o)
-	for i in 3:
-		var c:=o+Vector3((i-1)*.023,.012+i*.018,(i-1)*.016)
-		f.paint(Color("cc813a").darkened(.058*i),.721)
-		f.rod(c,c+Y*.018,.046,.043,11)
-		f.paint(Color("54271a"),.598)
-		for chip in 5:
-			var v:=Basis(Y,chip*1.26+i).x
-			f.ball(c+Y*.018+v*(.032 if chip%2 else .016),Vector3(.006,.003,.005),5,3)
+func _dessert(f:F,o:Vector3):
+	_occlude(o,Vector2(.278,.278),.062)
+	f.paint(GILT,.29,.72)
+	f.turned(o,[Vector2(.117,0),Vector2(.12,.009),Vector2(.051,.034),
+		Vector2(.023,.049),Vector2(.015,.069),Vector2(.012,.354)],20)
+	f.ring(o+Y*.391,Z,.044,.007,18,5)
+	for tier in 2:
+		var plate:=o+Y*(.063+.211*tier)
+		var r:=.203-.049*tier
+		f.paint(IVORY,.23)
+		f.turned(plate,[Vector2(.03,0),Vector2(r-.046,.004),Vector2(r,.014),
+			Vector2(r,.024),Vector2(r-.039,.014),Vector2(.011,.014)],28)
+		f.paint(PINE,.3)
+		f.ring(plate+Y*.024,Y,r-.002,.0026,28,4)
+		# A gap on each tier marks a serving already taken.
+		var slots:=5 if tier else 8
+		for i in slots-1:
+			var turn:=Basis(Y,TAU*i/slots+.72+1.61*tier+.069*sin(i*2.1))
+			var c:=plate+Y*.014+turn.x*(r-.073+.01*sin(i*2.71))
+			f.paint(Color("cf8241").darkened(.078*(i%3)),.72)
+			f.rod(c,c+Y*.032,.033,.039,16)
+			f.paint(Color("763823").lightened(.071*tier),.62)
+			f.rod(c+Y*.016,c+Y*.02,.0364,.0375,16,false)
+			f.paint(IVORY if (i+tier)%2 else Color("54271a"),.41)
+			f.ball(c+Y*.033,Vector3(.039,.012,.039),12,5)
+			for j in 5:
+				var topping:=c+turn*Basis(Y,1.256*j).x*.022+Y*.044
+				f.ball(topping,Vector3(.012,.006,.011),7,4)
+			f.paint(Color("942734") if i%3 else Color("3b283c"),.31)
+			f.ball(c+Y*.051+turn.x*.006,Vector3.ONE*.011,8,4)
+			f.paint(Color("5c703b"),.63)
+			f.ball(c+Y*.055-turn.x*.011,Vector3(.012,.002,.006),7,3,turn*Basis(Z,-.46))
 	f.paint(Color("cc8e4c"),.81)
 	for crumb in 6:
 		var v:=Basis(Y,crumb*2.42).x
-		f.ball(o+v*(.132+.021*sin(crumb)),Vector3(.003,.003,.005),4,3)
+		f.ball(o+v*(.218+.021*sin(crumb)),Vector3(.003,.003,.005),4,3)

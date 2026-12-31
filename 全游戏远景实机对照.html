@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全游戏远景实机对照 · REDSHIFT</title>
+<style>
+:root{color-scheme:dark;--paper:#edece2;--dim:#a2b0a8;--gold:#e3c798;--ink:#101917;--border:#33413b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:min(1630px,calc(147vh + 284px));margin:auto;padding:20px clamp(14px,3vw,46px)}
+a,button{color:inherit;text-decoration:none;cursor:pointer}
+button{border:0;font:inherit;background:transparent;padding:7px 11px}
+a:hover,button:hover{color:var(--gold)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,footer,.row,nav,.switch{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;margin:0;font-weight:500;letter-spacing:.075em}
+h1{font-size:clamp(24px,2.2vw,36px)}h2{font-size:24px}
+header a,small,footer,.count,.note{color:var(--dim)}
+small,footer{font-size:12px}
+header{margin-bottom:16px}header>div{display:flex;flex-wrap:wrap;gap:17px;align-items:baseline}
+nav{gap:7px;border-bottom:1px solid var(--border);margin-bottom:16px}
+nav button{border-bottom:2px solid transparent;color:var(--dim);padding:10px 14px}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+nav .count{margin-left:auto;font-variant-numeric:tabular-nums}
+section{display:grid;grid-template-columns:minmax(0,1fr) clamp(192px,16vw,242px);gap:20px}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#0a100f;--split:42%;user-select:none}
+figure img{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+#leftPane{position:absolute;inset:0;overflow:hidden;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--paper);box-shadow:0 0 8px #15151180}
+#handle:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:39px;height:39px;border-radius:50%;color:var(--ink);background:var(--paper);font:bold 20px/37px sans-serif;text-align:center}
+figure span{position:absolute;top:13px;background:#07100ec9;padding:5px 11px;font-size:12px;letter-spacing:.07em}
+#lt{left:13px}#rt{right:13px}
+#split{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}
+#problem{position:absolute;inset:40% 0;text-align:center;background:var(--ink)}
+.row{margin:14px 0 8px}.switch{gap:1px}
+.switch button{background:#1a2824;color:var(--dim);padding:5px 12px}
+.switch [aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.note{font-size:14px;margin:0 0 11px;min-height:2em}
+#timing{font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px}
+#strip{overflow-y:auto;display:flex;flex-direction:column;gap:8px;height:0;min-height:100%;scrollbar-width:thin;scrollbar-color:#52685e transparent}
+#strip button{display:flex;align-items:center;gap:10px;padding:6px;text-align:left;color:var(--dim);font-size:13px;border-left:2px solid transparent}
+#strip button[aria-current=true]{color:var(--paper);background:#253731;border-left-color:var(--gold)}
+#strip button:hover{background:#1f302b}
+#strip img{width:42%;aspect-ratio:16/9;object-fit:cover}
+footer{border-top:1px solid var(--border);margin-top:16px;padding:13px 0}footer a{color:var(--paper)}
+#prev,#next{font-size:19px;line-height:20px}.arrows{display:flex;align-items:center;gap:5px}
+@media(max-width:940px){
+main{padding-top:13px}section{display:block}#strip{flex-direction:row;height:auto;min-height:0;overflow-x:auto;padding-bottom:8px}
+#strip button{flex:0 0 127px;display:block;padding:4px;border:0;border-bottom:2px solid transparent;text-align:center}
+#strip button[aria-current=true]{border-bottom-color:var(--gold)}
+#strip img{width:100%}nav{gap:0;flex-wrap:nowrap;overflow-x:auto}nav button{padding:8px;white-space:nowrap}
+.row,header{gap:7px}header small,nav .count{display:none}header a{font-size:12px}.row h2{font-size:21px}.switch button{padding:5px 9px}
+#timing{display:block;margin:4px 0 10px}
+}
+[hidden]{display:none!important}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#zoom{border:1px solid #557365;color:#bed5c0;padding:4px 11px}
+#zoom[aria-pressed=true]{background:#c1dec2;color:#142820}
+#lens{position:absolute;top:0;left:0;pointer-events:none;width:min(39%,320px);aspect-ratio:1;border-radius:50%;border:2px solid #eadfbf;background-color:#142820;background-repeat:no-repeat;box-shadow:0 5px 22px #000b}
+figure.inspection,figure.inspection #split{cursor:crosshair;touch-action:none}
+#now,#past{object-fit:contain}
+#strip button[aria-current=true]{border-color:var(--gold)}
+.controls{justify-content:flex-start;margin-bottom:15px}
+.controls button:disabled{opacity:.36;cursor:default}
+#playback{display:flex;gap:14px;align-items:center;background:#192822;padding:2px 14px}
+#playback input{flex:1;accent-color:var(--gold)}
+#number{font-variant-numeric:tabular-nums;color:var(--gold)}
+figure.pan #past,figure.pan #now{max-width:none;width:500%;height:400%;object-fit:fill}
+#timing{font-size:12px}
+.controls small{flex:1;min-width:min(100%,280px)}
+@media(max-width:940px){.controls{justify-content:initial}}
+@media(max-width:560px){.controls .switch{gap:2px}.controls .switch button{font-size:12px;padding:7px 6px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>远景与长焦 · 二次复拍</h1><small>Godot 4.8　/　Forward+　/　1600 × 900　/　27 个机位　/　21 组转镜</small></div>
+<div><a id="revision" href="?first">查看首轮对照 ↗</a>　<a href="水面反射实机对照.html#river">水面修复 ↗</a></div></header>
+<nav aria-label="场景类别"></nav>
+<div class="row controls"><div class="switch" role="group" aria-label="对照内容"><button id="mode0">本轮对照</button><button id="mode1">超分对照</button><button id="mode2">转镜慢放</button><button id="mode3">累计变化</button></div><small id="explanation"></small></div>
+<section>
+<div>
+<figure>
+<img id="now" alt="本轮"><div id="leftPane"><img id="past" alt="调整前"></div>
+<span id="lt">调整前</span><span id="rt">本轮</span><div id="handle"></div>
+<input id="split" type="range" min="0" max="100" value="50" aria-label="调整前画面占比">
+<div id="problem" hidden>缺少实机图，请检查 qa/evidence 目录。</div>
+<div id="lens" hidden aria-hidden="true"></div>
+</figure><div id="playback" hidden><button id="play">暂停</button><input id="frame" type="range" min="0" max="18" value="0" aria-label="帧序号"><small id="number"></small></div>
+<div class="row">
+<div class="arrows"><button id="prev" aria-label="上个机位">←</button><h2 id="scene" aria-live="polite"></h2><button id="next" aria-label="下个机位">→</button></div>
+<div class="tools"><button type="button" id="zoom" aria-pressed="false">放大镜　Z</button>
+<div class="switch"><button data-show="100">调整前</button><button data-show="50">滑动对照</button><button data-show="0">本轮</button></div></div>
+</div>
+<p id="caption" class="note"></p>
+<div class="row"><small id="timing"></small><div><a id="left" target="_blank" rel="noopener">调整前原图 ↗</a>　<a id="right" target="_blank" rel="noopener">本轮原图 ↗</a></div></div>
+</div>
+<aside id="strip" aria-label="本组机位"></aside>
+</section>
+<footer>
+<span>拖动比较　·　按住 Q 看左图　·　A / D 切换机位　·　1 – 4 切换分组　·　Z 放大镜</span>
+<span>放大镜按原图像素显示指针所在一侧</span>
+</footer>
+<small>GPU 时间为该机位截取时的采样值。慢放显示真实渲染帧，亮度与色差残差包含车辆、树叶和纸鸢等运动，越小表示该取样区域帧间变化越少。　<a id="record" href="HORIZON_REFINEMENT.md">技术记录与已知限制 ↗</a>　<a id="scores" href="qa/evidence/horizon/revised_metrics.json">运动测量 ↗</a></small>
+</main>
+<script>
+const baseFrames=[
+ ["jing_optic","十度长焦 · 城楼","隔着河岸看塔顶与檐角。先看主塔的翼角和每层栏板，再看两侧更远的小塔。","镜岚",10,[3.77,10.6,8.21],[1.3889,1.35,1.1418,1.0784]],
+ ["jing_pagodas","双塔与浮山","窗棂、瓦脊和宝顶在同一画面里跨越多个距离。纸鸢经过右塔，运动读数包含它的位移。","镜岚",35,[7.51,10.7,8.27],[3.2425,3.3091,3.8311,4.4255]],
+ ["jing_bridge","沿河石拱桥","看白石护栏、拱腹和水面交界。长焦下桥柱与栏芯仍为独立截面。","镜岚",15,[9.63,11.03,7.85],[2.0471,1.5422,1.2518,1.0701]],
+ ["jing_tower","悬山俯瞰","观察山顶塔楼、斜桥和远处城区之间的剪影。瀑布和远处的飞鸟仍在运动。","镜岚",55,[7.56,8.24,7.39],[2.8199,2.1469,2.1275,2.0311]],
+ ["jing_district","高处望城","从浮山向街区看，注意成片屋顶的方向和远端轮廓，近处的白色区域是瀑布。","镜岚",26,[6.31,9.27,6.88],[0.8122,1.4035,0.6767,0.9303]],
+ ["jing_dusk","暮色逆光","观察远山、屋顶和浮山在落日方向的空气层次。保留傍晚雾光。","镜岚",60,[9.03,9.62,7.69],null],
+ ["jing_gate","城门近景","用灯笼、斗拱和城门核对近景。细部提升与远景端共用建筑原型。","镜岚",56,[8.71,10.13,7.97],null],
+ ["brumere_optic","十二度长焦 · 钟塔","看钟盘边缘、双侧百叶和圆顶的收口。屋顶以上的空气变清，近地仍有蒸汽。","布吕梅尔",12,[3.54,5.78,4.29],[1.0032,1.0031,0.74,0.6901]],
+ ["brumere_spire","八度长焦 · 侧塔","从高处同时观察钟盘的正侧面，注意烟囱后的屋脊、铜套和钟楼下缘。","布吕梅尔",8,[4,5.44,3.8],[0.9729,0.9884,0.6944,0.6797]],
+ ["brumere_terrace","烟囱与飞艇","沿街区看去，比较钟楼背后的远楼、烟囱和坡屋顶。飞艇的航线保持运行。","布吕梅尔",36,[4.66,6.18,4.38],[0.7432,0.8507,0.5667,0.5897]],
+ ["brumere_roofs","雾中屋海","高空广角下检查连续几排屋顶的对比度。远处山脊仍保留烟雾层次。","布吕梅尔",49,[4.46,5.55,4.25],[0.8878,1.02,0.6267,0.6785]],
+ ["brumere_avenue","车站长街","看砖墙、排窗和街角灯光。路面和远处石板按镜头覆盖恢复细节。","布吕梅尔",58,[7.67,8.98,6.04],[1.1652,1.1813,0.8829,0.7626]],
+ ["brumere_clock","站前广场","同一座车站的地面视角，检查新旧轮廓、钟面亮度和近处的体积雾。","布吕梅尔",54,[8.42,8.28,7.07],null],
+ ["station_optic","十一度长焦 · 住宅街","左侧看沿路树冠和车流，右侧看屋顶外机、外墙支架与窗台。远景新增车辆会移动。","空间站",11,[4.16,5.62,3.93],[1.1424,2.6902,0.8929,1.9412]],
+ ["station_distant","长街纵深","沿路中线查看远端楼体和高低交错的屋顶。放大检查楼层、设备与信号灯。","空间站",30,[5.22,7.24,5.55],[2.3107,2.5059,1.8943,1.9416]],
+ ["station_canyon","街区高处","留意街边的檐口和屋顶装置，观察横向转镜时窗格的稳定性。","空间站",55,[7.16,8.36,6.71],[2.2788,2.3032,1.9304,1.9908]],
+ ["station_avenue","街心拱廊","从地面看跨街钢架和后方建筑。高对比窗框和亮招牌在慢放里最容易看出闪烁。","空间站",57,[8.65,9.75,7.68],[3.7243,4.1942,2.6413,2.9121]],
+ ["station_tower4","临水街区","仰望近处白色立面和相邻楼栋的细框、设备和投影。","空间站",67,[5.41,5.82,4.43],[1.5854,1.5002,0.9044,0.9368]],
+ ["station_tower5","赤色塔楼","看铜色竖条、悬挂圆环和重复窗带，检查转镜时有没有亮色跳点。","空间站",67,[5,5.72,4.21],[1.6166,1.4024,0.9558,0.9425]],
+ ["station_tower6","极光街区","重点看淡色交叉桁架、右下方灯牌和天顶交界。","空间站",67,[10.89,5.8,4.29],[1.861,1.7491,1.0637,1.1642]],
+ ["station_close","立面近看","保留一组近景，复核玻璃、明暗交界和外挂设备。","空间站",48,[9.14,8.06,6.64],null],
+ ["vesper_optic","十二度长焦 · 玻璃塔","看观景层的环形窗带、斜向支撑和后面楼体的窗灯。","维斯珀",12,[2.29,3.39,2.85],[1.5339,1.3622,1.3524,1.3299]],
+ ["vesper_avenue","夜色长街","与长焦同一位置。比较屋顶设备、连桥和两侧窗带向街区深处的连续性。","维斯珀",44,[2.99,4.51,3.99],[1.87,1.4237,1.2487,1.1426]],
+ ["vesper_district","俯瞰商业区","观察楼顶到街面的层次和高密度灯光。全息投影仍在运动。","维斯珀",63,[3.75,5.56,4.13],[2.9569,2.3989,1.9079,1.7622]],
+ ["vesper_zenith","霓虹塔群","看投影旁的斜顶、发光标志与高处灯带。城市的近地湿气和高空散射分开控制。","维斯珀",49,[3.47,4.77,3.51],[2.9505,1.7633,1.328,1.1703]],
+ ["vesper_glazing","玻璃幕墙","检查近处玻璃反光和远处楼层分界。反射仍受当前屏幕与已有环境数据限制。","维斯珀",59,[5.18,5.88,5.46],null],
+ ["vesper_street","招牌下方","从雨夜街面看招牌与天空交界。这一组用来复核近处文字和远处招牌的亮度。","维斯珀",63,[6.89,6.68,4.75],null]]
+const el=id=>document.getElementById(id)
+const nav=document.querySelector('nav'),panel=el('strip'),slider=el('split')
+let current=0,group=''
+const updates={"station_close":[[8.06,8.58,10.85],null,""],"station_avenue":[[9.75,10.27,9.64],[4.1942,3.3612,2.9121,2.5215],""],"station_canyon":[[8.36,9.35,8.33],[2.3032,1.8882,1.9908,1.6922],"看窗框和墙角。远处安装件分开进入画面，避免整片立面同时切换。"],"station_distant":[[7.24,8.11,7.07],[2.5059,2.0027,1.9416,1.6466],"观察车道延伸、树冠和窗饰交界。检查车辆穿过桥架时的连续性与灯杆的亮点。"],"station_optic":[[5.62,5.93,4.55],[2.6902,2.5594,1.9412,1.861],"沿中央车道看最远处。原来盖住车道的简化平面已移除，路面、沿街灯杆和外墙挂件重新可见。慢放包含真实车流。"],"station_tower4":[[5.82,6.25,4.82],[1.5002,1.3232,0.9368,0.8589],""],"station_tower5":[[5.72,6.16,4.54],[1.4024,1.2715,0.9425,0.8841],""],"station_tower6":[[5.8,6.15,4.51],[1.7491,1.5619,1.1642,1.0629],""],"jing_gate":[[10.13,11.81,8],null,""],"jing_pagodas":[[10.7,9.63,8.36],[3.3091,2.9652,4.4255,4.0967],""],"jing_tower":[[8.24,8.78,7.91],[2.1469,1.6734,2.0311,1.5842],""],"jing_district":[[9.27,8.69,6.36],[1.4035,1.0331,0.9303,0.7648],""],"jing_dusk":[[9.62,12.18,7.96],null,""],"jing_optic":[[10.6,8.81,6.06],[1.35,0.9593,1.0784,0.8552],"同一座塔楼，观察檐角的反光、屋脊走向和塔后的小楼。远处的屋面、梁架和细雕按不同尺寸保留。"],"jing_bridge":[[11.03,12.05,8.05],[1.5422,1.1123,1.0701,0.8613],"观察桥面栏杆和桥拱侧缘。填补两级中间网格，桥面形状与通行空间不变。"],"brumere_clock":[[8.28,8.28,6.15],null,""],"brumere_avenue":[[8.98,9.16,6.57],[1.1813,1.0051,0.7626,0.7169],""],"brumere_terrace":[[6.18,6.11,4.8],[0.8507,0.7324,0.5897,0.5746],"看主钟楼后方的窗洞与老虎窗，还有长街屋顶和跨街廊桥的轮廓。"],"brumere_roofs":[[5.55,6.09,4.76],[1.02,0.8644,0.6785,0.6452],""],"brumere_optic":[[5.78,6.29,4.56],[1.0031,0.8872,0.6901,0.661],"车站远处仍有实体拱窗与透明站棚，检查圆顶边缘、钟盘和塔身两侧的百叶。"],"brumere_spire":[[5.44,5.75,4.01],[0.9884,0.9202,0.6797,0.6546],"对照钟楼指针、盘面刻线、屋脊和尖塔。缓慢拖动时间轴，可以检查明暗变化。"],"vesper_street":[[6.68,7.09,5.08],null,""],"vesper_district":[[5.56,5.92,4.55],[2.3989,2.1592,1.7622,1.666],""],"vesper_avenue":[[4.51,5.89,3.32],[1.4237,1.216,1.1426,1.0853],""],"vesper_optic":[[3.39,3.43,2.42],[1.3622,1.1663,1.3299,1.2388],"检查玻璃塔冠的窗带和细斜撑，留意不同楼层的亮灯。画面外的物体仍依靠已有的反射缓存。"],"vesper_zenith":[[4.77,5.16,4.01],[1.7633,1.5009,1.1703,1.1128],""],"vesper_glazing":[[5.88,6.32,4.81],null,""]}
+const revisedFrames=baseFrames.map(r=>{const [gpu,measure,tip]=updates[r[0]];return [r[0],r[1],tip||r[2],r[3],r[4],gpu,measure]})
+const revisions=[
+ ['after','revised','上轮','本轮','固定机位对比。远景新增的真实结构和行驶车辆也会影响转镜读数。'],
+ ['revised_scaled','revised','67% 超分','原生尺寸','对照本轮 FSR2 两种内部尺寸，输出均为 1600 × 900。'],
+ ['after','revised','上轮','本轮','慢放中央 768 × 432 的 19 张连续画面。每帧转动约 1/3 像素。'],
+ ['before','revised','最初版本','本轮','对照两轮优化前后的累计变化。空间站最早使用 TAA，其他地图均为 FSR2。']
+]
+const originalModes=[
+ ['before','after','优化前','优化后','同机位实拍。水面、车辆、飞鸟和纸鸢在两次运行中的位置会有差异。'],
+ ['scaled','after','67% 超分','原生尺寸','两侧均开启 FSR2。左图按 67% 的宽高渲染，右图使用原生尺寸，输出均为 1600 × 900。'],
+ ['before','after','优化前','优化后','中央 768 × 432 原始像素，每帧转动约 1/3 像素，以 10 帧/秒往返慢放。']
+]
+const original=location.search==='?first'
+const frames=original?baseFrames:revisedFrames
+const modes=original?originalModes:revisions
+el('mode3').hidden=original
+if(original){
+ document.querySelector('h1').textContent='远景与长焦 · 首轮'
+ el('revision').textContent='查看第二轮复拍 ↗'
+ el('record').href='HORIZON.md'
+ el('scores').href='qa/evidence/horizon/metrics.json'
+}
+let mode=location.search==='?motion'?2:0,frame=0,step=1,playing=true
+function path(version,id,pan=false){
+ const i=id.indexOf('_')
+ return 'qa/evidence/horizon/'+id.slice(0,i)+'_'+version+'/'+id.slice(i+1)+(pan?'_pan':'')+'.png'
+}
+function renderPan(){
+ const offset=mode===2?'translate('+(-(frame%5)*20)+'%,'+(-Math.floor(frame/5)*25)+'%)':''
+ el('past').style.transform=el('now').style.transform=offset
+ el('frame').value=frame
+ el('number').textContent=String(frame+1).padStart(2,'0')+' / 19'
+}
+function play(active){
+ playing=active
+ el('play').textContent=playing?'暂停':'播放'
+}
+el('play').onclick=()=>play(!playing)
+el('frame').oninput=()=>{play(false);frame=el('frame').valueAsNumber;renderPan()}
+window.setInterval(()=>{
+ if(mode!==2||!playing||document.hidden||!el('past').naturalWidth||!el('now').naturalWidth)return
+ if(frame===18)step=-1
+ if(frame===0)step=1
+ frame+=step;renderPan()
+},100)
+for(let i=0;i<modes.length;i++)el("mode"+i).onclick=()=>{mode=i;compare(50);display()}
+const lookup = id=>frames.findIndex(row=>row[0]===id)
+const counter = document.createElement('span')
+counter.className='count'
+for(const name of new Set(frames.map(row=>row[3]))){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>go(frames.findIndex(row=>row[3]===name))
+ nav.appendChild(tab)
+}
+nav.appendChild(counter)
+function compare(v){
+ slider.value=v
+ document.querySelector('figure').style.setProperty('--split',v+'%')
+ el('handle').hidden=v===0||v===100
+ el('lt').hidden=v<13
+ el('rt').hidden=v>87
+ document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.show)===(v===0||v===100?v:50))))
+}
+slider.oninput=()=>compare(slider.valueAsNumber)
+document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>compare(Number(b.dataset.show)))
+function go(n){ location.hash=frames[(n+frames.length)%frames.length][0] }
+function display(){
+ el('revision').href=(original?'?latest':'?first')+location.hash
+ el('lens').hidden=true
+ current=Math.max(0,lookup(location.hash.slice(1)))
+ const [id,title,note,category,fov,gpu,measurement]=frames[current]
+ el("mode2").disabled=!measurement
+ if(mode===2&&!measurement)mode=0
+ const [l,r,label,right,explanation]=modes[mode]
+ el('explanation').textContent=explanation+(!measurement?' 该机位只拍摄了静帧。':'')
+ modes.forEach((_,i)=>el('mode'+i).setAttribute('aria-pressed',String(i===mode)))
+ if(mode===2&&magnifying)zoom.onclick()
+ fig.classList.toggle('pan',mode===2)
+ zoom.hidden=mode===2
+ el('playback').hidden=mode!==2
+ frame=0;step=1;play(true);renderPan()
+ document.querySelector('[data-show="0"]').textContent=right
+ el('lt').textContent=label
+ el('rt').textContent=right
+ el('left').textContent=label+'原图 ↗'
+ el('right').textContent=right+'原图 ↗'
+ slider.setAttribute('aria-label',label+'画面占比')
+ document.querySelector('[data-show="100"]').textContent=label
+ if(category!==group){
+  group=category
+  nav.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===group)))
+  panel.replaceChildren()
+  frames.forEach(([key,label,,cat],i)=>{
+   if(cat!==category)return
+   const b=document.createElement('button'),thumb=document.createElement('img')
+   b.id='view-'+key
+   thumb.loading='lazy'
+   thumb.src=path(original?'after':'revised',key)
+   thumb.alt=''
+   b.append(thumb,label)
+   b.onclick=()=>go(i)
+   panel.appendChild(b)
+  })
+ }
+ 
+ el('problem').hidden=true
+ compare(slider.valueAsNumber)
+ for(const [key,link,version] of [['past','left',l],['now','right',r]]){
+  const img=el(key)
+  img.onerror=()=>{el('problem').hidden=false}
+  img.alt=title+(key==='past'?label:right)
+  el(link).href=path(version,id)
+  img.src=path(version,id,mode===2)
+ }
+ panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.id==='view-'+id)))
+ const active=el('view-'+id)
+ if(panel.scrollHeight>panel.clientHeight+2) panel.scrollTop+=active.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.clientHeight-active.offsetHeight)/2
+ else panel.scrollLeft+=active.getBoundingClientRect().left-panel.getBoundingClientRect().left-(panel.clientWidth-active.offsetWidth)/2
+ el('scene').textContent=title
+ el('caption').textContent=note
+ counter.textContent=String(current+1).padStart(2,'0')+'　/　'+frames.length
+ el('timing').textContent=category+'　/　'+fov+'°　/　'+(mode===2?'亮度残差 '+measurement[0].toFixed(2)+' → '+measurement[1].toFixed(2)+'　色差残差 '+measurement[2].toFixed(2)+' → '+measurement[3].toFixed(2):'GPU 左 '+(mode===3?baseFrames[current][5][0]:gpu[mode===1?2:0]).toFixed(2)+' ms　右 '+gpu[1].toFixed(2)+' ms')
+}
+const fig=document.querySelector('figure'), lens=el('lens'), zoom=el('zoom')
+let magnifying=false
+function examine(event){
+ if(!magnifying)return
+ const r=fig.getBoundingClientRect()
+ const x=event?(event.clientX-r.left)/r.width:.5, y=event?(event.clientY-r.top)/r.height:.5
+ const past=!slider.hidden&&x*100<slider.valueAsNumber
+ const source=el(past?'past':'now')
+ const imageX=x
+ if(!source.naturalWidth)return
+ lens.hidden=false
+ const diameter=lens.offsetWidth
+ const left=Math.min(r.width-diameter,Math.max(0,x*r.width-diameter*.5))
+ const top=Math.min(r.height-diameter,Math.max(0,y*r.height-diameter*.5))
+ lens.style.transform='translate('+left+'px,'+top+'px)'
+ lens.style.backgroundImage='url("'+source.src+'")'
+ lens.style.backgroundPosition=(x*r.width-left-imageX*source.naturalWidth-2)+'px '+(y*r.height-top-y*source.naturalHeight-2)+'px'
+}
+zoom.onclick=()=>{
+ magnifying=!magnifying
+ zoom.setAttribute('aria-pressed',String(magnifying))
+ fig.classList.toggle('inspection',magnifying)
+ lens.hidden=true
+ if(magnifying)examine()
+}
+fig.addEventListener('pointermove',examine)
+fig.addEventListener('pointerdown',event=>{if(magnifying){event.preventDefault();examine(event)}})
+fig.addEventListener('pointerleave',()=>lens.hidden=true)
+el('prev').onclick=()=>go(current-1)
+el('next').onclick=()=>go(current+1)
+window.addEventListener('hashchange',display)
+let saved=null
+function release(){if(saved!==null){compare(saved);saved=null}}
+window.addEventListener('blur',release)
+window.addEventListener('keyup',e=>{if(e.code==='KeyQ')release()})
+window.addEventListener('keydown',e=>{
+ if(e.code==='KeyQ'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+  e.preventDefault()
+  if(!e.repeat){saved=slider.valueAsNumber; compare(100)}
+  return
+ }
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key.toLowerCase()==='z'&&mode!==2)zoom.click()
+ if(e.key.toLowerCase()==='a')go(current-1)
+ if(e.key.toLowerCase()==='d')go(current+1)
+ if(/^[1-4]$/.test(e.key))nav.querySelectorAll('button')[Number(e.key)-1].click()
+})
+compare(50)
+display()
+</script>
+</body>
+</html>

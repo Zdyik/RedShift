@@ -435,6 +435,62 @@ func _core(ground:bool,top:bool,lining:Color) -> void:
 			f.panel(lock_at+Vector3.BACK*.021,Vector2(.006,.028))
 			block(ICE if i==j%3 else GOLD,lock_at+Vector3(0,.051,.012),Vector3(.043,.007,.004),false,.72)
 
+# Removable dirt trap. The apartment step has a 44 mm deep pocket.
+# Shops have no step, so the surface frame sits only 9 mm above street
+# grade. Keep every piece in the two existing storey batches.
+func _scraper(deck:int) -> void:
+	var top:=.230 if home else .009
+	var pocket:=.044 if home else .007
+	var centre:=Vector3(ENTRY,top,.466)
+	var alloy:=Color("837767") if home else Color("707b81")
+	var zinc:=Color("a59982") if home else Color("9da7aa")
+	var stain:=Color("352f2a") if home else Color("273234")
+	# Sludge pan and recessed crossbars seen through the open treads.
+	f.paint(Color("121719"),.38,.22)
+	f.box(centre-Vector3.UP*(pocket+.002),Vector3(1.478,.004,.59))
+	f.paint(stain,.49,.36)
+	for j in 11:
+		var rib:=centre+Vector3((j-5)*.122,-pocket*.72,0.)
+		f.box(rib,Vector3(.013,pocket*.56,.554))
+	for s:float in [-1.,1.]:
+		f.paint(alloy,.39,.68)
+		f.bevel(centre+Vector3(s*.721,-.005,0.),Vector3(.038,.010,.594),Basis.IDENTITY,.0018)
+		f.bevel(centre+Vector3(0.,-.005,s*.285),Vector3(1.401,.010,.024),Basis.IDENTITY,.0018)
+		# Side gutters remain open between the tie bars. A dark, wet
+		# bottom collects residue away from the polished walking line.
+		f.paint(Color("25221c"),.23,.19)
+		f.box(centre+Vector3(s*.678,-pocket*.78,0.),Vector3(.046,.003,.545))
+		for j in 5:
+			f.paint(TRIM,.46,.65)
+			f.box(centre+Vector3(s*.675,-.004,(j-2)*.113),Vector3(.067,.006,.021))
+		for t:float in [-.229,.0,.229]:
+			var pin:=centre+Vector3(s*.721,0.,t)
+			f.paint(SILVER,.28,.72)
+			f.rod(pin-Vector3.UP*.002,pin+Vector3.UP*.001,.009,.007,8)
+			f.paint(INK,.59,.17)
+			f.box(pin+Vector3.UP*.0012,Vector3(.009,.0005,.0021),Basis(Vector3.UP,t*19.+deck))
+	# Each bar is continuous. Its two abraded portions are flush, with
+	# independent widths and gloss where the soles tend to pivot.
+	for j in 12:
+		var z:=(j-5.5)*.045
+		var pivot_x:=.073*sin(j*.36+kind*1.7)+.021*cos(j*4.3+deck)
+		var span:=.34+.061*sin(j*1.9+deck)
+		var marks:=PackedFloat32Array([-.65,pivot_x-span,pivot_x-.047,pivot_x+.048,pivot_x+span,.65])
+		for i in 5:
+			var polish:=.0
+			if i==1 or i==3:polish=.67+.26*sin(i*1.51+j*2.83+kind)
+			elif i==2:polish=.34
+			f.paint(alloy.darkened(.27).lerp(zinc,polish),.56-.31*polish,.49+.29*polish)
+			var d:=pocket*.52
+			var x:=(marks[i]+marks[i+1])*.5
+			f.box(centre+Vector3(x,-d*.5,z),Vector3(marks[i+1]-marks[i],d,.025))
+		f.paint(TRIM,.37,.52)
+		f.box(centre+Vector3(0.,-.001,z-.011),Vector3(1.303,.003,.004))
+	# A removable back strip and the rubbed leading edge catch light
+	# from the door. There is no separate collision at the lip.
+	f.paint(zinc,.3,.74)
+	f.box(centre+Vector3(0.,-.001,.289),Vector3(1.398,.003,.005))
+
 func _entry(deck:int) -> void:
 	if not home and compact:
 		block(INK,Vector3(-1.,3.19,.65),Vector3(6.26,.13,1.38))
@@ -444,6 +500,20 @@ func _entry(deck:int) -> void:
 	# the weather seal, has to clear it, not just the lettering.
 	surface(TRIM,Vector3(-3.5,1.97,.149),Vector3(2.38,.67,.101),false,32)
 	surface(INK,Vector3(-3.5,1.97,.224),Vector3(2.55,.81,.052),false,32)
+	# A shop rents the upper part. The station authority rivets a
+	# replaceable brass-edged address strip into the lower rail.
+	surface(TRIM,Vector3(-3.5,1.78,.255),Vector3(1.512,.211,.012),false,32)
+	surface(Color("322e26"),Vector3(-3.5,1.78,.2635),Vector3(1.475,.182,.005),false,32)
+	for s:float in [-1.,1.]:
+		var edge:=Vector3(-3.5+s*1.20,1.97,.255)
+		surface(TRIM,edge,Vector3(.044,.703,.018),false,32)
+		for k:float in [-1.,1.]:
+			var pin:=edge+Vector3(0.,k*.315,.009)
+			shell.paint(SILVER,.33,.68,0.,32)
+			shell.rod(pin,pin+Vector3.BACK*.012,.017,.015,6)
+		var screw:=Vector3(-3.5+s*.71,1.78,.266)
+		shell.paint(GOLD,.41,.71,0.,32)
+		shell.rod(screw,screw+Vector3.BACK*.006,.013,.011,7)
 	for y in [1.56,2.38]:surface(SILVER,Vector3(-3.5,y,.208),Vector3(2.55,.025,.09),false,32)
 	for side in [-1.,1.]:
 		surface(GOLD,Vector3(-3.5+side*.931,1.786,.251),Vector3(.287,.006,.003),false,32)
@@ -452,6 +522,7 @@ func _entry(deck:int) -> void:
 		for y in [1.59,2.35]:
 			shell.paint(SILVER,.36,.61,0.,32)
 			shell.rod(Vector3(x,y,.254),Vector3(x,y,.262),.013,.011,6)
+	_scraper(deck)
 	if home:
 		# Conceal the plinth clearance without changing the player step.
 		# The replaceable tread, folded nosing and dimples are visual only.
@@ -460,11 +531,18 @@ func _entry(deck:int) -> void:
 		shell.paint(INK,.62,.13,0.,32)
 		shell.box(Vector3(ENTRY,.029,.423),Vector3(1.764,.066,.790))
 		shell.paint(Color("88847b"),.67,.02,0.,4)
-		shell.bevel(step_at,Vector3(1.8,.18,.84),Basis.IDENTITY,.011)
+		# Cast the edge and shoulders around the opening. The pan is
+		# below the load-bearing face, without a slab hiding its slots.
+		shell.bevel(step_at-Vector3.UP*.024,Vector3(1.8,.132,.84),Basis.IDENTITY,.009)
+		shell.bevel(Vector3(ENTRY,.205,.084),Vector3(1.8,.05,.168),Basis.IDENTITY,.004)
+		for side:float in [-1.,1.]:
+			shell.bevel(Vector3(ENTRY+side*.82,.205,.465),Vector3(.16,.05,.594),Basis.IDENTITY,.004)
+		shell.box(Vector3(ENTRY,.19,.802),Vector3(1.786,.03,.078))
 		shell.paint(TRIM,.44,.64,0.,32)
 		shell.bevel(Vector3(ENTRY,.213,.804),Vector3(1.792,.044,.087),Basis.IDENTITY,.005)
-		for z in [.487,.563,.639,.715]:
-			shell.box(Vector3(ENTRY,.231,z),Vector3(1.72,.006,.021))
+		for z:float in [.78,.809,.834]:
+			f.paint(Color("323433"),.69,.17)
+			f.box(Vector3(ENTRY,.235,z),Vector3(1.72,.002,.008))
 		shell.paint(SILVER,.37,.68,0.,32)
 		shell.box(Vector3(ENTRY,.193,.847),Vector3(1.763,.008,.004))
 		for x in [-.829,-.387,.387,.829]:
@@ -525,7 +603,8 @@ func _shop_decor() -> void:
 			f.box(rack+Vector3(side*1.31,.209+.121*n,.52),Vector3(.012,.057,.009))
 	for i in 4:
 		var row:=rack+Vector3(0,.52+i*.59,.29)
-		block(timber,row,Vector3(2.68,.073,.59))
+		f.paint(timber,.48,0.,0.,Forge.TIMBER)
+		f.board(row,Vector3(2.68,.073,.59))
 		block(trim,row+Vector3(0,-.052,.28),Vector3(2.53,.026,.02),false,.47)
 		Furniture.display_rails(shell,row,SILVER)
 		fittings_shop.shelf(row,stock,i)

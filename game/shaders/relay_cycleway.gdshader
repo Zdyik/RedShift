@@ -5,6 +5,9 @@ shader_type spatial;
 #include "res://shaders/surface_response.gdshaderinc"
 uniform bool rain_street=false;
 #include "res://shaders/relay_sweepings.gdshaderinc"
+#include "res://shaders/relay_snow.gdshaderinc"
+#include "res://shaders/relay_lane_filter.gdshaderinc"
+uniform bool polar=false;
 uniform sampler2D asphalt_01_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D asphalt_01_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D asphalt_01_r : repeat_enable, filter_linear_mipmap;
@@ -60,22 +63,21 @@ void fragment(){
 	float patina=clamp(.93+.79*wide+.54*rock+.39*chips,.46,1.54);
 	vec3 tint=mix(vec3(.062,.079,.084),COLOR.rgb*COLOR.rgb*.52,.19);
 	vec3 road=tint*patina*(1.-tread*.157)*(.64+.36*turn);
-	float paving=hash12(cell);
+	float paving=mix(hash12(cell),.5,smoothstep(.24,.91,px));
 	vec3 stone=mix(vec3(.153,.14,.123),vec3(.236,.231,.207),paving);
 	stone*=clamp(.99+2.12*rock+.81*wide,.45,1.5)*(1.-.73*gap);
 	stone=mix(stone,stone*vec3(.32,.371,.412),outer);
 	// Ochre ribbed guide tiles with a warning field at the pedestrian crossing.
 	float cross_dist=abs(p.x-1.7);
-	float run=1.-smoothstep(.14,.153+pixel.y,abs(z-3.79));
+	float run=lane_band(abs(z-3.79),.147,pixel.y);
 	vec2 studs=abs(fract((p+vec2(.03,.017))/.06)-.5)*.06;
 	float warning=1.-smoothstep(2.14,2.19+pixel.x,cross_dist);
 	float rib=(1.-smoothstep(.009,.016+px,mix(studs.y,length(studs),warning)))*detail;
 	stone=mix(stone,vec3(.398,.221,.057)*patina*(.89+.22*rib),run*(1.-gap)*.86);
 	// Paint wears through to the same aggregate, leaving intact edges.
-	float stripe=1.-smoothstep(.034,.044+pixel.y,abs(z-2.16));
-	float divider=(1.-smoothstep(.017,.028+pixel.y,z))*step(.63,fract(p.x/3.62));
-	float crossing=(1.-smoothstep(2.15,2.24+pixel.x,cross_dist))*
-		(1.-smoothstep(.117,.149+pixel.y,abs(mod(p.y+.313,.626)-.313)));
+	float stripe=lane_band(abs(z-2.16),.039,pixel.y);
+	float divider=lane_band(z,.023,pixel.y)*lane_repeat(p.x-.815*3.62,.37*3.62,3.62,pixel.x);
+	float crossing=lane_band(cross_dist,2.195,pixel.x)*lane_repeat(p.y,.266,.626,pixel.y);
 	float symbol=0.;
 	if(z>.42 && z<1.96 && px<.12){
 		float sign_=p.y>0.?1.:-1.;
@@ -128,12 +130,27 @@ void fragment(){
 	rough=mix(rough,.66+clamp((debris.roughness-.875)*4.9,-.16,.16),rough_grit);
 	rough=mix(rough,.41,binder);
 	normal_xy=mix(normal_xy,debris.normal_xy,.79*rough_grit);
+	// Wheel polish meanders along the two directions. Brake dust piles
+	// up where cyclists slow for a crossing, not across the whole panel.
+	float wheel_d=abs(z-1.19+.46*(vnoise2(vec2(p.x*.24,sign(p.y)))-.5)+.18*wide);
+	float tyre=(1.-smoothstep(.061,.316+pixel.y,wheel_d+.063*chips))*(1.-verge);
+	float brake=(1.-smoothstep(.45,3.7,abs(cross_dist-3.8)))*tyre;
+	road*=1.-(.19*tyre+.17*brake)*(1.-ink*.87);
+	rough-=.086*tyre+.067*brake;
+	vec3 bed=mix(road,stone,verge)*(1.-.77*seam);
+	bed*=1.-vec3(.38,.45,.52)*stain*(.88-debris.stone*.61);
+	bed=mix(bed,debris.colour,leaf);
+	if(polar){
+		float cleared=max(tyre,verge*(1.-smoothstep(.13,.74,abs(z-3.02)+.38*wide)));
+		float plough=smoothstep(1.73,2.44,z+.25*wide)*(1.-smoothstep(2.43,3.21,z));
+		float mass=.19+.51*plough+.48*outer+.13*verge+.13*drift-.31*cleared;
+		mass-=.21*warning+.23*run+.19*ink;
+		winter_surface(p,mass,cleared,.12+.43*plough,bed,rough,normal_xy,height);
+	}
 	NORMAL=bump_dd(VERTEX,NORMAL,height,detail);
 	NORMAL=relief_normal(VERTEX,NORMAL,p,normal_xy,detail*mix(1.12,1.05,verge)*(1.-ink*.62)*(1.-.57*film));
 	float sun_break=smoothstep(116.,354.,length(VERTEX));
-	vec3 bed=mix(road,stone,verge)*(1.-.77*seam);
-	bed*=1.-vec3(.38,.45,.52)*stain*(.88-debris.stone*.61);
-	ALBEDO=mix(bed,debris.colour,leaf)*(1.-sun_break*.59);
+	ALBEDO=bed*(1.-sun_break*.59);
 	EMISSION=vec3(.008,.013,.017)*sun_break;
 	AO=clamp(1.-.59*max(seam,gap*verge)-.24*fines,.18,1.);
 	AO_LIGHT_AFFECT=.57;

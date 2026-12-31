@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://worlds/jing/silk_motion.gdshaderinc"
+#include "res://shaders/vessel_surface.gdshaderinc"
 
 uniform sampler2D grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -21,12 +23,11 @@ void vertex() {
 	surface = vec4(CUSTOM0.xy, CUSTOM0.z * 12., round(CUSTOM0.w * 32.));
 	half_span = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[2].xyz)) * .5;
 	plane = VERTEX.xz * 2. * half_span;
-	phase = random2(MODEL_MATRIX[3].xz) * 6.28;
+	phase = random2(mod(MODEL_MATRIX[3].xz,512.)) * TAU;
 	local = VERTEX;
 	if (surface.w == 5.) {
-		float loose = clamp((6.18 - VERTEX.y) * .38, 0., 1.);
-		VERTEX.z += loose * (.18 * sin(2.7 * VERTEX.y + TIME * 2.2 + phase)
-			+ .09 * sin(3. * VERTEX.x + TIME * 4.6));
+		silk_motion(VERTEX,NORMAL,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+				phase,clamp((6.025-VERTEX.y)/4.16,0.,1.),.368,TIME);
 	}
 }
 
@@ -34,7 +35,10 @@ void fragment() {
 	vec3 col = pow(COLOR.rgb, vec3(2.2));
 	float roughness = surface.x;
 	float metal = surface.y;
-	if (surface.w >= 10.) {
+	if (surface.w == 20.) {
+		vessel_surface(UV,UV2,phase*.15915,VERTEX,VIEW,NORMAL,col,roughness);
+		SPECULAR=.36;
+	} else if (surface.w >= 10.) {
 		// Dressed flagstones, coloured borders, and the lozenge inlay of
 		// the processional street. Tile size is independent of strip length.
 		vec2 p = plane;
