@@ -38,11 +38,21 @@ static func _rail() -> ArrayMesh:
 		f.rod(tip-Y*.075,tip+Y*.047,.073,.053,6,false)
 		f.rod(tip+Y*.037,tip+Y*(.367 if tall else .214),.054,.003,5,false)
 		f.box(post+Y*.139,Vector3(.136,.125,.137))
+		# Forged leaves sprout from each collar, with a taller, tied
+		# terminal at the ends of each cast ridge section.
+		for side:float in BOTH:
+			var fold:=tip+X*side*.133-Y*.081
+			f.rod(tip-Y*.257,fold,.021,.034,4,false)
+			f.rod(fold,fold+Y*.109-X*side*.039,.04,.009,4,false)
+		if tall:f.rod(tip+Y*.131,tip+Y*.182,.068,.071,5,false)
 		if i==3: continue
 		var centre:=post+X*.45+Y*.36
 		f.ring(centre,Z,.267,.032,12,4)
 		for s:float in BOTH:
 			f.rod(centre+X*.442*s,centre+X*.224*s,.037,.027,4,false)
+			var knee:=centre+X*.117*s-Y*.045
+			f.rod(centre-Y*.213,knee,.027,.034,4,false)
+			f.rod(knee,centre+Y*.217,.034,.018,4,false)
 	return f.mesh()
 
 static func crest(b:Batch, p:Vector3, axis:Vector3, length:float, seed:int) -> void:

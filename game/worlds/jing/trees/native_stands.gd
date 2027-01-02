@@ -17,10 +17,8 @@ static func choose(original: String,at: Vector2,elevation: float,slope: Vector2,
 		return "hackberry"
 	return original
 
-func build(builder,kind: String,age: int,level: int) -> void:
-	host=builder
+func profile(kind: String,age: int) -> int:
 	style=age
-	lod=level
 	seed=age*2.13+TYPES.find(kind)*1.41
 	var river := kind=="dawn_redwood"
 	var crag := kind=="juniper"
@@ -43,6 +41,14 @@ func build(builder,kind: String,age: int,level: int) -> void:
 		width=.244+.036*age
 		wood=Color("796e56")
 		buds=[Color("71813e"),Color("516934"),Color("94803b")][age]
+	return count
+
+func build(builder,kind: String,age: int,level: int) -> void:
+	host=builder
+	lod=level
+	var count:=profile(kind,age)
+	var river:=kind=="dawn_redwood"
+	var crag:=kind=="juniper"
 	_leader()
 	if lod==0: _base()
 	var lee := _dir(seed+1.3)

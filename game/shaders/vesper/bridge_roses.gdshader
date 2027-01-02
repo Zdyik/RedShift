@@ -138,7 +138,7 @@ void fragment(){
 	ALBEDO=rgb;
 	METALLIC=metal;
 	ROUGHNESS=clamp(gloss,.19,.91);
-	CLEARCOAT=wet;
+	CLEARCOAT=wet*planet_weather.y;
 	CLEARCOAT_ROUGHNESS=.25;
 	AO=occ;
 	EMISSION=energy;

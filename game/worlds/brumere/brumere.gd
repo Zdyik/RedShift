@@ -1,6 +1,7 @@
 extends Node3D
 ## Load from a chapter with change_scene_to_file("res://worlds/brumere/brumere.tscn").
 const Atlas = preload("atlas.gd")
+const Threshold = preload("threshold.gd")
 ## Optional station extras. Without a scene we use simple scale figures.
 @export var station_travellers: Array[PackedScene] = []
 const KEYS := {"f":KEY_W,"b":KEY_S,"l":KEY_A,"r":KEY_D,"down":KEY_CTRL,"sprint":KEY_SHIFT,"jump":KEY_SPACE}
@@ -13,6 +14,7 @@ var overlay := preload("timetable.gd").new()
 var sfx := Sfx.new()
 var sky := preload("weather.gd").new()
 var fixtures := preload("res://scripts/task_lighting.gd").new()
+var gas := preload("gas_pool.gd").new()
 var post := preload("dirigibles.gd").new()
 const Tailor = preload("res://scripts/relay_tailor.gd")
 var leather := ShaderMaterial.new()
@@ -59,6 +61,7 @@ func _ready() -> void:
 	district.traveller_models = station_travellers
 	ground.high_detail = sky.quality==2
 	district.palette["deep_setts"] = sky.quality==2
+	district.palette["gas_shadows"] = sky.quality==2
 	leather.shader = preload("leather.gdshader")
 	leather.set_shader_parameter("hide",preload("res://assets/surfaces/fabric_leather_01_diff_1k.jpg"))
 	for node in [ground,district,traffic,post]:
@@ -122,6 +125,7 @@ func _rebase(p: Vector2) -> void:
 	if district.palette.has("meridian"):
 		district.palette.meridian.set_shader_parameter("origin",offset)
 	district.palette.surface.set_shader_parameter("origin",offset)
+	district.palette.flags.set_shader_parameter("origin",offset)
 	district.palette.ballast.set_shader_parameter("origin",offset)
 	traffic.origin = offset
 
@@ -161,6 +165,8 @@ func _enter_planet() -> void:
 	walker.fov0 = 65.
 	walker.minimum_y = -4.
 	add_child(walker)
+	district.palette.threshold_walker=walker
+	if not headless:district.palette.threshold_sfx=sfx
 	if stop==5: walker.face(-76.)
 	if rapids: walker.pitch=14.
 	if stop==6: walker.face(-98.)
@@ -269,10 +275,13 @@ func _process(dt: float) -> void:
 		if sky.quality==2 and district.pending.is_empty():
 			district.settle_plaza(overlay.city)
 		fixtures.tick_scene(self,cam,dt,sky.quality)
+		gas.advance(self,cam,district.palette.chimney,dt)
 	district.palette["timetable_seconds"]=float(district.palette.get("timetable_seconds",0.))+dt
 	post.advance(at(),offset,dt)
 	traffic.advance(at(),dt)
 	overlay.player_pos = at()
+	var door=null if overhead or free_pointer or overlay.show_map else Threshold.nearby(walker)
+	overlay.door_hint=door.prompt() if door else ""
 	overlay.heading = -angle if overhead else -deg_to_rad(walker.yaw)
 	if overhead:
 		var focus := walker.position+Vector3.UP*2.
@@ -315,6 +324,12 @@ func _input(e: InputEvent) -> void:
 			overlay.mark(e.keycode-KEY_1)
 			return
 		if overlay.show_map: return
+		if (e.keycode==KEY_E or e.physical_keycode==KEY_E) and not overhead and not free_pointer:
+			var door=Threshold.nearby(walker)
+			if door:
+				door.toggle()
+				get_viewport().set_input_as_handled()
+			return
 		match e.keycode:
 			KEY_G:
 				overhead = not overhead

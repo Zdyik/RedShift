@@ -1,8 +1,15 @@
 shader_type spatial;
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/vesper/rain_skin.gdshaderinc"
+#include "res://shaders/vesper/transit_coat.gdshaderinc"
+#include "res://shaders/vesper/motor_probe.gdshaderinc"
+#include "res://shaders/vesper/reflected_frontage.gdshaderinc"
+#include "res://shaders/vesper/shop_case.gdshaderinc"
 #include "res://shaders/vesper/oxide_runoff.gdshaderinc"
 #include "res://shaders/vesper/recess.gdshaderinc"
 #include "res://shaders/patina.gdshaderinc"
 uniform sampler2D roller_stock : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D shop_plates : source_color, filter_linear_mipmap, repeat_disable;
 
 // Intersect a ray from the viewer with a shallow shop beyond each
 // piece of glass. Fixtures at different depths slide past one another.
@@ -11,7 +18,6 @@ uniform sampler2D promos : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D cabinets : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D service : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D timber : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform sampler2D linen : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D scoring : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cabinet : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grain_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -43,12 +49,6 @@ void vertex() {
 		front = NORMAL.y;
 		across = normalize(MODELVIEW_MATRIX[2].xyz);
 	}
-	if(COLOR.a > .825 && COLOR.a < .85) {
-		float x = point.x + bay*8.;
-		float free_end = .5-VERTEX.y;
-		VERTEX.z += free_end*(1.12*sin(x*17.4)+.89*cos(x*21.)+1.26*sin(TIME*1.7+x*2.3));
-		VERTEX.y += free_end*(.052*sin(x*7.3)+.025*cos(TIME*1.7+x));
-	}
 }
 
 float band(float distance_from_centre, float radius, float aa) {
@@ -68,9 +68,12 @@ float worktop(vec2 p, float w, float station, float px) {
 	vec2 till = vec2(p.x/min(1.,w*.124),p.y+.02);
 	float shade = seat(till-vec2(0.,.04),vec2(.695,.195),.008,.096,px);
 	shade = max(shade,seat(till-vec2(-.989,.071),vec2(.2325,.162),.009,.06,px));
-	shade = max(shade,seat(till-vec2(.825,.257),vec2(.1175,.137),.01,.092,px));
-	shade = max(shade,seat(till-vec2(1.086,.298),vec2(.068),.068,.123,px));
-	shade = max(shade,seat(till-vec2(.995,-.171),vec2(.074),.074,.083,px));
+	shade = max(shade,seat(till-vec2(.817,.245),vec2(.112),.112,.128,px));
+	shade = max(shade,seat(till-vec2(1.086,.298),vec2(.063),.063,.159,px));
+	shade = max(shade,seat(till-vec2(.995,-.171),vec2(.076),.076,.148,px));
+	// Soft offset from the plate overhang and the tall crock under the eave.
+	shade = max(shade,.42*seat(till-vec2(1.109,.271),vec2(.115),.115,.087,px));
+	shade = max(shade,.41*seat(till-vec2(1.03,-.212),vec2(.108),.108,.092,px));
 	float gap = w*.25+.51;
 	vec2 left = (p+vec2(gap,.028))/.92;
 	vec2 right = p-vec2(gap,-.028);
@@ -179,8 +182,13 @@ vec3 cabinet_wall(vec2 hit, float depth, float aisle, vec3 tint, float aa) {
 	float post = min(st.x,1.-st.x)*width/bays;
 	float shadow = smoothstep(.0,.126+aa,post)*smoothstep(.0,.35+aa,extent.y-abs(hit.y));
 	float casing = 1.-smoothstep(.013,.029+aa,post);
-	vec3 stock = photo*(1.51+.32*bay)*mix(vec3(1.),tint,.21);
-	stock += tint*(.027+.037*st.y);
+	// Pool the light under each fitting. The toe, frame and two return
+	// walls occupy different depths and should not glow like the stock.
+	float umbra=exp2(-4.8*abs(st.x-.46)-2.*st.y);
+	float lamp=1.42+umbra*1.92+.22*bay;
+	vec3 stock = photo*lamp*mix(vec3(1.),tint,.24);
+	stock += tint*(.008+.011*st.y);
+	stock *= (.67+.33*smoothstep(.01,.33,1.-st.y))*(.83+.17*smoothstep(.0,.17,st.y));
 	return mix(stock*(.54+.46*shadow),vec3(.02,.016,.014)+.035*tint,casing)*(rear ? 1. : .63);
 }
 vec3 interior(vec2 slope, vec3 tint, float aa, float aisle) {
@@ -263,8 +271,49 @@ vec3 interior(vec2 slope, vec3 tint, float aa, float aisle) {
 	float frame = max(step(x, 2.26), smoothstep(.009, .019 + aa, bar));
 	frame *= smoothstep(.029, .049 + aa, abs(y - 2.43));
 	if(style==3. && x>2.27) frame = 1.;
-	if (x < 2.26 && abs(y - 1.32) < .074) light = tint * .47;
+	if (x < 2.26 && abs(y - 1.32) < .074) {
+		float frost=smoothstep(.011,.024+aa,abs(fract(x*7.)-.5));
+		light=mix(light,vec3(.164,.155,.142)+tint*.084,.56*frost);
+	}
 	return light * mix(.04, 1., frame);
+}
+
+// The opposite side of the street has its own address and spelling. Trace
+// one reflected ray into the live shop register, including after a rebase.
+// The broad sky and upper windows use the existing six-view city capture.
+vec3 across_avenue(vec3 world,vec3 r,vec3 normal,float eye,float aa,float mist){
+	bool ns=abs(normal.x)>abs(normal.z);
+	vec3 axis=ns?world:world.zyx;
+	vec3 d=ns?r:r.zyx;
+	float lod=clamp(1.03+3.6*mist+log2(1.+aa*57.),.9,4.74);
+	vec3 street=motor_face(motor_market,r,lod)*.47;
+	float top=1.-smoothstep(.13,.55,r.y);
+	street*=.14+.86*top;
+	if(abs(d.x)<.29 || abs(mod(axis.x+96.,192.)-96.)>17. || world.y>4.9)return street;
+	float wall=axis.x-(mod(axis.x+96.,192.)-96.)+sign(d.x)*12.33;
+	float hit=(wall-axis.x)/d.x;
+	if(hit<6. || hit>74.)return street;
+	float y=world.y+hit*d.y;
+	if(y<.15 || y>8.)return street;
+	float along_metres;
+	ivec2 index=frontage_index(ns,d.x,wall,axis.z+hit*d.z,along_metres);
+	if(index.y<0)return street;
+	vec4 rack=texelFetch(sign_map,index,0);
+	if(rack.z<.1 || rack.w<.0)return street;
+	vec3 ink=texelFetch(sign_map,index+ivec2(0,1),0).rgb;
+	float x=along_metres-rack.x;
+	float dy=y-rack.y-.13-rack.z*.125;
+	float spread=aa*(1.+hit/max(.5,eye));
+	vec2 uv=vec2(x,-4.*dy)/rack.z+.5;
+	float rim=max(abs(uv.x-.5),abs(uv.y-.5));
+	if(rim>.62 || rack.w>31.5)return street;
+	float mip=clamp(log2(max(2.,spread*1024./rack.z))+mist*2.,1.,5.);
+	vec2 guard=(1.+exp2(mip)*1.2)/vec2(1024.,256.);
+	vec2 cell=vec2(mod(rack.w,4.),floor(.25*rack.w));
+	vec3 shot=shop_case(rack.w)?case_image(shop_plates,rack.w,uv,mip):
+		textureLod(shop_plates,(cell+clamp(uv,guard,1.-guard))/vec2(4.,8.),mip).rgb;
+	float fade=(1.-smoothstep(.448,.51+min(.11,spread*.5),rim))*(1.-smoothstep(52.,74.,hit));
+	return mix(street,shop_print(shot*(shop_case(rack.w)?1.84:1.39),ink),fade);
 }
 
 void fragment() {
@@ -277,6 +326,7 @@ void fragment() {
 	float metal = .36;
 	float shade = 0.;
 	vec2 tilt = vec2(0.);
+	RADIANCE=vec4(.0);
 	if (front > .5) {
 		if (COLOR.a > .95) {
 			// A roll shutter or an equipment grille.
@@ -368,14 +418,6 @@ void fragment() {
 			float fade=detail*(1.-smoothstep(10.,19.,length(VERTEX)));
 			deposit_oxide(imprint,vein,.2+.23*sill,fade,surface,matte);
 			glow*=1.-.43*imprint.y*fade;
-		} else if (COLOR.a > .825 && COLOR.a < .85) {
-			vec3 threads = texture(linen,point*1.34).rgb;
-			float fold = .72+.16*cos(point.x*19.)+.1*sin(point.x*24.+point.y);
-			float trim = 1.-smoothstep(.004,.009+aa,abs(abs(point.y+.282)-.019));
-			surface = mix(COLOR.rgb,vec3(.74,.46,.16),trim)*fold*(.67+threads);
-			glow = surface * (.31+.23*dirt) * fold;
-			metal = 0.;
-			matte = .79;
 		} else if (COLOR.a >= .816) {
 			// Recessed lightbox behind the physical drink trays.
 			vec2 pos = point / extent;
@@ -488,6 +530,28 @@ void fragment() {
 				surface += gum*vec3(.21,.16,.079);
 				tilt.x = (grime-.53)*.041+gum*.062;
 				glow *= 1.-fogged*.75;
+				// Rain reaches the lower glass below the projecting fascia.
+				// The moving normal sits over the fixed handle and seal wear.
+				if(aa<.014 && planet_weather.x+planet_weather.y>.001){
+					float windward=driving_rain(mat3(INV_VIEW_MATRIX)*NORMAL);
+					float open_glass=seal*(1.-.69*smoothstep(1.2,2.6,xy.y));
+					vec4 drops=beaded_rain(xy+bay*17.,aa*.6,TIME,.69,open_glass*windward);
+					tilt+=drops.xy*drops.z*1.26;
+					matte=mix(matte,.084,drops.z);
+					glow*=1.-.32*drops.z+.07*drops.w;
+				}
+				float eye=length(VERTEX);
+				float near=1.-smoothstep(21.,46.,eye);
+				if(near>.0){
+					vec3 world=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+					vec3 glass_normal=normalize(NORMAL+detail*(along*tilt.x+across*tilt.y));
+					vec3 r=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,glass_normal);
+					vec3 street=across_avenue(world,r,mat3(INV_VIEW_MATRIX)*NORMAL,eye,aa,fogged);
+					float gloss=near*seal*(1.-.84*fogged);
+					glow+=street*(.048+.47*fresnel)*gloss;
+					RADIANCE=vec4(.025,.028,.037,.91*near);
+					metal*=1.-.87*near;
+				}
 			} else {
 				matte = .86;
 				metal = 0.;

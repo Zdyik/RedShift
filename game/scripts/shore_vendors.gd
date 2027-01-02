@@ -4,6 +4,7 @@ extends RefCounted
 const S=preload("res://scripts/street_goods.gd")
 const Task=preload("res://scripts/task_lighting.gd")
 const F=S.F
+const Coals=preload("res://scripts/relay_coals.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -367,23 +368,21 @@ static func skewers(parent:Node3D):
 	_range(f)
 	_sign(parent,f,"S K E W E R S    /    08  CR",3.02,Vector3(0,2.778,.982),false,RED)
 	f.paint(IRON,.43,.61)
-	f.bevel(Y*1.156,Vector3(2.573,.096,1.011))
-	f.paint(Color("48241c"),.71,.04)
-	f.box(Y*1.204,Vector3(2.488,.018,.911))
+	f.bevel(Y*1.146,Vector3(2.573,.075,1.011))
+	f.paint(Color("311e1a"),.84,.04)
+	f.box(Y*1.184,Vector3(2.488,.009,.911))
+	for side:float in [-1.,1.]:
+		f.paint(IRON,.51,.49)
+		f.bevel(Vector3(1.256*side,1.21,0),Vector3(.033,.069,.944),Basis.IDENTITY,.006)
 	for k in 3:
 		var x:float=(k-1)*.837
-		for j in 5:
-			for i in 7:
-				var ember:=Vector3(x+(i-3)*.11,1.209,(j-2)*.166)
-				var hue:=Color("9e3815") if (i+3*j)%3 else Color("f67428")
-				f.paint(hue,.73,.07,.86+.381*cos(i*5.+k+j),F.PULSE)
-				f.ball(ember,Vector3(.062,.022,.089),6,3,Basis(Y,cos(j*5.+i)*.27))
-				f.paint(Color("332a25"),.85)
-				f.box(ember+Y*.018,Vector3(.077,.009,.094),Basis(Y,i*.684))
+		Coals.bed(f,Vector3(x,1.185,0),Vector3(.78,.049,.85),Vector2i(11,10),721+k)
 		f.paint(IRON,.48,.54)
+		f.pivot=Coals.GRATE
 		for j in 13:
 			var v:=Vector3(x+(j-6)*.064,1.246,0)
 			f.rod(v-Z*.469,v+Z*.469,.011,-1.,8)
+		f.pivot=Vector2.INF
 		for s:float in [-1.,1.]:
 			f.paint(SILVER,.36,.68)
 			f.bevel(Vector3(x,1.216,s*.478),Vector3(.834,.086,.037))
@@ -404,19 +403,29 @@ static func skewers(parent:Node3D):
 				S.grilled(f,q,b,key+j,1.+.041*sin(key+j))
 	for s:float in [-1.,1.]:_condiments(f,s)
 	_tongs(f)
-	var cooker:=f.place(parent,"Charcoal",S.material([[Vector3(0,2.52,.89),4.,WARM,1.67],[Vector3(-1.,1.61,.07),2.8,Color("ff7942"),.57]]),164.,true)
+	# Broad, low return to the underside of the skewers. Keep these in the
+	# existing material so only the brief flare needs a dynamic light.
+	var lamps:=[[Vector3(0,2.52,.89),4.,WARM,1.67]]
+	for k in 3:
+		lamps.append([Vector3((k-1)*.837,1.197,0),.87,Color("ff6321"),1.34])
+	var cooker:=f.place(parent,"Charcoal",S.material(lamps),164.,true)
+	# A short pocket of burning drippings in the open gap between skewers.
+	preload("res://scripts/hearth_fire.gd").attach(cooker,Vector3(.439,1.226,.06),
+		Vector3(.125,.244,.273),71.42,true,Vector3(2.61,.61,.91))
 	Task.mount(cooker,cooker.material_override,Vector3(.872,2.134,.622),Vector3(0,1.237,0),
 		Color("ffe2bc"),1.16,3.06,56.,.049,Color("de501e"),1.43)
 	# Use the same soft, view-fading steam as other canyon kitchens.
 	var sheet:=QuadMesh.new()
-	sheet.size=Vector2(.73,1.23)
-	sheet.center_offset=Y*.61
+	sheet.size=Vector2(.57,.96)
+	sheet.center_offset=Y*.48
 	var plumes:=[]
 	var weights:=[]
 	for j in 6:
-		plumes.append(Transform3D(Basis.IDENTITY,Vector3((j-2.5)*.397,1.31,.09*sin(j))))
-		weights.append(Color(.173*j,.75,0,0))
-	F.many(parent,"CookingVapour",sheet,Mats.sm("relay_steam",{"power":.093,"tint":Color("f9e2c0")}),plumes,weights,45.,false,1.)
+		var scale_factor:=.83+.21*cos(3.94*j)
+		var source:=Vector3((j-2.5)*.397+.066*cos(j*5.72),1.318,.173*sin(7.94*j))
+		plumes.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*scale_factor),source))
+		weights.append(Color(.173*j,.65+.23*sin(j*4.47),0,0))
+	F.many(parent,"CookingVapour",sheet,Mats.sm("relay_steam",{"power":.071,"tint":Color("ecded0")}),plumes,weights,45.,false,1.)
 
 # Open flower wagon. A sprung frame carries the two shelves. Leave the
 # lower section open so the supplies and cross-bracing read from outside.

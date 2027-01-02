@@ -2,6 +2,7 @@ extends RefCounted
 ## Imported CC0 meshes. Assemble each closed case once per world, preserving
 ## local hinges and handles. All copies of a given finish share a draw stream.
 const Batch = preload("batch.gd")
+const Burner = preload("burner_light.gd")
 const Instruments = preload("instruments.gd")
 const Footings = preload("counter_footings.gd")
 const CASES = preload("goods/vintage_suitcase/vintage_suitcase_1k.gltf")
@@ -46,11 +47,7 @@ static func hurricane(b: Batch, p: Vector3) -> void:
 		for part: MeshInstance3D in source.find_children("*","MeshInstance3D",true,false):
 			if "glass" in part.name:
 				b.palette.meshes.chimney_bell = part.mesh
-				var glass := ShaderMaterial.new()
-				glass.shader = preload("hurricane.gdshader")
-				for key in ["deposits","scratches","touch"]:
-					glass.set_shader_parameter(key,b.palette.surface.get_shader_parameter(key))
-				b.palette.chimney_bell = glass
+				Burner.glass(b.palette,true)
 			else:
 				b.palette.meshes.burner = part.mesh
 				var metal := part.get_active_material(0).duplicate() as BaseMaterial3D
@@ -64,11 +61,10 @@ static func hurricane(b: Batch, p: Vector3) -> void:
 	# The wire cage overhangs the smaller rolled circular base.
 	var diameter := .0972*1.61
 	Footings.place(b,p,spin,diameter,diameter,.069,true,.58)
-	var light := OmniLight3D.new()
+	var light := Burner.new(p,.39)
 	light.name = "HurricaneLamp"
 	light.position = p+b.shift+Y*.15
 	light.light_color = Color("ffba72")
-	light.light_energy = .39
 	light.light_size = .039
 	light.light_specular = .13
 	light.light_volumetric_fog_energy = .14
@@ -80,8 +76,8 @@ static func hurricane(b: Batch, p: Vector3) -> void:
 	b.root.add_child(light)
 	# A side opening below the rim casts the shadows of the string and
 	# the parcel stack. Reuse the station's limited shadow slots.
-	b.task(p+Y*.14-X*.093,p-X*.36,Color("ffbe73"),.21,1.31,62.,.032,
-			Color("8c5031"),.74)
+	Burner.sync_spill(b.task(p+Y*.14-X*.093,p-X*.36,Color("ffbe73"),.21,1.31,62.,.032,
+			Color("8c5031"),.74),p)
 
 ## Place by bottom centre and overall length in metres. Return the point
 ## that supports another object. A protruding latch cannot support a tray.

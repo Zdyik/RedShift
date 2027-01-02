@@ -52,7 +52,7 @@ void fragment(){
 		ALBEDO=compost*vec3(1.07,.98,.86)*shade;
 		AO=shade;
 		EMISSION=ALBEDO*vec3(.23,.24,.28);
-		ROUGHNESS=.43;
+		ROUGHNESS=.62-.2*planet_weather.y;
 	}else{
 		// Narrow planters have individual stems and leaves up close.
 		if(narrow>.5 && d<26.) discard;
@@ -78,6 +78,6 @@ void fragment(){
 		ALBEDO=green*(.35+.65*cover)*(.57+.43*p.y);
 		EMISSION=ALBEDO*mix(vec3(.23,.37,.59),vec3(.68,.51,.19),tint.b);
 		AO=.41+.54*cover;
-		ROUGHNESS=clamp(.63-.16*sun-.31*leaves.g,.32,.71);
+		ROUGHNESS=clamp(.74-.16*sun-.31*leaves.g-.13*planet_weather.y,.32,.71);
 	}
 }

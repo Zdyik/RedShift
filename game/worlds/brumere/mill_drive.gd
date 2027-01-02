@@ -2,6 +2,7 @@ extends Node3D
 ## A single angle drives all followers. Positions and speeds survive a district
 ## rebuild because the phase comes from the same clock as the station dials.
 const Batch = preload("batch.gd")
+const Burner = preload("burner_light.gd")
 const Casting = preload("mill_casting.gd")
 const Forge = preload("res://scripts/relay_forge.gd")
 const Instruments = preload("instruments.gd")
@@ -135,7 +136,20 @@ func _firebox(b: Batch, p: Vector3, lod: int) -> void:
 	var furnace := p-Z*3.62
 	_gallery(b,p,lod)
 	b.rod(furnace-Z*6.85,furnace,8.17,DARK,"iron")
-	b.rod(furnace,furnace+Z*.19,7.28,Color("a24e26"),"glow")
+	var centre := furnace+Z*.095
+	b.part("pipe",centre,Vector3(14.56,.19,14.56),Color.WHITE,Burner.grate(b.palette),Basis(X,PI*.5))
+	if lod<=1:
+		var coal := Burner.new(centre,2.8,true)
+		coal.name = "FurnaceLight"
+		coal.position = centre+b.shift+Z*1.31
+		coal.light_color = Color("ff893c")
+		coal.light_size = 2.71
+		coal.light_volumetric_fog_energy = .14
+		coal.omni_range = 10.8
+		coal.distance_fade_enabled = true
+		coal.distance_fade_begin = 46.
+		coal.distance_fade_length = 26.
+		b.root.add_child(coal)
 	for s: float in BOTH:
 		b.box(furnace+X*s*4.37-Y*11.7,Vector3(1.53,11.9,4.),DARK,"iron")
 		b.beam(furnace+X*s*4.37-Y*9.,furnace+X*s*7.6-Y*17.58,1.,1.,IRON,"iron")

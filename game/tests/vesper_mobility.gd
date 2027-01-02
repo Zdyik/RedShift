@@ -78,13 +78,44 @@ func audit(step:int):
 			poses.append(pose)
 			spans.append(span)
 
+func fleet_cases():
+	# Same origin and serial must produce the same paint and vehicle.
+	# Check evening demand at each district, separate from later merges.
+	var all:Dictionary={}
+	var total:=0
+	for district in Flow.Plan.NAMES.size():
+		var counts:=PackedInt32Array()
+		counts.resize(Models.NAMES.size())
+		for route in Flow.Route.values():
+			var queue:Array[Flow.Driver]=[]
+			for i in 256:
+				var id:=hash(Vector3i(district,route,i))
+				var car:=Flow.dispatch(id,district,route,queue)
+				var again:=Flow.dispatch(id,district,route,queue)
+				check(car.kind==again.kind and car.paint==again.paint,"repeatable dispatch")
+				if not queue.is_empty():check(car.kind!=queue[-1].kind,"repeated body")
+				if queue.size()>1:
+					check(car.kind!=queue[-2].kind or car.paint!=queue[-2].paint,"identical model and trim")
+				queue.append(car)
+				counts[car.kind]+=1
+				all[Vector2i(car.kind,car.paint)]=true
+				total+=1
+		if district==1:check(counts[Models.CHILLER]>counts[Models.LWB],"port cold chain")
+		if district==2:check(counts[Models.LWB]>counts[Models.CHILLER],"uptown limousines")
+		print(Flow.Plan.NAMES[district]," ",counts)
+	var finishes:=0
+	for paints:Array in Models.LIVERIES:finishes+=paints.size()
+	check(all.size()==finishes,"fleet liveries")
+	print("Fleet draws ",total," model and paint combinations ",all.size())
+
 func _initialize():
+	fleet_cases()
 	for step in 3600:
 		flow.update(Vector3(2.75 if step<350 else 6.2,.01,65.),Flow.STEP)
 		audit(step)
 		if step%1200==1199:print("t=",step/20+1," central exits=",entries," junction exits=",through)
 	check(stopped!=null and resumed,"pedestrian yield and restart")
-	check(types.size()==7 and through.min()>10 and red>0,"population")
+	check(types.size()==Models.NAMES.size() and through.min()>10 and red>0,"population")
 	check(upper>10 and lower>10 and contacts>500,"grade separation")
 	check(entries>18,"central throughput")
 	var lane:Flow.Lane=flow.lanes[Vector3i(0,0,0)]

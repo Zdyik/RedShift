@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 雨夜全息投影 | REDSHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0f13;color:#ecf1f5;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;--hot:#ff97c6;--line:#293139;--cool:#abb9c4}main{width:min(94%,max(950px,138vh),1600px);margin:auto;padding:24px 0 55px}
+header,.bar,.actions,nav,.intro{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}small,.counter,.meta{font:12px/1.6 Consolas,monospace;color:var(--cool);letter-spacing:.09em}
+em{font-style:normal;color:var(--hot)}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.035em;font-weight:560}h2{font-size:18px;font-weight:520}
+button,a{color:inherit;font:inherit;cursor:pointer;border:1px solid #3c4852;background:transparent;padding:6px 14px;border-radius:5px;white-space:nowrap;text-decoration:none}button:hover,a:hover,button:focus-visible,a:focus-visible{color:var(--hot);border-color:var(--hot)}
+button[aria-pressed=true]{color:#15181b;background:var(--hot);border-color:var(--hot)}.play{color:var(--hot)}.bar{margin:16px 0 12px}.actions{gap:5px;font-size:13px}
+.frame{background:#12181f;position:relative;aspect-ratio:16/9;overflow:hidden;--cut:50%;isolation:isolate}
+.frame img,.frame input{width:100%;height:100%;position:absolute;inset:0;display:block;object-fit:contain;margin:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.frame input{opacity:0;cursor:ew-resize;z-index:4;touch-action:pan-y}
+.frame:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rule{position:absolute;inset:0 auto 0 var(--cut);background:#f3f5f4;width:2px;transform:translateX(-1px);box-shadow:0 0 16px #111}
+#rule::after{content:"‹  ›";text-align:center;line-height:36px;position:absolute;width:36px;top:50%;border-radius:50%;font-size:22px;background:#f3f5f4;color:#222;transform:translate(-47%,-50%);box-shadow:0 0 12px #0008}
+#was,#now{position:absolute;top:15px;background:#060b10c9;padding:4px 10px;font-size:13px;border-radius:3px}#was{left:15px}#now{right:15px;color:var(--hot)}
+nav{gap:6px}nav button{font-size:19px;padding:4px 15px}.intro{margin:14px 0 16px}.intro p{color:#ccd6dc;max-width:76ch}.counter{min-width:67px;text-align:center}
+#roll{display:flex;gap:10px;overflow-x:auto;scrollbar-color:#475668 transparent;padding-bottom:10px}
+#roll button{padding:0;border-radius:3px;font-size:12px;text-align:left;overflow:hidden;flex:none;line-height:2.3;color:var(--cool);border-color:var(--line)}#roll button[aria-current=true]{border-color:var(--hot);color:var(--hot)}#roll img{width:164px;display:block;aspect-ratio:16/9}#roll span{padding:0 8px}#roll b{font:11px Consolas,monospace;color:#85939e;margin-right:7px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;color:var(--cool);font-size:14px}summary{cursor:pointer;color:#e3e9ec}details p{margin:9px 0}details a{border:0;padding:0;color:#ff97c6}dialog{background:#080c10;color:white;width:min(96%,155vh,1600px);border:1px solid #38444c;padding:10px}dialog::backdrop{background:#04070cef}video{width:100%;display:block;max-height:78vh}dialog .bar{margin:0 0 10px}
+@media(max-width:720px){main{padding:12px 0 32px;width:96%}small,.meta{font-size:10px}.bar,.intro{flex-wrap:wrap}.actions button{padding:5px 11px}h1{font-size:19px}h2{font-size:16px}#roll img{width:136px}header button{font-size:13px;padding:7px 9px}.intro p{font-size:14px}#now,#was{font-size:11px;padding:2px 6px;top:6px}#now{right:6px}#was{left:6px}nav{margin:auto}}
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}.more a{padding:0;overflow:hidden;font-size:13px;display:block}.more img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover}.more span{display:block;padding:5px 9px}.jump{display:flex;gap:7px;margin:0 0 11px;flex-wrap:wrap}.jump button{font-size:13px;padding:3px 10px}.jump button[aria-current=true]{border-color:#ff97c6;color:#ff97c6}.jump button:last-child{margin-left:auto}.jump span{flex:1}h3{font-size:16px;font-weight:500;margin:18px 0 9px}.more{grid-template-columns:repeat(4,minmax(0,1fr))}.more a{white-space:normal;border-color:#34404c}.more a:hover{border-color:var(--hot)}.reels img{aspect-ratio:1}.extra{border-top:1px solid var(--line);margin:22px 0;padding-top:6px}.extra p{color:var(--cool);margin-bottom:15px;font-size:14px}@media(max-width:760px){.more{grid-template-columns:repeat(2,minmax(0,1fr))}.actions{flex-wrap:wrap}}.read a{background:none;color:var(--hot);border:0;padding:0;white-space:nowrap;text-decoration:underline;text-underline-offset:4px}.read p{max-width:74em;line-height:1.98}</style></head>
+<body><main>
+<header><div><small><em>REDSHIFT</em>　 /　 VESPER　 /　 CITY LIGHT</small><h1>维斯珀 · 雨夜全息投影</h1></div><button class="play" id="play">▶　六区实拍　00:29</button></header>
+<div class="bar"><div><small id="where"></small><h2 id="title"></h2></div>
+<div class="actions"><button data-cut="100">改前</button><button data-cut="50">拖动对比</button><button data-cut="0">改后</button><a id="full" target="_blank" rel="noopener">改后原图 ↗</a></div></div>
+<div class="jump"><button data-jump="issue1">六区投影</button><button data-jump="walk1">街面仰视</button><button data-jump="issue5">内部细节</button><button data-jump="extra">镜组与资料 ↓</button></div><div class="frame" id="stage"><img id="new" alt="改后实机截图"><img id="old" alt="改前实机截图"><span id="was">改前</span><span id="now">改后</span><div id="rule"></div><input type="range" id="cut" min="0" max="100" value="50" aria-label="调整改前画面的可见比例"></div>
+<div class="intro"><p id="comment" aria-live="polite"></p><nav><button id="prev" aria-label="上一组">←</button><span class="counter" id="count"></span><button id="next" aria-label="下一组">→</button></nav></div>
+<div id="roll" aria-label="选择机位"></div>
+<section id="extra" class="extra"><h3>投射灯与背面细节</h3><p>上方 12 组截图采用相同机位。天气、航班和广告播放时刻会有差别。下方为本次新增的实机角度，点击可查看原图。</p><div class="more"><a href="qa/vesper/roads/prism/lamp1.jpg" target="_blank" rel="noopener"><img alt="窑港 · 19 枚透镜" loading="lazy" src="qa/vesper/roads/prism/lamp1.jpg"><span>窑港 · 19 枚透镜</span></a>
+<a href="qa/vesper/roads/prism/lamp2.jpg" target="_blank" rel="noopener"><img alt="天顶区 · 斜向支座" loading="lazy" src="qa/vesper/roads/prism/lamp2.jpg"><span>天顶区 · 斜向支座</span></a>
+<a href="qa/vesper/roads/prism/lamp3.jpg" target="_blank" rel="noopener"><img alt="霓虹广场 · 台面反光" loading="lazy" src="qa/vesper/roads/prism/lamp3.jpg"><span>霓虹广场 · 台面反光</span></a>
+<a href="qa/vesper/roads/prism/lamp4.jpg" target="_blank" rel="noopener"><img alt="雨中花园 · 集水架基座" loading="lazy" src="qa/vesper/roads/prism/lamp4.jpg"><span>雨中花园 · 集水架基座</span></a>
+<a href="qa/vesper/roads/prism/lit5.jpg" target="_blank" rel="noopener"><img alt="旧城 · 镜组与雾气" loading="lazy" src="qa/vesper/roads/prism/lit5.jpg"><span>旧城 · 镜组与雾气</span></a>
+<a href="qa/vesper/roads/prism/throw0.jpg" target="_blank" rel="noopener"><img alt="玻璃市场 · 天球仪上方" loading="lazy" src="qa/vesper/roads/prism/throw0.jpg"><span>玻璃市场 · 天球仪上方</span></a>
+<a href="qa/vesper/roads/prism/deck1.jpg" target="_blank" rel="noopener"><img alt="窑港 · 机舱剖面" loading="lazy" src="qa/vesper/roads/prism/deck1.jpg"><span>窑港 · 机舱剖面</span></a>
+<a href="qa/vesper/roads/prism/back3.jpg" target="_blank" rel="noopener"><img alt="霓虹广场 · 背面视角" loading="lazy" src="qa/vesper/roads/prism/back3.jpg"><span>霓虹广场 · 背面视角</span></a></div></section>
+<section class="extra read"><h3>从拍摄现场到游戏里的投影</h3>
+<p>《银翼杀手 2049》的视效总监 John Nelson 讲过，人物转身时，透明体前后两面的运动方向会不同。拍巨幅广告时，剧组还用视频墙照亮现场的雾。维斯珀保留了模型的前后两层，让真实场景透过暗面，镜头和底座附近也会收到一部分同色光。<a href="https://www.awn.com/vfxworld/electric-dreams-john-nelson-talks-blade-runner-2049" target="_blank" rel="noopener">前后视差访谈 ↗</a>　<a href="https://vfxblog.com/2017/10/24/more-joi-how-the-giant-blade-runner-2049-hologram-shot-was-pulled-off/" target="_blank" rel="noopener">现场布光访谈 ↗</a></p>
+<p>开源全息材质常用边缘光、扫描线和闪烁来强调电子显示。这里减弱了这些效果，把更多细节放在透过雾气的光、移动的叶片和齿轮上。灯头参考户外舞台灯的 19 镜组布局。<a href="https://github.com/andydbc/HologramShader" target="_blank" rel="noopener">HologramShader ↗</a>　<a href="https://www.ayrton.eu/produit/argo-6-fx/" target="_blank" rel="noopener">Ayrton 灯具 ↗</a></p>
+<p>光束亮度取决于视线穿过雾气的距离和观察方向。游戏里沿可见光路取五处样本，遇到实体就截断，雨量和风向会改变散光。这里对雾中散射做了实时近似，未模拟光波干涉。<a href="https://advances.realtimerendering.com/s2015/" target="_blank" rel="noopener">Frostbite 体积渲染分享 ↗</a>　<a href="https://www.pbr-book.org/4ed/Volume_Scattering/Phase_Functions" target="_blank" rel="noopener">PBRT 散射相函数 ↗</a></p></section>
+</main>
+<dialog id="screen"><div class="bar"><small>VESPER　 /　 8 个移动镜头　 ·　 含环境音</small><button id="close">关闭 ×</button></div><video id="movie" controls playsinline preload="none" poster="qa/vesper/roads/prism/issue1.jpg" src="qa/vesper/roads/prism.mp4"></video></dialog>
+<script>
+const shots=[["issue1","KILN HARBOUR　／　窑港","叶片之间的夜空","旧版涡扇下半部几乎连成白片。现在前排叶片的弧线能单独看清，后侧管路透过转子逐渐显出来。"],["angle2","ZENITH　／　天顶区","镜头的前后两面","看镜筒的近侧和远侧。近处光圈保持清晰，背面亮度更低，中间能透出云。"],["walk5","OLD BRASS　／　旧城","黄铜钟与夜云","从拱门外仰望，云层沿表盘暗面延续。下方的光束在接近表盘前逐渐消散。"],["angle3","AFTERGLOW　／　霓虹广场","耳罩里的窗灯","粉色投影后面的窗格仍然可见。转动时，耳罩内侧、外壳和头梁的亮度不同。"],["angle4","RAIN GARDENS　／　雨中花园","展开的花瓣","细光点随着瓶盖运动，部分亮点会随风偏移。透过瓶肩可以看见远处的建筑。"],["stage0","GLASS MARKET　／　玻璃市场","掠过窗墙的船影","艇身背后的楼窗保持连贯。沿船身纵轴观察时会降低投射强度，避免把多层喷口叠成一片白光。"],["walk1","KILN HARBOUR　／　窑港","从窑港街口看","光柱由灯头附近的暖色浓雾向上扩散，远处不再出现边缘笔直的亮三角形。"],["walk3","AFTERGLOW　／　霓虹广场","演出季的两种灯光","大楼上的演出广告保留实体屏的亮度。抬头看耳机，飞艇穿过它的背景时仍能看到艇身。"],["walk4","RAIN GARDENS　／　雨中花园","花园上方的香氛广告","从街面看薄雾中的香水瓶。相比楼面海报，空中的瓶盖和署名更容易融进背景。"],["issue5","OLD BRASS　／　旧城","指针与轮系","留意机芯暗部的云层和楼顶。金属齿、刻度和指针的亮度各异，细碎散光随部件移动。"],["stage5","OLD BRASS　／　旧城","从侧面看表壳","从侧面看，表圈、后盖和机芯会各自移动，背面的光更弱。横移效果可在影片末尾看到。"],["issue2","ZENITH　／　天顶区","穿过光圈的航线","从投影后方飞过的飞艇仍能看清。背景越亮，投影越淡，近处的光圈仍保留一圈蓝光。"]];
+const el=id=>document.getElementById(id), roll=el('roll'), cut=el('cut'), screenBox=el('screen'),movie=el('movie');
+const pad=n=>String(n).padStart(2,'0'), path=(id,step='after')=>{
+ const dir=step==='before'?'dusk':'prism';
+ return 'qa/vesper/roads/'+dir+'/'+id+'.jpg'
+};
+let index=0;
+function slide(v){
+ cut.value=v;el('stage').style.setProperty('--cut',v+'%');
+ el('was').hidden=v<18;el('now').hidden=v>82;el('rule').hidden=v===0||v===100;
+ document.querySelectorAll('[data-cut]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.cut===50?v>0&&v<100:+b.dataset.cut===v));
+}
+function show(i){
+ index=(i+shots.length)%shots.length;
+ const [id,where,title,note]=shots[index];
+ const group=index<6?'issue1':index<9?'walk1':'issue5';
+ document.querySelectorAll('[data-jump]').forEach(b=>b.setAttribute('aria-current',b.dataset.jump===group));
+ el('old').src=path(id,'before');el('new').src=path(id);el('full').href=path(id);
+ el('where').textContent=where;el('title').textContent=title;el('comment').textContent=note;
+ el('count').textContent=pad(index+1)+' / '+shots.length;
+ Array.from(roll.children).forEach((b,j)=>b.setAttribute('aria-current',index===j));
+ const b=roll.children[index];roll.scrollLeft=b.offsetLeft-roll.offsetLeft-(roll.clientWidth-b.offsetWidth)/2;
+ if(location.hash!=='#'+id)location.replace('#'+id);
+}
+function fromHash(){show(Math.max(0,shots.findIndex(s=>s[0]===location.hash.slice(1))))}
+shots.forEach(([id,where,title],i)=>{
+ const b=document.createElement('button');b.innerHTML='<img alt="" loading="lazy" src="'+path(id)+'"><span><b>'+pad(i+1)+'</b>'+title+'</span>';
+ b.onclick=()=>show(i);roll.append(b);
+});
+cut.oninput=()=>slide(+cut.value);
+document.querySelectorAll('[data-cut]').forEach(b=>b.onclick=()=>slide(+b.dataset.cut));
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('play').onclick=()=>{screenBox.showModal();movie.play().catch(()=>{})};
+el('close').onclick=()=>screenBox.close();screenBox.onclose=()=>movie.pause();
+window.onhashchange=fromHash;
+window.onkeydown=e=>{
+ if(screenBox.open || e.target===cut || e.ctrlKey || e.altKey || e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+};
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{
+ if(b.dataset.jump==='extra'){el('extra').scrollIntoView({behavior:'smooth'});return}
+ show(shots.findIndex(s=>s[0]===b.dataset.jump))
+});
+slide(0);fromHash();
+</script></body></html>

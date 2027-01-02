@@ -4,8 +4,8 @@ extends "res://tests/jinglan_wake_motion.gd"
 const VIEWS := [
 	["wake", 1, Vector3(62,-4,656), Vector3.ZERO, 42.],
 	["pier", 1, Vector3(-13,-2.67,673.6), Vector3(-7.9,-3.84,669.4), 41.],
-	["brook", 0, Vector3(-130.3,93.8,333.9), Vector3(-125.6,91.4,327.8), 43.],
-	["falls", 0, Vector3(-189.,47.,427.),Vector3(-136.,48.,341.),54.]]
+	["brook", 0, Vector3(-130.3,SKY_DECK+2.8,333.9), Vector3(-125.6,SKY_DECK+0.4,327.8), 43.],
+	["falls", 0, Vector3(-189.,SKY_DECK-44,427.),Vector3(-136.,SKY_DECK-43,341.),54.]]
 
 func track_boat(frame: int) -> void:
 	_follow()

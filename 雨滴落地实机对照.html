@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REDSHIFT · 雨落地的瞬间</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1013;color:#eaf0f0;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1680px;margin:auto;padding:18px clamp(12px,3vw,42px) 26px}
+header,section,footer,nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,section,footer{justify-content:space-between}header{border-bottom:1px solid #334046;padding-bottom:11px;margin-bottom:14px}
+b{letter-spacing:.18em;font-size:13px;color:#c9dcdb}small,footer,p{font-size:14px;color:#a6bbbe}
+h1{font-size:clamp(19px,2.1vw,28px);font-weight:520;margin:10px 0 0}p{margin:.2em 0 .75em}
+button,a{color:inherit;cursor:pointer;font:inherit;text-decoration:none;border:1px solid #374348;background:#192226;border-radius:5px;padding:5px 12px}
+button:hover,a:hover{border-color:#d3e5df}button[aria-pressed=true]{color:#0d1818;background:#c6e6db;border-color:#c6e6db}
+[hidden]{display:none}figure,video{display:block;margin:0;width:100%;aspect-ratio:16/9;background:#131c21;position:relative;overflow:hidden}
+figure{--split:42%;user-select:none}figure img,figure input{height:100%;width:100%;position:absolute;inset:0;margin:0}
+#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+i{position:absolute;left:var(--split);height:100%;width:1px;box-shadow:0 0 3px black;background:white}
+i:after{content:'↔';position:absolute;top:50%;left:0;transform:translate(-50%,-50%);text-align:center;width:35px;line-height:35px;border-radius:50%;border:1px solid white;background:#0e1419bc;font:20px/35px system-ui}
+figure:focus-within{outline:1px solid #c6e6db}span{position:absolute;top:12px;padding:3px 11px;border-radius:4px;background:#0d151bd1}#before{left:12px}#after{right:12px}
+footer{padding-top:11px}footer a{font-size:13px;padding:3px 9px}
+@media(max-width:800px){body,small,footer,p{font-size:13px}button,a{padding:4px 9px}nav{gap:5px}}
+</style>
+<main>
+<header><b>REDSHIFT &nbsp; / &nbsp; 雨落地的瞬间</b><small>游戏实拍 · 1600 × 900 · 30 帧每秒</small></header>
+<section><nav id="shots" aria-label="选择机位"></nav><nav><button id="motion">连续画面</button><button id="compare">前后对照</button></nav></section>
+<h1 id="title"></h1>
+<p id="desc"></p>
+<video id="player" controls loop playsinline preload="metadata" poster="qa/evidence/downpour/impacts/after/vesper_gutter_storm.jpg" src="qa/evidence/downpour/impacts/rain_impacts.mp4"></video>
+<figure hidden id="still">
+<img id="now" alt="本轮暴雨"><img id="old" alt="改动前暴雨"><i></i><span id="before">改动前</span><span id="after">本轮</span>
+<input id="slider" type="range" value="42" aria-label="拖动查看画面差别">
+</figure>
+<footer><div id="hint"></div><nav><button id="rate">半速播放</button><a id="raw" target="_blank" rel="noopener">原片 ↗</a><a href="降雨实机对照.html">上轮雨幕</a></nav></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id),player=$('player'),base='qa/evidence/downpour/impacts/'
+const views=[
+ ['vesper_gutter','维斯珀 · 排水沟','观察车灯前的斜雨和沟边积水。这个低机位为本轮新增。'],
+ ['jing_setts','镜岚 · 石板路','看近处积水受力后的短暂凹陷、碎波，以及离开地面的飞沫。'],
+ ['brumere_bench','布吕梅尔 · 长椅','留意木板上的水膜、落点和木板之间的缝隙。'],
+ ['brumere_stone','布吕梅尔 · 站前','雨滴打在湿石上，水花升起后，煤气灯的倒影逐渐恢复。'],
+ ['vesper_kerb','维斯珀 · 路沿','对比路沿内外的高度、近处的碎水珠和橱窗反光。']
+]
+let index=0,stills=false
+const buttons=views.map((v,i)=>{
+ const b=document.createElement('button')
+ b.textContent=v[1]
+ b.onclick=()=>{index=i;if(!i)stills=false;show();if(!stills){player.currentTime=i*4;player.play().catch(()=>{})}}
+ $('shots').appendChild(b)
+ return b
+})
+function show(){
+ const [id,title,desc]=views[index],image=id+'_storm.jpg'
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===index))
+ $('title').textContent=title
+ $('desc').textContent=desc
+ player.hidden=stills
+ $('still').hidden=!stills
+ $('rate').hidden=stills
+ $('compare').hidden=!index
+ $('compare').setAttribute('aria-pressed',stills)
+ $('motion').setAttribute('aria-pressed',!stills)
+ if(stills){
+  player.pause()
+  $('raw').href=$('now').src=base+'after/'+image
+  $('old').src=id==='vesper_kerb'?'qa/evidence/downpour/'+image:base+'before/'+image
+  $('hint').textContent='左右拖动对比。两次记录的雨滴位置和路人会有差异。'
+ }else{
+  $('raw').href=player.src
+  $('hint').textContent='每个机位 4 秒。预览用对应机位的游戏音量和音调重混雨声。'
+ }
+ $('raw').textContent=stills?'本轮原图 ↗':'有声原片 ↗'
+}
+$('motion').onclick=()=>{stills=false;show();player.currentTime=index*4;player.play().catch(()=>{})}
+$('compare').onclick=()=>{stills=true;show()}
+$('slider').oninput=e=>$('still').style.setProperty('--split',e.target.value+'%')
+$('rate').onclick=()=>{player.playbackRate=player.playbackRate===1?.5:1;$('rate').textContent=player.playbackRate===1?'半速播放':'恢复原速';player.play().catch(()=>{})}
+player.ontimeupdate=()=>{const i=Math.min(views.length-1,Math.floor(player.currentTime/4));if(!stills&&i!==index){index=i;show()}}
+show()
+</script>
+</html>

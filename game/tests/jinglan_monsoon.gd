@@ -83,7 +83,15 @@ func run() -> void:
 				if lod==0: check(first==current,"re-entry changed placement")
 			if body:
 				var n: int=current.get(4,[]).size()
-				check(n==body.get_child_count(),"fig collision")
+				var figs:=0
+				var stems:=0
+				for contact:CollisionShape3D in body.get_children():
+					if contact.shape==forest.trunk:figs+=1
+					elif contact.shape in forest.blades.plantain_stems.values():
+						stems+=1
+						check(contact.transform in current.get(1,[]),"detached plantain contact")
+						check(contact.shape.get_faces().size()==12*18*6,"plantain contact includes foliage")
+				check(n==figs and stems==current.get(1,[]).size() and figs+stems==body.get_child_count(),"fig and plantain collision")
 				check(current.get(3,[]).size()==n*5,"epiphyte sockets")
 				body.free()
 			cell.free()

@@ -108,8 +108,7 @@ static func _elevation(b:Batch,lod:int,base:Vector3,face:Basis,width:float,bays:
 		b.part("box",p,Vector3(.224,.249,.28),DRIP,"stone",face)
 
 static func _end_arch(b:Batch,s:float,lod:int) -> void:
-	# The existing rose sits on the outer tie truss. Glaze only its
-	# recess and keep the smoke opening around it clear.
+	# The rose sits within the central section of the end screen.
 	var foot := X*s*Shed.HALF
 	var out := X*s
 	b.part("end_oculus",foot+out*.076+Y*12.74,Vector3(2.5,.051,2.5),Color("d59e60"),
@@ -123,14 +122,7 @@ static func _end_arch(b:Batch,s:float,lod:int) -> void:
 			b.beam(foot+out*.11+Shed._arch(j,.86),foot+out*.11+Shed._arch(j+1,.86),.126,.151,OXIDE,"iron")
 	b.box(foot+Y*8.418+out*.115,Vector3(.238,.319,22.64),METAL,"iron")
 	if lod>1:
-		# The pierced casting is omitted at long range. A rolled rim and
-		# four carriers keep the glazing attached to the distant truss.
-		var rose := foot+out*.131+Y*12.74
-		b.part("torus",rose,Vector3(2.842,2.12,2.842),METAL,"iron",Basis(Z,PI*.5))
-		for side:float in BOTH:
-			for h:float in [8.46,16.446]:
-				var q := foot+out*.131+Y*h+Z*side*3.75
-				b.beam(rose+rose.direction_to(q)*1.287,q,.119,.094,METAL,"iron")
+		b.part("torus",foot+out*.131+Y*12.74,Vector3(2.842,2.12,2.842),METAL,"iron",Basis(Z,PI*.5))
 		return
 	b.box(foot+Y*8.599+out*.132,Vector3(.299,.082,22.76),OXIDE,"iron")
 	# The shallow iron valance hangs above the highest swept train part.

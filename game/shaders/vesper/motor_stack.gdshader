@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/planet_weather.gdshaderinc"
 #include "res://shaders/emitter.gdshaderinc"
 uniform sampler2D tar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grit : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -105,7 +106,7 @@ void fragment(){
 		vec2 base=UV*vec2(.247,.236);
 		float grain=texture(binder,base).r;
 		float wear_mask=smoothstep(.24,.75,grain+.164*patina);
-		float wet=smoothstep(.26,.78,texture(binder,base*.192).r+.19*grain-.108);
+		float wet=smoothstep(.26,.78,texture(binder,base*.192).r+.19*grain-.108)*planet_weather.y;
 		float tread=line(abs(lateral+.036*sin(.318*t))-.84,.218,.21+aa);
 		float shoulder=halfspan-abs(x);
 		color=texture(tar,base).rgb*(.89+.25*grain-.23*tread-.21*wet);
@@ -126,7 +127,7 @@ void fragment(){
 			arrow=max(arrow,max(arm,tip));
 		}
 		arrow*=1.-smoothstep(-.3,.0,edge);
-		rough=clamp(.31+.204*(grain-.67)-.061*tread-.116*wet,.155,.54);
+		rough=clamp(.31+.204*(grain-.67)-.061*tread-.116*wet+.18*(1.-planet_weather.y),.155,.64);
 		color=runoff(color,edge,shoulder,t,patina,grain,aa,enclosed,rough);
 		float paint=fade*(.36+.47*wear_mask+.08*patina);
 		// Retain the outside line through the emergency recess. Diagonal
@@ -161,7 +162,7 @@ void fragment(){
 		NORMAL_MAP_DEPTH=.324-.083*tread-.137*wet;
 		float sky=smoothstep(.14,.62,dot(VIEW,NORMAL));
 		RADIANCE=vec4(vec3(.036,.055,.071)*(.64+.58*grain),.86*(1.-sky));
-		CLEARCOAT=(.43+.18*tread+.31*wet)*sky;
+		CLEARCOAT=(.43+.18*tread+.31*wet)*sky*planet_weather.y;
 		CLEARCOAT_ROUGHNESS=.254-.067*wet;
 	}else if(part==25 || part==26){
 		bool ramp=part==25;
@@ -171,7 +172,7 @@ void fragment(){
 		float a=max(.005,.53*length(fwidth(UV)));
 		vec2 sub=UV*vec2(.247,.236);
 		float level=texture(binder,sub).r;
-		float film=smoothstep(.28,.75,texture(binder,sub*.192).r+.23*(level-.56));
+		float film=smoothstep(.28,.75,texture(binder,sub*.192).r+.23*(level-.56))*planet_weather.y;
 		alloy=.0;
 		float lane=ramp?0.:2.2;
 		float wheel=abs(across-lane+.029*sin(t*.73))-.82;
@@ -214,7 +215,7 @@ void fragment(){
 		float rivet=line(abs(phase(t,24.))-.052,.026,a)*line(phase(x,.213),.027,a)*near_detail;
 		float stud=line(phase(t,6.),.083,a)*line(boundary-.172,.051,a)*enclosed;
 		float mask=1.-smoothstep(.08,.37,px);
-		rough=clamp(.261+.226*(level-.62)-.057*track-.081*film,.183,.48);
+		rough=clamp(.261+.226*(level-.62)-.057*track-.081*film+.21*(1.-planet_weather.y),.183,.62);
 		color=runoff(color,boundary,UV2.x-across,t,patina,level,a,enclosed,rough);
 		color=mix(color,vec3(.83,.86,.82),age*max(bar,arrow)*mask);
 		color=mix(color,vec3(.85,.42,.033),centre*age*mask);
@@ -246,7 +247,7 @@ void fragment(){
 		// The secondary lobe samples the probe separately in Forward+.
 		// Crossfade to the local wet film where the skyline hides the sky.
 		float sky_open=smoothstep(.16,.56,dot(VIEW,NORMAL));
-		CLEARCOAT=(.46+.15*track+.36*film)*sky_open;
+		CLEARCOAT=(.46+.15*track+.36*film)*sky_open*planet_weather.y;
 		CLEARCOAT_ROUGHNESS=.266-.054*film-.062*sky_open;
 	}else if(part==3 || part==6 || part==7){
 		// Rough cast concrete, form-tie dimples, pour joints and
@@ -366,8 +367,13 @@ void fragment(){
 					patch*near_detail*(.67+.25*patina-.36*oxide));
 			float socket=phase(chart.x+2.-pitch,3.*pitch);
 			float dy=chart.y+.687;
-			float pool=exp2(-.81*socket*socket-1.34*dy*dy);
-			light+=vec3(.241,.107,.034)*pool*(.33+.65*grain)*(.38+.62*occ)*full;
+			// Each shield casts down the damp web, widening towards the foot.
+			float drop=max(.0,-dy);
+			float pool=exp2(-.68*socket*socket/(.72+drop)-.91*dy*dy);
+			float hood=1.-smoothstep(.0,.44,dy);
+			float skim=exp2(-.19*socket*socket-.55*dy*dy);
+			light+=vec3(.88,.316,.069)*(.92*pool*hood+.18*skim)
+				*(.27+.59*grain+.31*wet)*(.39+.61*occ)*full;
 		}else{
 			// A flush underside splice crosses the sheet. Each bolt lies
 			// between the actual longitudinal stiffeners and cross members.
@@ -381,9 +387,15 @@ void fragment(){
 			color*=1.-.53*cut*near_detail;
 			color=bridge_fastener(color,vec2(abs(splice)-.191,phase(chart.y,.266)),px,oxide);
 			float lamp=phase(chart.x+2.-pitch,2.*pitch);
-			float wash=exp2(-.72*lamp*lamp-.523*chart.y*chart.y);
+			float beam_r=max(.0,across-.77);
+			float wash=exp2(-.47*lamp*lamp-.34*beam_r*beam_r);
 			if(depth>1.4){
-				light+=vec3(.193,.111,.052)*wash*(.317+.664*grain)*full;
+				// Indirect amber light from the louvres. Two shoulders of
+				// light around the crossmember, cut off by the stiffeners.
+				float cutout=.31+.69*smoothstep(.06,.47,abs(lamp));
+				float spill=exp2(-.109*lamp*lamp-.146*beam_r*beam_r);
+				light+=vec3(.86,.328,.086)*(wash*cutout+.206*spill)
+					*(.32+.55*grain+.23*patina)*occ*full;
 				float hatch=phase(chart.x+2.-.84,2.*pitch);
 				float grate=max(abs(hatch),abs(chart.y+width*.34));
 				occ*=1.-.68*(1.-smoothstep(.412,.695,grate))*full;

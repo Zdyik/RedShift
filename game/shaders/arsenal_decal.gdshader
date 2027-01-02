@@ -121,7 +121,10 @@ void fragment() {
 	} else if (kind == 1) {                     // blast scorch
 		float ray = texture(scorch, UV).a;
 		a = max(ray * .92, exp(-r * r * 6.) * .68);
-		lit = smoothstep(.55, .0, r) * warm * vnoise2(p * 9. + s * 9.) * 1.5;
+		float coal = vnoise2(p * 9. + s * 9.)*.67 + vnoise2(p * 38. - s * 24.)*.33;
+		float bed = 1.-smoothstep(.15,.75,r+.29*(coal-.5));
+		lit = bed * warm * (.26 + 1.8*smoothstep(.39,.82,coal-.092*age));
+		roughness = mix(.91,.53,bed*coal*warm);
 	} else if (kind == 2) {                     // blade score
 		float w = .075 * (1. - p.x * p.x) + edge * .01;
 		a = cut(abs(p.y), w) * step(abs(p.x), .97);
@@ -145,10 +148,18 @@ void fragment() {
 		lit = max(crack, crushed * .36) * heat * exp(-age * .87);
 	} else if (kind == 4) {                     // molten splash
 		float n = vnoise2(p * 3.4 + s * 40.) * .6 + vnoise2(p * 8. + s * 17.) * .4;
-		float blob = smoothstep(.02, .12, .62 - r + (n - .5) * .85);
-		a = blob * .92;
-		base = mix(vec3(.030, .024, .022), vec3(.10, .085, .08), n);
-		lit = blob * smoothstep(.75, .1, r) * (warm + .25 * exp(-age * .7)) * (.5 + n);
+		float grit = vnoise2(p*26.+s*9.);
+		float dist = r-(n-.5)*.57-(grit-.5)*.115;
+		float blob = 1.-smoothstep(.32,.48,dist);
+		float lip = 1.-smoothstep(.012,.106,abs(dist-.39));
+		float slag = smoothstep(.38,.65,n*.58+grit*.42-.083*age);
+		float soot = (1.-smoothstep(.39,.83,dist))*(.16+.56*grit);
+		a = max(soot,max(.96*blob,.8*lip))*(1.-smoothstep(.87,.99,r));
+		base = mix(vec3(.022,.017,.016),vec3(.22,.187,.16),lip*(.23+.72*grit));
+		lit = blob * warm * (.11+.72*n)*(.5+.72*grit)+lip*slag*exp(-age*.78)*.97;
+		tint_heat = vec3(2.86,1.54,.46)*blob*exp(-age*8.)*grit;
+		roughness = mix(.86,.28,lip*.74+blob*warm*.26);
+		metallic = lip*.57;
 	} else if (kind == 9) {                        // beam cut in a solid surface
 		float grit=vnoise2(p*12.3+s*5.1);
 		float dist=r+.059*(grit-.5)+.056*edge;

@@ -14,8 +14,9 @@ void fragment() {
 		vec2 q0 = river_xz-bridge_anchors.xy, q1 = river_xz-bridge_anchors.zw;
 		vec2 bridge = dot(q0,q0)<dot(q1,q1) ? q0 : q1;
 		float froth, meniscus, flotsam, spread;
+		vec2 rain_return;
 		vec2 tilt = river_motion(river_xz,bridge,smoothstep(30.,142.,-VERTEX.z),length(fwidth(river_local)),
-			a-.5,b-.5,froth,meniscus,flotsam,spread);
+			a-.5,b-.5,froth,meniscus,flotsam,spread,(mat3(INV_VIEW_MATRIX)*VIEW).xz,rain_return);
 		tilt += vec2(.14*(a-.5),.18*(b-.5)+.009*h);
 		NORMAL = normalize((VIEW_MATRIX * vec4(tilt.x,1.,tilt.y,0.)).xyz);
 		float fres = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),4.);
@@ -26,6 +27,8 @@ void fragment() {
 		BACKLIGHT = vec3(.028,.108,.106)*smoothstep(.035,.12,elevation);
 		ROUGHNESS = .12+.26*froth-.037*meniscus+.68*spread;
 		SPECULAR = .44;
+		ALBEDO*=1.-.5*rain_return.x;
+		ALBEDO+=vec3(.16,.21,.22)*rain_return.y*(1.-froth);
 		ALBEDO *= dive_rim(VERTEX,INV_PROJECTION_MATRIX);
 	} else {
 		LIGHT_VERTEX = normalize(VERTEX)*.06;

@@ -28,10 +28,12 @@ var _near: bool
 var _lamp_seats := PackedVector4Array()
 var _far: bool
 var _photo := false
+var pools:=preload("basin.gd").new()
 var _period := 0
 
 func _init() -> void:
 	_finish.shader = preload("settlement_street.gdshader")
+	_finish.set_shader_parameter("crust_map",preload("res://assets/vesper/wear/rusty_metal_03_diff_2k.jpg"))
 	_finish.set_shader_parameter("grain", preload("res://assets/surfaces/concrete_diff_1k.jpg"))
 	_finish.set_shader_parameter("relief", preload("res://assets/surfaces/concrete_nor_gl_1k.jpg"))
 	_finish.set_shader_parameter("tea_sheet",preload("materials/artisan/tea.png"))
@@ -99,7 +101,6 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 		"s_screen": _screen()
 		"s_urn": _urn()
 		"s_well": _well()
-		"s_pond": _pond()
 		"s_field": _field()
 		"s_leaves": _leaves(style)
 		"s_drain": _drain()
@@ -111,7 +112,7 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 				_f.paint(Color("bdb5a2"), .68, 0., 0., 11)
 				_f.box(Y * .5, Vector3.ONE)
 		"s_drum": _drum()
-		"s_canal": _canal()
+		"s_canal","s_pond": pools.build(_f,kind=="s_canal",lod)
 		"s_bridge": _bridge()
 		"s_junk": _junk()
 		"s_palisade": _palisade()
@@ -131,6 +132,7 @@ func mesh(kind: String, style: int, lod: int) -> Mesh:
 		if kind!="s_lamp": data.set_meta(&"jing_shades",_lamp_seats)
 		_lamp_seats = PackedVector4Array()
 	data.surface_set_material(0, _finish)
+	if kind in ["s_canal","s_pond","s_well"]:pools.finish(data,kind,lod)
 	_meshes[key] = data
 	_f = null
 	return data
@@ -212,22 +214,6 @@ func _hide_drum() -> void:
 				_f.paint(Color("9c682c"),.39,.67)
 				_f.ball(head+d*.962+Z*s*.049,Vector3(.022,.022,.016),7,4)
 	_f.pivot = Vector2.INF
-
-func _canal() -> void:
-	_block(SLATE,Y*.145,Vector3(152,.29,16))
-	_f.paint(Color("266761"),.13,.16,0.,4)
-	_f.panel(Y*.303,Vector2(151.7,15.7),Basis(X,-PI*.5))
-	for s: int in [-1,1]:
-		_block(STONE,Vector3(75.82*s,.23,0),Vector3(.36,.46,16))
-		_block(STONE,Vector3(0,.23,7.82*s),Vector3(151.28,.46,.36))
-		if _far: continue
-		for j in 24:
-			var p := Vector3(s * (10 + j * 2.57), .317, 6.54 * sin(j * 2.39))
-			_f.paint(Color("63904b").darkened(.1*(j%3)), .41)
-			_f.rod(p, p + Y * .014,.35,.41,7)
-			if _near and j % 3 == 0:
-				_f.paint(Color("dea5ae"),.52)
-				_f.ball(p + Y*.14,Vector3(.127,.16,.127),7,4)
 
 func _bridge() -> void:
 	_block(WOOD,Y*.096, Vector3(7.8,.192,2))
@@ -824,108 +810,9 @@ func _cart() -> void:
 			_f.ball(Vector3(0,1.31,-.69 + j * .44), Vector3(.51,.196,.257), 9, 5)
 
 func _urn() -> void:
-	# Three-legged bronze incense vessel, with loop handles above the lip.
-	if _photo and _near:
-		_cast_censer()
-		return
-	_f.paint(STONE.darkened(.27), .73)
-	_f.rod(O, Y * .28, .95, .88, 8)
-	_f.paint(BRONZE, .38, .54)
-	if _far:
-		_f.rod(Y * .28, Y * 1.51, .41, .84, 7)
-		return
-	for j in 3:
-		var d := Vector3(cos(j * TAU / 3.), 0, sin(j * TAU / 3.))
-		_f.rod(d * .57 + Y * .26, d * .44 + Y * .89, .091, .18, 8)
-	_f.turned(O,[Vector2(.01,.71),Vector2(.52,.73),Vector2(.84,.96),
-			Vector2(.77,1.25),Vector2(.69,1.39),Vector2(.81,1.51)], 20 if _near else 9)
-	_f.paint(Color("725542"), .87)
-	_f.rod(Y * 1.44, Y * 1.48, .79, .79, 12)
-	_f.paint(BRASS.darkened(.22), .37, .56)
-	for s: int in [-1, 1]:
-		_f.ring(Vector3(.73 * s,1.54,0), X, .262, .058, 14 if _near else 7, 5)
-	if _near:
-		for h: float in [.96, 1.45]: _f.ring(Y * h, Y, .825 if h < 1. else .77, .048, 24, 5)
-		for j in 17:
-			var ang := j * 2.4
-			var p := Vector3(.28 * cos(ang), 1.47, .28 * sin(ang))
-			var tip := p + Y * (.52 + .057 * (j % 5)) + Vector3(.13 * cos(ang), 0, .13 * sin(ang))
-			_f.paint(WOOD)
-			_f.rod(p, tip, .012, .012, 4, false)
-			_f.paint(Color("f7681e"), .8, 0., 2.7)
-			_f.rod(tip, tip + .029 * Y, .012, .012, 4)
-
-func _cast_censer() -> void:
-	# A low stone seat, three splayed legs and a cast lip thick enough to
-	# see from the top of the stairs. Ring handles sit in collared sockets.
-	_f.paint(SLATE,.76,0.,0.,27)
-	# Close the flat upper course with the same azimuth and radius as the
-	# moulding to eliminate daylight between the top and the bevel.
-	_f.rod(Y*.238,Y*.272,.858,.843,36)
-	_f.turned(O,[Vector2(.956,.0),Vector2(.962,.054),Vector2(.948,.069),
-			Vector2(.91,.082),Vector2(.902,.095),Vector2(.882,.105),
-			Vector2(.874,.131),Vector2(.875,.165),Vector2(.899,.174),
-			Vector2(.903,.193),Vector2(.894,.201),Vector2(.888,.235),
-			Vector2(.843,.272)],36)
-	for i in 3:
-		var d := X.rotated(Y,i*TAU/3.+.27)
-		var p := d*.581+Y*.265
-		var q := d*.459+Y*.847
-		_f.paint(BRONZE,.57,.55,0.,25)
-		_f.rod(p,q,.091,.148,13)
-		_f.rod(p,p+Y*.052,.125,.128,13)
-		_f.ring(p.lerp(q,.27),(q-p).normalized(),.106,.014,13,5)
-		_f.ring(p.lerp(q,.78),(q-p).normalized(),.144,.025,13,5)
-	_f.paint(BRONZE,.56,.51,0.,25)
-	_f.turned(O,[Vector2(.02,.704),Vector2(.43,.714),Vector2(.602,.754),
-		Vector2(.713,.818),Vector2(.819,.944),Vector2(.839,1.018),Vector2(.832,1.112),
-		Vector2(.805,1.216),Vector2(.738,1.317),Vector2(.709,1.387),
-		Vector2(.751,1.455),Vector2(.824,1.49),Vector2(.818,1.526),Vector2(.74,1.529)],38)
-	_f.turned(O,[Vector2(.696,1.39),Vector2(.74,1.53)],38,Basis.IDENTITY,true)
-	_f.paint(Color("aa8551"),.47,.61,0.,26)
-	for row in [Vector3(.827,.983,.023),Vector3(.841,1.045,.009),
-			Vector3(.728,1.373,.017),Vector3(.821,1.512,.022)]:
-		_f.ring(Y*row.y,Y,row.x,row.z,38,6)
-	_f.paint(BRONZE,.49,.58,0.,25)
-	_f.ring(Y*.926,Y,.807,.016,38,6)
-	_f.ring(Y*.757,Y,.596,.013,38,6)
-	_f.paint(Color("aa8551"),.47,.61,0.,26)
-	for s in [-1.,1.]:
-		var pivot := Vector3(.74*s,1.526,0)
-		var axis := Vector3(s,.11,.023).normalized()
-		_f.ring(pivot+Y*.038,axis,.249,.039,27,8)
-		for j: float in [-1.,1.]:
-			var foot := pivot+Z*.212*j-Y*.105
-			_f.rod(foot-axis*.055,foot+axis*.047,.078,.068,12)
-			_f.ring(foot+axis*.045,axis,.047,.009,12,5)
-	# Small lugs cast into the shoulder and a dusty, dished bed of ash.
-	for i in 19:
-		var d := X.rotated(Y,i*TAU/19.+.004*sin(7.*i))
-		var r := .032+.002*sin(i*7.24)
-		_f.ball(d*.829+Y*(1.101+.0022*cos(i*5.4)),Vector3.ONE*r,9,5)
-	_f.paint(Color("847564"),.9,0.,0.,2)
-	_f.rod(Y*1.38,Y*1.412,.681,.69,32)
-	_f.turned(O,[Vector2(.69,1.412),Vector2(.49,1.427),Vector2(.31,1.423),Vector2(.008,1.417)],32)
-	for i in 17:
-		var ang := i*2.39996
-		var spoke := Vector3(cos(ang),0.,sin(ang))
-		var p := spoke*(.065+.018*i)+Y*1.38
-		var tip := p+Y*(.51+.17*sin(3.39*i)+.061*cos(5.*i))+spoke*(.045+.113*absf(cos(i*3.61)))
-		_f.paint(Color("6f4329"))
-		_f.rod(p,tip,.008,.008,5,false)
-		_f.paint(Color("ea5620"),.76,0.,1.9)
-		_f.rod(tip,tip+Y*.013,.008,.008,5)
-		_f.paint(Color("a7a19a"),.94)
-		_f.rod(tip+Y*.013,tip+Y*(.034+.018*cos(ang))+spoke*.007,.008,.006,5)
+	preload("ritual_urn.gd").new().build(_f,_near,_far)
 
 func _well() -> void:
-	_f.paint(SLATE)
-	_f.rod(O, Y * .92, .96, .96, 10)
-	_f.paint(STONE)
-	_f.rod(Y * .92, Y * 1.05, 1.04, 1.04, 10)
-	if _far: return
-	_f.paint(Color("1b3635"), .12)
-	_f.rod(Y * 1.05, Y * 1.06, .81, .81, 12)
 	_f.paint(WOOD)
 	_f.rod(-X * 1.38 + Y * 2.09, X * 1.38 + Y * 2.09, .088, .088, 9)
 	for s: int in [-1, 1]:
@@ -933,24 +820,23 @@ func _well() -> void:
 	if _near:
 		_f.paint(PINE)
 		for j in 8: _f.ring(Vector3(-.14 + .038 * j,2.09,0), X, .096, .021, 10, 4)
-		_f.rod(Vector3(0, 2.09, .095), Vector3(0, 1, .095), .021)
-
-func _pond() -> void:
-	_block(SLATE, Y * .15, Vector3(12, .3, 20))
-	_f.paint(Color("326860"), .13, .17, 0., 4)
-	_f.panel(Y * .311, Vector2(11.7,19.7), Basis(X, -PI * .5))
-	for s: int in [-1, 1]:
-		_block(STONE, Vector3(s * 5.84, .32, 0), Vector3(.32,.16,20))
-		_block(STONE, Vector3(0,.32,s * 9.84), Vector3(11.68,.16,.32))
-	if _far: return
-	for j in (35 if _near else 10):
-		var d := j * 2.4
-		var p := Vector3(3.89 * sin(d) + .76 * cos(j * .27), .32 + .012 * (j % 3), 7.8 * cos(d))
-		_f.paint(Color("678a49").darkened(.12 * (j % 3)), .41)
-		_f.rod(p, p + Y * .013, .26, .37, 7)
-		if _near and j % 4 == 0:
-			_f.paint(Color("e8a49c"), .57)
-			_f.ball(p + Y * .146, Vector3(.115,.139,.115), 7, 5)
+		var hook:=Vector3(0,1.117,.095)
+		_f.rod(Vector3(0,2.09,.095),hook,.015)
+		# Bound wooden pail just dipping into the water.
+		var p:=Vector3(0,.568,.095)
+		_f.paint(WOOD,.77,0.,0.,1)
+		_f.rod(p,p+Y*.027,.121,.12,18)
+		for i in 18:
+			var b:=Basis(Y,i*TAU/18.)
+			_f.paint(WOOD.lightened(.045*(i%3)),.77,0.,0.,1)
+			_f.bevel(p+Y*.167+b.z*.137,Vector3(.047,.328,.019),b*Basis(X,.094),.003)
+		_f.paint(Color("47423a"),.45,.69)
+		for h:float in [.075,.27]:_f.ring(p+Y*h,Y,.128+.094*h,.011,20,5)
+		for side:float in [-1.,1.]:
+			var a:=p+Y*.272+X*.162*side
+			var knee:=a+Y*.185-X*.032*side
+			_f.rod(a,knee,.008,.009,7)
+			_f.rod(knee,hook,.009,.009,7)
 
 func _field() -> void:
 	_block(Color("62492e"), Y * .04, Vector3(12,.08,20))

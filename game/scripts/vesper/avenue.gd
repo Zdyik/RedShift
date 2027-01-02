@@ -59,11 +59,10 @@ func build(b, c: Vector2i, district: int, lod: int) -> void:
 		for s: float in [-1.,1.]:
 			b.solid(at+Vector3(s*8.85,6.44,0),Vector3(.85,12.88,1.16))
 			var yaw := 0. if s>0 else PI
-			# Both faces land on the 34 mm steel insert at 580 mm.
+			# The civic address is a small enamel stop plate on the upright.
+			# Keep the view down the canyon open beneath the eaves.
 			Type.raised(b.root,Plan.NAMES[district].to_upper(),Type.house(district),
-				at+Vector3(0,13.89,s*.597),yaw,Vector2(8.92,1.17),.162,WARM,.68,true,260.)
-			Type.raised(b.root,"N A C R E      %02d" % (district+1),Type.ADDRESS,
-				at+Vector3(0,12.93,s*.597),yaw,Vector2(5.18,.315),.047,Type.PORCELAIN,.28,true,158.)
+				at+Vector3(8.85*s,3.35,s*.545),yaw,Vector2(1.09,.161),.018,WARM,.24,true,32.)
 	# Short cable chains between lamp standards stop short of the street.
 	if not Plan.square(c):
 		if not wires.has(district): wires[district] = _festoon(district)
@@ -213,21 +212,38 @@ func _arch(id: int) -> Mesh:
 		_lamp(f,foot+Y*7.16-X*1.29*s,LANTERN[id],.55)
 	f.paint(BODY,.33,.63)
 	f.truss(Vector3(-10.,13.6,0.),Vector3(10.,13.6,0.),.66,1.78,.081,16)
-	f.bevel(Y*13.6,Vector3(10.32,2.37,1.12),Basis.IDENTITY,.14)
 	for face: float in [-1.,1.]:
+		var stop:=Vector3(8.85*face,3.35,.455*face)
+		f.paint(STEEL,.34,.65)
+		for lift:float in [-.125,.125]:
+			f.ring(stop-Z*.455*face+Y*lift,Y,.343,.026,16,6)
+			f.box(stop-Z*.103*face+Y*lift,Vector3(.32,.056,.159))
 		f.paint(BRONZE,.28,.62)
-		f.bevel(Y*13.6+Z*.519*face,Vector3(10.57,2.61,.102),Basis.IDENTITY,.041)
-		f.paint(BODY,.37,.34)
-		f.box(Y*13.6+Z*.58*face,Vector3(10.35,2.39,.034))
-		for s: float in [-1.,1.]:
-			f.paint(BRONZE,.31,.69)
-			f.box(Vector3(3.527*s,12.93,.599*face),Vector3(1.63,.033,.016))
-			for h: float in [12.57,14.63]:
-				var bolt := Vector3(4.979*s,h,.589*face)
-				f.rod(bolt,bolt+Z*.034*face,.058,-1.,8)
-		for j in [-1.,1.]:
-			f.paint(tint,.25,.33,2.)
-			f.box(Vector3(0.,13.6+j*1.32,face*.54),Vector3(11.18,.063,.11))
+		f.bevel(stop,Vector3(1.325,.361,.136),Basis.IDENTITY,.032)
+		f.paint(BODY,.33,.41)
+		f.bevel(stop+Z*.076*face,Vector3(1.276,.316,.028),Basis.IDENTITY,.012)
+		f.paint(STEEL,.29,.71)
+		for s:float in [-1.,1.]:
+			f.rod(stop+X*s*.592,stop+X*s*.592+Z*.102*face,.018,-1.,7)
+		# A suspended maintenance rail and braided feeds to the lamps.
+		f.bevel(Y*12.67+Z*.48*face,Vector3(19.2,.22,.25),Basis.IDENTITY,.038)
+		for j in 3:
+			f.paint(Color("14191e"),.48,.24)
+			var loom:=[]
+			for section in 25:
+				var u:=section/24.
+				var drop:=sin(PI*u)*(.77+j*.23)+.096*sin(4.*PI*u+j)
+				loom.append(Vector3(17.7*u-8.85,12.69-drop,face*(.19+.114*j)))
+			f.pipe(loom,.046 if j==0 else .021,6)
+		for j in 9:
+			var hanger:=Vector3((j-4)*2.12,12.64,.523*face)
+			f.paint(BODY,.41,.68)
+			f.bevel(hanger,Vector3(.144,.41,.353),Basis.IDENTITY,.022)
+			if j%3==1:
+				f.paint(STEEL,.37,.72)
+				f.bevel(hanger-Y*.192,Vector3(.85,.155,.41),Basis.IDENTITY,.032)
+				f.paint(WARM if j!=4 else tint,.25,.17,2.84)
+				f.bevel(hanger-Y*.259+Z*.073*face,Vector3(.729,.074,.265),Basis.IDENTITY,.022)
 	# Laminated eaves sweep up at the ends, with separate cap and drip rails.
 	for j in 32:
 		var x := j*.75-12.

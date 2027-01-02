@@ -18,6 +18,10 @@ func run()->void:
 	timing=true
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(),true)
 	for item in [
+		["setts",0,Vector3(-5,.51,409),Vector3(-5.6,.12,406.3),54.,0,false],
+		["street",0,Vector3(-5,1.75,409),Vector3(-12,4.3,382),57.,0,false],
+		["arch",0,Vector3(1.5,1.76,468.),Vector3(-3.,6.,451.),58.,1,false],
+		["ridge",3,Vector3(-310,154,334),Vector3(0,0,-60),63.,0,false],
 		["fig",0,Vector3(37.,1.67,903.),Vector3(48.,5.2,906.),58.,0,true],
 		["fern",0,Vector3(36.,1.39,907.),Vector3(48.3,2.9,908.),48.,0,true],
 		["grass",0,Vector3(29.,1.33,904.2),Vector3(30.,.2,902.),52.,0,true],
@@ -28,6 +32,8 @@ func run()->void:
 		["pendant",5,Vector3(-135.1,3.42,144.12),Vector3(-135.,3.16,141.93),41.,0,true],
 		["wish",5,Vector3(-141.,2.3,151.),Vector3(-134.,5.9,138.),62.,0,true]]:
 		var args:=OS.get_cmdline_user_args()
+		if item[0]=="setts" and not "impacts" in args:continue
+		if item[0] in ["street","ridge","arch"] and not "climate" in args:continue
 		if "pick" in args and not item[0] in args:continue
 		nature_folder="forest" if item[0] in ["fig","fern","grass","bough"] else ""
 		await shoot("air",item)

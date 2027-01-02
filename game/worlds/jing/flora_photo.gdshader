@@ -290,6 +290,7 @@ void fragment(){
 		}
 	}
 	NORMAL = n;
+	if (UV2.x>.50) crown_moisture(crown_open,cavity,c,rough);
 	ALBEDO = c;
 	vec2 ambient_terms=vec2(canopy_ambient(cavity,crown_open),.27);
 	if (crown_open>=0. && UV2.x>.50 && grove_light) {

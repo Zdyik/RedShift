@@ -65,19 +65,26 @@ func _initialize():
 		if bool(flags&1)!=Plan.express_x(c.x) or bool(flags&2)!=Plan.express_z(c.y):failures+=1
 		var style:=Link.variant(c) if Plan.exchange(c) else Plan.feeder(c)
 		if ((flags>>4)&15)!=style+1:failures+=1
-	for shader in [preload("res://shaders/vesper/drizzle.gdshader"),preload("res://shaders/vesper/impact.gdshader")]:
+	for shader in [preload("res://shaders/vesper/drizzle.gdshader"),preload("res://shaders/vesper/impact.gdshader"),preload("res://shaders/vesper/pavement.gdshader")]:
 		var names:Array=shader.get_shader_uniform_list().map(func(v):return v.name)
-		if not (&"road_cover" in names and &"ramp_heights" in names):failures+=1
+		for key in [&"road_cover",&"ramp_heights",&"collector_heights",&"rain_block",&"roofs"]:
+			if not key in names:failures+=1
 	var weather:=Weather.new()
 	weather.rain.material_override=ShaderMaterial.new()
 	weather.rebound=ShaderMaterial.new()
 	weather.water.material_override=ShaderMaterial.new()
 	weather.rain.material_override.shader=preload("res://shaders/vesper/drizzle.gdshader")
 	weather.rebound.shader=preload("res://shaders/vesper/impact.gdshader")
+	var deck:=ShaderMaterial.new()
+	deck.shader=preload("res://shaders/vesper/pavement.gdshader")
+	weather.bind_rain_receiver(deck,preload("res://scripts/vesper/gardens.gd").new())
 	var hub:=Vector2i(-116,81)
 	for origin in [hub+Vector2i.ONE,hub]:
 		weather._rain_blocks(hub,origin)
-		for mat:ShaderMaterial in [weather.rain.material_override,weather.rebound]:
+		for mat:ShaderMaterial in [weather.rain.material_override,weather.rebound,deck]:
+			var petals:=mat.get_shader_parameter("collector_heights") as Texture2D
+			if not petals or petals.get_size()!=Vector2(576,384):failures+=1
+			if mat.get_shader_parameter("roofs")!=deck.get_shader_parameter("roofs"):failures+=1
 			if mat.get_shader_parameter("rain_block")!=Vector2(hub-origin):failures+=1
 			var roads:PackedInt32Array=mat.get_shader_parameter("road_cover")
 			for i in 9:

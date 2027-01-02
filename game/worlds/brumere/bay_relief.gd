@@ -20,6 +20,8 @@ var _draws:Dictionary[int,MultiMeshInstance3D]={}
 var _last_eye:=Vector3.INF
 
 class Wall:
+	var buried:=false
+	var quoin:=true
 	var frame:Transform3D
 	var edition:int
 	var width:float
@@ -648,12 +650,15 @@ func install(batch,pitch:Array) -> void:
 		var start:=Vector3(data[i+3],data[i+7]-.5*h,data[i+11])
 		var lot:=data[i+18]
 		var edition:=edition_for(tag>>4,lot)
+		var mask:=roundi(data[i+19])
 		for side in 4:
 			var normal:Vector3=[Z,X,-Z,-X][side]
 			var run:=d if side%2==0 else w
 			var span:=w if side%2==0 else d
 			var right:=Y.cross(normal)
 			var wall:=Wall.new()
+			wall.buried=(mask&(1<<side))!=0
+			wall.quoin=(mask&(1<<((side+3)%4)))==0
 			wall.frame=Transform3D(Basis(right,Y,normal),start+normal*run*.5-right*span*.5)
 			wall.width=span
 			wall.columns=maxi(2,roundi(span/pitch[tag%8]))
@@ -683,12 +688,13 @@ func _process(_delta:float) -> void:
 		return
 	var groups:={}
 	for wall in _sides:
+		if wall.buried:continue
 		var q:=wall.frame.affine_inverse()*eye
 		var d:=wall.packed
 		# Every wall owns only its left corner. Cull independently because
 		# the masonry can still be visible from the street around the bend.
 		var radial_sq:=RANGE*RANGE-q.x*q.x-q.z*q.z
-		if radial_sq>0. and (q.x<3. or q.z> -3.):
+		if wall.quoin and radial_sq>0. and (q.x<3. or q.z> -3.):
 			var reach:=sqrt(radial_sq)
 			if not groups.has(CORNER):groups[CORNER]=PackedFloat32Array()
 			var blocks:PackedFloat32Array=groups[CORNER]

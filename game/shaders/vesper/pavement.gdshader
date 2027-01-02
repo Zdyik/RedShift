@@ -1,7 +1,9 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/vesper/reflected_frontage.gdshaderinc"
+#include "res://shaders/vesper/shop_case.gdshaderinc"
 #include "res://shaders/vesper/cart_cover.gdshaderinc"
+#include "res://shaders/vesper/road_cover.gdshaderinc"
 #include "res://shaders/vesper/curb_contact.gdshaderinc"
 #include "res://shaders/vesper/oxide_runoff.gdshaderinc"
 #include "res://shaders/vesper/supports.gdshaderinc"
@@ -17,6 +19,7 @@ uniform vec2 origin_m;
 uniform int bridge_phase[96];
 uniform vec4 bridge_lines;
 uniform sampler2D signs : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D yard_lights : hint_default_black, filter_nearest, repeat_disable;
 // Distance along each of the four oriented kerbs, or zero for an empty bay.
 uniform vec4 berths[9];
 uniform sampler2D worn : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,7 +27,8 @@ uniform sampler2D aggregate_level : filter_linear_mipmap_anisotropic, repeat_ena
 uniform sampler2D road_level : filter_linear_mipmap, repeat_enable;
 uniform sampler2D paver_level : filter_linear_mipmap, repeat_enable;
 #include "res://shaders/vesper/foot_water.gdshaderinc"
-#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
+#include "res://shaders/vesper/street_water.gdshaderinc"
 #include "res://shaders/vesper/rain_skin.gdshaderinc"
 uniform int rain_detail;
 uniform sampler2D gutter_field : hint_default_black, filter_linear, repeat_disable;
@@ -132,7 +136,9 @@ vec4 channel_flow(float x,float z,float cross_pos,float along,float pixels,float
 	feed *= 1.-smoothstep(.008,.026,pixels);
 	if(feed<=.0) return result;
 	if(bend>.0) state = textureLod(gutter_field,vec2(4.95/6.,(row+.5)/8.),0.);
-	float live = feed*smoothstep(.03,.34,state.x);
+	// Retained water below a lip still reflects but carries no foam.
+	float live = feed*smoothstep(.03,.34,state.x)*smoothstep(.0,.087,state.y);
+	if(live<=.0) return result;
 	float arc = min(path,4.95)+.227*atan(turn.x,turn.y);
 	float along_m = mix(arc,x-2.37,crossfall);
 	float across_m = mix(radius,bend,crossfall);
@@ -163,6 +169,37 @@ vec4 channel_flow(float x,float z,float cross_pos,float along,float pixels,float
 	result.w = live*(.42*froth+.82*beads+.063*max(.0,crest)+.34*mouth*in_slot*boil);
 	sediment = vec2(silt*state.z,1.-silt)*live;
 	return result;
+}
+
+// Rain first spreads downhill in shallow rivulets. Their beds stay in
+// place. Move only the small capillary slopes and the reflected image,
+// then hand them over to the channel solver at the kerb.
+vec2 crossfall_flow(float x, float cross_pos, float along, float run, bool paving,
+		float grain, float pixels, float live, inout vec2 current){
+	float side=(cross_pos<.0?-1.:1.)*(paving?-1.:1.);
+	float delta=abs(along)-(clamp(round((abs(along)-20.)/12.),.0,6.)*12.+20.);
+	// Turn gently towards each grate. Fade out the longitudinal
+	// component at the divide and beyond the end of the pavement.
+	float turn=smoothstep(5.88,7.37,x);
+	if(paving)turn*=1.-smoothstep(8.,9.75,x);
+	float offset=clamp(abs(delta)/6.,.0,1.);
+	// Derivative of the converging path below. Both the phase and
+	// the slope meet continuously at the centre of each inlet.
+	float longitudinal=-sign(along)*sign(delta)*1.31*offset*(1.-offset)*turn;
+	vec2 direction=normalize(vec2(side,longitudinal));
+	vec2 lateral=vec2(-direction.y,direction.x);
+	float path=side*cross_pos+1.31*(1.-smoothstep(.0,1.,offset))*turn;
+	float groove=vnoise2(vec2(run*5.7+.47*grain,x*1.83));
+	float veins=smoothstep(.32,.78,groove+.12*(grain-.5));
+	float moving=live*(.28+.72*veins);
+	current+=direction*(.203*planet_runoff.y*moving);
+	// Use integer harmonics of the 128 m travel cycle. Even a long
+	// storm cannot jump the phase or restart a wave when rain eases.
+	vec2 phase=(6.2831853/128.)*vec2(313.,677.)*planet_runoff.z;
+	vec2 wave=sin(vec2(27.6,63.1)*path+vec2(8.4*groove+grain,11.7*groove-3.4*grain)-phase);
+	wave.y*=1.-smoothstep(.005,.023,pixels);
+	return moving*sqrt(planet_runoff.y)*(direction*(.032*wave.x+.019*wave.y)
+		+lateral*.016*(wave.x-wave.y)*(groove-.5));
 }
 
 // Service covers have two scalloped lifting sockets, a recessed lip,
@@ -220,7 +257,8 @@ vec3 window_light(vec3 eye,vec3 at,vec2 ripple,bool ns,float speckle,float clari
 	float mip=min(6.28,max(spread,log2(max(1.,footprint))));
 	// A continuous guard avoids jumping by a texel at integer LODs.
 	vec2 inset = exp2(mip)*1.02/vec2(1024.,256.);
-	vec3 print_rgb = textureLod(signs,(offset+clamp(print_uv,inset,1.-inset))/vec2(4.,8.),mip).rgb;
+	vec3 print_rgb = shop_case(bay.w)?case_image(signs,bay.w,print_uv,mip)
+		:textureLod(signs,(offset+clamp(print_uv,inset,1.-inset))/vec2(4.,8.),mip).rgb;
 	float falloff = 1.-smoothstep(.37,.57,abs(x)/bay.z);
 	float off=abs(height);
 	float edge_softness=mix(.59,.16,clarity)+min(.48,pixel*2.);
@@ -232,6 +270,132 @@ vec3 window_light(vec3 eye,vec3 at,vec2 ripple,bool ns,float speckle,float clari
 	vec3 art=shop_print(print_rgb*1.87,ink.rgb);
 	vec3 source=(art*sign_face*(.58+.38*clarity)+light*(pane+.38*spread_light))*falloff;
 	return (source+light*.67*blade)*smoothstep(.6,3.,abs(dir.x))*(1.-smoothstep(6.,8.,jump));
+}
+
+// Directional returns outside the screen-space buffer. The centre of each
+// streak is where the eye-to-virtual-lamp line crosses the wet surface.
+// Projected roughness spreads mostly along the ground view vector.
+float wet_streak(vec2 offset,float height,float radius,vec2 from_eye,float elevation,
+		vec2 tangent,float spread,vec2 slope){
+	float scale=elevation/(height+elevation);
+	vec2 miss=offset*scale-from_eye*(1.-scale);
+	// A narrow emitter spreads much faster along the incident ray than
+	// across it. Large transverse lobes merge into one pale wet carpet.
+	float width=.018+radius*scale*.46+spread*(.215+.014*length(offset));
+	float reach=width*(1.65+.85*abs(dot(offset,tangent)))+.18*spread;
+	vec2 d=vec2(dot(miss,vec2(-tangent.y,tangent.x)),dot(miss,tangent));
+	d=d/vec2(width,reach)+slope;
+	float r=dot(d,d);
+	return (1.39*exp2(-r*1.87)+.105*exp2(-r*.257))/(1.+spread*3.3);
+}
+
+int yard_row(vec2 block){
+	ivec2 cell=ivec2(block-map_cell)+ivec2(1);
+	if(any(lessThan(cell,ivec2(0))) || any(greaterThan(cell,ivec2(2))))return -1;
+	return 3*(cell.x+3*cell.y);
+}
+
+// Service risers leave a collar of salts around the actual rubber foot.
+// Trace one narrow wash per foot downhill, stopping at the trench lip.
+vec3 pipe_wash(vec2 at,float aa,float grain,float pores,inout vec4 pulse){
+	int row=yard_row(floor(at/192.));
+	if(row<0)return vec3(.0);
+	vec2 d=mod(at,192.)-96.;
+	bool turned=abs(d.x)<abs(d.y);
+	if(turned)d=vec2(-d.y,d.x);
+	bool reverse=d.y>.0;
+	if(reverse)d=-d;
+	float walk=d.y+5.;
+	if(walk>1.31 || abs(d.x)>82.1)return vec3(.0);
+	int bay=d.x< -43.5?0:(d.x<.0?1:(d.x<43.5?2:3));
+	ivec2 cell=ivec2((turned?4:0)+(reverse?8:0)+bay,row);
+	vec4 rack=texelFetch(yard_lights,cell,0);
+	if(rack.w<.5)return vec3(.0);
+	float post=texelFetch(yard_lights,cell+ivec2(0,2),0).a;
+	float offset=(d.x-post)*sign(post-rack.x);
+	float end=abs(d.x)-81.783;
+	vec3 shoe=vec3(end,.167,.145);
+	// Four individual contact centres from alley_manifold, in its local
+	// (possibly mirrored) frame. The short drain pipe sits further out.
+	if(abs(end)>.32){
+		if(abs(offset)>1.59)return vec3(.0);
+		if(offset<.0)shoe=offset<-.968?vec3(offset+1.185,.314,.20):vec3(offset+.813,.238,.126);
+		else shoe=offset<1.032?vec3(offset-.924,.436,.086):vec3(offset-1.197,.28,.151);
+	}
+	float run=walk-shoe.y;
+	float seed=fract(post*.171+shoe.y*7.);
+	float seam=length(vec2(shoe.x,run))-shoe.z+.023*(grain-.54);
+	float cove=1.-smoothstep(-.01,.083+aa,seam);
+	float salt=1.-smoothstep(.001,.032+aa,abs(seam-.047-.043*(pores-.44)));
+	float width=.039+.028*seed;
+	float peel=smoothstep(.33,.86,pores+.28*grain);
+	vec3 flow=leach_trace(shoe.x+.023*sin(seed*27.),run,1.31-shoe.y,width,aa,grain,pores,seed)*vec3(.64,.99,.77);
+	flow=max(flow,vec3(.18*cove+.27*salt*peel,cove,.84*salt*peel));
+	pulse=max(pulse,seep_at(max(.0,run)+.11,seed,flow,grain));
+	return flow;
+}
+
+vec3 service_return(vec2 at,vec2 from_eye,float elevation,vec2 tangent,float spread,vec2 slope){
+	int row=yard_row(floor(at/192.));
+	if(row<0)return vec3(.0);
+	vec2 d=mod(at,192.)-96.;
+	bool turned=abs(d.x)<abs(d.y);
+	if(turned){
+		d=vec2(-d.y,d.x);
+		from_eye=vec2(-from_eye.y,from_eye.x);
+		tangent=vec2(-tangent.y,tangent.x);
+	}
+	// Match the four 38.5 m bays per wall in Street._service. Use the
+	// reflected direction to select the bay, including sources behind a
+	// corner of the screen. The 5 m gap is the crossing service lane.
+	vec3 light=vec3(.0);
+	for(int i=0;i<2;i++){
+		float target=d.x+3.08*from_eye.x/elevation;
+		int bay=target< -43.5?0:(target<.0?1:(target<43.5?2:3));
+		ivec2 cell=ivec2((turned?4:0)+8*i+bay,row);
+		vec4 rack=texelFetch(yard_lights,cell,0);
+		if(rack.w>.5){
+			vec3 tube=texelFetch(yard_lights,cell+ivec2(0,1),0).rgb;
+			vec4 cage=texelFetch(yard_lights,cell+ivec2(0,2),0);
+			float fade=1.-smoothstep(12.5,19.25,abs(target-float(bay)*38.5+62.75-(bay>1?10.:.0)));
+			float shutter=wet_streak(vec2(rack.x,-4.43)-d,4.,.79,from_eye,elevation,tangent,spread,slope);
+			float poster=wet_streak(vec2(rack.y,-4.48)-d,2.46,.68,from_eye,elevation,tangent,spread,slope);
+			float rail=wet_streak(vec2(rack.z,-4.02)-d,3.05,.54,from_eye,elevation,tangent,spread,slope);
+			float lamp=wet_streak(vec2(cage.a,-4.33)-d,2.90,.27,from_eye,elevation,tangent,spread,slope);
+			light+=fade*(tube*(.96*shutter+.74*poster+.71*rail)+cage.rgb*lamp*2.43);
+		}
+		d=-d;
+		from_eye=-from_eye;
+		tangent=-tangent;
+	}
+	return light;
+}
+
+vec3 gate_return(vec2 at,vec2 from_eye,float elevation,vec2 tangent,float spread,vec2 slope){
+	// A gate belongs to the block east of the carriageway, even when
+	// the reflecting fragment lies in the neighbouring west block.
+	vec2 owner=floor((at+vec2(96.,.0))/192.);
+	int row=yard_row(owner);
+	if(row<0)return vec3(.0);
+	vec4 lantern=texelFetch(yard_lights,ivec2(16,row),0);
+	if(lantern.a<.5)return vec3(.0);
+	vec2 local=at-owner*192.-vec2(.0,lantern.a);
+	vec3 trim=texelFetch(yard_lights,ivec2(16,row+1),0).rgb;
+	float bulbs=.0,posts=.0;
+	for(int i=0;i<2;i++){
+		float side=i==0?-1.:1.;
+		bulbs+=wet_streak(vec2(side*7.56,.0)-local,7.16,.53,from_eye,elevation,tangent,spread,slope);
+		posts+=wet_streak(vec2(side*8.85,.4*sign(local.y))-local,3.08,.16,from_eye,elevation,tangent,spread,slope);
+	}
+	// Three narrow downlights under the truss. Resolve the one crossed
+	// by this reflected ray. The middle fixture carries the district tint.
+	float rail=local.x+from_eye.x*(12.381/elevation);
+	float socket=clamp(round(rail/6.36),-1.,1.);
+	float fade=1.-smoothstep(2.,3.18,abs(rail-6.36*socket));
+	vec2 ceiling=vec2(6.36*socket,.596*sign(local.y))-local;
+	float arch=wet_streak(ceiling,12.381,.37,from_eye,elevation,tangent,spread,slope)*fade;
+	vec3 downlight=socket==.0?trim:vec3(1.,.738,.376);
+	return lantern.rgb*bulbs*2.33+trim*posts*.74+downlight*arch*.91;
 }
 
 // Match the moving lip and the return of the pinched-off tip. A cell's
@@ -266,7 +430,10 @@ vec3 rain_crater(vec2 p,float t,float pool,vec3 to_eye,vec2 drift,float pixel){
 		float bowl=1.-smoothstep(.0,rim,d);
 		float ridge=(d-rim)*261.;
 		slope=open*(1.2*ridge*exp(-ridge*ridge)-.9*bowl);
-		shade=open*(.29*exp(-ridge*ridge)-.84*bowl);
+		// At macro range the near wall occludes the hollow. The opposite
+		// lip alone catches a narrow fragment of the sky.
+		float glint=smoothstep(.07,.87,dot(q,to_eye.xz)/max(.002,d*length(to_eye.xz)));
+		shade=open*(.23*glint*exp(-ridge*ridge)-.68*bowl);
 	}else if(age>TIP_RETURN && pool>.06){
 		float dt=age-TIP_RETURN;
 		q-=drop_lean(hit.x)*(TIP_Y+.075*(TIP_RETURN-PINCH));
@@ -274,7 +441,7 @@ vec3 rain_crater(vec2 p,float t,float pool,vec3 to_eye,vec2 drift,float pixel){
 		float s=(d-.002-dt*.358)*382.;
 		float envelope=smoothstep(.0,.004,dt)*(1.-smoothstep(.018,.092,dt));
 		slope=1.04*s*sin(1.57+abs(s)*.31)*exp(-.59*s*s)*envelope*smoothstep(.04,.52,pool);
-		shade=.17*abs(slope);
+		shade=.17*max(.0,slope*dot(q,to_eye.xz)/max(.002,d));
 	}
 	// A subdued inverted reflection of the retreating column. Project
 	// onto the eye axis, then warp by the moving slope of the puddle.
@@ -287,7 +454,7 @@ vec3 rain_crater(vec2 p,float t,float pool,vec3 to_eye,vec2 drift,float pixel){
 		float visible=smoothstep(.0,.14,u)*(1.-smoothstep(.78,1.,u))*smoothstep(.001,.011,h);
 		shade+=visible*(.29+.71*pool)*(.23*exp(-abs(v-radius*.45)*950.)-.11*exp(-abs(v+radius*.43)*540.));
 	}
-	return vec3(q/max(d,.001)*slope+train,shade)*(1.-smoothstep(.036,.049,d));
+	return vec3(q/max(d,.001)*slope+train,shade)*(1.-smoothstep(.036,.049,d))*rain_event_weight(hit);
 }
 
 void fragment(){
@@ -343,14 +510,15 @@ void fragment(){
 	float shell = smoothstep(.35,.49,aggregate);
 	float voids = 1.-smoothstep(.155,.305,aggregate);
 	float chips = clamp(dot(grain,vec3(1.62))+.21*abs(bump.y),0.,1.);
-	float cloudy = vnoise2(address*.56)*.63+vnoise2(address*2.21)*.21+vnoise2(address*6.17)*.16;
+	float cloudy;
+	float bed = street_bed(address,x,paving,height_delta,grit_r,rough,cloudy);
 	float wear = vnoise2(address*12.)*.41+chips*.46+.25*rough;
 	float pitting = vnoise2(address*5.97)+.45*vnoise2(address*28.);
 	float weather = mix(.73,smoothstep(.30,.58,wear+.3*(pitting-.7)-.39*abs(bump.y)),fine);
-	float bed = .64*cloudy+.29*vnoise2(address*.15)+.16*grit_r-.055*rough;
-	bed += height_delta*(paving ? .43 : .33);
-	bed += .13*exp(-abs(x-7.58)*4.)+.106*exp(-abs(x-11.39)*5.);
-	float cover = plaza ? 0. : smoothstep(10.85,13.6,x);
+	// Distances are folded around the outer roads. The two lanes between
+	// lots run across the centre, leaving a 10 m gap in the shop eaves.
+	float alley=paving && !plaza?1.-smoothstep(3.78,5.,96.-z):.0;
+	float cover = plaza ? 0. : smoothstep(10.85,13.6,x)*(1.-alley);
 	vec2 relief = vec2(0.);
 	float tracks = 0.;
 	float metal = 0.;
@@ -395,6 +563,23 @@ void fragment(){
 			float rind = ribbon(fault-.04,.061,aa)*age;
 			base *= 1.-.72*joint+rind*(.47*shell-.21*voids);
 			bed += .097*joint;
+			// Cross fractures taper out in the lane rather than drawing a
+			// second regular lattice. Their broken edges retain water after
+			// the roller-polished crowns have drained.
+			if(aa<.051 && z>12.){
+				float slice=floor(run/12.);
+				vec2 break_at=hash22(vec2(slice,sign(cross_pos)*.75+floor((ns?address.x:address.y)/192.+.5)));
+				float distance_x=x-(.82+5.7*break_at.x);
+				float reach=(1.-smoothstep(.36,1.14+2.02*break_at.y,abs(distance_x)))*close;
+				reach*=smoothstep(.0,.6,break_at.y)*smoothstep(12.,16.,z)*(1.-smoothstep(.014,.051,aa));
+				float split=mod(run,12.)-4.-4.*break_at.y+distance_x*(.64*break_at.y-.32);
+				split+=.93*(cloudy-.52)+.127*(pitting-.66)+.057*(shell-voids);
+				float torn=ribbon(split,.007+.021*voids,aa)*reach;
+				float chip=ribbon(split,.058+.06*voids,aa)*reach;
+				base*=1.-torn*.81-.35*chip*voids+.21*chip*shell;
+				bed+=torn*.16+chip*.082;
+				relief-=(ns?vec2(.0,1.):vec2(1.,.0))*chip*sign(split)*(.062+.17*voids);
+			}
 
 			// Saw-cut replacements use coarser stone and a broken bead
 			// of bitumen. Hash permanent addresses, measure in local metres.
@@ -451,7 +636,8 @@ void fragment(){
 		base *= 1.-.65*repair;
 		bed += repair*.084;
 		float trench = ribbon(x-7.827,.133,aa);
-		float grill = trench*hatch(z-8.,12.,1.02,aa);
+		// No inlet at the crossing. The first installed one is at 20 m.
+		float grill = trench*hatch(z-8.,12.,1.02,aa)*smoothstep(13.,14.,z);
 		float cut = grill*hatch(z,.094,.028,aa);
 		float split = max(ribbon(x-7.65,.024,aa),ribbon(x-7.99,.028,aa));
 		base *= 1.-.59*trench-.33*cut-.36*split;
@@ -503,11 +689,11 @@ void fragment(){
 			// older slabs, leaving replacement stones more intact.
 			float new_cast = smoothstep(.81,.93,cast_id.y);
 			float traffic = smoothstep(.03,.16,rim)*smoothstep(.24,.69,cloudy+.37*slab)*(1.-new_cast);
-			float worn_stone = close*(.32+.47*cast_id.x+.16*traffic)*(1.-.67*new_cast);
+			float worn_stone = close*(.21+.31*cast_id.x+.13*traffic)*(1.-.67*new_cast);
 			float bloom = exp(-rim*17.)*smoothstep(.29,.72,wear+.16*shell)*(1.-new_cast)*close;
 			base *= 1.+close*(.25*new_cast-.11*traffic-.62*pore+.17*bevel);
 			base *= 1.+worn_stone*(.83*shell-.60*voids);
-			base += vec3(.101,.095,.079)*bloom*(.23+.57*shell);
+			base += vec3(.057,.054,.045)*bloom*(.16+.38*shell);
 			rough += (.14*pore-.18*traffic)*close+.097*worn_stone*voids;
 			bed += (.09*pore-.024*new_cast)*close+.076*worn_stone*(voids-shell);
 			// Occasional chipped corners end at the joint.
@@ -577,8 +763,45 @@ void fragment(){
 			glow += code.rgb*pulse*(.21+.55*hatch(axis,1.,.32,aa));
 			base *= .54+.46*smoothstep(10.8,14.,max(tiles.x,tiles.y));
 		} else {
-			base *= 1.-.52*smoothstep(12.4,14.,x);
+			base *= 1.-.52*smoothstep(12.4,14.,x)*(1.-.67*alley);
+			if(alley>.0 && x>12.){
+				// Paired channels inside the service walls. The grating
+				// stands proud of the wet trough. Area-average unresolved ribs.
+				float g=96.-z-3.52;
+				float reach=alley*smoothstep(12.,15.,x)*(1.-smoothstep(89.,91.,x));
+				float channel=ribbon(g,.16,aa)*reach;
+				float curb_lip=ribbon(abs(g)-.165,.014,aa)*reach;
+				// Align the far field with the eleven rounded slots in each
+				// 770 mm casting. Up close the holes reveal only a dark sump.
+				float pitch=x-14.;
+				float throat=length(vec2(tile(pitch-.035,.07),max(.0,abs(g)-.092)));
+				float iron=1.-ribbon(throat,.0175,aa);
+				float slat=mix(.62,iron,1.-smoothstep(.008,.043,aa));
+				float joint=hatch(pitch,.77,.003,aa);
+				float seat=(1.-smoothstep(7.,9.,length(VERTEX)))*step(14.,x);
+				float rail=slat*(1.-.85*joint)*(1.-seat);
+				base=mix(base,vec3(.004,.007,.008)+vec3(.096,.094,.091)*rail*(.46+grit_r),channel);
+				base*=1.-.55*reach*exp(-abs(g)*5.7);
+				base+=vec3(.067,.064,.052)*curb_lip*(.45+grit_r);
+				float cut=abs(g)-.181;
+				float chip=1.-smoothstep(-.007,.035+aa,cut+.047*(pitting-.57));
+				float bank=step(.0,cut)*max(chip,.63*exp(-abs(cut)*24.))*reach;
+				float mud=(1.-smoothstep(.0,.084+aa,abs(cut)+.046*(shell-.49)))*reach;
+				base=mix(base,vec3(.079,.04,.019)*(.48+.82*chips),mud*(.23+.38*voids));
+				base*=1.-.55*bank;
+				bed+=reach*(.015+.115*exp(-abs(g)*4.3))-(.31+.79*seat)*channel+.076*mud;
+				edge=max(edge,curb_lip*.51);
+				metal=max(metal,channel*.83+curb_lip*.12);
+				rough+=channel*(.34-.49*rail)-curb_lip*.17;
+			}
 		}
+	}
+	// Redirect the rain at the top deck. The street in its shadow may
+	// retain a damp film but cannot collect a second full open-air pool.
+	bool blocked=false;
+	if(rain_detail>0 && length(VERTEX)<36. && (planet_weather.x>.001 || planet_weather.y>.001)){
+		blocked=below_road(world) || (plaza && shelter_top(p,street_at(p))>world.y);
+		if(blocked)cover=max(cover,.92*(1.-smoothstep(23.,36.,length(VERTEX))));
 	}
 	// Damp concrete absorbs light. Only pooled water gives a sharp image.
 	vec4 channel = vec4(0.);
@@ -586,7 +809,7 @@ void fragment(){
 	vec2 suspended = vec2(0.);
 	if(rain_detail>0 && !paving && x>7.2 && z>14. && length(VERTEX)<21. && aa<.046) {
 		channel = channel_flow(x,z,cross_pos,ns?q.y:q.x,aa,pitting,current,suspended);
-		float near = (1.-smoothstep(12.,21.,length(VERTEX)))*(1.-smoothstep(.019,.046,aa));
+		float near = (1.-smoothstep(12.,21.,length(VERTEX)))*(1.-smoothstep(.019,.046,aa))*(1.-cover);
 		channel *= near;
 		current *= near;
 		suspended *= near;
@@ -594,8 +817,24 @@ void fragment(){
 		// their original masks even when the nearest gutter runs full.
 		bed += channel.z*(1.-metal)*smoothstep(.34,.49,bed);
 	}
-	float damp = smoothstep(.275,.58,bed)*(1.-.78*cover);
-	float pool = smoothstep(.506-aa*.22,.628+aa*.22,bed+.058*(wear-.45)*fine)*(1.-cover);
+	// Ridges dry first. The reflective area shrinks towards low spots and
+	// drain inlets before the last water in the pores evaporates.
+	float saturation = pore_wetness(smoothstep(.34,.7,bed));
+	float damp = (.19*saturation+.81*smoothstep(.275,.58,bed))*(1.-.78*cover)*sqrt(saturation);
+	float basin = bed+.058*(wear-.45)*fine;
+	float pool = street_pool(basin,aa)*(1.-cover);
+	// Crossfall points outwards from the road crown and *inwards*
+	// from the raised pavement. Only break the reflections in mobile
+	// water. Sheltered and footprint-transferred films have no current.
+	vec2 runnel=vec2(.0);
+	if(rain_detail>0 && x<11.5 && aa<.038 && length(VERTEX)<21. && planet_runoff.y>.001 && pool>.0){
+		float grade=paving ? 1.-smoothstep(9.8,11.5,x)
+			: smoothstep(.0,1.5,x)*(1.-smoothstep(7.14,7.6,x));
+		grade*=smoothstep(.0,1.81,z-x)*(1.-.84*metal)*(1.-.42*tracks);
+		float mobile=smoothstep(.0,.78,pool)*grade*(1.-cover)*(1.-smoothstep(.012,.038,aa));
+		mobile*=1.-smoothstep(12.,21.,length(VERTEX));
+		runnel=crossfall_flow(x,cross_pos,ns?q.y:q.x,run,paving,cloudy,aa,mobile,current);
+	}
 	vec4 pressure=vec4(0.);
 	if(has_steps && length(VERTEX)<10. && aa<.036){
 		pressure=disturb_water(address,world.y,aa,max(pool,.43*damp),wear);
@@ -620,8 +859,8 @@ void fragment(){
 		float show=close*fine*(1.-.87*pool)*(1.-clamp(metal+edge,0.,1.));
 		float shard=clamp((stone_chip.g-.041)*4.9+(opened-.041)*2.35,-.21,1.24);
 		if(paving){
-			base*=1.+show*shard;
-			base+=show*stone_chip*(.063+.115*shell);
+			base*=1.+show*shard*.54;
+			base+=show*stone_chip*(.036+.059*shell);
 			rough-=shard*show*.23;
 		}else{
 			float exposed=show*(.22+.42*chips)*(1.-.56*tracks);
@@ -632,16 +871,21 @@ void fragment(){
 	}
 	vec2 sand = texture(grit,p.yx*1.25).xy*2.-1.;
 	vec2 perturb = (bump*(paving ? .62 : .45)+sand*.12*fine)*mix(1.,.1,pool)+relief*(1.-.85*pool);
+	perturb += ns ? runnel : runnel.yx;
 	perturb += (ns ? channel.xy : channel.yx)*wet;
 	base *= 1.-.38*suspended.y*wet;
 	glow += wet*(vec3(.23,.31,.33)*channel.w+vec3(.115,.066,.03)*suspended.x);
-	if(rain_detail>0 && length(VERTEX)<23. && wet>.04 && cover<.94 && aa<.036) {
+	// The deck takes the incoming drop. Keep runoff, water already on
+	// the road, tyre tracks and footstep disturbances underneath it.
+	float storm_blur=rain_blur(pixel)*(1.-cover);
+	bool impacts=planet_weather.x>.001 && !blocked;
+	if(rain_detail>0 && length(VERTEX)<23. && wet>.04 && cover<.94 && aa<.036 && (impacts || pressure.z>.0)) {
 		// A larger drop strikes at the same point and instant as the
 		// ballistic spray in drizzle. The finer shower interleaves with it.
 		vec2 drift = ns?current:current.yx;
-		vec3 rings = rain_wave_flow(p,TIME,aa,pool,drift);
+		vec3 rings = impacts ? rain_wave_flow(p,TIME,aa,pool,drift) : vec3(.0);
 		vec2 drops = rings.xy;
-		if(rain_detail>1 && aa<.004 && length(VERTEX)<2.64){
+		if(impacts && rain_detail>1 && aa<.004 && length(VERTEX)<2.64){
 			float close_up=(1.-smoothstep(1.96,2.64,length(VERTEX)))*(1.-smoothstep(.001,.004,aa));
 			vec3 cavity=rain_crater(p,TIME,pool,normalize(CAMERA_POSITION_WORLD-world),drift,pixel)*close_up;
 			drops+=cavity.xy;
@@ -649,7 +893,12 @@ void fragment(){
 			base*=1.+wet*min(.0,cavity.z);
 			glow+=wet*vec3(.26,.36,.43)*max(.0,cavity.z);
 		}
-		if(rain_detail>1) drops += .63*fine_rain(p,TIME,aa,pool,drift);
+		vec4 strike=impacts ? rain_pressure(p,TIME,aa,pool,drift,(mat3(INV_VIEW_MATRIX)*VIEW).xz) : vec4(.0);
+		// Damp asphalt still kicks up spray. Limit the long reflected
+		// trains to puddles but let the first impulse catch on the ridges.
+		float skin=(1.-cover)*max(.62*damp,pool)*(1.-.76*metal);
+		perturb+=strike.xy*skin*(.27+.16*pool);
+		drops += strike.xy*(.65+.33*pool);
 		drops *= inversesqrt(1.+.53*dot(drops,drops));
 		// The wave train breaks at exposed aggregate and under tyres.
 		// Preserve the impact coordinates shared with airborne splashes.
@@ -666,6 +915,9 @@ void fragment(){
 		float shine = max(0.,dot(slope,direction)/max(.001,length(direction)));
 		float lamp_fade = exp(-.08*dot(lamp_ray,lamp_ray))*float(!plaza);
 		vec3 tint = mix(vec3(.15,.21,.26),vec3(.37,.29,.22),lamp_fade);
+		base*=1.-skin*.54*strike.z;
+		glow*=1.-skin*.25*strike.z;
+		glow+=skin*strike.w*tint*(.41+1.17*lamp_fade+.66*planet_weather.w);
 		// Signs and lamps light opposite sides of a capillary wave.
 		// A trough turns the reflected lobe away. Intersecting trains
 		// combine before this response so they can cancel or flash.
@@ -683,7 +935,7 @@ void fragment(){
 			vec3 incident=normalize(world-CAMERA_POSITION_WORLD);
 			// Pool reflections track the free surface. Preserve only a
 			// small amount of substrate roughness above the threshold.
-			vec2 free_slope=mix(perturb,.226*slope,.86+.13*pool);
+			vec2 free_slope=mix(perturb,.19*slope,.48+.23*pool)+(ns?runnel:runnel.yx)*.54;
 			vec3 surface=normalize(vec3(free_slope.x,1.,free_slope.y));
 			vec3 ray=reflect(incident,surface);
 			float width=.014+pixel*14.;
@@ -695,7 +947,7 @@ void fragment(){
 			hot+=vec3(.61,.52,.42)*band*lamp_fade;
 			float ridge=pow(clamp(shine,.0,1.),4.);
 			vec3 spec=(hot*activity*min(1.,.036/width)+tint*ridge)*(.66+.34*pool);
-			broad=mix(broad,.29*broad+spec,.94*resolved);
+			broad=mix(broad,.23*broad+.74*spec,.94*resolved);
 			base*=1.-.27*weight*activity*resolved;
 		}
 		glow+=weight*broad;
@@ -706,7 +958,7 @@ void fragment(){
 	// grain ceases to act as a lens. Keep the existing pools, wake,
 	// canopy and gutter masks, and their reflected signs, intact.
 	float dew=0.;
-	if(rain_detail>0 && aa<.0065 && pool<.31 && cover<.98){
+	if(rain_detail>0 && impacts && aa<.0065 && pool<.31 && cover<.98){
 		vec2 patch=mod(p+96.,192.)-96.;
 		float outer=(1.-smoothstep(.0,.31,pool))*(1.-cover)*(1.-pressure.z);
 		float hold=clamp(.23+.74*damp+.19*metal-.23*voids,.0,.98);
@@ -719,18 +971,68 @@ void fragment(){
 	// The sign lives in the street grid, outside the camera if necessary.
 	// Let a wet road keep its virtual image when it is still resolvable.
 	float reflection_reach=max(close,(1.-smoothstep(.095,.54,pixel))*(1.-smoothstep(225.,373.,length(VERTEX))));
+	float clarity=pool*(1.-.69*pressure.z)*(1.-smoothstep(.05,.23,pixel));
+	clarity*=1.-3.9*storm_blur;
+	float incidence=clamp(dot(VIEW,NORMAL),.0,1.);
+	float grazing=pow(1.-incidence,3.);
+	float grain_edge=clamp(.57*grit_r+.37*pitting+.27*shell-.21*voids,.0,1.);
+	// The service wells have almost no direct view of the skyline. Their
+	// fallback environment is the cool reflected wall, not the open city.
+	// Preserve live screen reflections and the actual lamps below.
+	float enclosure=alley*smoothstep(12.,17.,x);
+	RADIANCE=vec4(vec3(.009,.019,.03)*(.55+.81*grain_edge),.82*enclosure);
+	float film_break=mix(.11+.94*grain_edge,.56+.61*grain_edge,clarity);
+	float sheen=(.39*damp+.86*pool)*(.39+.61*grazing)*film_break*(1.-.68*metal);
+	sheen*=(1.-.77*cover)*(1.-.39*finish);
 	if(x<13.8 && z>9. && reflection_reach>.0) {
-		float clarity=pool*(1.-.69*pressure.z)*(1.-smoothstep(.05,.23,pixel));
 		vec2 ripple=bump*vec2(.138,.091)+vec2(cloudy-.5,grit_r-.6)*.24;
-		ripple=ripple*(1.-.69*clarity)+perturb*(.93-.24*clarity);
+		ripple=ripple*(1.-.69*clarity)+perturb*(.69-.19*clarity);
+		if(!ns)ripple=ripple.yx;
 		vec3 mirror=window_light(eye,view_at,ripple,ns,grit_r,clarity,pixel);
-		// Grazing film catches more light. Use the existing aggregate
-		// and exposed stones to interrupt highlights outside deep pools.
-		float fresnel=pow(1.-clamp(dot(VIEW,NORMAL),.0,1.),4.);
-		float breakup=mix(.69+.42*shell+.15*grit_r,1.,pool);
-		float film=(.011+.154*damp+.448*pool)*(.75+.62*fresnel);
 		float junction=smoothstep(9.,13.5,z)*smoothstep(.0,2.7,z-x);
-		glow+=mirror*reflection_reach*film*breakup*(.26+.76*cloudy)*(1.-.84*cover)*junction;
+		glow+=mirror*reflection_reach*(.004+sheen)*(.31+.71*cloudy)*junction;
+	}
+	// The first few centimetres of broken tarmac scatter the long image
+	// of the source. Preserve a separate much sharper water lobe.
+	if(!plaza && sheen>.002 && close>.0 && eye.y>.08 && rain_detail>0){
+		vec2 incident=world.xz-CAMERA_POSITION_WORLD.xz;
+		vec2 ray=incident/max(.001,length(incident));
+		float scatter=mix(.254,.067,clarity)+.086*(1.-grain_edge)+storm_blur;
+		vec2 slope=perturb*4.31+bump*1.16+vec2(grit_r-.57,cloudy-.54)*1.06;
+		slope+=sand*.37*fine;
+		slope*=.71+.34*fine;
+		float visibility=close*(1.-smoothstep(.054,.34,pixel))*sheen;
+		if(alley>.0){
+			vec3 lights=service_return(p,incident,eye.y,ray,scatter,slope);
+			glow+=lights*alley*visibility;
+		}
+		if(x<13. && z>8.){
+			float horizon=smoothstep(8.,14.,z)*smoothstep(.0,3.1,z-x);
+			if(ns)glow+=gate_return(p,incident,eye.y,ray,scatter,slope)*visibility*horizon;
+			// Project the eye ray to the height of a street standard. Only
+			// the nearest optical centre on that kerb can carry the core.
+			float bulb_y=6.97-world.y;
+			vec2 projection=view_at.xz+(view_at.xz-eye.xz)*(bulb_y/eye.y);
+			float y=tile(projection.y,192.);
+			float standard=abs(y)<32.?20.:(abs(y)<58.?44.:72.);
+			vec2 offset=vec2(sign(projection.x)*6.97-cross_pos,projection.y-y+sign(y)*standard-axis);
+			float mask=(1.-smoothstep(7.,12.,abs(abs(y)-standard)))*smoothstep(.0,2.7,abs(projection.x));
+			mask*=1.-smoothstep(8.,13.,abs(projection.x)-6.97);
+			// The two sides of a street can belong to different districts.
+			// Use the source block, not the block receiving the reflection.
+			vec2 fixture=ns?offset:offset.yx;
+			int row=yard_row(floor((p+fixture)/192.));
+			if(mask>.0 && row>=0){
+				float beam=wet_streak(fixture,bulb_y,.44,incident,eye.y,ray,scatter,slope);
+				vec3 bulb=texelFetch(yard_lights,ivec2(16,row+2),0).rgb;
+				glow+=bulb*beam*mask*visibility*horizon;
+			}
+		}
+		// A narrow opening between the towers reflects a cooler sky.
+		// Preserve the darker walls to either side, especially in alleys.
+		float facing=ns?abs(ray.y):abs(ray.x);
+		float opening=mix(facing,ns?abs(ray.x):abs(ray.y),enclosure);
+		glow+=vec3(.009,.034,.054)*visibility*(.17+.83*smoothstep(.71,.995,opening))*(.57+.71*cloudy);
 	}
 	float lamp = min(abs(z-20.),min(abs(z-44.),abs(z-72.)));
 	glow += vec3(.49,.283,.14)*exp(-lamp*.7-abs(x-6.8)*.69)*wet*.53;
@@ -739,9 +1041,9 @@ void fragment(){
 	glow*=1.-.61*pressure.z;
 	glow+=vec3(.253,.395,.47)*pressure.w;
 	EMISSION = glow+.044*edge;
-	ALBEDO = base*(1.-damp*.37);
+	ALBEDO = base*(1.-damp*(paving?.49:.424));
 	METALLIC = .028+.57*metal;
-	ROUGHNESS = clamp(mix(.43+.34*rough-.25*damp,.082+.085*grit_r,pool)+.075*finish-.08*edge,.079,.86);
+	ROUGHNESS = clamp(mix(.43+.34*rough-.292*damp,.089+.088*grit_r+1.34*storm_blur,pool)+.075*finish-.08*edge,.079,.86);
 	ALBEDO*=1.-.26*dew;
 	ROUGHNESS=mix(ROUGHNESS,.106,dew);
 	// Micro-occlusion belongs to the porous substrate. Water above the
@@ -788,6 +1090,8 @@ void fragment(){
 			pulse=max(pulse,stream_at(x-7.17+max(0.,1.16-trough)*.26,seed,drop*silt));
 		}
 		if(paving && x>9.5) flow=max(flow,runoff_sources(p,map_cell,aa,mottling,trapping,pulse));
+		if(alley>.0 && x>=13.6 && z<92.32)
+			flow=max(flow,pipe_wash(p,aa,mottling,trapping,pulse));
 		if(flow.y>0. || flow.x>0.){
 			// Larger flakes break at the expansion cuts. Fine salts
 			// migrate laterally along each 400 mm joint. Only the wet

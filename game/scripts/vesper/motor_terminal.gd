@@ -54,7 +54,7 @@ static func parked(cell:Vector2i)->Array:
 		for pair in 3:
 			var slot:=3*pair+posmod(group+pair+side,3)+side
 			var p:Vector3=YARD+X*BAYS[slot]-face.z*ROW
-			var kind:=posmod(group*3+pair*2+side,7)
+			var kind:=posmod(group*5+pair*2+side,Cars.NAMES.size())
 			var colour:=Cars.livery(kind,posmod(hash(cell)>>7,6)+pair+side)
 			vehicles.append([Transform3D(face,p),kind,colour])
 	return vehicles
@@ -88,10 +88,7 @@ static func build(b:Batch,cell:Vector2i,district:int,lod:int,style:int)->void:
 	if not _leads.has(group): _leads[group]=_cables(cars)
 	_mesh(b,_leads[group],YARD,"Connected leads",lod)
 	for item in cars:
-		var p:Vector3=item[0].origin
-		var span:=Cars.size(item[1])
-		b.solid(p+Y*.44,Vector3(span.x-.13,.88,span.z-.078))
-		b.solid(p+Y*(span.y*.5+.44)+item[0].basis.z*.1,Vector3(span.x-.52,span.y-.88,span.z*.49))
+		Cars.parked_body(b,item[0],item[1])
 	_contact(b,district)
 
 static func _cables(cars:Array)->ArrayMesh:
@@ -419,7 +416,10 @@ static func _precinct(b:Batch,cell:Vector2i,district:int,lod:int,direct:bool)->v
 			for x:float in [30.,40.,50.,60.,70.,80.]:
 				if row==1 and (x==50. or x==60.):continue
 				var p:=Vector3(x,.12,depth) if axis==0 else Vector3(depth,.12,x)
-				_vendor(b,lots,displays,p,yaw+PI*row,seed_id,index,district,lod)
+				var edge:=0
+				if x==30. or (row==1 and x==70.):edge=-1
+				if x==80. or (row==1 and x==40.):edge=1
+				_vendor(b,lots,displays,p,yaw+PI*row,seed_id,index,district,lod,edge if row==axis else -edge)
 				index+=1
 		for along:float in [32.,78.]:
 			var p:=Vector3(along,.12,135.) if axis==0 else Vector3(135.,.12,along)
@@ -445,7 +445,7 @@ static func _precinct(b:Batch,cell:Vector2i,district:int,lod:int,direct:bool)->v
 	if direct:
 		for i in 4:
 			var p:=Vector3(67.+i*10.,.12,78.) if i<2 else Vector3(79.,.12,46.+(i-2)*10.)
-			_vendor(b,lots,displays,p,0. if i<2 else PI*.5,seed_id,index+i,district,lod)
+			_vendor(b,lots,displays,p,0. if i<2 else PI*.5,seed_id,index+i,district,lod,-1 if i in [0,3] else 1)
 		_billboard(b,lots,Vector3(58.,.12,68.),PI*.5,seed_id+5,lod,false)
 		_billboard(b,lots,Vector3(69.,.12,57.),0.,seed_id+6,lod,false)
 		if lod<2:
@@ -463,7 +463,7 @@ static func _precinct(b:Batch,cell:Vector2i,district:int,lod:int,direct:bool)->v
 			for k in 2:
 				var r:=66.+k*10.
 				var stall:=Vector3(r,.12,28.) if i==0 else Vector3(28.,.12,r)
-				_vendor(b,lots,displays,stall,yaw,seed_id,index+4+i*2+k,district,lod)
+				_vendor(b,lots,displays,stall,yaw,seed_id,index+4+i*2+k,district,lod,-1 if i==k else 1)
 			var pause:=Vector3(47.,.12,74.) if i==0 else Vector3(61.,.12,47.)
 			_waiting(b,lots,pause,yaw,lod)
 			if lod<2:
@@ -509,7 +509,9 @@ static func _waiting(b:Batch,lots:Array,p:Vector3,yaw:float,lod:int)->void:
 	b.solid(p+Y*.76,(pose.basis*Vector3(7.2,.68,.18)).abs())
 	for s:float in [-1.,1.]:
 		_base(b,p+pose.basis.x*s*4.667,Vector3(.461,3.48,.461))
-		b.box(p+Y*3.32+pose.basis.z*s*1.41,Vector3(8.163,.087,.178),WARM,b.glow,yaw)
+		for j in 3:
+			var lamp:=pose*Vector3((j-1)*2.667,3.216,s*1.41)
+			b.box(lamp,Vector3(1.864,.056,.184),WARM.darkened(.18 if j==1 else .0),b.glow,yaw)
 
 static func _sedges(b:Batch,spots:Array,seed_id:int)->void:
 	# Reuse the concourse leaf masks and rain shader on a shallow,
@@ -528,7 +530,7 @@ static func _sedges(b:Batch,spots:Array,seed_id:int)->void:
 		colour.append(Color(float(v&255)/255.,float((v>>8)&255)/255.,float((v>>16)&255)/255.,.5))
 	F.many(b.root,"Footpath planting",_leaves,_leaf_skin,spots,colour,78.,false,.15,39.)
 
-static func _vendor(b:Batch,lots:Array,stock:Stock,p:Vector3,yaw:float,seed_id:int,slot:int,district:int,lod:int)->void:
+static func _vendor(b:Batch,lots:Array,stock:Stock,p:Vector3,yaw:float,seed_id:int,slot:int,district:int,lod:int,exposed:=2)->void:
 	var axes:=Basis(Y,yaw)
 	var pose:=Transform3D(axes,p)
 	# Seven is coprime to the 32 shop plates. Each occupied bay keeps a
@@ -561,6 +563,21 @@ static func _vendor(b:Batch,lots:Array,stock:Stock,p:Vector3,yaw:float,seed_id:i
 	# Upper flats have occupied rear windows. Roof shades and external
 	# pipes keep each box readable from the stack's two express decks.
 	b.box(pose*Vector3(0.,7.193,-3.656),Vector3(7.517,1.496,.123),Color(tint.lerp(WARM,.65),display*.5),_glass,yaw+PI)
+	# Return the shop display and upstairs workroom around the exposed
+	# ends of each row. Skip faces looking into the next module's joint.
+	for side:float in [-1.,1.]:
+		if exposed!=2 and exposed!=int(side):continue
+		var facing:=yaw+side*PI*.5
+		b.box(pose*Vector3(side*4.792,2.093,.693),Vector3(4.113,2.526,.097),
+			Color(WARM.lerp(tint,.23),.2+display*.2),_glass,facing)
+		b.box(pose*Vector3(side*4.602,7.414,.683),Vector3(3.475,1.361,.082),
+			Color(WARM if page%3 else WHITE,display*.5),_glass,facing)
+		# A shallow folded hood with two banks of opal diffusers.
+		b.box(pose*Vector3(side*5.034,3.69,.691),Vector3(4.704,.174,.793),PANEL,null,facing)
+		for j:float in [-1.,1.]:
+			b.box(pose*Vector3(side*5.262,3.575,.691+j*1.08),Vector3(1.743,.072,.137),WARM,b.glow,facing)
+			b.beam(pose*Vector3(side*4.766,4.196,.69+j*2.06),
+				pose*Vector3(side*5.368,3.748,.69+j*2.06),.039,.039,STEEL)
 	b.box(pose*Vector3(0.,8.374,-3.664),Vector3(8.886,.089,.141),tint,b.glow,yaw+PI)
 	if slot%3==0:
 		b.box(pose*Vector3(-1.659,9.252,-.276),Vector3(4.791,.253,4.977),STEEL,null,yaw)
@@ -662,11 +679,9 @@ static func _fixture(kind:int,lod:int)->ArrayMesh:
 					f.box(duct+Y*5.548,Vector3(.351,.194,.422))
 					f.box(Y*5.451+Z*side*3.585,Vector3(9.598,.211,.362))
 					f.paint(ICE if kind==RETAIL else HONEY,.26,.15,1.53)
-					f.box(Y*5.543+X*side*4.715,Vector3(.089,.097,6.554))
+					f.box(Y*5.543+X*side*4.715+Z*.678,Vector3(.089,.064,3.666))
 					f.box(Y*8.878+Z*side*3.326-Z*.33,Vector3(8.829,.083,.211))
-					f.paint(STEEL,.38,.62)
-					for j in 5:
-						f.box(Vector3(side*4.723,2.526,(j-2)*1.231),Vector3(.103,4.805,.177))
+					_vendor_end(f,side)
 				f.paint(PANEL,.42,.42)
 				f.box(Vector3(2.6,9.274,-.385),Vector3(2.772,.809,3.062))
 				f.paint(INK,.42,.59)
@@ -742,7 +757,7 @@ static func _fixture(kind:int,lod:int)->ArrayMesh:
 			f.box(Y*3.519,Vector3(11.518,.323,5.067))
 			f.paint(STEEL,.34,.61)
 			f.box(Y*3.789,Vector3(11.674,.169,5.211))
-			f.paint(ICE,.29,.17,1.46)
+			f.paint(INK,.29,.47)
 			f.box(Y*3.677,Vector3(11.619,.095,5.193))
 			for s:float in [-1.,1.]:
 				var foot:=X*4.667*s
@@ -757,9 +772,27 @@ static func _fixture(kind:int,lod:int)->ArrayMesh:
 					f.paint(STEEL,.41,.57)
 					f.rod(foot+Y*2.231,foot+Y*3.395+Z*2.284*row,.089,.052,6,false)
 			if lod==0:
+				# Segmented rain gutter, recessed lamp cassettes, drain tube
+				# and steel ribs beneath the waiting shelter.
+				for row:float in [-1.,1.]:
+					f.paint(INK,.36,.41)
+					f.box(Z*row*2.48+Y*3.319,Vector3(11.49,.166,.142))
+					for k in 3:
+						var a:=Vector3((k-1)*2.667,3.305,row*1.41)
+						f.paint(ENAMEL,.39,.54)
+						f.bevel(a,Vector3(2.126,.144,.371))
+						f.paint(INK,.33,.52)
+						f.box(a-Y*.08,Vector3(1.993,.05,.302))
+					for k in 5:
+						f.paint(ICE,.36,.09,.97)
+						f.box(Vector3((k-2)*2.312,3.676,row*2.6),Vector3(1.44,.062,.041))
+					f.paint(COPPER,.42,.59)
+					f.pipe([Vector3(4.667*row,.137,.265),Vector3(4.667*row,3.134,.265),
+						Vector3(4.667*row,3.286,.462),Vector3(4.667*row,3.344,2.473)],.052,8)
 				f.paint(PANEL,.37,.51)
 				for k in 7:
 					f.box(Y*3.875+X*(k-3)*1.57,Vector3(1.473,.047,4.812))
+					f.box(Y*3.267+X*(k-3)*1.333,Vector3(.097,.202,4.823))
 		RAIL,BEDS:
 			f.paint(STEEL,.43,.47)
 			f.box(Y*1.027,Vector3(8.238,.122,1.852 if kind==BEDS else .33))
@@ -774,3 +807,49 @@ static func _fixture(kind:int,lod:int)->ArrayMesh:
 				f.paint(PANEL,.42,.52)
 				f.box(Y*.474,Vector3(8.144,.461,.106))
 	return Batch.near_mesh(f)
+
+static func _vendor_end(f:F,side:float)->void:
+	# End service riser stays within the 28 cm joint allowance. All ribs,
+	# straps and covers are baked into the same multi-mesh as the shop.
+	var u:=X*side
+	f.paint(INK,.49,.46)
+	f.box(u*4.744+Y*2.093+Z*.693,Vector3(.058,2.746,4.344))
+	f.box(u*4.56+Y*7.414+Z*.683,Vector3(.047,1.547,3.704))
+	f.box(u*4.78+Y*2.695-Z*2.207,Vector3(.158,1.846,1.324))
+	f.paint(STEEL,.41,.67)
+	for j in 9:
+		f.box(u*4.875+Y*(1.978+.176*j)-Z*2.207,Vector3(.142,.089,1.216),Basis(Z,.38*side))
+	# The cooler above the display draws through a folded bank of louvers.
+	# Its insulated supply and return turn down into the service riser.
+	f.paint(STEEL,.41,.57)
+	f.bevel(u*4.793+Y*4.628+Z*1.154,Vector3(.174,1.021,2.698))
+	f.paint(INK,.37,.48)
+	f.box(u*4.882+Y*4.628+Z*1.034,Vector3(.024,.806,2.224))
+	for j in 5:
+		f.paint(STEEL.darkened(.16+.21*(j%2)),.45,.54)
+		f.box(u*4.915+Y*(4.285+.163*j)+Z*1.034,Vector3(.093,.08,2.231),Basis(Z,-.49*side))
+	for j in 2:
+		var elbow:=u*4.812+Y*(4.53+.23*j)-Z*(1.89+.23*j)
+		f.paint(COPPER if j==0 else ENAMEL,.45,.58)
+		f.pipe([elbow+Z*(1.78+.23*j),elbow+Z*.15,elbow-Y*.125,elbow-Y*(.978+.23*j)],.053,8)
+	f.paint(STEEL,.41,.67)
+	for j:float in [-1.,1.]:
+		f.box(u*4.846+Y*2.093+Z*(.693+j*2.028),Vector3(.135,2.704,.127))
+		f.box(u*4.855+Y*(2.093+j*1.29)+Z*.693,Vector3(.225,.099,4.28))
+		f.box(u*4.684+Y*(7.414+j*.71)+Z*.683,Vector3(.319,.122,3.791))
+		f.box(u*4.679+Y*7.414+Z*(.683+j*.617),Vector3(.096,1.35,.089))
+	f.box(u*4.854+Y*2.093+Z*.19,Vector3(.103,2.52,.073))
+	f.box(u*4.862+Y*2.956+Z*.69,Vector3(.097,.084,4.097))
+	f.paint(COPPER,.45,.56)
+	var pipe:=u*4.837-Z*3.143
+	f.pipe([pipe+Y*.18,pipe+Y*5.714,pipe+Y*5.968-u*.162,pipe+Y*8.451-u*.162],.106,10)
+	for h:float in [.486,1.69,3.901,5.33,6.414,8.206]:
+		var a:=pipe+Y*h-u*(.162 if h>6. else .0)
+		f.paint(ENAMEL,.38,.53)
+		f.rod(a-Y*.044,a+Y*.044,.131,.131,8,false)
+		f.paint(INK,.43,.38)
+		f.box(a-u*.118,Vector3(.116,.144,.333))
+	f.paint(PANEL,.48,.46)
+	f.bevel(u*4.827+Y*1.111-Z*2.198,Vector3(.224,1.08,1.236))
+	f.paint(HONEY,.34,.17,1.29)
+	f.box(u*4.945+Y*1.371-Z*2.403,Vector3(.026,.057,.529))

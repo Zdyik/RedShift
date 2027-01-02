@@ -1,7 +1,7 @@
 shader_type spatial;
 #include "res://shaders/vesper/lamp_return.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
-#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
 #include "res://shaders/vesper/rain_skin.gdshaderinc"
 #include "res://shaders/vesper/transit_coat.gdshaderinc"
 #include "res://shaders/vesper/rain_contact.gdshaderinc"

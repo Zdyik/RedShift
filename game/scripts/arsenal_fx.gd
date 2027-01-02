@@ -6,6 +6,8 @@ const D=preload("res://scripts/arsenal_data.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
+const IGNITION:=Color("fff0bc")
+const AFTERGLOW:=Color("fb4815")
 enum {STAR,RING,BLOOM,SHARDS,SQUARES,SUN,JETS,ARCS,VOID,FLAME,CUT,CROSS,PRISM,WIND,SURGE,PLUME,FOCUS,FIREBALL,WELL,INDUCTION,DEFLECT,FAULT,COIL,EXHAUST}
 enum {SLUG,LINE,DASH,VEIL,RAILRAY,BOLT,HELIX,RAY,PELLET,FORK}
 enum {SPARK,PIXEL,SPLINTER,EMBER,GLINT,ASH,SKIP}
@@ -63,6 +65,8 @@ var smoke:Pool
 var near_smoke:Pool
 var decals:Pool
 var chips:Pool
+var hot_air:Pool
+var hot_air_until:=0.
 var lamps:Array[OmniLight3D]=[]
 var lamp_life:=[]
 var lamp_at:=0
@@ -106,6 +110,12 @@ func setup(system):
 	smoke=Pool.new(flat,"arsenal_smoke",72)
 	near_smoke=Pool.new(flat,"arsenal_smoke",18)
 	decals=Pool.new(flat,"arsenal_decal",96)
+	# The pressure shell lasts a fraction of a second. Buoyant exhaust
+	# outlives it and must never evict a shock, projectile or light.
+	hot_air=Pool.new(flat,"arsenal_hot_air",6)
+	hot_air.mat.render_priority=-4
+	hot_air.node.hide()
+	add_child(hot_air.node)
 	for pool in [sprites,near]:
 		pool.mat.set_shader_parameter("jet",preload("res://assets/arsenal/particles/muzzle_03.png"))
 		pool.mat.set_shader_parameter("branches",preload("res://assets/arsenal/particles/spark_04.png"))
@@ -138,7 +148,7 @@ func setup(system):
 		l.light_volumetric_fog_energy=.35
 		add_child(l)
 		lamps.append(l)
-		lamp_life.append([0.,1.,0.])
+		lamp_life.append([0.,1.,0.,Color.WHITE,false])
 	for i in 5:
 		var s:=MeshInstance3D.new()
 		var ball:=SphereMesh.new()
@@ -171,8 +181,12 @@ func _process(dt:float):
 	clock+=dt
 	if clock>900.:
 		clock-=900.
-		for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips]:
+		hot_air_until=0.
+		for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips,hot_air]:
 			for i in p.mm.instance_count:p.mm.set_instance_custom_data(i,Color(-99.,1.,0.,0.))
+	if hot_air.node.visible:
+		if clock>=hot_air_until:hot_air.node.hide()
+		else:hot_air.begin_frame(clock)
 	for p in [sprites,near,streaks,sparks,smoke,near_smoke,decals,chips]:p.begin_frame(clock)
 	var optic:float=c.p.optic if is_instance_valid(c.p) else 0.
 	for pool in [near,streaks,sprites]:pool.mat.set_shader_parameter("optic",optic)
@@ -185,7 +199,15 @@ func _process(dt:float):
 		if s[0]<=0.:continue
 		s[0]-=dt
 		var k:=maxf(0.,s[0]/s[1])
-		lamps[i].light_energy=s[2]*k*k
+		if s[4]:
+			# Match the brief white ignition, amber combustion and dim red tail.
+			# Re-use the same lamp for all three, including under time dilation.
+			var fuel:Color=s[3]
+			var colour:=AFTERGLOW.lerp(fuel,smoothstep(.12,.81,k))
+			lamps[i].light_color=colour.lerp(IGNITION,smoothstep(.77,1.,k)*.79)
+			var pulse:=1.+.065*sin(k*32.)+.035*sin(k*53.)
+			lamps[i].light_energy=s[2]*k*(.36+.64*k)*pulse
+		else:lamps[i].light_energy=s[2]*k*k
 		lamps[i].visible=s[0]>0.
 	for s in shocks:
 		if s[2]>=1.:continue
@@ -264,27 +286,37 @@ func chip(at:Vector3,n:Vector3,count:int,speed:float,size:float,col:Color,ground
 		var d:=(n+_ball()*.75).normalized()
 		chips.put(Transform3D(Basis(d*speed*rng.randf_range(.4,1.),Vector3(size*rng.randf_range(.5,1.3),13.,.5),up),at+n*.02),col*rng.randf_range(.7,1.2),Color(clock,rng.randf_range(.5,.95),float(ground),rng.randf()))
 
-func lamp(at:Vector3,col:Color,energy:float,reach:float,life:float):
+func lamp(at:Vector3,col:Color,energy:float,reach:float,life:float,thermal:=false):
 	var l:=lamps[lamp_at]
 	l.global_position=at
-	l.light_color=col
+	l.light_color=col.lerp(IGNITION,.79) if thermal else col
 	l.omni_range=reach
 	energy*=.6
 	l.light_energy=energy
 	l.visible=true
-	lamp_life[lamp_at]=[life,life,energy]
+	lamp_life[lamp_at]=[life,life,energy,col,thermal]
 	lamp_at=(lamp_at+1)%lamps.size()
 
-func shock(at:Vector3,radius:float,life:float,col:Color,up:=Y,flat:=false):
+func shock(at:Vector3,radius:float,life:float,col:Color,up:=Y,flat:=false,heated:=false):
 	var s:Array=shocks.pop_front()
 	shocks.append(s)
 	s[0].global_transform=Transform3D(Basis(Quaternion(Y,up)),at)
 	s[1].set_shader_parameter("tint",col)
 	s[1].set_shader_parameter("flat_",float(flat))
+	# Refract the opaque scene before transparent embers, dust and blast lobes.
+	s[1].render_priority=-3 if heated else 0
+	s[1].set_shader_parameter("heated",heated)
 	s[2]=0.
 	s[3]=life
 	s[4]=radius
 	s[5]=flat
+
+func _exhaust(at:Vector3,up:Vector3,width:float,height:float,life:float,seed_:float,blast:bool):
+	var xf:=Basis(Quaternion(Y,up)).scaled_local(Vector3(width,height,1.))
+	hot_air.put(Transform3D(xf,at),Color.WHITE,Color(clock,life,float(blast),seed_))
+	hot_air_until=maxf(hot_air_until,clock+life)
+	hot_air.begin_frame(clock)
+	hot_air.node.show()
 
 # ------------------------------------------------------------------ at the muzzle
 ## xf: the muzzle with +X along the bore. In first person 'pool' is the view's own set and sizes are weapon metres.
@@ -561,7 +593,18 @@ func strike(id:int,at:Vector3,n:Vector3,what:String,shot:=0,power:=1.):
 			spray(SPARK,at,n,5,8.,.7,.009,.28,tone(Color("ffe0a0"),Color("ff8a2c"),3.2))
 			if mark:decal(HOLE,at,n,.058,8.,ink(id,1.))
 		D.MAGMA:
-			sprite(FLAME,p+n*.05,(.22 if shot==0 else .14)*power,.26,col)
+			# Root at the hit. Follow local gravity even on a rotating deck,
+			# redirecting into open air where the shot hit an overhang.
+			var up:Vector3=c.p.up_direction
+			var rise:=(up+n*(.12+maxf(0.,-up.dot(n)))).normalized()
+			var size:=(.22 if shot==0 else .14)*power
+			var flame:=Basis(Quaternion(Y,rise)).scaled_local(Vector3(.84*size,1.17*size,1.))
+			var life:=.20 if body or soft else (.48 if shot==0 else .34)
+			var seed_:=rng.randf()
+			sprites.put(Transform3D(flame,at+n*.016),col,Color(clock,life,FLAME,seed_))
+			if mark and shot==0:
+				lamp(p+n*.116,D.hue(id),.71*power,1.26,.46,true)
+				_exhaust(at+n*.035,rise,size*1.15,size*3.16,.89,seed_,false)
 			spray(EMBER,at,n,5,3.,.9,.016,.75,col,7.,1.2)
 			spray(SPARK,at,n,4,6.,.9,.011,.36,col)
 			if mark:decal(MOLTEN,at,n,.105,10.,ink(id,1.1))
@@ -684,21 +727,25 @@ func boom(id:int,at:Vector3,n:Vector3,radius:float,what:="stone",power:=1.):
 	var surface:=what not in ["body","shield"]
 	var up:Vector3=c.p.up_direction
 	var size:=radius*sqrt(power)
-	shock(at,size*.93,.33,D.hue(id).srgb_to_linear(),n)
+	shock(at,size*.93,.33,D.hue(id).srgb_to_linear(),up,false,true)
 	if surface:
-		shock(at+n*.05,size*1.16,.42,D.hue(id).srgb_to_linear(),n,true)
-		sheet(SURGE,at,n,size*1.08,.42,ink(id,2.25))
+		shock(at+n*.05,size*1.16,.42,D.hue(id).srgb_to_linear(),n,true,true)
+		sheet(SURGE,at,n,size*1.08,.37,ink(id,.51))
 		decal(SCORCH,at,n,size*.42,18.,ink(id,1.5))
 	var center:=at+n*.11
-	sprite(SUN,center,size*.37,.105,col)
-	sprite(FIREBALL,center+up*size*.085,size*.47,.43,ink(id,2.05),0.,1.1)
+	var ignition:=rng.randf()
+	_exhaust(center,up,size*.57,size*1.05,1.38,ignition,true)
+	sprite(BLOOM,center,size*.37,.092,col,ignition)
+	var rise:=Basis(Quaternion(Y,up))
+	sprites.put(Transform3D(rise.scaled_local(Vector3(.49*size,.54*size,1.)),center+up*size*.085),
+		ink(id,2.05),Color(clock,.52,FIREBALL,ignition))
 	# Offset lobes rise with gravity as the flash breaks into smoke.
 	for i in 5:
 		var side:=_plane(up)*Vector3(cos(i*2.4),sin(i*2.4),0.)
 		var drift:=side*size*rng.randf_range(.12,.26)+up*size*rng.randf_range(.07,.31)
 		var r:=size*rng.randf_range(.17,.31)
-		sprites.put(Transform3D(Basis.from_scale(Vector3(r,r*1.25,1.)),center+drift),
-			ink(id,1.7),Color(clock+.017*i,.33+.034*i,FIREBALL,rng.randf()))
+		sprites.put(Transform3D(rise.scaled_local(Vector3(r,r*1.25,1.)),center+drift),
+			ink(id,1.7),Color(clock+.017*i,.41+.039*i,FIREBALL,rng.randf()))
 	sprite(BLOOM,center,size*.47,.145,ink(id,.6))
 	spray(EMBER,at+n*.1,n,int(46*power),8.9,1.1,.027,1.17,col,6.,1.1)
 	_impact_fan(center,n,int(47*power),15.4,tone(Color("ff9135"),Color("e82a08"),3.7))
@@ -708,7 +755,7 @@ func boom(id:int,at:Vector3,n:Vector3,radius:float,what:="stone",power:=1.):
 	for i in 7:
 		var d:=(n*.7+_ball()).normalized()
 		puff(at+d*.25,d*rng.randf_range(1.4,3.4)+n*.6,.22,radius*rng.randf_range(.38,.62),.62,rng.randf_range(1.,1.8),Color(dust*.42,.10))
-	lamp(center+up*.39,D.hue(id),5.8*power,radius*2.5,.34)
+	lamp(center+up*.39,D.hue(id),5.8*power,radius*2.5,.59,true)
 
 ## Hard impacts leave a compact impression. The damage radius only controls
 ## how far the loose material travels, never the size of the hammer face.

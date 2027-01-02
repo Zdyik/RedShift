@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+#include "res://shaders/planet_weather.gdshaderinc"
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+uniform vec4 lamps[18];
 varying flat vec3 hue;
 varying flat vec3 optics;
 varying flat float drift;
@@ -9,8 +11,10 @@ void vertex(){
 	bool spray=VERTEX.z>1.5;
 	bool head=VERTEX.z<0.;
 	float side=sign(VERTEX.x);
-	float half_width=car.g>.85?.81:(car.g<.6?.662:.708);
-	vec3 at=vec3(side*half_width,head?car.g-.087:car.b-.112,sign(VERTEX.z)*(car.r+.043));
+	int model=int(floor(car.r*.25));
+	car.r-=4.*float(model);
+	vec4 bulb=lamps[model];
+	vec3 at=vec3(side*(head?bulb.x:bulb.z),head?bulb.y:bulb.w,head?-car.g-.018:car.b+.018);
 	float braking=step(car.a,-.001);
 	float speed=abs(car.a);
 	vec3 aim=(MODEL_MATRIX*vec4(0.,0.,sign(at.z),.0)).xyz;
@@ -26,10 +30,11 @@ void vertex(){
 	if(spray){
 		plane=aim*(.1+UV.x)*1.52+MODEL_MATRIX[1].xyz*(.47*UV.y+.12*UV.x);
 		plane+=MODEL_MATRIX[0].xyz*(side*.165*(.94+UV.x));
+		plane.xz+=planet_wind.xy*.019*max(.0,UV.x+.17);
 		color=vec3(.177,.221,.256)+vec3(.21,.016,.002)*(.2+braking);
-		gain*=smoothstep(4.,17.,speed)*(1.-smoothstep(49.,98.,distance_m));
+		gain*=smoothstep(4.,17.,speed)*(1.-smoothstep(49.,98.,distance_m))*smoothstep(.23,.95,planet_weather.y);
 	}else{
-		gain*=smoothstep(.01,.87,axial)*(head?1.:.73+1.48*braking);
+		gain*=smoothstep(.19,.91,axial)*(head?.78:.61+1.37*braking);
 	}
 	hue=color*gain;
 	optics=vec3(distance_m,axial,float(spray));

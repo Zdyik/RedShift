@@ -44,11 +44,15 @@ vec3 brume_parlour(vec2 pt,vec2 bay,vec3 ray,vec2 lottery,float room_id,
 		c*=.45+.34*hit.z;
 	}
 	vec3 sky=vec3(.062,.103,.125);
-	c=c*(sky+mix(vec3(.57),lamp,.56)*on)+vec3(.002,.004,.006);
-	// The source has a fixed depth and is clipped by the first surface.
+	// Light the jamb and the plaster nearest the suspended lamp. Grazing
+	// street views mostly see the side walls and the return of the drape.
 	float suspension=.97+.34*lottery.y;
+	vec2 center=vec2((.36+.28*lottery.y)*bay.x,2.68+.22*lottery.x);
+	vec3 from_lamp=spot-vec3(center,suspension);
+	float falloff=1./(.72+dot(from_lamp,from_lamp));
+	c=c*(sky+mix(vec3(.57),lamp,.72)*on*(.87+2.8*falloff))+vec3(.002,.004,.006);
+	// The source has a fixed depth and is clipped by the first surface.
 	if(spot.z>suspension && on>.01){
-		vec2 center=vec2((.36+.28*lottery.y)*bay.x,2.68+.22*lottery.x);
 		vec2 d=pt+slope*suspension-center;
 		float radius=max(.04,.248-d.y*.754);
 		float u=clamp(d.x/radius,-1.,1.);
@@ -74,6 +78,8 @@ vec3 brume_parlour(vec2 pt,vec2 bay,vec3 ray,vec2 lottery,float room_id,
 	float fabric=cover(-pleat,px)*cover(hem-cloth.y,px)*step(.167,spot.z);
 	float fold=sin(cloth.x*42.+cloth.y*.47+sin(cloth.x*15.))*(1.-smoothstep(.024,.086,px));
 	vec3 linen=vec3(.263,.221,.171)*(.78+.28*fold+.17*fold*fold);
-	c=mix(c,linen*(sky+lamp*on*(.64+.35*lottery.y)),fabric);
+	vec2 to_cloth=cloth-center;
+	float pool=.44+1.69/(.88+dot(to_cloth,to_cloth));
+	c=mix(c,linen*(sky+lamp*on*pool*(.82+.45*lottery.y)),fabric);
 	return c*(1.-.53*pow(1.-clamp(ray.z,0.,1.),3.));
 }

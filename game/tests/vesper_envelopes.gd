@@ -63,39 +63,53 @@ func _initialize():
 				var data:=x if side.x else z
 				assert((data>>8 if side.x+side.y<0 else data%256)==height)
 	# Exercise the same float32 custom finish data the batch sends to the GPU.
+	var paint:=Color("9a613a")
+	var linear:=paint.srgb_to_linear()
 	for district in 6:
 		buildings._district=district
 		for skin in 6:
 			buildings._skin=skin
 			for key in 10:
 				buildings._facade=key
-				for finish in [0,1,2,3,4,5,6,7,8,9,22,23,24,26,27]:
+				# Cover every finish through the roof drainage cassettes.
+				# Only glazed walls replace paint with a street profile.
+				for finish in range(Architecture.GARDEN_WALK+1):
 					for age in [0.,.08,.47,.997,1.]:
 						buildings._weathering=age
-						var colour:Color=buildings._ink(Color.WHITE,finish).srgb_to_linear()
+						var colour:Color=buildings._ink(paint,finish).srgb_to_linear()
 						var tag:=colour.a*32.
 						assert(roundi(tag)==finish)
-						if finish==7:
-							assert(roundi(colour.r*8.)==district+1 and roundi(colour.g*8.)==skin+1)
 						if (finish>=1 and finish<=6) or finish==22:
 							var value:=roundi((tag-finish)*524288.)
 							assert(value>>9==(district*6+skin)*10+key)
 							assert(absf((value%512)/511.-age)<.001)
 						else:
+							assert(Color(colour,1.).is_equal_approx(linear))
 							assert(absf((tag-finish)/.375-age)<.0001)
 	for x in range(-Plan.LIMIT,Plan.LIMIT):
 		for y in range(-Plan.LIMIT,Plan.LIMIT):
 			var cell:=Vector2i(x,y)
 			if Plan.square(cell):continue
 			var district:=Plan.district(cell)
+			# A district can share a curtain wall across adjacent plots.
+			# The additional themed facade is still unique to the block.
+			var glass_slots:int=[2,1,3,2,1,0][district]
+			var first:=posmod(hash(Vector3i(x,y,1171))>>4,4)
 			var featured:=0
 			for corner in 4:
 				var plot:=buildings._design(cell,district,corner)
 				var key:=Architecture.facade_for(cell,corner,district,plot.kind)
-				if key!=0: featured+=1
-				assert(featured<=1)
-				assert(key not in [1,4] or plot.kind in [0,2])
-				assert(plot.kind!=5 or key==0)
+				var rank:=posmod(corner-first,4)
+				var office:bool=Architecture.SKINS[district][plot.kind] in [0,2]
+				var hotel:=district==3 and plot.kind==3 and rank==0
+				if (office and rank<glass_slots) or hotel:
+					assert(key==1)
+				else:
+					if key!=0: featured+=1
+					assert(featured<=1)
+					assert(key not in [1,4,5,9] or plot.kind in [0,2])
+					assert(plot.kind!=5 or key==0)
+				assert(key!=6 or plot.kind==1)
 				assert(key not in [2,7] or plot.kind==3)
 				assert(key not in [3,8] or plot.kind==4)
 				counts[key]+=1

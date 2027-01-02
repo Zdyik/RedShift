@@ -5,6 +5,8 @@ const DIR:="res://../qa/evidence/air/"
 const CLIP:=Vector2i(640,360)
 
 static func capture(view:Window,lens:Camera3D,key:String,motion:=false,walk:=Vector3.INF)->int:
+	if "climate" in OS.get_cmdline_user_args():
+		return await preload("weather_review.gd").capture(view,lens,key)
 	if "front" in OS.get_cmdline_user_args():
 		return await preload("air_front_review.gd").capture(view,lens,key)
 	var folder:=ProjectSettings.globalize_path(DIR)

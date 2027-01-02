@@ -19,6 +19,8 @@ func open_soil(p: Vector2, scale_m: float) -> bool:
 	if is_equal_approx(scale_m,.72):
 		# Two side halls and their bridge landings.
 		if absf(p.y)<3. or (absf(p.x)<11.75 and absf(p.y+3.)<7.74): return false
+		# Paved incense court and the paths around the corner columns.
+		if p.y>0. and p.y<11.34 and r<15.74 and absf(p.x)<(13.83 if p.y<7. else 12.48): return false
 		if r<10.: return false
 	elif scale_m==1.:
 		if r<12. or absf(p.x)<4.61 or absf(p.y)<3.8: return false

@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://shaders/surface_response.gdshaderinc"
+#include "res://shaders/planet_weather.gdshaderinc"
 #include "res://shaders/patina.gdshaderinc"
 
 uniform sampler2D oilcloth : source_color, filter_linear_mipmap, repeat_disable;
@@ -44,7 +45,9 @@ void fragment(){
 	dyed = mix(dyed*(.44+.56*nap),yarn_dye,.14+.62*tape);
 	vec2 fibre = texture(thread,yarn).rg;
 	float damp = smoothstep(.61,.965,cloth.y+.08*(fibre.x-.5));
-	ALBEDO = dyed*COLOR.rgb*(.95-.13*damp);
+	// The fold holds water after the upper face has drained.
+	float wet = planet_weather.y*(.39+.34*damp)+.23*planet_weather.x;
+	ALBEDO = dyed*COLOR.rgb*(.95-.13*damp-.127*wet);
 	NORMAL = relief_normal(VERTEX,NORMAL,yarn,fibre,.31);
-	ROUGHNESS = filtered_roughness(.83-.21*damp+.079*(nap-1.),NORMAL);
+	ROUGHNESS = filtered_roughness(.83-.21*damp+.079*(nap-1.)-.214*wet,NORMAL);
 }

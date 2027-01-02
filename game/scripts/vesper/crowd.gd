@@ -4,6 +4,8 @@ extends Node3D
 const Plan = preload("res://scripts/vesper/plan.gd")
 const Forge = preload("res://scripts/relay_forge.gd")
 const Batch = preload("res://scripts/vesper/batch.gd")
+const Fall = preload("res://scripts/vesper/commuter_fall.gd")
+const Flow = preload("res://scripts/vesper/motor_flow.gd")
 const COATS := ["373d59","ef6926","9d1f3f","426878","294842","e2bd68","193143","9ca4aa"]
 const SILK := ["ff6331","72ffff","ef3e80","6d74e3","ffbc4c","68d4ae"]
 const WALKERS := 32
@@ -23,7 +25,60 @@ var canopy := ArrayMesh.new()
 var ribs: ArrayMesh
 var wardrobe := preload("res://scripts/vesper/raingear.gd").new()
 var umbrellas := {}
+var rainfall:=1.
+var wind:=Vector2.ZERO
 var cooks: Array[Actor] = []
+var signal_clock := 0.
+var wetness := 0.
+var _users: Array[Actor] = []
+var _falls: Dictionary[Actor,Fall] = {}
+
+func road_users() -> Array[Actor]:
+	return _users
+
+func road_velocity(a: Actor) -> Vector3:
+	return _falls[a].velocity if _falls.has(a) else -a.basis.z*a.speed
+
+func road_height(a: Actor) -> float:
+	return _falls[a].height() if _falls.has(a) else a.spec.height
+
+func road_hit(a: Actor, delta_v: Vector3, severity: float, normal: Vector3) -> void:
+	if not a in _users or severity<.75 or delta_v.length_squared()<.04: return
+	if not _falls.has(a):
+		var fall := Fall.new()
+		add_child(fall)
+		fall.begin(a,road_velocity(a))
+		_falls[a] = fall
+	_falls[a].hit(delta_v,severity,normal)
+
+func shift_origin(delta: Vector3) -> void:
+	for a in _users: a.position += delta
+	for fall: Fall in _falls.values():
+		fall.position += delta
+		fall.target += delta
+
+func _release(a: Actor) -> void:
+	_falls[a].queue_free()
+	_falls.erase(a)
+	a.state = "walk"
+	a.down_time = 0.
+	a.J.hips.position.x = 0.
+
+func reset() -> void:
+	# A new landing discards old routes. An origin shift instead keeps
+	# the same walkers and transforms both the targets and the bodies.
+	for a: Actor in _falls.keys(): _release(a)
+	for slot: int in paths.values():
+		actors[slot].hide()
+		actors[slot].process_mode = Node.PROCESS_MODE_DISABLED
+		free_slots.append(slot)
+	paths.clear()
+	_users.clear()
+
+func _physics_process(dt: float) -> void:
+	if _falls.is_empty(): return
+	for a: Actor in _falls.keys():
+		if _falls[a].step(dt,wetness): _release(a)
 
 func _ready() -> void:
 	contact.shader = preload("res://shaders/vesper/sole.gdshader")
@@ -190,21 +245,38 @@ func _process(_dt: float) -> void:
 	# Hold the handle after the normal arm swing has been evaluated.
 	for slot: int in paths.values():
 		var a := actors[slot]
+		if _falls.has(a) and not _falls[a].returning:
+			_falls[a].pose()
+			wardrobe.adjust(a)
+			shoes[slot].hide()
+			if umbrellas.has(slot): umbrellas[slot].hide()
+			continue
 		var near := player and a.position.distance_squared_to(player.position)<25.*25.
 		if near:
-			_stride(a,slot)
+			if a.speed>.01: _stride(a,slot)
+			else: a.J.hips.position.x = 0.
 			_feet(shoes[slot],a)
 		else:
 			a.J.hips.position.x = 0.
 		shoes[slot].visible = near
 		wardrobe.adjust(a)
 		if not umbrellas.has(slot): continue
+		# Vary when people open their umbrellas. Keep a dry interval dry
+		# even when walkers from the previous shower return to the pool.
+		var hand: Node3D = umbrellas[slot]
+		var threshold:=.024+.015*float(slot%7)
+		var opening:=smoothstep(threshold,threshold+.061,rainfall)
+		hand.visible=opening>.01
+		if not hand.visible:
+			a.prop_r.rotation_degrees.x=0.
+			continue
 		a.J.sh_r.rotation_degrees = Vector3(17.,0.,6.)
 		a.J.el_r.rotation_degrees = Vector3(105.,0.,0.)
 		a.prop_r.rotation_degrees.x = -36.
-		var hand: Node3D = umbrellas[slot]
 		var tilt := sin(elapsed*1.65+a.seed)*.019
-		hand.global_basis = a.global_basis*Basis.from_euler(Vector3(.32+tilt,0.,.24-tilt))
+		var lean:=Basis.from_euler(Vector3(-wind.y*.009,0.,wind.x*.009))
+		var spread:=lerpf(.11,1.,opening)
+		hand.global_basis = lean*a.global_basis*Basis.from_euler(Vector3(.32+tilt,0.,.24-tilt))*Basis.from_scale(Vector3(spread,1.,spread))
 	if player:
 		wardrobe.adjust(player.actor)
 		var p := player.position
@@ -215,12 +287,64 @@ func _process(_dt: float) -> void:
 		feet.global_rotation.y = player.actor.global_rotation.y
 		_feet(feet,player.actor)
 
+func _place(key: Vector3i, live: Dictionary, at: Vector3, speed: float, yaw: float) -> void:
+	if not paths.has(key):
+		if free_slots.is_empty(): return
+		paths[key] = free_slots.pop_back()
+		var newcomer := actors[paths[key]]
+		newcomer.health = newcomer.max_health
+		newcomer.visible = true
+		newcomer.process_mode = Node.PROCESS_MODE_INHERIT
+		_users.append(newcomer)
+	var a := actors[paths[key]]
+	live[key] = true
+	if _falls.has(a):
+		_falls[a].target = at
+		return
+	a.speed = speed
+	a.state = "walk" if speed>0. else "idle"
+	a.position = at
+	a.rotation.y = yaw
+
+func _crosswalk(where: Vector3, origin: Vector2i, live: Dictionary) -> void:
+	# The painted stripes are 11 m from the node. The two walkers travel
+	# parallel to green traffic, return along the pavement and wait at red.
+	var cell := origin+Vector2i(roundi(where.x/Plan.BLOCK),roundi(where.z/Plan.BLOCK))
+	if not Flow.inside(cell) or Flow.Bridge.crossing(cell): return
+	var hub := Plan.offset(cell-origin)
+	if hub.distance_squared_to(where)>(RANGE+27.)*(RANGE+27.): return
+	for d in 2:
+		var key := Vector3i(cell.x,cell.y,-1-d)
+		var along: Vector3 = Flow.AX[d]
+		var right: Vector3 = Flow.AX[d+1]
+		var lane := right*(1. if hash(key)%2 else -1.)
+		var period := Flow.HALF_PERIOD*2.
+		var cycle := signal_clock+Flow.offset(cell,d)
+		var phase := fposmod(cycle,period)
+		var sign_d := 1. if floori(cycle/period)%2==0 else -1.
+		var t := clampf((phase-.45)/(Flow.GREEN-.65),0.,1.)
+		var away := clampf(phase-12.,0.,8.)-clampf(phase-21.,0.,8.)
+		var cross_m := sign_d*lerpf(-10.6,10.6,t)
+		var p := hub+along*cross_m+lane*(11.+1.38*away)
+		if p.distance_squared_to(where)>RANGE*RANGE: continue
+		p.y = .12*smoothstep(7.78,8.21,absf(cross_m))
+		var speed := 21.2/(Flow.GREEN-.65) if t>0. and t<1. else 0.
+		var forward := along*sign_d
+		var yaw := atan2(-forward.x,-forward.z)
+		var turn := atan2(-lane.x,-lane.z)
+		yaw = lerp_angle(yaw,turn,smoothstep(Flow.GREEN-.2,12.,phase))
+		yaw = lerp_angle(yaw,turn+PI,smoothstep(20.,21.,phase))
+		yaw = lerp_angle(yaw,atan2(forward.x,forward.z),smoothstep(29.,30.,phase))
+		if (phase>12. and phase<20.) or (phase>21. and phase<29.): speed = 1.38
+		_place(key,live,p,speed,yaw)
+
 func follow(where: Vector3, origin: Vector2i, dt: float) -> void:
 	_place_staff(where)
 	# Each walker wraps its own route. There is no shared cycle for mixed speeds.
 	elapsed += dt
 	var center := Plan.cell_at(where,origin)
 	var live := {}
+	_crosswalk(where,origin,live)
 	for x in range(-1,2):
 		for z in range(-1,2):
 			var c := center+Vector2i(x,z)
@@ -255,19 +379,15 @@ func follow(where: Vector3, origin: Vector2i, dt: float) -> void:
 					var dz:=smoothstep(41.,71.,along_z+1.)*(1.-smoothstep(119.,159.,along_z+1.))
 					turn+=atan(shift*6.95*(dz-curve))
 				if where.distance_squared_to(at) > RANGE*RANGE: continue
-				if not paths.has(key):
-					if free_slots.is_empty(): continue
-					paths[key] = free_slots.pop_back()
-				var actor := actors[paths[key]]
-				live[key] = true
-				actor.visible = true
-				actor.process_mode = Node.PROCESS_MODE_INHERIT
-				actor.speed = speed
-				actor.position = at
-				actor.rotation.y = PI*.5*(side-direction)+turn
+				_place(key,live,at,speed,PI*.5*(side-direction)+turn)
 	for key: Vector3i in paths.keys():
 		if live.has(key): continue
 		var slot: int = paths[key]
+		var a := actors[slot]
+		if _falls.has(a):
+			if a.position.distance_squared_to(where)<RANGE*RANGE: continue
+			_release(a)
+		_users.erase(a)
 		paths.erase(key)
 		actors[slot].visible = false
 		actors[slot].process_mode = Node.PROCESS_MODE_DISABLED

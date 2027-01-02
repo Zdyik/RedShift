@@ -73,7 +73,15 @@ func _portal() -> ArrayMesh:
 		Vector4(10.64,12.02,1.68,.93),Vector4(10.87,12.28,1.68,1.12),
 		Vector4(10.99,12.43,1.49,.67),Vector4(10.99,12.43,-1.24,.39),
 		Vector4(10.39,10.39,-1.24,.49)],16,true)
+	# An open outer gable, carried on short ribs above the solid arch.
+	_order(Vector3.ZERO,[
+		Vector4(11.037,14.48,.12,.38),Vector4(11.037,14.48,1.42,.71),
+		Vector4(11.10,14.59,1.56,1.19),Vector4(11.205,14.71,1.56,.43),
+		Vector4(11.218,14.75,1.763,1.06),Vector4(11.38,14.985,1.763,1.21),
+		Vector4(11.513,15.087,1.415,.78),Vector4(11.513,15.087,.12,.42),
+		Vector4(11.037,14.48,.12,.32)],18,true)
 	coarse = _idx.duplicate()
+	_crest()
 	# Foiled recesses diminish towards the springers.
 	# Keep their rims in the square view after the small cusps fade.
 	for s: float in BOTH:
@@ -95,6 +103,87 @@ func _portal() -> ArrayMesh:
 	rod(Y*11.25+Z*1.661,Y*11.25+Z*1.711,.442,-1.,12)
 	_shade(1.32)
 	_foil(Y*11.25+Z*1.758,.428,.067,4)
+	return _pattern()
+
+func _crest() -> void:
+	const INNER := Vector4(10.99,12.43,1.14,1.)
+	const OUTER := Vector4(11.037,14.48,1.14,1.)
+	const STEP := .087
+	for s: float in BOTH:
+		for i in 10:
+			var t := 1.+s*STEP*i
+			var a := _point(INNER,t)
+			var b := _point(OUTER,t)
+			var d := (b-a).normalized()
+			_shade(.87)
+			var start := _idx.size()
+			if i!=0 or s<0.:
+				rod(a-d*.16,b+d*.16,.152 if i else .282,.129 if i else .253,8,false)
+				rod(a+Z*.223-d*.067,b+Z*.223+d*.073,.092,-1.,7,false)
+			if i%2==0 and (i!=0 or s<0.):
+				var stalk := b+Y*.369+X*s*(.16 if i else 0.)
+				var tip := 1. if i else 1.8
+				turned(stalk,[Vector2(.189,0.),Vector2(.221,.209),Vector2(.151,.285),
+					Vector2(.121,.49*tip),Vector2(.182,.583*tip),Vector2(.017,.941*tip)],8)
+				for hand: float in BOTH:
+					var fork := stalk+Y*.317*tip+X*hand*.062
+					rod(fork,fork+X*hand*.214+Y*.273*tip,.081,.056,6)
+			coarse.append_array(_idx.slice(start))
+			if i>=8: continue
+			# Project the gap onto the normal of the arch. The small
+			# eyelets close naturally as the two springing lines meet.
+			t+=s*STEP*.5
+			a=_point(INNER,t)
+			b=_point(OUTER,t)
+			var tangent := _point(INNER,t+.001)-_point(INNER,t-.001)
+			var radius := minf(.593,absf((b-a).dot(tangent.normalized().cross(Z)))*.5)
+			var centre := (a+b)*.5
+			_shade(1.12)
+			start=_idx.size()
+			ring(centre,Z,radius,.081,18,6)
+			coarse.append_array(_idx.slice(start))
+			if radius>.29: _foil(centre+Z*.043,radius-.082,.052,3)
+			if radius<.564: continue
+			# Seats under the larger rings at the crown.
+			rod(centre-Y*radius,a-Y*.033,.097,.183,8,false)
+			rod(centre+Y*radius,b+Y*.033,.097,.183,8,false)
+
+func _canopy() -> ArrayMesh:
+	# Tabernacle suspended off the jamb. The lowest pendant is clear of
+	# the shoulders. The outermost drip throws water past the hood.
+	_shade(.51)
+	bevel(Y*.864-Z*.031,Vector3(1.954,.206,2.01),Basis.IDENTITY,.046)
+	_shade(1.04)
+	bevel(Y*.997-Z*.068,Vector3(2.081,.145,2.16),Basis.IDENTITY,.03)
+	turned(Y*1.021,[Vector2(1.078,0.),Vector2(.982,.089),Vector2(.51,.588),
+		Vector2(.344,.828),Vector2(.267,1.032),Vector2(.18,1.215),Vector2(.028,1.489)],8)
+	var face := Z*.927
+	_order(face,[Vector4(.741,.742,-.587,.26),Vector4(.741,.742,.014,.843),
+		Vector4(.81,.931,.102,1.24),Vector4(.882,1.113,.047,.72),
+		Vector4(.941,1.268,.16,1.16),Vector4(.992,1.356,.11,.98),
+		Vector4(.992,1.356,-.176,.47)],8,true)
+	for s: float in BOTH:
+		var post := X*s*.853+face
+		_shade(.948)
+		turned(post,[Vector2(.018,-.39),Vector2(.111,-.226),Vector2(.089,-.194),
+			Vector2(.16,-.11),Vector2(.118,.027),Vector2(.119,.728),Vector2(.17,.799),
+			Vector2(.172,1.11),Vector2(.098,1.139),Vector2(.011,1.812)],8)
+		for z: float in [.31,-.294]:
+			var stud := X*s*.861+Z*z
+			turned(stud,[Vector2(.013,.058),Vector2(.118,.255),Vector2(.088,.587),
+				Vector2(.173,.802)],7)
+	coarse=_idx.duplicate()
+	for s: float in BOTH:
+		var foot := face+X*s*.39
+		_order(foot,[Vector4(.314,.376,-.176,.45),Vector4(.314,.376,.012,1.04),
+			Vector4(.39,.521,.026,1.13),Vector4(.39,.521,-.168,.54)],6)
+		for i in 3:
+			var bud := face+X*s*(.951-.098*i)+Y*(.397+.297*i)
+			rod(bud,bud+Y*.219+X*s*.074,.084,.019,7)
+	_shade(1.17)
+	_foil(face+Y*.496,.195,.041,3)
+	turned(face,[Vector2(.015,-.29),Vector2(.096,-.115),Vector2(.097,-.072),
+		Vector2(.058,-.047),Vector2(.041,.346)],8)
 	return _pattern()
 
 func _lancet() -> ArrayMesh:
@@ -238,6 +327,7 @@ static func _stock(stock: Dictionary, lod: int) -> void:
 		stock.meshes.portal_spur = new()._buttress()
 	if lod<=1 and not stock.meshes.has("portal_lancet"):
 		stock.meshes.portal_lancet = new()._lancet()
+		stock.meshes.portal_canopy = new()._canopy()
 		stock.meshes.portal_rose = new()._rose()
 
 static func _window(b: Batch, sill: Vector3, h: float, tower: bool, lod: int, painted := false) -> void:
@@ -258,7 +348,8 @@ static func _window(b: Batch, sill: Vector3, h: float, tower: bool, lod: int, pa
 			b.rod(foot+Y*(h-.263),foot+Y*(h-.11),.173,HIGH,"stone")
 
 static func _spur(b: Batch, p: Vector3, scale: Vector3, shade: Color) -> void:
-	b.part("portal_spur",p,scale,shade,"portal_stone")
+	b.part("portal_spur",p,scale,shade,"portal_stone",Basis.IDENTITY,
+		Batch.Wear.SEAT if p.y<1. else Batch.Wear.GENERAL)
 	if p.y>1.: return
 	b.solid(p+Vector3(0,3.49,.568)*scale,Vector3(1.262,7.,1.573)*scale)
 	if b.collision:
@@ -291,12 +382,22 @@ static func _return_wall(b: Batch, side: float, stone: Color, lod: int) -> void:
 
 static func build(b: Batch, city: int, lod: int) -> void:
 	_stock(b.palette,lod)
+	preload("watchmen.gd").install(b,lod)
 	var stone: Color = WASH[city]
 	b.part("portal_hood",PORCH,Vector3.ONE,stone,"portal_stone")
 	for s: float in BOTH:
 		var jamb := Vector3(9.717*s,.111,24.176)
-		b.part("portal_shaft",jamb,Vector3.ONE,stone,"portal_stone")
+		b.part("portal_shaft",jamb,Vector3.ONE,stone,"portal_stone",Basis.IDENTITY,Batch.Wear.SEAT)
 		b.solid(jamb+Y*3.787,Vector3(1.756,7.574,1.927))
+		if lod<=1:
+			var socket := Vector3(jamb.x,.118,25.47)
+			b.part("portal_canopy",Vector3(jamb.x,5.89,25.442),Vector3.ONE,stone,"portal_stone")
+			for h: float in [.15,1.287,1.453]:
+				var breadth := 1.83 if h<1. or h>1.4 else 1.71
+				b.part("formed",socket+Y*h,Vector3(breadth,.236 if h<1. else .164,1.69),stone,"stone")
+			b.part("formed",socket+Y*.69,Vector3(1.522,1.26,1.52),DARK,"stone")
+			b.solid(socket+Y*.74,Vector3(1.81,1.52,1.69))
+			if b.collision: b.footprint(socket,3.6,3.6,.79,.17,0.,Vector2(1.81,1.69))
 		if b.collision: b.footprint(Vector3(jamb.x,PAVING,jamb.z),3.27,3.43,.667,.25,0.,Vector2(2.,2.22))
 		_spur(b,jamb+Y*7.834,Vector3(.936,.572,.716),stone)
 		_spur(b,Vector3(s*13.968,.11,24.086),Vector3(.916,1.,.942),stone)

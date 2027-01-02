@@ -2,6 +2,7 @@ extends Node3D
 ## The sword sanctuary occupies the ravine east of Yanhuiguan. Coordinates
 ## are in metres from its city datum, including all paths and collision.
 const Forge = preload("res://scripts/relay_forge.gd")
+const SwordForge = preload("sword_forge.gd")
 const Geology = preload("geology.gd")
 const Outcrop = preload("outcrop_mesh.gd")
 const X := Vector3.RIGHT
@@ -10,8 +11,6 @@ const Z := Vector3.BACK
 const GOLD := Color("efa84c")
 const ROPE := Color("ab8354")
 const RED := Color("99271b")
-const JADE := Color("317072")
-const GLOW := Color("74fff4")
 const IRON := Color("342f31")
 const BEAM := Color("5c3228")
 const SLATE := Color("73716a")
@@ -20,30 +19,36 @@ const SILK := 7
 const IVY := 8
 const WOOD := 9
 const PILE := 10
-const BLADE := 11
 const FORGED := 12
 const DECKING := 13
 const HEMP := 14
+const COURT := 15
 const HEART := Vector3(714,84,227)
 const HEIGHTS := [0.,.31,.43,.499,.52,.565,.644,.67,.714,.743,.755,.818,.844,.869,.912,.932,.958,.981,1.]
 var _geo := Forge.new()
 var _collision := PackedVector3Array()
 var _rng := RandomNumberGenerator.new()
 var _district: Node3D
+var _props: StaticBody3D
 var _batches := {}
 var _finish := ShaderMaterial.new()
 var _photo := false
 var _joints := FastNoiseLite.new()
 var _outcrop := Outcrop.new()
 var _strata: ShaderMaterial
+var _sacred_air:=preload("sacred_air.gd").new()
 
 func build(world: Node3D) -> void:
 	_district = world.district
+	_props=StaticBody3D.new()
+	add_child(_props)
 	_rng.seed = 76408
 	_finish.shader = preload("precipice_finish.gdshader")
 	_finish.set_shader_parameter("cliff",preload("materials/mossy_rock_diff_1k.jpg"))
 	_finish.set_shader_parameter("relief",preload("materials/mossy_rock_nor_gl_1k.jpg"))
 	_finish.set_shader_parameter("grain",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
+	_finish.set_shader_parameter("mould",ImageTexture.create_from_image(SwordForge.MOULD))
+	_finish.set_shader_parameter("bronze_face",preload("res://assets/finishes/jing_3.png"))
 	_photo = world.photo
 	if _photo:
 		_strata = Outcrop.finish()
@@ -87,7 +92,6 @@ func build(world: Node3D) -> void:
 	_approach()
 	_sanctuary()
 	_flush()
-	_lock(HEART+54.*Y)
 	_shackle(Vector3(623,119,287),-1.,30.)
 	_shackle(Vector3(796,140,345),1.,33.)
 	_chain(Vector3(623,107,287),Vector3(618,169,169),31.)
@@ -112,6 +116,8 @@ func build(world: Node3D) -> void:
 			continue
 		# Lod and shadow culling operate on the entire MultiMesh. Keep a
 		# nearby landing from pulling all the far pillars into its LOD.
+		var label := "RavineLedging" if mesh==scans.boulder_01 else ("RavineCliff" if mesh==scans.jl_cliff else "RavineFace")
+		preload("rock_contacts.gd").batch(self,mesh,spots,label,1600)
 		var groups := {}
 		for pose: Transform3D in spots:
 			# Separate the near relief on one spire from the next across the ravine.
@@ -130,6 +136,9 @@ func build(world: Node3D) -> void:
 	body.add_child(cs)
 	add_child(body)
 	_collision.clear()
+	_sacred_air.ravine(self,HEART,_photo)
+	_sacred_air.set_period(world.daylight.period)
+	world.daylight.period_changed.connect(_sacred_air.set_period)
 
 func _emit_wall() -> void:
 	# Cull each freestanding spire with its own buttresses. All three
@@ -217,6 +226,15 @@ func _place(kind: String,p: Vector3,s := 1.,yaw := 0.) -> void:
 	var turn := Basis(Y,yaw)
 	if not _batches.has(mesh): _batches[mesh]=[]
 	_batches[mesh].append(Transform3D(turn.scaled(Vector3.ONE*s),p))
+	if kind in ["pine","maple"]:
+		var age := posmod(hash(Vector3i(p)),3) if _photo and kind=="pine" else 2
+		_district.trunks.fit(_props,kind,age,_batches[mesh][-1],_photo)
+	if kind.begins_with("s_") or kind in ["arch","pavilion"]:
+		# These use the same open arch, pavilion and street prototypes as town.
+		_district._append({},_props,kind,2,_batches[mesh][-1])
+	if kind=="rock":
+		var faces:=preload("rock_contacts.gd")._surface(mesh,520)
+		_collision.append_array(Transform3D(turn.scaled(Vector3.ONE*s),p)*faces)
 	if kind in ["pagoda","hall"]:
 		var box := Vector3(10,36,10) if kind=="pagoda" else Vector3(22,12,14)
 		_block(p+Y*(box.y*.5*s),box*s,turn)
@@ -454,8 +472,24 @@ func _deck(p: Vector3,w: float,d: float) -> void:
 	_geo.paint(SLATE,.82,0.,0.,ROCK)
 	_geo.box(p-Y*.71,size)
 	_block(p-Y*.68,size)
-	_geo.paint(Color("aea088"))
+	_geo.paint(Color("a39d90"),.76,.0,.0,COURT)
 	_geo.box(p-Y*.13,Vector3(w+.21,.26,d+.21))
+	# The outer terraces cantilever over the cliff. Break up their thin
+	# undersides with stepped masonry and cheek walls, clear of the walks.
+	if w>=40.:
+		for i in 3:
+			var centre:=p-Y*(2.52+2.4*i)
+			var layer:=Vector3(w-.91-i*3.14,2.42,d-.91-i*3.14)
+			_geo.paint(Color("807d73"),.78,.0,.0,SwordForge.ASHLAR)
+			_geo.bevel(centre,layer,Basis.IDENTITY,.18)
+			_block(centre,layer)
+			_geo.paint(Color("949083"),.83,.0,.0,SwordForge.ASHLAR)
+			_geo.bevel(centre+Y*.71,layer*Vector3(1.,.16,1.)+Vector3(.77,0.,.77),Basis.IDENTITY,.061)
+		for side:float in [-1.,1.]:
+			for corner:float in [-1.,1.]:
+				var keystone:=p+Vector3(side*(w*.5-2.1),-4.,corner*(d*.5-2.1))
+				_geo.bevel(keystone,Vector3(3.57,7.,3.57),Basis.IDENTITY,.24)
+				_block(keystone,Vector3(3.57,7.,3.57))
 	_geo.paint(BEAM)
 	for side: float in [-1.,1.]:
 		_geo.box(p+Z*side*d*.5-Y*.65,Vector3(w+.5,.59,.4))
@@ -688,13 +722,27 @@ func _sanctuary() -> void:
 	_place("pavilion",Vector3(714,84,204),1.18)
 
 func _banner(p: Vector3,h: float,w: float) -> void:
+	_block(p+Y*h*.5,Vector3(.34,h,.34))
 	_geo.paint(RED)
 	_geo.rod(p,p+Y*h,.21,.139)
 	_geo.paint(GOLD,.3,.54)
 	_geo.rod(p+Y*h,p+Y*(h+1.52),.36,.025)
 	_geo.rod(p+Y*(h-.42),p+Y*(h-.42)+Z*.69,.137)
 	p += Z*.69
-	_geo.rod(p+Y*(h-.42)-X*w*.61,p+Y*(h-.42)+X*w*.61,.113)
+	# A stepped lotus finial, projecting bronze caps and paired lacing.
+	var top:=p+Y*(h-.42)
+	_geo.paint(Color("8d6440"),.51,.53,.0,FORGED)
+	_geo.turned(top,[Vector2(.22,-.33),Vector2(.38,.0),Vector2(.43,.27),
+		Vector2(.21,.39),Vector2(.33,.53),Vector2(.18,.67),Vector2(.015,.95)],14)
+	_geo.rod(top-X*w*.61,top+X*w*.61,.137,.137,12)
+	for side:float in [-1.,1.]:
+		_geo.paint(Color("c09354"),.44,.64,.0,FORGED)
+		var cap:=top+X*side*w*.588
+		_geo.rod(cap,cap+X*side*.31,.208,.029,10)
+		for t:float in [.19,.46,.57]:
+			var pin:=top+X*side*w*t
+			_geo.ring(pin,X,.158,.072,12,6)
+			if t<.5:_geo.ring(pin+X*.175,X,.158,.034,10,5)
 	_geo.paint(Color("c82518"),.77,.0,.0,SILK)
 	# A single quad across the entire flag cannot resolve a moving fold.
 	# Share the hem vertices so both edges of each fold remain stitched.
@@ -711,38 +759,27 @@ func _banner(p: Vector3,h: float,w: float) -> void:
 				var a := k-COLS-2
 				_geo._idx.append_array(PackedInt32Array([a,a+1,k-1,k-1,a+1,k]))
 
-func _lock(c: Vector3) -> void:
-	# Cast band with two separately fitted, peaked faces. Both wings
-	# carry load through the shoulders instead of through the luminous ridge.
-	_geo.paint(Color("46393a"),.49,.68,0.,FORGED)
-	_geo.bevel(c,Vector3(12.44,4.25,3.02),Basis.IDENTITY,.41)
-	for face: float in [-1.,1.]:
-		var boss := c+Z*face*3.13
-		for side: float in [-1.,1.]:
-			var shoulder := c+X*side*5.95+Z*face*1.44
-			var centre := c+Z*face*2.86
-			var axis := (shoulder-centre).normalized()
-			var rot := Basis(axis,Y,axis.cross(Y))
-			_geo.paint(Color("735039"),.46,.65,0.,FORGED)
-			_geo.bevel((centre+shoulder)*.5,Vector3(6.35,4.,.76),rot,.19)
-			for edge: float in [-1.,1.]:
-				var strip := Y*edge*1.81+Z*face*.34
-				_geo.paint(GOLD,.35,.72,.08,FORGED)
-				_geo.rod(centre+strip,shoulder+strip,.163,.17,10)
-				for u: float in [.48,.72,.89]:
-					var rivet := centre.lerp(shoulder,u)+Y*edge*1.06+Z*face*.35
-					_geo.rod(rivet,rivet+Z*face*.184,.22,.16,8)
-		_geo.paint(IRON,.48,.74,0.,FORGED)
-		_geo.rod(boss-Z*face*.45,boss+Z*face*.29,2.5,2.13,12)
-		_geo.paint(GOLD,.3,.7,.06,FORGED)
-		_geo.ring(boss+Z*face*.28,Z,1.96,.195,24,7)
-		_geo.ring(boss+Z*face*.31,Z,1.22,.121,24,6)
-		_geo.paint(JADE,.26,.47,.22,FORGED)
-		_geo.ball(boss+Z*face*.18,Vector3(1.21,1.21,.61),18,10)
-		_geo.paint(GLOW,.28,.22,1.3)
-		_geo.ring(boss+Z*face*.68,Z,.52,.079,18,5)
-
 func _shackle(rock: Vector3,side: float,sag: float) -> void:
+	# A masonry anchor, keyed through the spire rather than a free chain.
+	var outward:=Vector3(HEART.x-rock.x,0.,HEART.z-rock.z).normalized()
+	var b:=Basis(Y.cross(outward),Y,outward)
+	# The datum is at the spire centre, beneath the hilltop pavilion.
+	# Bring the retaining pier out to the shoulder and bury its tail.
+	rock+=outward*12.3+Y*1.8
+	var post:=rock-outward*1.84
+	_block(post-Y*4.,Vector3(4.6,14.,4.6),b)
+	_geo.paint(Color("625e53"),.78,.0,.0,SwordForge.ASHLAR)
+	_geo.bevel(post-Y*4.,Vector3(4.6,14.,4.6),b,.27)
+	_geo.bevel(post-outward*3.4-Y*9.54,Vector3(5.7,3.81,11.12),b,.31)
+	_block(post-outward*3.4-Y*9.54,Vector3(5.7,3.81,11.12),b)
+	for h:float in [-2.5,2.39]:
+		_geo.bevel(post+Y*h,Vector3(5.32,.84,5.32),b,.138)
+	SwordForge.new(_geo,_photo).pier(post,b)
+	_geo.paint(IRON,.52,.53,.0,FORGED)
+	_geo.bevel(post+outward*2.36,Vector3(3.33,3.51,.51),b,.28)
+	_geo.paint(Color("b08952"),.41,.62,.0,FORGED)
+	_geo.ring(post+outward*2.6,outward,1.34,.159,24,7)
+	_geo.rod(post+outward*2.47,post+outward*2.86,.93,.73,12)
 	var seat := HEART+Y*54.+X*side*5.44
 	var pin := seat+X*side*3.71-Y*.73+Z*1.23
 	var across := (pin-rock).cross(Y).normalized()
@@ -781,7 +818,7 @@ func _chain(a: Vector3,b: Vector3,sag: float) -> void:
 		var up := dir.cross(Y).normalized()
 		if (n-1-i)%2: up = dir.cross(up)
 		var k := _geo._pos.size()
-		var gauge := .215
+		var gauge := .271
 		var stretch := (pitch*.5+.55)/.82
 		_geo.ring(p,up,.82,gauge,16 if _photo else 10,6)
 		for j in range(k,_geo._pos.size()):
@@ -791,68 +828,22 @@ func _chain(a: Vector3,b: Vector3,sag: float) -> void:
 			_geo._pos[j] = spine+dir*(spine-p).dot(dir)*(stretch-1.)+_geo._nor[j]*gauge
 
 func _sword(base: Vector3) -> void:
-	# The blade is pinned into an octagonal stone seal. The alignment of the
-	# two brass rings and their eight suns is visible from the entrance bridge.
-	for i in 4:
-		_geo.paint(SLATE if i%2==0 else IRON,.46,.22)
-		_geo.rod(base+Y*(i*1.1),base+Y*((i+1)*1.1),11.-i,10.6-i,8)
-		_geo.paint(GOLD,.28,.72)
-		_geo.rod(base+Y*((i+1)*1.1-.14),base+Y*((i+1)*1.1),10.76-i,10.74-i,8)
+	var sword:=SwordForge.new(_geo,_photo)
+	sword.build(base)
+	sword.lock_band(base+Y*54.)
 	_block(base+Y*2.2,Vector3(17,4.4,17))
 	_block(base+Y*64.,Vector3(10,128,4))
-	var origin := base+Y*60.-Z*5.
-	_geo.paint(GOLD,.33,.68,.32,FORGED)
-	_geo.ring(origin,Z,32.,.43,96,8)
-	_geo.ring(origin,Z,35.,.25,96,8)
-	_geo.paint(GLOW,.29,.3,2.)
-	_geo.ring(origin,Z,31.,.139,96,5)
-	for i in 32:
-		var ray := X.rotated(Z,TAU*i/32.)
-		_geo.paint(GOLD,.29,.66,.24,FORGED)
-		_geo.rod(origin+ray*32.,origin+ray*(39. if i%4==0 else 35.),.47,.13)
-		if i%4==0:
-			_geo.ring(origin+ray*38.,Z,2.6,.22,16,6)
-			_geo.paint(GLOW,.22,.26,2.4)
-			_geo.ball(origin+ray*38.,Vector3.ONE*1.24,10,6)
-	for side: float in [-1.,1.]:
-		for face: float in [-1.,1.]:
-			var a := base+X*side*3.
-			var b := base+X*side*7.+Y*87.
-			var c := base+Z*face*2.6+Y*87.
-			var d := base+Z*face*1.36
-			_geo.paint(Color("70a6af"),.31,.61,.13,BLADE)
-			# Keep the normals facing out on both flanks of the folded steel.
-			if side*face>0.: _face(a,b,c,d)
-			else: _face(d,c,b,a)
-			var shoulder0 := a.lerp(d,.173)
-			var shoulder1 := b.lerp(c,.173)
-			_geo.paint(Color("477a83"),.26,.72,.09,FORGED)
-			_geo.rod(shoulder0,shoulder1,.18,.28,10)
-			_geo.paint(Color("ca9f62"),.32,.63,.12,FORGED)
-			_geo.rod(shoulder0,shoulder1+Z*face*.19,.074,.128,8)
-			_geo.paint(GLOW,.22,.24,1.84)
-			_geo.rod(a,b,.236,.363)
-			_geo.rod(c,d,.44,.24)
-			for j in 9:
-				if j in [4,5]: continue
-				var p := d.lerp(c,.3+.064*j)
-				var q := p.lerp(a.lerp(b,.3+.064*j),.6)+Y*3.
-				_geo.paint(GOLD,.29,.7,.23,FORGED)
-				_geo.rod(p,q,.247,.116,8)
-		var guard := base+Y*88.
-		_geo.paint(GOLD,.3,.64,.16,FORGED)
-		_geo.pipe([guard,guard+X*side*12.-Y*3.,guard+X*side*24.+Y*1.2],2.36,10)
-		_geo.rod(guard+X*side*24.+Y*1.2,guard+X*side*29.+Y*10.,2.4,.05)
-		_geo.paint(JADE,.33,.41)
-		_geo.rod(guard+Y*3.,guard+X*side*26.,3.46,.34)
-		_geo.paint(GOLD,.36,.72)
-		_geo.rod(guard-X*side*2.-Y*1.,guard+X*side*13.-Y*9.,2.21,.01)
-	_geo.paint(IRON,.46,.52)
-	_geo.rod(base+Y*88.,base+Y*121.,3.78,2.28,12)
-	_geo.paint(GOLD,.25,.71,.19)
-	for i in 9: _geo.ring(base+Y*(92.+i*3.3),Y,3.79-i*.157,.53,16,6)
-	_geo.ring(base+Y*126.,Z,6.2,1.36,28,8)
-	_geo.ball(base+Y*88.,Vector3(8.,7.1,4.9),16,10)
-	_geo.paint(GLOW,.19,.22,2.3)
-	_geo.ball(base+Y*126.,Vector3.ONE*2.78)
-	_geo.ball(base+Y*88.+Z*4.2,Vector3(3.7,3.7,1.58))
+	# Close the former gap between the square core and the projecting
+	# octagonal stone courses. Leave the eight walking approaches open.
+	for i in 8:
+		var b:=Basis(Y,TAU*i/8.)
+		var prev:=base
+		var edge:=Vector3.ZERO
+		for point:Vector2 in [Vector2(SwordForge.SEAL_RADIUS,0.),Vector2(10.,.29),
+				Vector2(9.39,.91),Vector2(9.32,3.25),Vector2(9.46,3.71),
+				Vector2(8.5,4.4),Vector2(8.45,4.4)]:
+			var p:=base+b.z*point.x+Y*point.y
+			var span:=b.x*point.x*SwordForge.SEAL_CORNER
+			if edge!=Vector3.ZERO:_solid(prev-edge,prev+edge,p+span,p-span)
+			prev=p
+			edge=span

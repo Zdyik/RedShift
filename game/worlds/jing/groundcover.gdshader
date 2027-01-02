@@ -198,4 +198,9 @@ void fragment() {
 		ROUGHNESS=.68-.19*shade.r;
 		SPECULAR=.16;
 	}
+	float wet_tip = planet_weather.y*(.34+.66*height);
+	ALBEDO *= 1.-.22*wet_tip;
+	ROUGHNESS *= 1.-.27*wet_tip;
+	float frost = smoothstep(.19,.82,planet_wind.z)*smoothstep(.61,.96,height+.11*cuticle.y);
+	ALBEDO = mix(ALBEDO,vec3(.35,.416,.45),frost*(1.-.68*shade.x));
 }

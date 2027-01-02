@@ -52,7 +52,7 @@ func _run():
 			if not lane.grade or not lane.split or lane.cell.y!=1:continue
 			for car in lane.cars:
 				if car.speed<6. or car.s<142. or car.s>180.:continue
-				var score:float=([19.,48.,11.,27.,23.,25.,24.][car.kind])-absf(car.s-154.)
+				var score:float=(48. if car.kind in [1,9,10,15] else 23.)-absf(car.s-154.)
 				if score>best:
 					best=score
 					hero=car

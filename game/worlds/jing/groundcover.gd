@@ -320,6 +320,7 @@ func plant(tile: Node3D, origin: Vector2, atlas, verts: PackedVector3Array,
 					if city>=0:
 						if reach<496. or (reach<568. and minf(absf(local.x),absf(local.y))<6.): continue
 						if city<2 and KEEP_OUT[0].has_point(local): continue
+						if atlas.gate_basin(city,local,1.27):continue
 						if city>0 and KEEP_OUT[city].has_point(local): continue
 					elif reach<77. or (site.sacred and local.distance_to(atlas.TREE)<29.): continue
 					var dx := verts[k+1].y-p.y

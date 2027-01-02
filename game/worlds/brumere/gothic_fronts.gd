@@ -15,6 +15,8 @@ const LEAD:=Vector2(3.,0.)
 const BRONZE:=Vector2(4.,0.)
 const SHADE:=Vector2(6.,0.)
 const ROOF:=Vector2(7.,0.)
+const SLATE:=Vector2(10.,0.)
+const COPPER:=Vector2(11.,0.)
 const CORNER:=2
 const STREET:=1
 
@@ -99,7 +101,7 @@ static func _finial(f:Forge,p:Vector3,h:float) -> void:
 
 # Two storeys of slate rising above the original eave. The sloping
 # faces run back into the roof, even on the mansards with a low spring.
-static func _gable(lod:int) -> ArrayMesh:
+static func _gable(lod:int,stepped:=false) -> ArrayMesh:
 	var f:=Forge.new()
 	var apex:=Y*8.42
 	var back:=Z*5.75
@@ -115,35 +117,54 @@ static func _gable(lod:int) -> ArrayMesh:
 		var start:=haunch+X*s*3.25
 		f.pivot=DARK
 		_face(f,toe,start,start-back,toe-back,X*s)
-		f.pivot=ROOF
+		f.pivot=SLATE
 		_face(f,start,apex,apex-back,start-back,Y)
+		if stepped:
+			# The cross-gable rises behind a party wall. Each stair has
+			# a brick riser, sloped metal cap and a sandstone drip.
+			const RUN:=3.38/6.
+			const RISE:=6.13/6.
+			for i in 6:
+				var lip:=haunch+X*s*RUN*(5.5-i)+Y*RISE*(i+1)
+				f.pivot=DARK
+				f.box(lip-Y*(RISE*.5)-Z*.209,Vector3(RUN+.004,RISE+.013,.682))
+				if lod>=2: continue
+				f.pivot=ASHLAR
+				f.box(lip-Z*.187,Vector3(RUN+.174,.167,.883))
+				f.pivot=COPPER
+				f.box(lip+Y*.104-Z*.195,Vector3(RUN+.221,.057,.921),Basis(X,.047))
+				if lod==0:
+					f.pivot=TRIM
+					f.box(lip-Y*.154-Z*.192,Vector3(RUN+.065,.118,.768))
 		if lod>=2: continue
 		var out:=Z*.246
 		var shoulder:=start+X*(s*.32)
 		var end:=apex+Y*.568
 		f.pivot=ASHLAR
-		_band(f,start+out,apex+out,end+out,shoulder+out,.899)
+		if not stepped: _band(f,start+out,apex+out,end+out,shoulder+out,.899)
 		f.box(start-Y*1.4+Z*.012,Vector3(.54,2.97,.756))
 		f.pivot=TRIM
 		f.box(start+Y*.027+Z*.053,Vector3(.921,.26,.928))
-		f.rod(start+out,apex+out,.092,.092,6,false)
-		f.pivot=LEAD
-		f.rod(shoulder,end,.126,.126,6,false)
+		if not stepped:f.rod(start+out,apex+out,.092,.092,6,false)
+		f.pivot=COPPER
+		if not stepped:f.rod(shoulder,end,.126,.126,6,false)
 		f.rod(start+Y*.15,start+Y*1.9,.338,.038,5,false)
 		_lancet(f,X*s*.977+Y*.424+Z*.014,.724,3.997,lod==0)
-		if lod==0:
+		if lod==0 and not stepped:
 			for i in range(1,7):
 				var root:=shoulder.lerp(end,i/7.)
 				f.pivot=ASHLAR
 				f.rod(root,root+Vector3(.094*s,.326,0.),.126,.065,5)
+		if lod==0:
 			_finial(f,start+Y*1.431,1.275)
 			f.pivot=TRIM
 			f.rod(toe+Z*.391,start+Z*.391,.099,.099,6,false)
-			for i in range(1,6):
-				var origin:=start.lerp(apex,i/6.)
-				f.pivot=LEAD
-				f.rod(origin,origin-back,.051,.051,5,false)
+			f.pivot=COPPER
+			f.rod(start,start-back,.104,.104,6,false)
+			f.rod(start-Z*.428,apex-Z*.428,.094,.094,6,false)
 	if lod<2:
+		f.pivot=COPPER
+		f.rod(apex,apex-back,.134,.134,6,false)
 		var eye:=Y*5.39
 		f.pivot=SHADE
 		f.rod(eye,eye+Z*.054,.829,.829,16)
@@ -206,7 +227,7 @@ static func _spire(lod:int) -> ArrayMesh:
 	var f:=Forge.new()
 	f.pivot=ASHLAR
 	_octave(f,[Vector2(2.21,-.035),Vector2(2.21,4.86),Vector2(2.57,5.35)])
-	f.pivot=ROOF
+	f.pivot=COPPER
 	_octave(f,[Vector2(2.57,5.35),Vector2(2.79,5.35),Vector2(2.79,5.67),
 		Vector2(1.92,6.95),Vector2(.592,11.77),Vector2(.102,14.9)])
 	if lod>=2: return Relief._seal(f)
@@ -331,6 +352,94 @@ static func _pier(fine:bool) -> ArrayMesh:
 		f.box(Vector3(0.,.193,.229),Vector3(.634,.381,.724))
 	return Relief._seal(f)
 
+# The heads of the rain spouts are carved from the projecting course
+# below the corner windows. Each profile is depth, height, half span
+# and half height. The beak bends down over a separate copper scupper.
+static func _carving(f:Forge,rings:Array,steps:int) -> void:
+	var last:=PackedVector3Array()
+	for profile:Vector4 in rings:
+		var row:=PackedVector3Array()
+		for i in steps+1:
+			var a:=TAU*i/steps
+			row.append(Vector3(profile.z*cos(a),profile.y+profile.w*sin(a),profile.x))
+			if last.is_empty() or i==0: continue
+			var normal:=Vector3(cos(a-PI/steps),sin(a-PI/steps),0.)
+			_face(f,last[i-1],last[i],row[i],row[i-1],normal)
+		last=row
+	for i in range(1,steps-1):
+		_tri(f,last[0],last[i],last[i+1],Z)
+
+static func _raven(fine:bool) -> ArrayMesh:
+	var f:=Forge.new()
+	f.pivot=ASHLAR
+	_carving(f,[
+		Vector4(-.28,-.103,.518,.52), Vector4(.15,-.085,.452,.514),
+		Vector4(.395,-.019,.399,.419), Vector4(.539,.129,.317,.329),
+		Vector4(.727,.198,.328,.324), Vector4(.894,.225,.285,.289),
+		Vector4(1.043,.198,.203,.198), Vector4(1.085,.176,.139,.125)],20 if fine else 8)
+	f.pivot=TRIM
+	_carving(f,[
+		Vector4(.918,.237,.242,.129), Vector4(1.149,.209,.18,.131),
+		Vector4(1.321,.152,.131,.114), Vector4(1.464,.049,.072,.085),
+		Vector4(1.501,-.012,.046,.057),Vector4(1.525,-.071,.011,.012)],16 if fine else 8)
+	_carving(f,[
+		Vector4(.938,.042,.187,.056), Vector4(1.14,.028,.14,.061),
+		Vector4(1.325,-.036,.091,.047), Vector4(1.412,-.087,.026,.017)],14 if fine else 8)
+	f.pivot=SHADE
+	f.rod(Vector3(.0,.127,.966),Vector3(.0,.055,1.395),.117,.026,8)
+	f.pivot=BRONZE
+	var drain:=Vector3(0.,-.034,.873)
+	var bore:=16 if fine else 8
+	var axis:=(Z-Y*.208).normalized()
+	f.rod(drain-Z*.313,drain+Z*.294-Y*.126,.089,.079,bore,false)
+	f.ring(drain+Z*.294-Y*.126,axis,.081,.015,bore,4)
+	if fine:
+		f.ring(drain+Z*.22-Y*.111,axis,.082,.008,bore,4)
+	f.pivot=SHADE
+	f.rod(drain+Z*.239-Y*.109,drain+Z*.272-Y*.123,.074,.074,bore)
+	for s:float in BOTH:
+		var side:=X*s
+		var eye:=Vector3(s*.278,.303,.876)
+		f.pivot=SHADE
+		f.rod(eye-side*.091,eye+side*.019,.109,.086,9)
+		f.pivot=ASHLAR
+		f.rod(eye+side*.013,eye+side*.043,.043,.028,8)
+		# Deep brows and overlapping pennons. The thick ends disappear
+		# into the shoulders of the stone rather than abutting the wall.
+		f.pivot=TRIM
+		f.rod(Vector3(s*.294,.435,.589),Vector3(s*.247,.344,.991),.101,.045,10)
+		f.rod(Vector3(s*.337,.312,.653),Vector3(s*.475,.424,.139),.105,.069,10)
+		if not fine: continue
+		f.ring(eye,side,.109,.028,12,5)
+		for i in 6:
+			var root:=Vector3(s*(.421-.045*maxf(i-2.,0.)),.263-.134*i,.048)
+			var tip:=Vector3(s*(.301-.033*maxf(i-2.,0.)),.143-.083*i,.665-.039*i)
+			var spine:=(tip-root).normalized()
+			var across:=Y.cross(spine).normalized()
+			var length:=tip.distance_to(root)
+			f.at=Transform3D(Basis(across,spine.cross(across),spine),root)
+			f.pivot=ASHLAR
+			_carving(f,[Vector4(-.092,-.065,.088,.088),Vector4(.0,.0,.112,.101),
+				Vector4(length*.41,.018,.123,.096),Vector4(length*.8,.012,.084,.069),
+				Vector4(length,.0,.018,.013)],10)
+			f.pivot=TRIM
+			var bend:=side*.12+Z*length*.41+Y*.013
+			f.rod(side*.107,bend,.018,.022,5,false)
+			f.rod(bend,side*.04+Z*length*.91,.022,.009,5,false)
+			f.at=Transform3D.IDENTITY
+		f.pivot=SHADE
+		f.rod(Vector3(s*.144,.236,1.142),Vector3(s*.184,.241,1.127),.033,.028,7)
+	# The load returns through three angled ribs into the masonry cone.
+	for i in [-1,0,1]:
+		f.pivot=ASHLAR
+		var heel:=Vector3(i*.173,-.767,-.254)
+		var upper:=Vector3(i*.197,-.204,.566)
+		f.rod(heel,upper,.098,.116,10 if fine else 6)
+		if fine:
+			f.pivot=TRIM
+			f.rod(heel-Y*.064+Z*.06,upper-Y*.103+Z*.085,.033,.044,7)
+	return Relief._seal(f)
+
 static func turret(b:Batch,at:Vector3,out:Vector3,h:float,lod:int,seed:int) -> void:
 	var frame:=Basis(Y.cross(out),Y,out)
 	var tier:=mini(lod,2)
@@ -340,13 +449,15 @@ static func turret(b:Batch,at:Vector3,out:Vector3,h:float,lod:int,seed:int) -> v
 		_material(b)
 		b.palette.meshes[apex]=_spire(tier)
 		b.palette.meshes[flats]=_storey(tier)
+		if tier<2: b.palette.meshes["corbel_bird"+str(tier)]=_raven(tier==0)
 		if tier<2 and not b.palette.meshes.has("springer"): b.palette.meshes.springer=_springer()
-	var rise:=.84+float((seed>>9)%6)*.057
+	var rise:=1.141+float((seed>>9)%6)*.051
 	b.part(apex,at+Y*h,Vector3(1.,rise,1.),Color.WHITE,"coped",frame)
 	if tier>=2:
 		b.part(flats,at+Y*4.,Vector3(1.,(h-4.)*.25,1.),Color.WHITE,"coped",frame)
 		return
 	b.part("springer",at+Y*4.,Vector3.ONE,Color.WHITE,"coped",frame)
+	b.part("corbel_bird"+str(tier),at+Y*4.991+out*2.075,Vector3.ONE,Color.WHITE,"coped",frame)
 	# Keep all the stone string courses aligned with the parent building.
 	# The first level alone is a half-height course over the shop.
 	b.part(flats,at+Y*6.,Vector3(1.,.5,1.),Color.WHITE,"coped",frame)
@@ -356,16 +467,18 @@ static func turret(b:Batch,at:Vector3,out:Vector3,h:float,lod:int,seed:int) -> v
 static func frontage(b:Batch,p:Vector3,frame:Basis,count:int,pitch:float,h:float,
 		seed:int,lod:int,oriel:bool,rank:int) -> void:
 	var tier:=mini(lod,2)
-	var name:="coped_gable"+str(tier)
+	var stepped:=rank==CORNER and absf(frame.z.z)>.5
+	var name:=("stepped_gable" if stepped else "coped_gable")+str(tier)
 	if not b.palette.meshes.has(name):
 		_material(b)
-		b.palette.meshes[name]=_gable(tier)
-		if tier<2: b.palette.meshes["stone_pier"+str(tier)]=_pier(tier==0)
+		b.palette.meshes[name]=_gable(tier,stepped)
+		if tier<2 and not b.palette.meshes.has("stone_pier"+str(tier)):
+			b.palette.meshes["stone_pier"+str(tier)]=_pier(tier==0)
 	var axis:=frame.x
 	var n:=frame.z
 	var middle:=p+axis*(floori(count*.5)-count*.5)*pitch
 	var face:=1.575 if oriel else .578
-	var rise:=.78+float((seed>>7)%6)*.061+(.212 if rank==CORNER else 0.)
+	var rise:=1.015+float((seed>>7)%6)*.062+(.236 if rank==CORNER else 0.)
 	var size:=Vector3(pitch/3.25,rise,1.)
 	b.part(name,middle+Y*h+n*face,size,Color.WHITE,"coped",frame)
 	if lod>=2: return

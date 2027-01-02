@@ -1,9 +1,20 @@
+#include "res://shaders/planet_weather.gdshaderinc"
+
+// Saturated masonry stays dark after the wind falls. Moving rain forms
+// another thin, glossier film only on an exposed face or upward return.
+float rain_on_wall(vec3 n) {
+	float slant = max(0.,n.y-.068*dot(n.xz,planet_wind.xy));
+	float direct = planet_weather.x*min(1.,slant);
+	float retained = planet_weather.y*clamp(.37+.61*n.y,0.,1.);
+	return min(1.,retained+.73*direct);
+}
+
 // Group occupied windows by landing. The sill, glass and recessed room
 // all see the same decision, even when crossing between mesh tiers.
 float night_watch(vec2 cell,float address_seed,float source){
 	float floor_light=hash12(vec2(address_seed,cell.y));
-	float lit=smoothstep(.645,.891,source+.25*(floor_light-.55));
-	float lamplight=.83+.34*smoothstep(.77,.97,source);
+	float lit=smoothstep(.553,.837,source+.32*(floor_light-.55));
+	float lamplight=.84+.43*smoothstep(.74,.97,source);
 	return lit*lamplight;
 }
 
@@ -30,5 +41,6 @@ vec3 brume_weather(vec2 p, vec2 span, float bay, float stock,
 	float channel=(1.-smoothstep(.0,.23+px,turn))*exp(-above*.97);
 	float rain=((.45+.55*stain)*max(drip,pipe*.62)+.56*channel*washout)*resolved;
 	float ash=(.55+.45*stain)*(.43*sill+.23*course+.41*lintel)*resolved;
-	return vec3(rain,ash,clamp(.32*stain+.64*rain,.0,1.));
+	float liquid = clamp(.32*stain+.64*rain,.0,1.)*(.13+.87*planet_weather.y);
+	return vec3(rain*(.69+.31*planet_weather.y),ash,liquid);
 }

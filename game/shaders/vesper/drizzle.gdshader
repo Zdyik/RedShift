@@ -1,26 +1,52 @@
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;
+render_mode unshaded, blend_mix, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
 #include "res://shaders/vesper/impact_cover.gdshaderinc"
-#include "res://shaders/rain_events.gdshaderinc"
 #include "res://shaders/vesper/sea_grid.gdshaderinc"
 uniform int rain_detail;
-varying flat float spray;
+#include "res://shaders/rain_optics.gdshaderinc"
 
 void vertex(){
-	// Reserve part of the existing 8600 quads for nearby collisions. One
-	// falling drop changes into a rebound bead. Three smaller beads share
-	// its pivot in the inner 16x16 cells on the highest setting.
-	int id = INSTANCE_ID;
-	bool paired = rain_detail>0 && id<(rain_detail>1 ? 1792 : 1024);
-	vec3 seed = hash33(vec3(float(id),51.,311.));
+	// The fixed cells hand off to the detailed crown mesh at arm's length.
+	int id = INSTANCE_ID-spray_count;
+	int paired_count = rain_detail==0 ? 0 : (rain_detail>1 ? 1792 : 1024);
+	bool paired = id<paired_count;
+	vec3 seed = rain_seed(abs(id));
 	vec3 wp;
 	vec3 velocity;
 	float size = .32+.68*seed.z;
 	float mask = 1.;
 	int layout_bits;
-	spray = 0.;
-	if(paired){
+	float kind=STREAK;
+	if(id<0){
+		vec2 point;
+		vec4 hit=contact_event(INSTANCE_ID,CAMERA_POSITION_WORLD.xz,point,mask);
+		wp=vec3(point.x,.0,point.y);
+		velocity=vec3(0.);
+		layout_bits=street_at(point);
+		if(mask>.0001){
+			vec2 q=abs(mod(point+96.,192.)-96.);
+			float edge=min(q.x,q.y);
+			float base=.12*step(8.,edge);
+			if(layout_bits<0){
+				vec4 coast=ocean_coast(point,CAMERA_POSITION_WORLD.xz);
+				float s=dot(vec2(-coast.y,coast.x),point);
+				wp.y=-3.+swell(point,TIME).z+coast.w*quay_level(s,coast.z,TIME);
+			}else{
+				wp.y=rain_landing(point,layout_bits,base);
+				if(wp.y<=base+.0001)mask*=float(!over_inlet(q))*exposed(wp,layout_bits,edge);
+			}
+			mask*=float(wp.y<CAMERA_POSITION_WORLD.y);
+			if(mask>.0001){
+				float film=1.;
+				if(layout_bits>=0)
+					wp.y=receiver_height(wp,CAMERA_POSITION_WORLD,mat3(VIEW_MATRIX),PROJECTION_MATRIX,film);
+				vec2 wind=rain_flow(wp,CAMERA_POSITION_WORLD,TIME,7.6);
+				rebound_path(INSTANCE_ID,hit,film,wind,wp,mask,velocity,kind,size,seed);
+			}
+		}
+	}else if(paired){
 		int width = id<1024 ? 32 : 16;
 		int bead = id<1024 ? 0 : 1+(id-1024)/256;
 		vec2 index = vec2(float(id%width),float((id/width)%width));
@@ -30,22 +56,33 @@ void vertex(){
 		layout_bits = street_at(ground);
 		vec2 q = abs(mod(ground+96.,192.)-96.);
 		float edge = min(q.x,q.y);
-		float level = .12*step(8.,edge);
+		float base = .12*step(8.,edge);
+		float level=rain_landing(ground,layout_bits,base);
+		if(layout_bits>=0)level=solid_top(vec3(ground.x,level,ground.y));
+		bool deck=level>base+.0001;
 		wp = vec3(ground.x,level+.002,ground.y);
-		mask = exposed(wp,layout_bits,edge)*float(layout_bits>=0);
+		mask = (deck?1.:exposed(wp,layout_bits,edge))*float(layout_bits>=0)*rain_event_weight(hit);
 		size = hit.w;
+		seed=hash33(vec3(hit.xy,float(bead)));
 		float age = hit.z;
 		float range_m = length(ground-CAMERA_POSITION_WORLD.xz);
-		float near_mask=rain_detail>1 ? macro_drop(range_m) : .0;
+		float near_mask=rain_detail>1 && !deck ? macro_drop(range_m) : .0;
 		if(age<0.){
-			velocity=rain_drift(TIME)*(5.3+3.9*size);
+			velocity=rain_velocity(wp,CAMERA_POSITION_WORLD,TIME,5.3+3.9*size);
 			mask*=1.-near_mask*smoothstep(-.032,-.021,age);
 			wp += velocity*age;
 			mask *= float(bead==0)*smoothstep(-.568,-.39,age);
+		}else if(bead==3){
+			kind=SPINDRIFT;
+			vec2 wind=rain_flow(wp,CAMERA_POSITION_WORLD,TIME,5.3+3.9*size);
+			velocity=vec3(.26*wind.x,.56,.26*wind.y);
+			wp+=age*velocity;
+			wp.y+=.055;
+			mask*=float(deck || !over_inlet(q))*smoothstep(.32,.86,planet_weather.x);
+			mask*=smoothstep(.0,.019,age)*(1.-smoothstep(.052,.196,age));
 		}else{
-			spray = 1.;
-			mask*=(1.-near_mask)*float(!over_inlet(q));
-			seed = hash33(vec3(hit.xy,float(bead)));
+			kind=BEAD;
+			mask*=(1.-near_mask)*float(deck || !over_inlet(q));
 			float angle = hit.x*17.+float(bead)*2.4;
 			vec2 horizontal = vec2(cos(angle),sin(angle))*(.32+.55*seed.x);
 			float lift = (.58+.45*seed.y)*size;
@@ -56,58 +93,43 @@ void vertex(){
 		}
 		mask *= 1.-smoothstep(6.4,9.4,range_m);
 	}else{
-		// The outer volume wraps on world-space periods that divide a
-		// street block. Integrate the gust so the drift remains continuous.
-		vec3 span = vec3(32.,20.,32.);
-		float speed = 6.4+4.3*size;
-		vec3 travel = vec3(.088,-1.,.036)*TIME;
-		travel.xz += vec2(-.056,-.028)*cos(1.47*TIME)/1.47+vec2(.013,-.035)*sin(.57*TIME)/.57;
-		wp = mod(seed*span+speed*travel-CAMERA_POSITION_WORLD,span)-span*.5+CAMERA_POSITION_WORLD;
-		velocity = rain_drift(TIME)*speed;
-		layout_bits = street_at(wp.xz);
-		vec2 q = abs(mod(wp.xz+96.,192.)-96.);
-		float level = layout_bits<0 ? -3. : 0.;
+		float ticket=float(id-paired_count)/budget;
+		airborne(seed,CAMERA_POSITION_WORLD,ticket,wp,velocity,size,kind,mask);
+		layout_bits=street_at(wp.xz);
+		vec2 q=abs(mod(wp.xz+96.,192.)-96.);
+		float edge=min(q.x,q.y);
+		float level=layout_bits<0?-3.:.12*step(8.,edge);
 		if(layout_bits<0 && wp.y<-.56){
 			vec4 coast=ocean_coast(wp.xz,CAMERA_POSITION_WORLD.xz);
 			float s=dot(vec2(-coast.y,coast.x),wp.xz);
 			level+=swell(wp.xz,TIME).z+coast.w*quay_level(s,coast.z,TIME);
 		}
-		mask = exposed(wp,layout_bits,min(q.x,q.y))*smoothstep(.11,.74,wp.y-level);
+		if(layout_bits>=0 && wp.y<level+3.)level=solid_top(vec3(wp.x,level,wp.z));
+		mask*=exposed(wp,layout_bits,edge)*smoothstep(.016,kind==SHOWER?.75:.14,wp.y-level);
 	}
-	vec3 p = wp-CAMERA_POSITION_WORLD;
-	float dist = length(p);
-	// Project shutter travel into the view. Its length tends towards a
-	// point when looking along the fall, with a finite-width bright head.
-	vec3 centre = mat3(VIEW_MATRIX)*p;
-	vec2 speed_xy = (mat3(VIEW_MATRIX)*velocity).xy;
-	float speed_view = length(speed_xy);
-	vec2 along = speed_view>.001 ? speed_xy/speed_view : vec2(0.,-1.);
-	float diameter = mix(.0027+.0033*size+.0011*dist,.006+.007*size,spray);
-	float exposure = mix(.006+.008*size,.005,spray);
-	centre.xy += VERTEX.x*vec2(along.y,-along.x)*diameter
-			+ VERTEX.y*along*(diameter+speed_view*exposure);
-	POSITION = PROJECTION_MATRIX*vec4(centre,1.);
-	vec2 street = abs(mod(wp.xz+96.,192.)-96.);
-	float side = min(street.x,street.y);
-	float z = max(street.x,street.y);
-	float bulb = min(abs(z-20.),min(abs(z-44.),abs(z-72.)));
-	vec2 offset = vec2(bulb,side-6.97);
-	float lamp = exp(-.084*dot(offset,offset)-.035*pow(abs(wp.y-5.4),2.))*float(layout_bits==0);
-	vec3 sky = mix(vec3(.21,.33,.46),vec3(.25,.58,.63),smoothstep(5.,12.,side));
-	float back=clamp(-p.y/max(.01,dist),.0,1.);
-	COLOR.rgb = sky*(.77-.23*back)+bulb_tint.rgb*lamp*(.75+.47*seed.x);
-	COLOR.a = (.58+.83*size)*mask*smoothstep(.47,1.73,dist)*(1.-smoothstep(8.,16.,dist));
-	// All four vertices share this exposure. Covered or expired drops
-	// need neither a transparent raster nor an additive blend.
-	if(COLOR.a<=.0)POSITION=vec4(0.,0.,0.,1.);
+	vec3 p=wp-CAMERA_POSITION_WORLD;
+	float dist=length(p);
+	vec2 street=abs(mod(wp.xz+96.,192.)-96.);
+	float side=min(street.x,street.y);
+	float z=max(street.x,street.y);
+	float bulb=min(abs(z-20.),min(abs(z-44.),abs(z-72.)));
+	vec2 offset=vec2(bulb,side-6.97);
+	float lamp=exp(-.087*dot(offset,offset)-.055*pow(abs(wp.y-5.4),2.))*float(layout_bits==0);
+	// Broad reflected street colour remains between the moving light pools.
+	vec3 sky=mix(vec3(.125,.183,.26),vec3(.16,.26,.31),smoothstep(5.,12.,side));
+	sky+=bulb_tint.rgb*lamp*.27;
+	mask*=kind==STREAK||kind==SHOWER?smoothstep(.38,1.26,dist):smoothstep(.13,.44,dist);
+	vec4 lit,mark;
+	float depth;
+	POSITION=rain_projection(wp,CAMERA_POSITION_WORLD,velocity,kind,size,mask,sky,seed,
+			VERTEX.xy,mat3(VIEW_MATRIX),PROJECTION_MATRIX,VIEWPORT_SIZE.y,lit,mark,depth);
+	radiance=lit;
+	imprint=mark;
+	rain_depth_m=depth;
+	rain_incline=clamp(-p.y/max(.001,dist),.0,1.);
 }
 void fragment(){
-	vec2 spot = UV*2.-1.;
-	float core = 1.-smoothstep(.05,1.,abs(spot.x));
-	float streak = core*smoothstep(.0,.78,1.-UV.y)*smoothstep(0.,.075,UV.y);
-	float glint = 1.-smoothstep(.05,.38,length(UV-vec2(.44,.21)));
-	float radius=length(spot);
-	float bead = (.44+.56*smoothstep(.28,.75,radius))*(1.-smoothstep(.62,1.,radius));
-	ALBEDO = COLOR.rgb*(1.01+glint*1.38+spray*.26);
-	ALPHA = mix(streak,bead,spray)*COLOR.a*.83;
+	vec4 sample_rain=rain_sample(UV,SCREEN_UV,INV_PROJECTION_MATRIX);
+	ALBEDO=sample_rain.rgb;
+	ALPHA=sample_rain.a;
 }

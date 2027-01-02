@@ -24,7 +24,7 @@ func run()->void:
 		["sundown",1,Vector3(27,-1.86,667),Vector3(-3,-1.01,641),58.,1],
 		["moon",1,Vector3(107.,-2.23,653.),Vector3(119.,-2.,634.),54.,2],
 		["fog",1,Vector3(30,1.5,694),Vector3(-13,5.8,640),54.,3],
-		["brook",0,Vector3(-133,96,337),Vector3(-125,91,326),48.,0]]
+		["brook",0,Vector3(-133,SKY_DECK+5,337),Vector3(-125,SKY_DECK,326),48.,0]]
 	for row in views:
 		if "focus" in OS.get_cmdline_user_args() and not row[0] in OS.get_cmdline_user_args(): continue
 		world.bounce.suspend()

@@ -52,6 +52,10 @@ var sign_origin := Vector2i.MAX
 const BIN_SIZE := Batch.GroundContacts.SIZE
 var receivers := Image.create(BIN_SIZE.x,BIN_SIZE.y*9,false,Image.FORMAT_RGBAH)
 var receiver_texture := ImageTexture.create_from_image(receivers)
+# One 17 by 3 patch per nearby city block. The last column describes
+# the district gate straddling the block boundary and the street lamps.
+var yard_lights:=Image.create(17,27,false,Image.FORMAT_RGBAH)
+var yard_texture:=ImageTexture.create_from_image(yard_lights)
 var last_eye := Vector3.INF
 var last_focus := -1.
 
@@ -95,6 +99,7 @@ func reflect_signs(blocks: Dictionary, center: Vector2i, origin: Vector2i) -> vo
 				reflection_map.blit_rect(neighbour.get_meta("frontages"),Rect2i(0,0,384,8),Vector2i(0,(z*5+x)*8))
 	sign_map.fill(Color(0,0,0,0))
 	receivers.fill(Color(0,0,0,0))
+	yard_lights.fill(Color.TRANSPARENT)
 	var berths := PackedVector4Array()
 	berths.resize(9)
 	for y in 3:
@@ -105,10 +110,21 @@ func reflect_signs(blocks: Dictionary, center: Vector2i, origin: Vector2i) -> vo
 			sign_map.blit_rect(reflection_map,Rect2i(0,((y+1)*5+x+1)*8,384,8),Vector2i(0,(y*3+x)*8))
 			if node and node.has_meta("supports"):
 				receivers.blit_rect(node.get_meta("supports"),Rect2i(Vector2i.ZERO,BIN_SIZE),Vector2i(0,(y*3+x)*BIN_SIZE.y))
+			var row:=(y*3+x)*3
+			if node and node.has_meta("yard_lights"):
+				yard_lights.blit_rect(node.get_meta("yard_lights"),Rect2i(0,0,17,3),Vector2i(0,row))
+			if node:
+				var gate:=node.get_node_or_null("Market viaduct") as Node3D
+				if gate:
+					var district:=Plan.district(center+Vector2i(x-1,y-1))
+					yard_lights.set_pixel(16,row,Color(Avenue.LANTERN[district].srgb_to_linear(),gate.position.z))
+					yard_lights.set_pixel(16,row+1,Plan.INK[district].srgb_to_linear())
+	yard_texture.update(yard_lights)
 	sign_texture.update(reflection_map)
 	receiver_texture.update(receivers)
 	deck.set_shader_parameter("berths",berths)
 	deck.set_shader_parameter("map_cell",Vector2(center-origin))
+	shops._window.set_shader_parameter("map_cell",Vector2(center-origin))
 
 func _init() -> void:
 	var glow := ShaderMaterial.new()
@@ -128,7 +144,9 @@ func _init() -> void:
 	deck.shader = preload("res://shaders/vesper/pavement.gdshader")
 	preload("res://scripts/vesper/motor_bridge.gd").bind_pavement(deck)
 	deck.set_shader_parameter("sign_map",sign_texture)
+	shops._window.set_shader_parameter("sign_map",sign_texture)
 	deck.set_shader_parameter("supports",receiver_texture)
+	deck.set_shader_parameter("yard_lights",yard_texture)
 	deck.set_shader_parameter("asphalt_ao",preload("res://assets/vesper/paving/asphalt_04_ao_2k.jpg"))
 	deck.set_shader_parameter("paving_ao",preload("res://assets/vesper/paving/concrete_pavement_02_ao_2k.jpg"))
 	deck.set_shader_parameter("signs",preload("res://assets/vesper/adverts/shops.png"))
@@ -146,6 +164,8 @@ func _init() -> void:
 	deck.set_shader_parameter("alloy",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	poster.shader = preload("res://shaders/vesper/skyboard.gdshader")
 	poster.set_shader_parameter("atlas",preload("res://assets/vesper/adverts/wall.png"))
+	poster.set_shader_parameter("tidal",preload("res://assets/vesper/adverts/tide_undertow.png"))
+	poster.set_shader_parameter("culture",preload("res://assets/vesper/adverts/tide_nocturne.png"))
 	poster.set_shader_parameter("residue",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	poster.set_shader_parameter("scratches",preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 

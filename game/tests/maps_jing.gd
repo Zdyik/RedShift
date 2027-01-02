@@ -9,9 +9,9 @@ const LOCAL := [
 	["branch",5,Vector3(-155,15.1,152),Vector3(-138,16.8,139),36.,0],
 	["clearing",5,Vector3(-142,.74,144),Vector3(-139,.57,139),55.,0],
 	["gatewalk",5,Vector3(-116,1.5,124),Vector3(-130,2.17,132),59.,0],
-	["spring",0,Vector3(-115,94.15,323),Vector3(-124.4,91.2,325.46),54.,0],
-	["isle",0,Vector3(-110,92.53,323.8),Vector3(-103,92.2,326.35),58.,0],
-	["wing",0,Vector3(-43,92.4,317),Vector3(-53,92.1,318),62.,0],
+	["spring",0,Vector3(-115,SKY_DECK+3.15,323),Vector3(-124.4,SKY_DECK+0.2,325.46),54.,0],
+	["isle",0,Vector3(-110,SKY_DECK+1.53,323.8),Vector3(-103,SKY_DECK+1.2,326.35),58.,0],
+	["wing",0,Vector3(-43,SKY_DECK+1.4,317),Vector3(-53,SKY_DECK+1.1,318),62.,0],
 ]
 func run() -> void:
 	var args := OS.get_cmdline_user_args()

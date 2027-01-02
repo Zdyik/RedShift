@@ -38,8 +38,11 @@ void vertex(){
 	float wing=floor(col/(family==4?2.:4.));
 	layer=bay_grid(family,phase,col,level,hash22(vec2(col,phase)).y,wing);
 	wear=hash12(vec2(col+phase,level));
-	lamp=room_use(level,family==6?floor(col*.1):wing,phase,family>=3 && family!=6);
-	source_white=room_white(phase,level,family>=3 && family!=6);
+	float lease=lease_offset(normalize(MODEL_MATRIX[2].xz))+(family==6?floor(col*.1):wing);
+	vec2 circuit=floor_circuit(level,lease,service_plan(phase));
+	bool home=family>=3 && family!=6;
+	lamp=mix(room_use(level,lease,phase,home),.92,circuit.y)*(1.-.95*circuit.x);
+	source_white=mix(room_white(phase,level,home),vec3(1.73,.647,.219),circuit.y);
 	die_normal=NORMAL;
 	sky=smoothstep(10.,208.,MODEL_MATRIX[3].y);
 	unit=UV2.y;

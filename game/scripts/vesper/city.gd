@@ -8,6 +8,8 @@ var street := preload("res://scripts/vesper/streetscape.gd").new()
 var port:=preload("res://scripts/surface_port.gd").new(preload("boarding.gd"))
 var weather := preload("res://scripts/vesper/weather.gd").new()
 var transit := preload("res://scripts/vesper/transit.gd").new()
+var contacts:=preload("res://scripts/vesper/road_contacts.gd").new()
+var injury:=preload("res://scripts/vesper/pedestrian_hit.gd").new()
 var air_traffic := preload("res://scripts/vesper/air_traffic.gd").new()
 var crowd := preload("res://scripts/vesper/crowd.gd").new()
 var player: PlayerTP
@@ -69,15 +71,18 @@ func _ready() -> void:
 	if capture: sfx.scene("vesper","","street","wind")
 	weather.quality = quality
 	weather.frontages = street.sign_map
+	weather.bind_rain_receiver(street.deck,street.squares.concourse.gardens)
 	street.quality = quality
 	footprints.resize(SurfaceWater.PRINTS)
-	water.setup(self,quality)
 	street.deck.set_shader_parameter("rain_detail",quality)
 	add_child(weather)
+	water.setup(self,quality,weather.weather_cycle.forecast.runoff)
 	if weather.rebound:
 		for texture_name in ["road_level","paver_level","binder","cast_rough","alloy"]:
 			weather.rebound.set_shader_parameter(texture_name,street.deck.get_shader_parameter(texture_name))
 	add_child(transit)
+	transit.physics_driven=true
+	add_child(contacts)
 	air_traffic.name = "VesperAirTraffic"
 	air_traffic.quality = quality
 	air_traffic.sound = capture
@@ -95,6 +100,7 @@ func _ready() -> void:
 	player.cam_dist = 3.35
 	player.cam.far = 1500.
 	add_child(player)
+	injury.attach(player)
 	overlook.far = player.cam.far
 	overlook.near = 1.
 	overlook.fov = 64.
@@ -157,6 +163,9 @@ func _aerial(on: bool) -> void:
 
 # Initial landing and isolated test fixtures only. Districts share this world.
 func arrive(stop: Vector2i) -> void:
+	contacts.clear()
+	crowd.reset()
+	injury.reset()
 	visits.reset(self)
 	if hud.aerial: _aerial(false)
 	loading = true
@@ -267,8 +276,11 @@ func _stream() -> void:
 		street.last_eye=Vector3.INF
 		if Time.get_ticks_usec() >= until: break
 
-func _physics_process(_dt: float) -> void:
+func _physics_process(dt: float) -> void:
 	if loading: return
+	var exposed:=not visits.inside and not port.handoff and not player.passenger
+	contacts.advance(transit.flow,transit.rapid,player,Plan.offset(origin),injury,crowd,
+			weather.weather_cycle.front.y,exposed,dt)
 	var cell := Plan.cell_at(player.position,origin)
 	if cell == center: return
 	var shift := cell-origin
@@ -277,6 +289,8 @@ func _physics_process(_dt: float) -> void:
 		street.deck.set_shader_parameter("origin_m",Vector2(origin)*Plan.BLOCK)
 		for c: Vector2i in blocks: blocks[c].position = Plan.offset(c-origin)
 		player.shift_origin(-Plan.offset(shift))
+		contacts.shift_origin(-Plan.offset(shift))
+		crowd.shift_origin(-Plan.offset(shift))
 		if hud.aerial: overlook.position -= Plan.offset(shift)
 	_schedule(cell)
 
@@ -316,9 +330,12 @@ func _process(delta: float) -> void:
 	if flying:lens=port.view
 	street.update_profiles(blocks,center,lens.global_position,lens)
 	weather.follow(player.position,lens,origin,delta,visits.inside)
+	weather.weather_cycle.awning=_shelter_at(lens.global_position+Plan.offset(origin))*.66 if lens.global_position.y<4. else 0.
 	if flying:weather.env.fog_sky_affect=.98
 	if quality>0:
-		if not hud.aerial and not visits.inside: water.update(delta)
+		if not hud.aerial and not visits.inside:
+			var cycle:=weather.weather_cycle
+			water.update(delta,cycle.front.x,cycle.front.y,cycle.forecast.runoff)
 		_footfalls(delta)
 	fixtures.tick_scene(self,lens,delta,quality)
 	var eye := get_viewport().get_camera_3d()
@@ -326,6 +343,10 @@ func _process(delta: float) -> void:
 		air_traffic.update_view(eye.global_position,origin,delta,visits.inside)
 		lamp_return.tick(self,eye,[street.palette.shell,Avenue.finish,Lobby._surface,Interior.panel,
 			preload("res://scripts/vesper/motor_bridge.gd")._works],quality,delta)
+	crowd.rainfall=weather.weather_cycle.front.x
+	crowd.wetness=weather.weather_cycle.front.y
+	crowd.signal_clock=transit.flow.clock+transit.flow.accumulator-transit.flow.STEP
+	crowd.wind=Vector2(weather.weather_cycle.wind.x,weather.weather_cycle.wind.y)
 	crowd.follow(player.position,origin,delta)
 	var bearing := overlook.rotation_degrees.y if hud.aerial else player.yaw
 	hud.locate(player.position+Plan.offset(origin),center,bearing,delta)
@@ -338,7 +359,8 @@ func _update_shelters() -> void:
 		var poses: Array = kitchen.get_meta("kitchen_poses")
 		for i in poses.size():
 			var stand: Transform3D = kitchen.transform * poses[i]
-			var span := (stand.basis * Vector3(1.75,0.,1.07)).abs()
+			# Thirteen 295 mm panels and both pitched wings of Piazza._stall.
+			var span := (stand.basis * Vector3(1.9195,0.,.982)).abs()
 			covers[i] = Vector4(stand.origin.x,stand.origin.z,span.x,span.z)
 	street.deck.set_shader_parameter("canopies",covers)
 	shelter_bounds=covers
@@ -350,7 +372,11 @@ func _shelter_at(foot:Vector3) -> float:
 	var d := foot-Plan.offset(block)-Plan.CENTRE
 	var east := absf(d.x)>absf(d.z)
 	var run := absf(d.x) if east else absf(d.z)
-	if not Plan.square(block): return smoothstep(10.85,13.6,96.-run)
+	if not Plan.square(block):
+		# Two ten-metre service streets cut through the middle of each
+		# block. Only the last metre runs under the loading canopies.
+		var eaves:=smoothstep(3.78,5.,minf(absf(d.x),absf(d.z)))
+		return smoothstep(10.85,13.6,96.-run)*eaves
 	var side := (1 if d.x>0. else 3) if east else (0 if d.z>0. else 2)
 	var hand := -1. if ((hash(block)>>side)&1) else 1.
 	var x := hand*(-d.z*signf(d.x) if east else d.x*signf(d.z))

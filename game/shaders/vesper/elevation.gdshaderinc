@@ -1,5 +1,4 @@
 #include "res://shaders/vesper/bay_grid.gdshaderinc"
-#include "res://shaders/vesper/night_palette.gdshaderinc"
 // 16 photographed bays per construction system. Mips are per layer:
 // a glancing window cannot pull a neighbouring tenant into its frame.
 uniform sampler2DArray facade_print : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -27,7 +26,19 @@ float suite_key(){
 }
 
 float night_shift(float level,float wing,float address){
-	return room_use(level,wing,address,kit>=3 && frontage!=1 && frontage!=4);
+	return room_use(level,wing+lease_side,address,kit>=3 && frontage!=1 && frontage!=4);
+}
+
+// Variations in low-E coating and the draw of the blind are independent
+// of the light switch. Filter the shade before its edge spans one pixel.
+vec3 screen_room(vec3 room,vec2 pane,vec2 travel,vec2 ticket,float aa,float lit){
+	float enabled=smoothstep(.58,.89,ticket.y);
+	float reveal=.16+.72*ticket.x;
+	float y=pane.y+.038*travel.y;
+	float obstruction=1.-smoothstep(reveal-.022-aa,reveal+.022+aa,y);
+	float cloth=enabled*obstruction*(1.-smoothstep(.096,.38,aa));
+	float pleat=cos(y*143.)*(1.-smoothstep(.012,.037,aa));
+	return mix(room,room*.18+lit*vec3(.043,.034,.024)*(1.+.34*pleat),cloth);
 }
 
 // When a floor covers only a few pixels, take the continuous exposure
@@ -43,12 +54,47 @@ vec3 skyline_rooms(float address,vec2 mx,vec2 my,bool home){
 	// The variation modulates the photographed light without ever drawing
 	// a luminous rectangle across a wall, transom or mullion.
 	float offices=vnoise2(pos/vec2(17.,6.)+parcel*31.);
-	float gain=(home?2.75:3.9)*(.28+1.42*offices*offices);
+	// A megablock contains both power-saving wings and late shifts.
+	// Retain that broad contrast after the lamp filaments disappear.
+	float gain=(home?2.64:3.72)*(.15+2.04*offices*offices)*(.57+.81*schedule.y);
 	vec3 white=room_white(address,.0,home);
 	vec3 light=mix(vec3(luminance),photo,.26)*gain*white;
-	return vec3(.008,.014,.023)*glass_tint()+light/(1.+.59*luminance*gain);
+	return vec3(.004,.007,.010)*glass_tint()+light/(1.+.43*luminance*gain);
 }
 
+// Media reflected off an opposing tower. Use the local print collection
+// as a low-frequency proxy rather than fetching every moving wall in town.
+// Floor height and the neighbouring roof clip the projection before the
+// receiving glass introduces its wedge, deflection and seal discontinuity.
+vec3 reflected_media(vec2 hit,vec2 bend,vec2 footprint,float anchor,bool distant){
+	float height=across.z;
+	float high=distant?.72:smoothstep(102.,172.,height);
+	if(high<=.0)return vec3(.0);
+	vec2 layout=hash22(vec2(anchor+lease_side,height));
+	float run=min(104.,height*.52);
+	vec2 centre=vec2((layout.x-.5)*24.,53.+run*.5+max(.0,height-66.-run)*layout.y);
+	if(distant){
+		// Beyond the opposing wall only the diffuse image of the next
+		// block survives. No sharp windows or unbounded repeating strips.
+		centre=vec2(sign(hit.x)*(83.+21.*layout.x),73.+59.*layout.y);
+		run=86.+58.*layout.x;
+	}
+	vec2 uv=.5-(hit-centre)/vec2(run*.354,run)+bend*1.94;
+	vec2 edge=abs(uv-.5);
+	float rim=max(edge.x,edge.y);
+	if(rim>.84)return vec3(.0);
+	float cell=floor(layout.y*12.);
+	vec2 slot=vec2(mod(cell,6.),floor(cell/6.));
+	vec2 sample_at=(slot+clamp(uv,vec2(.096),vec2(.904)))/vec2(6.,2.);
+	float lod=clamp(log2(max(.01,max(footprint.x,footprint.y))*512./run),distant?4.:2.93,4.45);
+	vec3 film=textureLod(signs,sample_at,lod).rgb;
+	float y=dot(film,vec3(.26,.61,.13));
+	float rose=ward==3?1.:smoothstep(.24,.54,layout.x);
+	vec3 gel=mix(vec3(.096,.82,1.32),vec3(1.57,.105,.485),rose);
+	float scatter=1.-smoothstep(.29,.84,rim);
+	float halo=1.-smoothstep(.37,.557,rim);
+	return high*(.51*halo*film+gel*(.89*halo*y+.132*scatter));
+}
 
 // Sample the neighbouring elevation in the specular direction. The hit
 // slides across the street behind the surface, independently of the tenant.
@@ -69,8 +115,8 @@ vec3 city_glass(vec2 p, vec3 ray, vec2 bend, float offset, vec2 mx, vec2 my, flo
 	float wall_mask=edge*(1.-smoothstep(-3.,4.,hit.y-across.z))*step(.5,across.z);
 	float open=smoothstep(24.,196.,hit.y)*(1.-.91*wall_mask);
 	float horizon=mix(smoothstep(128.,318.,hit.y),open,across.w);
-	vec3 veil=vec3(.045,.081,.135)*glass_tint()*(.43+.78*smoothstep(37.,207.,hit.y));
-	vec3 facade=mirror*.83+vec3(.003,.005,.009);
+	vec3 veil=vec3(.027,.048,.064)*glass_tint()*(.41+.68*smoothstep(37.,207.,hit.y));
+	vec3 facade=mirror*.67+vec3(.002,.004,.005);
 	// The reflected building has its own floor line and occupancy. Never
 	// project windows onto a plaza, above the actual roof or below the plinth.
 	float opposite=wall_mask*across.w*smoothstep(7.,12.,hit.y);
@@ -83,9 +129,19 @@ vec3 city_glass(vec2 p, vec3 ray, vec2 bend, float offset, vec2 mx, vec2 my, flo
 		vec2 frame=1.-smoothstep(vec2(.377,.283)-blur,vec2(.377,.283)+blur,abs(fract(bay)-.5));
 		float lit=room_use(floor(bay.y),floor(bay.x*.25),offset+17.,false);
 		float lamps=mix(.187,lit*frame.x*frame.y,weight);
-		facade+=vec3(.092,.084,.071)*lamps*opposite*(.22+min(1.,5.1*luminance));
+		facade+=vec3(.177,.132,.081)*lamps*opposite*(.22+min(1.,5.1*luminance));
 	}
-	return mix(facade,veil,horizon);
+	vec3 reflected=mix(facade,veil,horizon);
+	float lateral=abs(hit.x);
+	bool adjacent=lateral>36.;
+	float media_weight=opposite*(1.-horizon);
+	if(adjacent && lateral<154. && across.z>.5){
+		media_weight=smoothstep(9.,42.,hit.y)*(1.-smoothstep(177.,245.,hit.y));
+	}
+	if(media_weight>.001){
+		reflected+=media_weight*reflected_media(hit,bend,(abs(mx)+abs(my))*ratio,offset,adjacent);
+	}
+	return reflected;
 }
 
 // Intersect a tangent-space ray with a measured recess. Only near views
@@ -280,8 +336,11 @@ void elevation(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	base=mix(coating,vec3(.004,.008,.015)+.045*paint,glass)*reveal;
 	vec3 bounce=vec3(.125,.167,.209)+ink*.105*(1.-smoothstep(.0,4.,meters.y));
 	float occupancy=night_shift(level,wing,phase);
-	float lit=mix(occupancy,.37,subpixel);
+	vec2 circuit=floor_circuit(level,wing+lease_side,schedule);
+	float lit=mix(occupancy,.31,subpixel*.74);
+	lit=mix(lit,.92,circuit.y)*(1.-.95*circuit.x);
 	vec3 kelvin=room_white(phase,level,family>=3);
+	kelvin=mix(kelvin,vec3(1.73,.647,.219),circuit.y);
 	// Closed rooms show cool reflections and the faint blind, not a
 	// luminous print. Open rooms get warm practicals and ceiling wash.
 	float neutral=dot(paint,vec3(.213,.715,.072));
@@ -334,6 +393,14 @@ void elevation(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	vec2 drift=ray.xy*vec2(1./rooms_per_lease,-1.)/(bay*max(.33,facing));
 	vec2 occupant=hash22(vec2(phase+wing+suite_key(),level+93.));
 	room=room_return(room,suite_pos,drift,occupant,lit,limit,kelvin,family>=3);
+	vec2 pane=hash22(vec2(cell.x+lease_side,level+phase));
+	room=screen_room(room,uv,drift,pane,limit,lit);
+	// The repair date varies by individual glazing unit, not by floor.
+	// A replaced lite is darker at normal incidence and less visibly etched.
+	float renewed=smoothstep(.84,.97,pane.x);
+	room*=mix(.68,1.33,pane.x)*mix(.80,1.31,schedule.y);
+	reflection*=.78+.37*pane.y+.47*renewed;
+	roughness+=glass*(.044*wet-.024*renewed);
 	float transmission=(.58+.48*facing)*(1.-.56*grazing);
 	vec3 lit_bay=room*transmission+reflection*(1.-.19*wet);
 	// Occlude both the reflection and light at the glazing bead.
@@ -341,7 +408,7 @@ void elevation(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	float stop=min(perimeter.x-.085*bay.x,perimeter.y-.14*bay.y);
 	lit_bay*=1.-physical*.55*(1.-smoothstep(-.021,.184,stop));
 	float pool=1.-smoothstep(.0,.55,abs(stop));
-	vec3 spill=lit*kelvin*(.004+.037*pool)*smoothstep(.21,.65,field.b);
+	vec3 spill=lit*kelvin*(.002+.049*pool)*smoothstep(.21,.65,field.b);
 	emission=mix(coating*bounce+spill,lit_bay,glass);
 	emission*=reveal*(1.-.65*shadow);
 	base*=1.-.53*shadow;
@@ -350,7 +417,7 @@ void elevation(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	float peak=max(max(emission.r,emission.g),emission.b);
 	emission/=1.+.49*subpixel*max(.0,peak-.21);
 	float grey=dot(emission,vec3(.213,.715,.072));
-	emission=mix(emission,vec3(grey),.21*subpixel);
+	emission=mix(emission,vec3(grey),.13*subpixel);
 	float merge=smoothstep(.198,.58,limit);
 	if(merge>.0)emission=mix(emission,skyline_rooms(phase,mx,my,family>=3),merge);
 	base=mix(base,glasshouse?vec3(.025,.036,.047):vec3(.049,.047,.043),merge);

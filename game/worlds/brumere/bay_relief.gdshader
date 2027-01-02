@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 #include "street_weather.gdshaderinc"
+#include "wall_bond.gdshaderinc"
 uniform sampler2DArray town_fronts : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray town_relief : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grime : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -96,7 +97,7 @@ void fragment() {
 	// curtain. Only the inside reveal and upper lip face this source.
 	vec2 room=hash22(address+seed);
 	vec2 delta=(vec2(local.x+.5,1.-.25*local.y)-vec2(.36+.28*room.y,.43+.26*room.x))*vec2(3.2,2.5);
-	float return_light=lamp*(.41+1.31*exp(-dot(delta,delta)));
+	float return_light=lamp*(.52+1.61*exp(-dot(delta,delta)));
 	float rough=.8;
 	float metal=.0;
 	float ao=1.-.18*eave-.21*damp;
@@ -175,24 +176,33 @@ void fragment() {
 		vec3 skin;
 		vec2 bed;
 		rough=.79-.13*damp;
-		if (edition==0. || edition==2.) {
+		bool sandstone=edition==1. || edition==3.;
+		vec2 uv=metres*vec2(1.,-1.)*(sandstone ? .365 : .815)+fract(seed);
+		if (!sandstone) {
 			// Five bricks by fourteen courses, same scale as the lower wall.
-			vec2 uv=metres*vec2(.815,-.815)+fract(seed);
-			skin=texture(brick,uv).rgb*(edition==0. ? vec3(1.52,1.39,1.34) : vec3(1.,1.,.97));
+			skin=texture(brick,uv).rgb;
 			bed=texture(brick_n,uv).rg;
-			rough=mix(rough,.22+.72*texture(brick_r,uv).r-.11*damp,blend);
+			rough=mix(rough,.263+.72*texture(brick_r,uv).r-.11*damp,blend);
 			blend*=.87+.13*below;
 		} else {
-			vec2 uv=metres*vec2(.365,-.365)+fract(seed);
-			skin=texture(ashlar,uv).rgb*(edition==1. ? vec3(1.41,1.53,1.79) : vec3(.61,.65,.77));
+			skin=texture(ashlar,uv).rgb;
 			bed=texture(ashlar_n,uv).rg;
 			blend*=.61+.39*below;
 		}
+		float width=length(fwidth(metres))*.5;
+		BrumeBond bond=brume_bond(uv,skin,sandstone,property,width,grit,wash);
+		bed+=bond.tilt;
+		skin*=bond.tint;
+		if(sandstone)skin*=edition==1. ? vec3(1.41,1.53,1.79) : vec3(.61,.65,.77);
+		else if(edition==0.)skin*=vec3(1.52,1.39,1.34);
+		height+=bond.height*blend;
+		ao*=1.-.27*bond.cavity*blend;
 		c=mix(plate,skin,blend)*tint*age*(1.-damp-.31*eave);
 		float trails=texture(grime,metres*vec2(1.19,.082)+property).g;
-		vec3 use_marks=brume_weather(metres,span,order_width,edition,grit,wash,trails,length(fwidth(metres))*.5);
+		vec3 use_marks=brume_weather(metres,span,order_width,edition,grit,wash,trails,width);
 		c*=1.-.33*use_marks.x-use_marks.y;
-		rough-=use_marks.z*.174;
+		rough-=use_marks.z*(.174+.104*bond.porosity*blend);
+		rough=mix(rough,.817,bond.cavity*blend);
 		c*=1.+fine*clamp((loss-.13)*.74+(grain.g-.17)*.39,-.145,.23);
 		ao*=1.-.24*below*smoothstep(.36,.54,local.y);
 		n=mix(mix(grooves,n,.22),bed,blend);
@@ -261,6 +271,9 @@ void fragment() {
 		strength=.16;
 		height=.0012*loss;
 	}
+	float glaze=rain_on_wall(mat3(INV_VIEW_MATRIX)*NORMAL);
+	c*=1.-.161*glaze;
+	rough=mix(rough,min(rough,.28),.63*glaze);
 	NORMAL=relief_normal(VERTEX,NORMAL,chart,n,strength);
 	NORMAL=bump_dd(VERTEX,NORMAL,height,.57);
 	ALBEDO=c;

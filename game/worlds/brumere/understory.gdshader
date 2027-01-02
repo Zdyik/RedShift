@@ -135,8 +135,10 @@ void fragment(){
 	// Keep thin backlit blades readable when the scan is subpixel.
 	vec3 tint = family < .5 ? vec3(.086,.107,.048) : vec3(.066,.084,.028);
 	ALBEDO = mix(leaf*1.22,tint,(family>3.5?.086:.26)+.18*tip_lod.y)*lightness*mix(.36,1.23,mid);
+	float film=planet_weather.y*(.37+.63*mid);
+	ALBEDO *= 1.-.113*film;
 	BACKLIGHT = ALBEDO*vec3(.78,.84,.46)*t*(1.+.47*sheen);
 	AO = mix(.59,1.,smoothstep(.0,.56,t));
-	ROUGHNESS = .72+.18*(1.-t)-sheen;
+	ROUGHNESS = .72+.18*(1.-t)-sheen-.171*film*(1.-tip_lod.y);
 	SPECULAR = .21;
 }

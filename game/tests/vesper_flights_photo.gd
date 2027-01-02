@@ -91,6 +91,12 @@ func _shots(i:int) -> void:
 	await _picture("deck",Vector3(5.,115.,-30.),hub-Vector3.UP*9.,51.,t+19.)
 	await _picture("angle",Vector3(30.,41.,-24.),hub-Vector3.UP*7.,50.,t+10.)
 	await _picture("back",Vector3(155.,101.,-152.),hub-Vector3.UP*6.,56.,t+31.)
+	var seat:Vector3=city.street.sky_media.shows.MOUNTS[i]-Vector3(0.,0.,192.)
+	var swivel:=seat+Vector3.UP*.79
+	var focus:=swivel+swivel.direction_to(hub)*.35
+	await _picture("lamp",seat+Vector3(-1.22,2.36,1.77),swivel,46.,t)
+	await _picture("lit",seat+Vector3(-2.92,2.19,2.52),focus+Vector3.UP*.75,58.,t)
+	await _picture("throw",seat+Vector3(-5.1,1.66,6.1),swivel.lerp(hub,.124),94.,t)
 	await _picture("abyss",Vector3(70.,280.,-31.),Vector3(98.,365.,-227.),68.,t+34.)
 
 func _film() -> void:
@@ -98,6 +104,9 @@ func _film() -> void:
 	city.sfx.scene("vesper","","street","wind")
 	# Each cut starts with a short preroll for temporal fog and the mixer.
 	# Keep the in-engine frame numbers so that loading can be cut from AVI.
+	if filter.has("optics"):
+		await _optics()
+		return
 	await _pass("courier",Vector3(9.,9.,-13.),Vector3(26.,20.,-22.),
 		Vector3(93.,123.,-98.),Vector3(94.,144.,-99.),61.,71.,111)
 	await _escort("meridian",true,85)
@@ -118,6 +127,31 @@ func _film() -> void:
 	await _stop(5)
 	await _pass("brass",Vector3(10.,39.,-32.),Vector3(29.,59.,-19.),
 		Vector3(95.,105.,-107.),Vector3(95.,117.,-98.),53.,5.,133)
+
+# Street sightlines, the emitter, and a lateral move to see the far gears.
+func _optics() -> void:
+	await _pass("market",Vector3(5.,54.,-13.),Vector3(31.,65.,-21.),
+		Vector3(95.,121.,-96.),Vector3(95.,134.,-96.),49.,11.,111)
+	await _stop(1)
+	var head:Vector3=city.street.sky_media.shows.MOUNTS[1]-Vector3(0.,0.,192.)
+	await _pass("lantern",head+Vector3(-1.11,2.53,1.54),head+Vector3(-2.42,2.21,2.27),
+		head+Vector3.UP*.86,head+Vector3.UP*1.38,47.,6.,80)
+	await _pass("fan",Vector3(32.,41.,-23.),Vector3(12.,88.,-14.),
+		Vector3(95.,126.,-96.),Vector3(96.,140.,-96.),48.,3.,133)
+	await _stop(2)
+	await _pass("iris",Vector3(8.,28.,-17.),Vector3(27.,42.,-20.),
+		Vector3(52.,120.,-65.),Vector3(48.,134.,-61.),55.,32.,111)
+	await _stop(3)
+	await _pass("lyra",Vector3(5.,8.,-21.),Vector3(32.,29.,-22.),
+		Vector3(91.,117.,-83.),Vector3(89.,134.,-81.),54.,3.,121)
+	await _stop(4)
+	await _pass("flora",Vector3(10.,13.,-17.),Vector3(31.,48.,-23.),
+		Vector3(98.,117.,-99.),Vector3(96.,128.,-97.),52.,8.,120)
+	await _stop(5)
+	await _pass("clock",Vector3(14.,5.,-14.),Vector3(34.,27.,-23.),
+		Vector3(95.,104.,-98.),Vector3(95.,113.,-98.),52.,5.,104)
+	await _pass("gears",Vector3(12.,88.,-18.),Vector3(3.,119.,-53.),
+		Vector3(96.,115.,-96.),Vector3(96.,119.,-96.),48.,9.,130)
 
 func _pass(label:String,from:Vector3,to:Vector3,first:Vector3,last:Vector3,lens:float,stamp:float,n:int) -> void:
 	cam.fov=lens

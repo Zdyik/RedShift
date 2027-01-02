@@ -7,8 +7,12 @@ const FLOW: Image = preload("spring_flow.res")
 const BED = "res://worlds/brumere/nature/trackbed/gravel_stones_"
 var water := ArrayMesh.new()
 var spray := ShaderMaterial.new()
+var glints := ShaderMaterial.new()
+var drops := MultiMesh.new()
 var puff := QuadMesh.new()
 var wet_stone: ShaderMaterial
+var fine: bool
+var compact_stone: ArrayMesh
 var bed := ArrayMesh.new()
 var splinters := ArrayMesh.new()
 var flecks:=QuadMesh.new()
@@ -21,12 +25,24 @@ var xyz := PackedVector3Array()
 var uvs := PackedVector2Array()
 var idx := PackedInt32Array()
 
-func _init(material: ShaderMaterial) -> void:
+func _init(material: ShaderMaterial, premium:=true) -> void:
+	fine=premium
+	material.set_shader_parameter("photo",fine)
 	table = ImageTexture.create_from_image(_surface_profile())
 	spray.shader = preload("spring_spray.gdshader")
 	puff.material = spray
 	puff.size = Vector2.ONE
-	material.set_shader_parameter("reach_map",table)
+	# A single analytic parcel mesh follows every spring. The wet rocks,
+	# shallow water and detailed breakup retain their own shorter ranges.
+	glints.shader=preload("fall_drops.gdshader")
+	drops.mesh=QuadMesh.new()
+	drops.mesh.material=glints
+	drops.transform_format=MultiMesh.TRANSFORM_3D
+	drops.instance_count=3072 if fine else 830
+	for i in drops.instance_count:drops.set_instance_transform(i,Transform3D.IDENTITY)
+	drops.custom_aabb=AABB(Vector3(-56.,-218.,-14.),Vector3(112.,225.,122.))
+	for surface:ShaderMaterial in [material,spray,glints]:
+		surface.set_shader_parameter("reach_map",table)
 	_impact_mesh()
 	material.set_shader_parameter("pressure_map",pressure)
 	preload("res://scripts/ripple_spectrum.gd").bind(material)
@@ -38,13 +54,21 @@ func _init(material: ShaderMaterial) -> void:
 	bottom.set_shader_parameter("grit",preload(BED+"diff_2k.jpg"))
 	bottom.set_shader_parameter("pits",preload(BED+"nor_gl_2k.jpg"))
 	bottom.set_shader_parameter("relief",preload(BED+"disp_2k.jpg"))
-	_grid(64,120,-1)
+	_grid(64 if fine else 24,120 if fine else 42,-1)
 	_finish(bed,bottom)
-	_grid(128,240,-1)
-	# The 32 lobes share every vertex at release. After release each
-	# follows its own trajectory and breaks up independently.
-	for lane in 32: _grid(4,162,lane)
+	_grid(128 if fine else 36,240 if fine else 64,-1)
+	# Each channel starts as a thin double-sided film and rolls into a
+	# complete tube. The two charts touch all along the release line.
+	var lanes:=32 if fine else 16
+	for lane in lanes:_grid(8 if fine else 6,114 if fine else 67,lane,lanes)
 	_finish(water,material)
+	if not fine:
+		# Retain one imported boulder (including its native LOD chain)
+		# without initialising the entire high-detail geology library.
+		var src:Node=preload("materials/scans/boulder_01_1k.gltf").instantiate()
+		compact_stone=src.find_children("*","MeshInstance3D",true,false)[0].mesh
+		src.free()
+		return
 	var droplets := ShaderMaterial.new()
 	droplets.shader=preload("spring_breakup.gdshader")
 	droplets.render_priority=5
@@ -160,7 +184,7 @@ func _impact_mesh() -> void:
 		strikes.set_instance_custom_data(i,sources[i])
 	strikes.custom_aabb=AABB(Vector3(-3.,-.5,-9.),Vector3(6.,2.6,11.))
 
-func _grid(cols: int,rows: int,lane: int) -> void:
+func _grid(cols: int,rows: int,lane: int,lanes:=0) -> void:
 	for j in rows+1:
 		for i in cols+1:
 			var u:=float(i)/cols
@@ -168,7 +192,8 @@ func _grid(cols: int,rows: int,lane: int) -> void:
 			var k:=xyz.size()
 			var p:=Vector2((u-.5)*4.,(t-1.)*7.5)
 			if lane>=0:
-				p=Vector2((lane+u-16.)*.09375,t*(.38+.62*t))
+				var span:=3./lanes
+				p=Vector2((lane+.5-.5*cos(u*TAU))*span-1.5,t*(.45+.55*t))
 			xyz.append(Vector3(u,t,lane))
 			uvs.append(p)
 			if j<rows and i<cols:
@@ -188,10 +213,14 @@ func _finish(mesh: ArrayMesh,mat: ShaderMaterial) -> void:
 
 func time_of_day(index: int) -> void:
 	strikes.mesh.surface_get_material(0).set_shader_parameter("sky_energy",[1.,.51,.068,.82][index])
-	splinters.surface_get_material(0).set_shader_parameter("sky_energy",[1.,.51,.068,.82][index])
-	spray.set_shader_parameter("tint",[
+	if fine:splinters.surface_get_material(0).set_shader_parameter("sky_energy",[1.,.51,.068,.82][index])
+	var sky:Color=[
 		Color(.64,.72,.75),Color(.67,.45,.34),Color(.032,.062,.098),Color(.63,.66,.67)
-	][index])
+	][index]
+	for mist:ShaderMaterial in [spray,glints]:
+		mist.set_shader_parameter("sun_axis",preload("daylight.gd").sun_vector(index))
+		mist.set_shader_parameter("daylight",[1.,.75,.0,.55][index])
+		mist.set_shader_parameter("sky_tint",Vector3(sky.r,sky.g,sky.b))
 
 func _batch(parent: Node3D,mesh: Mesh,poses: Array[Transform3D],reach: float,bank := false) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
@@ -211,7 +240,8 @@ func _batch(parent: Node3D,mesh: Mesh,poses: Array[Transform3D],reach: float,ban
 	parent.add_child(obj)
 	return obj
 
-func place(group: Node3D, pos: Vector3, drop: float, scan: Mesh, fern: Mesh) -> void:
+func place(group: Node3D, pos: Vector3, drop: float, scan: Mesh=null, fern: Mesh=null) -> void:
+	if not scan:scan=compact_stone
 	var out := pos.normalized()
 	var root := Node3D.new()
 	root.name = "MountainSpring"
@@ -219,33 +249,35 @@ func place(group: Node3D, pos: Vector3, drop: float, scan: Mesh, fern: Mesh) -> 
 	group.add_child(root)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(group.position+pos)
-	var scale_x := clampf(pos.length()/23.92,.72,1.12)
+	var size_ratio := clampf(pos.length()/23.92,.72,1.12)
+	var scale_x := size_ratio*1.42
 	var phase := rng.randf()*TAU
-	var length := scale_x*rng.randf_range(6.1,8.2)
+	var length := size_ratio*rng.randf_range(6.1,8.2)
 	# Water disperses into cloud before reaching roofs or the ground.
 	var params := Vector4(drop,scale_x,length,phase)
 	var sheet := MeshInstance3D.new()
 	sheet.mesh = water
-	sheet.custom_aabb = AABB(Vector3(-15.,-drop-2.,-10.),Vector3(30.,drop+5.,44.))
+	sheet.custom_aabb = AABB(Vector3(-42.,-drop-5.,-12.),Vector3(84.,drop+10.,92.))
 	sheet.cast_shadow = NO_CAST
 	sheet.set_instance_shader_parameter("stream",params)
 	root.add_child(sheet)
-	var lace:=MultiMeshInstance3D.new()
-	lace.multimesh=bubbles
-	lace.set_instance_shader_parameter("stream",params)
-	lace.cast_shadow=NO_CAST
-	lace.visibility_range_end=21.
-	root.add_child(lace)
-	var patch:=preload("crest_parcels.gd").attach(root,crests,17.)
-	patch.set_instance_shader_parameter("stream",params)
-	var splash:=MultiMeshInstance3D.new()
-	splash.name="StoneImpacts"
-	splash.multimesh=strikes
-	splash.set_instance_shader_parameter("stream",params)
-	splash.cast_shadow=NO_CAST
-	splash.visibility_range_end=29.
-	root.add_child(splash)
-	for mesh: ArrayMesh in [bed,splinters]:
+	if fine:
+		var lace:=MultiMeshInstance3D.new()
+		lace.multimesh=bubbles
+		lace.set_instance_shader_parameter("stream",params)
+		lace.cast_shadow=NO_CAST
+		lace.visibility_range_end=21.
+		root.add_child(lace)
+		var patch:=preload("crest_parcels.gd").attach(root,crests,17.)
+		patch.set_instance_shader_parameter("stream",params)
+		var splash:=MultiMeshInstance3D.new()
+		splash.name="StoneImpacts"
+		splash.multimesh=strikes
+		splash.set_instance_shader_parameter("stream",params)
+		splash.cast_shadow=NO_CAST
+		splash.visibility_range_end=29.
+		root.add_child(splash)
+	for mesh: ArrayMesh in ([bed,splinters] if fine else [bed]):
 		var extra:=MeshInstance3D.new()
 		extra.mesh=mesh
 		extra.name="Riverbed" if mesh==bed else "Breakup"
@@ -302,7 +334,7 @@ func place(group: Node3D, pos: Vector3, drop: float, scan: Mesh, fern: Mesh) -> 
 	# the riverbed. The ledge remains clear of the falling trajectory.
 	for i in 9:
 		var a:=float(i)*3.97+phase
-		var size:=Vector3(.91+.22*cos(a),.91+.36*sin(a),1.39+.16*cos(a*4.))
+		var size:=Vector3((.91+.22*cos(a))*scale_x,.91+.36*sin(a),1.39+.16*cos(a*4.))
 		var b:=Basis(UP,.41*sin(a)).scaled_local(size/bounds.size)
 		var side:=smoothstep(1.8,3.9,absf(i-4.))
 		var c:=Vector3((i-4.)*.46*scale_x,-.46*size.y+.025+.23*side,.09+.061*cos(a))
@@ -311,18 +343,19 @@ func place(group: Node3D, pos: Vector3, drop: float, scan: Mesh, fern: Mesh) -> 
 	# leaving a slice of the underside suspended over the cliff face.
 	for sign_x: float in [-1.,1.]:
 		var b:=Basis(UP,.24*sign_x).scaled_local(Vector3(1.94*scale_x,1.59,1.74)/bounds.size)
-		var centre:=Vector3(sign_x*1.86*scale_x,-.52,-.13)
+		var centre:=Vector3(sign_x*1.71*scale_x,-.52,-.13)
 		rocks.append(Transform3D(b,centre-b*bounds.get_center()))
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(2.27*scale_x,1.16,1.17)
-	cs.shape = shape
-	cs.position = source-UP*.22
-	body.add_child(cs)
-	root.add_child(body)
+	# Damp, stepped rock shoulders shelter the sides of the discharge.
+	for side:float in [-1.,1.]:
+		for step in 4:
+			var sway:=sin(2.51*step+phase)
+			var size:=Vector3(1.84+.54*sway,1.72+.38*side,2.37+.69*sway)
+			var b:=(Basis(UP,.28*side+sway*.3)*Basis(Vector3.RIGHT,-.21+.16*sway)).scaled_local(size/bounds.size)
+			var ledge:=Vector3(side*(1.48*scale_x+.53+.28*sway),-1.04-step*.9,.23+.28*sway-.27*step)
+			rocks.append(Transform3D(b,ledge-b*bounds.get_center()))
+	preload("rock_contacts.gd").batch(root,scan,rocks,"SpringBank",520)
 	var bank := _batch(root,scan,rocks,365.,true)
-	bank.lod_bias = .19
+	bank.lod_bias = .19 if fine else .057
 	if not wet_stone:
 		var material: StandardMaterial3D = scan.surface_get_material(0)
 		wet_stone = ShaderMaterial.new()
@@ -345,13 +378,22 @@ func place(group: Node3D, pos: Vector3, drop: float, scan: Mesh, fern: Mesh) -> 
 			var x := (sin(t*6.1+phase)*.45*t + side*(2.14-.62*t+rng.randf_range(-.13,1.02)))*scale_x
 			var b := Basis(UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.73,1.73)*scale_x)
 			shoots.append(Transform3D(b,Vector3(x,-.025,-length*t)))
-	_batch(root,fern,shoots,61.).lod_bias = .31
+	if fern:_batch(root,fern,shoots,61.).lod_bias = .31
 
 	# Particle seeds come from INSTANCE_ID, stable across origin changes.
 	var motes: Array[Transform3D] = []
-	for i in 77:
+	for i in (108 if fine else 64):
 		motes.append(Transform3D.IDENTITY)
-	var cloud := _batch(root,puff,motes,515.)
+	var glimmer:=MultiMeshInstance3D.new()
+	glimmer.name="FallingSpray"
+	glimmer.multimesh=drops
+	glimmer.custom_aabb=sheet.custom_aabb
+	glimmer.cast_shadow=NO_CAST
+	glimmer.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+	glimmer.visibility_range_end=171.
+	glimmer.set_instance_shader_parameter("stream",params)
+	root.add_child(glimmer)
+	var cloud := _batch(root,puff,motes,1180.)
 	cloud.cast_shadow = NO_CAST
-	cloud.custom_aabb = AABB(Vector3(-19.,-drop-14.,-6.),Vector3(44.,drop+21.,54.))
+	cloud.custom_aabb = AABB(Vector3(-52.,-drop-18.,-20.),Vector3(104.,drop+41.,121.))
 	cloud.set_instance_shader_parameter("stream",params)

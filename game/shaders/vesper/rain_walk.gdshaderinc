@@ -1,3 +1,4 @@
+#include "res://shaders/planet_weather.gdshaderinc"
 // Fit the walking line, leaf guard and overflow sumps to the *edge* of a
 // real cassette. A shift of the tower above never moves the drain below.
 void rain_walk(vec2 border,float pixel,vec3 vertex,vec3 eye,inout vec3 normal,
@@ -56,7 +57,7 @@ void rain_walk(vec2 border,float pixel,vec3 vertex,vec3 eye,inout vec3 normal,
 			edging*clamp(.19+abrasion*.91,.0,1.));
 	base=mix(base,vec3(.133,.134,.117),rim*(1.-well));
 	base*=1.-.94*dark;
-	float film=smoothstep(.523,.721,wet_noise+splash*.298+.09*joint+.148*(1.-sand));
+	float film=smoothstep(.523,.721,wet_noise+splash*.298+.09*joint+.148*(1.-sand))*planet_weather.y;
 	float deposit=exp(-inlet*.92)*splash;
 	base=mix(base,vec3(.117,.064,.031),deposit*.52);
 	base*=1.-.37*film-.22*splash;

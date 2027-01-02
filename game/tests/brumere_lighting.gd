@@ -31,6 +31,28 @@ func catalogue() -> void:
 	ordered.sort_custom(func(a,b): return tags[a]>tags[b])
 	for i in mini(21,ordered.size()): print(ordered[i]," => ",tags[ordered[i]])
 
+func check_gas() -> void:
+	var kit := Batch.new(world.district.palette)
+	kit.shift = Vector3(-80,0,-80)
+	var origin := Vector3(112.85,0.,112.85)
+	world.district.streets._lamp(kit,origin,0)
+	var spots := kit.root.find_children("*","SpotLight3D",true,false)
+	check(spots.size()==int(world.sky.quality==2),"Only high quality uses shade shadows")
+	for spot:SpotLight3D in spots:
+		check(spot.shadow_enabled and spot.distance_fade_enabled,"Missing shadow or fade")
+		check(spot.distance_fade_begin+spot.distance_fade_length<=15.,"Shadow range exceeded")
+		check(spot.distance_fade_shadow==spot.distance_fade_begin,"Shadow detached from lamp")
+		check(spot.basis.z.is_equal_approx(Vector3.UP),"Beam points away from paving")
+		var delta := spot.position-(origin+kit.shift)
+		var reach := Vector2(delta.x,delta.z).length()
+		check(reach>.3 and reach<.46 and delta.y>4.4 and delta.y<4.7,"Shade inside the post or detached")
+	var lamps := kit.root.find_children("*","OmniLight3D",true,false)
+	check(lamps.size()==1,"No street lamp")
+	for lamp:OmniLight3D in lamps:
+		check(lamp.omni_range>=18. and not lamp.shadow_enabled,"Long reflection budget")
+		check(lamp.position.is_equal_approx(origin+kit.shift+Vector3.UP*5.08),"Lamp left the glass")
+	kit.root.free()
+
 func run() -> void:
 	world = preload("res://worlds/brumere/brumere.tscn").instantiate()
 	world.headless = true
@@ -39,6 +61,7 @@ func run() -> void:
 		if not world.arriving: break
 		await process_frame
 	check(not world.arriving,"Arrival timeout")
+	check_gas()
 	check(world.district.streets.shops.remaining()==0,"Unbuilt shop stock on arrival")
 	if "catalog" in OS.get_cmdline_user_args(): catalogue()
 	world.set_process(false)

@@ -8,7 +8,7 @@ extends "res://tests/jing_rapids.gd"
 const TAKES := [
 	["river", Vector3(38.9,-2.32,646), Vector3(12.,-5.9,641), 44.],
 	["wake", Vector3(85,-4,656), Vector3.ZERO, 48.],
-	["brook", Vector3(-130.3,93.8,333.9), Vector3.ZERO, 48.]]
+	["brook", Vector3(-130.3,SKY_DECK+2.8,333.9), Vector3.ZERO, 48.]]
 
 # Optional same-process ABBA. Retain the exact half-way camera, loaded
 # meshes and simulation state, including the moving ferry's wave field.
@@ -96,7 +96,7 @@ func _shoot(row: Array, folder: String, args: PackedStringArray, hidden: bool) -
 	elif spring:
 		var nearest := 6.
 		for obj: Node3D in world.find_children("MountainSpring*","Node3D",true,false):
-			var d := obj.global_position.distance_to(anchor+Vector3(-125.6,91.4,327.8))
+			var d := obj.global_position.distance_to(anchor+Vector3(-125.6,SKY_DECK+0.4,327.8))
 			if d>=nearest: continue
 			location=obj.global_transform
 			surface=obj.get_child(0)

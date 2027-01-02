@@ -7,6 +7,7 @@ enum { TILE, RIDGE, TIMBER, POST, PLASTER, GILT, STONE, COPING, PAPER, DOOR, SIL
 	EAVES, IRON, RUBBLE, ASHLAR, CARVED, REED, KNOCKER, BAIL }
 const TRIM := ["454542","3c3934","75756d","969387","8a5b39","947249","aa884f","957045"]
 const Detail = preload("architecture_detail.gd")
+const Galleries = preload("high_galleries.gd")
 const Profiles = preload("timber_profiles.gd")
 const Roof = preload("roof_tiles.gd")
 const Casements = preload("casements.gd")
@@ -408,7 +409,7 @@ func _roof(eave: float,w: float,d: float,rise: float,lift: float,grand := false,
 	# These roofs span several storeys on screen, even outside the last
 	# shadow cascade. Keep the curved profile and the dark fascia, while
 	# still dropping ornaments, individual tiles and interior brackets.
-	var skyline := _photo and _lod==2
+	var skyline := _lod==2 and (_photo or grand)
 	if skyline and grand:
 		nx=6
 		ny=3
@@ -526,7 +527,7 @@ func _roof(eave: float,w: float,d: float,rise: float,lift: float,grand := false,
 				_ring(TIMBER,tip+Vector3.DOWN*(thick+.16),.21,.032,.032,4)
 				_ring(POST,tip+Vector3.DOWN*(thick+.78),.38,.036,.02,4)
 				_trim.append(Vector2i(first,_index.size()))
-		if _photo and _lod == 0 and side == 0 and (eave<9. or _kind=="gate"):
+		if _photo and _lod == 0 and ((side == 0 and (eave<9. or _kind=="gate")) or (_kind in ["hall","pagoda","pavilion"] and grand)):
 			Detail.rafters(self,half,eave-thick,lift,inset+reach)
 	_rot = old
 	if _lod == 2 and not skyline:
@@ -864,6 +865,8 @@ func _bearing(x:float,y:float,z:float,s:float)->void:
 
 func _plinth(w: float,d: float,h: float) -> void:
 	_box(RUBBLE if _photo else STONE,0,(h-0.32)*0.5,0,w+0.32,h+0.32,d+0.32)
+	if h>=1.:
+		Galleries.foot(self,w,d,h)
 	if _lod == 0:
 		if _photo:
 			_box(COPING,0,h-.081,0,w+.301,.16,d+.301)
@@ -958,6 +961,8 @@ func _hall() -> void:
 	_floor(1.2,22,14,5.6,7,true,true)
 	_roof(6.8,27.4,19.4,2.6,1.23,true)
 	_floor(6.8,18,10,3.4,5,false)
+	Galleries.gallery(self,6.8,18.,10.,false)
+	Galleries.bracket_set(self,10.2,18.,10.,5,1.54)
 	_roof(10.2,24,16,4.7,1.48,true)
 	if _lod < 2 or _photo:
 		for side in [0,2]:
@@ -1013,10 +1018,11 @@ func _pagoda() -> void:
 							_box(POST,sx*w/6.,base+2.24,w*.5,.29,4.48,.29,false)
 							_rib(PAINT,Vector3(sx*w*.5,base+3.37,w*.5),Vector3(sx*(w*.5+.67),base+4.27,w*.5+.67),.235,.26,true)
 				_rot = Basis.IDENTITY
+		if i>0:
+			Galleries.gallery(self,base,w,w,true)
+		Galleries.bracket_set(self,base+4.48,w,w,3,1.19)
 		_roof(base+4.48,w+4.72,w+4.72,3.1 if i == 6 else 2.3,1.12,true)
-	_ring(GILT,Vector3(0,35.6,0),4.4,0.32,0.01,8)
-	for i in 6:
-		_ring(GILT,Vector3(0,35.9+0.48*i,0),0.35,0.85-0.09*i,0.20,4 if _lod==2 else 8)
+	Galleries.finial(self)
 
 func _wall() -> void:
 	# The parapet coping occupies the top 450 mm of the stone core.

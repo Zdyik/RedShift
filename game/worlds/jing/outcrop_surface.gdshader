@@ -10,6 +10,7 @@ uniform sampler2D cleavage : hint_normal, repeat_enable, filter_linear_mipmap_an
 uniform sampler2D strata : repeat_enable, filter_linear_mipmap;
 uniform sampler2D weather : repeat_enable, filter_linear_mipmap;
 
+uniform bool mountain = false;
 varying vec3 face_at;
 varying vec3 guide;
 varying vec3 bed_at;
@@ -47,15 +48,31 @@ void fragment(){
 	vec3 n = normalize(guide);
 	vec3 w = tri_w(n,5.);
 	vec3 p = face_at;
+	// The metre-scale marble scan repeats every twelve metres. On the
+	// exposed bases of the sect peaks sample a second, oblique family of
+	// faults instead. Fragment-space coordinates avoid stretching an
+	// interpolated vertex noise value across a long distant triangle.
+	float relief_weight=mountain?smoothstep(37.,132.,-p.y)*smoothstep(93.,336.,dist):0.;
+	vec3 beds=bed_at;
+	vec3 matrix=matrix_at;
+	float ridge=.5;
+	if(relief_weight>.0){
+		vec3 dip=vec3(p.x,-p.y-.29*p.x+.17*p.z,p.z);
+		float pressure=vnoise3(dip*.037+vec3(7.,24.,13.));
+		ridge=vnoise3(dip*vec3(.055,.131,.044)+.37*pressure);
+		vec3 warp=dip+vec3(8.*pressure+3.*ridge,13.*pressure-2.*ridge,5.*ridge-9.*pressure);
+		beds=mix(beds,warp*vec3(.034,.026,.041),relief_weight);
+		matrix=mix(matrix,(warp.zyx+vec3(1.,1.3,-.94)*ridge)*vec3(.057,.093,.062),relief_weight);
+	}
 	// Use measured occlusion to keep the inside of a fracture separate
 	// from the lit edge. Avoid tinting fresh patches with the dark patina.
-	vec3 raw = stone_color(marble,bed_at,w);
-	vec2 arm = texture(weather,bed_at.zy).rg*w.x + texture(weather,bed_at.xz).rg*w.y
-			+ texture(weather,bed_at.xy).rg*w.z;
-	float h = texture(strata,bed_at.zy).r*w.x + texture(strata,bed_at.xz).r*w.y
-			+ texture(strata,bed_at.xy).r*w.z;
-	vec3 grit = stone_grain(cleavage,bed_at,w);
-	vec3 rock = stone_color(cliff,matrix_at,w);
+	vec3 raw = stone_color(marble,beds,w);
+	vec2 arm = texture(weather,beds.zy).rg*w.x + texture(weather,beds.xz).rg*w.y
+			+ texture(weather,beds.xy).rg*w.z;
+	float h = texture(strata,beds.zy).r*w.x + texture(strata,beds.xz).r*w.y
+			+ texture(strata,beds.xy).r*w.z;
+	vec3 grit = stone_grain(cleavage,beds,w);
+	vec3 rock = stone_color(cliff,matrix,w);
 	float marble_l = dot(raw,vec3(.28,.57,.15));
 	float rock_l = dot(rock,vec3(.28,.57,.15));
 	// Decouple the foot-scale joints, patches of oxidised stone, and
@@ -93,6 +110,22 @@ void fragment(){
 	float moss = smoothstep(.57,.93,.38*stain+.22*flow+.42*ledge+.28*max(0.,UV.y)+.42*pore);
 	stone = mix(stone,vec3(.051,.073,.024)*(.29+4.35*grain)*(.56+.74*arm.r),moss*.89);
 
+	if(mountain){
+		// Metre-scale grain alone averages out across a kilometre. Break
+		// up the sunlit cliff with wooded gullies and broad water stains.
+		float gully=vnoise3(p*vec3(.028,.009,.034)+.18*flow);
+		float band=vnoise3(p*vec3(.012,.055,.013)+.21*fold);
+		float soil=smoothstep(.45,.73,.46*gully+.19*band+.18*wet+.27*ledge+.13*fold);
+		float groundward=1.-smoothstep(-210.,-19.,p.y);
+		float heath=soil*(.34+.55*groundward)*(.46+.54*smoothstep(-.12,.27,n.y));
+		stone*=.62+.38*band+.19*fold;
+		stone=mix(stone,vec3(.032,.052,.023)*(.27+1.36*stain+.36*fold),heath);
+		float pocket=smoothstep(.26,.72,.32*ridge+.24*stain+.21*gully+.52*ledge-.13*bare);
+		vec3 growth=vec3(.039,.063,.033)*(.19+1.53*flow+.61*ridge);
+		stone*=mix(1.,.41+.51*ridge+.48*band,relief_weight);
+		stone=mix(stone,growth,pocket*.97*relief_weight);
+		moss=max(moss,heath);
+	}
 	vec3 face = normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
 	if(dot(face,NORMAL)<0.) face = -face;
 	vec3 axis = normalize(mix(NORMAL,face,.21+.25*bare+.47*chip));

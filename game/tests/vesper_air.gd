@@ -4,6 +4,26 @@ const REELS := {"hero0":12., "hero3":13., "hero2":11., "hero1":9., "rise0":6.}
 var failures:=0
 const Media = preload("res://scripts/vesper/sky_media.gd")
 const Batch = preload("res://scripts/vesper/batch.gd")
+const Lantern = preload("res://scripts/vesper/expo_lantern.gd")
+const Scatter = preload("res://scripts/vesper/expo_scatter.gd")
+
+func _emitter(group: Node3D) -> void:
+	var head:=group.get_node_or_null("Lantern") as MeshInstance3D
+	var beam:=group.get_node_or_null("Scatter") as MeshInstance3D
+	var hero:=group.get_node_or_null("Hologram") as MeshInstance3D
+	var cloud:=group.get_node_or_null("Afterglow") as MeshInstance3D
+	if not (head and hero and cloud and beam):return # Covered by the part count.
+	var swivel:=head.position+Vector3.UP*Lantern.PIVOT
+	var axis:=swivel.direction_to(hero.position)
+	var lens:=swivel+axis*Lantern.FOCUS
+	if not beam.mesh is BoxMesh or not beam.mesh.size.is_equal_approx(Vector3.ONE):failures+=1
+	if lens.distance_to(beam.position-beam.basis.y*.5)>.0001:failures+=1
+	if hero.position.distance_to(beam.position+beam.basis.y*.5)>.0001:failures+=1
+	if not head.get_node_or_null("Spill") is OmniLight3D:failures+=1
+	if not hero.transform.is_equal_approx(cloud.transform):failures+=1
+	if cloud.mesh.surface_get_array_len(0)!=3*Scatter.COUNT:failures+=1
+	for node in [cloud,beam,group.get_node("Signature")]:
+		if node.get_instance_shader_parameter(&"delay")!=hero.get_instance_shader_parameter(&"delay"):failures+=1
 
 # --headless --script res://tests/vesper_air.gd -- review layout
 # Keep the twelve original commissions facing the concourses at both LODs.
@@ -22,7 +42,7 @@ func _layout() -> void:
 		objects+=space.get_child_count()
 		for group:Node3D in space.get_children():
 			if group.get_meta("channel",-1)!=district: failures+=1
-			for part in ["Hologram","Signature","Scatter","Lantern"]:
+			for part in ["Hologram","Afterglow","Signature","Scatter","Lantern"]:
 				var instance:=group.get_node_or_null(part) as MeshInstance3D
 				if not instance or not instance.mesh or instance.mesh.get_surface_count()!=1:
 					failures+=1
@@ -42,6 +62,7 @@ func _layout() -> void:
 					if radius>.94 or high>=floor_m:failures+=1
 					if instance.mesh.surface_get_array_len(0)<1000: failures+=1
 				if part=="Signature" and not instance.mesh is TextMesh:failures+=1
+			_emitter(group)
 		space.free()
 		for side in 4:
 			var cell:Vector2i=plaza+Media.STREETS[side]

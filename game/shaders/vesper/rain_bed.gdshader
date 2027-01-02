@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap, specular_schlick_ggx;
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
-#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
 #include "res://shaders/vesper/street_air.gdshaderinc"
 
 // Kind numbers match rain_bed.gd. Opaque soil and clipped foliage share
@@ -113,7 +113,7 @@ void fragment(){
 		vec2 mat_uv=mat2(vec2(.856,.516),vec2(-.516,.856))*q*1.58;
 		vec3 litter=texture(thatch,mat_uv).rgb;
 		float moss=smoothstep(.31,.95,moisture*.57+1.-cavity+.16*batch.r);
-		float water=smoothstep(.17,.85,UV2.y+.28*(controls.r-.49));
+		float water=smoothstep(.17,.85,UV2.y+.28*(controls.r-.49))*sqrt(planet_weather.y);
 		c=mix(mulch*vec3(1.58,1.46,1.36),litter*vec3(1.29,1.67,1.31),moss*.9);
 		c*=1.-.41*water;
 		cavity*=mix(.54,1.,controls.r);
@@ -127,8 +127,9 @@ void fragment(){
 			float edge=local.z*(1.-2.*batch.a);
 			float exposure=1.-roof*(1.-smoothstep(-.46,.56,edge));
 			vec2 p=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xz;
-			vec2 ripple=shower(local.xz+batch.rb,TIME)*detail;
-			if(dist<16.) ripple+=.163*rain_wave(p,TIME,.0011*dist,water).xy;
+			vec2 ripple=shower(local.xz+batch.rb,TIME)*detail*planet_weather.x;
+			if(dist<16. && planet_weather.x>.001) ripple+=.163*shower_slope(p,TIME,.0011*dist,water,vec2(.0));
+			rough+=rain_blur(.0011*dist)*water*exposure;
 			vec3 wet_n=normalize(mat3(VIEW_MATRIX)*vec3(ripple.x*exposure,1.,ripple.y*exposure));
 			NORMAL=normalize(mix(NORMAL,wet_n,water));
 			glow=water*pow(max(0.,1.-abs(dot(VIEW,NORMAL))),3.)*vec3(.13,.22,.32);

@@ -1,110 +1,111 @@
 shader_type spatial;
-// The nearest illuminated sample wins. Reconstruct transparency against the
-// opaque street once, so that nested gears and ducts don't burn out to white.
-render_mode unshaded, cull_back, depth_draw_always, shadows_disabled, fog_disabled;
-uniform sampler2D street : hint_screen_texture, filter_linear, repeat_disable;
-uniform sampler2D panorama : filter_linear_mipmap, repeat_enable;
+// Both surfaces emit into the street. Leave depth to the actual scenery.
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "res://shaders/air_weather.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
 uniform sampler2D brushed : filter_linear_mipmap, repeat_enable;
 uniform sampler2D courier : filter_linear_mipmap, repeat_disable;
-uniform vec3 ink : source_color;
-uniform float turn;
-uniform float bearing;
-uniform float tilt;
-uniform float roll;
-uniform int channel;
-instance uniform float delay=0.;
+#include "res://shaders/vesper/exhibit_motion.gdshaderinc"
 varying vec3 rest;
 varying vec3 stage;
+varying float depth_weight;
+varying flat float axial_gain;
 varying flat int part;
 varying float tick;
 
-mat2 rotate2(float a){
-	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
-}
-
 void vertex(){
 	part=int(round(CUSTOM0.w*32.));
-	tick=TIME+delay;
+	tick=air_seconds(TIME)+delay;
 	vec3 p=VERTEX;
 	vec3 n=NORMAL;
-	float motor=0.;
-	if(part==2)motor=TAU*fract(tick*.3475+.146*sin(tick*1.256637));
-	if(part==3)motor=-TAU*fract(tick/60.);
-	if(part==4)motor=-TAU*fract(tick/3600.);
-	if(part==5)motor=-TAU*tick/43200.;
-	if(part==6)motor=.75*sin(tick*.9424778);
-	if(part==8){
-		float open=.5+.5*sin(tick*1.0472);
-		p.xz*=1.+UV.x*.29*open;
-		p.y-=.04*UV.x*open;
-	}
-	p.xy=rotate2(motor)*p.xy;
-	n.xy=rotate2(motor)*n.xy;
-	rest=p;
-	float a=bearing+turn*sin(tick*.34906585);
-	// Mild rocking around the transverse axis, not a screen billboard.
-	float b=tilt+.083*sin(tick*.52359878);
-	float c=roll+.045*sin(tick*.69813170);
-	p.xz=rotate2(-a)*p.xz;
-	n.xz=rotate2(-a)*n.xz;
-	p.yz=rotate2(b)*p.yz;
-	n.yz=rotate2(b)*n.yz;
-	p.xy=rotate2(c)*p.xy;
-	n.xy=rotate2(c)*n.xy;
+	vec3 motor_space;
+	pose_at(p,n,motor_space,tick,part,UV.x);
+	rest=motor_space;
 	stage=p;
+	vec3 eye=-normalize(MODELVIEW_MATRIX[3].xyz);
+	depth_weight=dot(eye,mat3(MODELVIEW_MATRIX)*p)/length(MODEL_MATRIX[0].xyz);
+	axial_gain=1.;
+	if(channel==0){
+		// Looking straight into the long hull piles the nacelles, cells
+		// and the three nozzles onto a very small patch of sky.
+		vec3 axis=vec3(0.,0.,1.);
+		vec3 up=vec3(0.,1.,0.);
+		pose_at(axis,up,motor_space,tick,0,0.);
+		float foreshortening=abs(dot(eye,normalize(mat3(MODELVIEW_MATRIX)*axis)));
+		axial_gain=.89-.68*smoothstep(.53,1.,foreshortening);
+	}
 	p.y+=.018*sin(tick*1.04719755);
 	VERTEX=p;
 	NORMAL=normalize(n);
 }
 
 void fragment(){
-	float distance_m=length(VERTEX);
-	float fade=smoothstep(3.,17.,distance_m)*(1.-smoothstep(435.,811.,distance_m));
-	if(fade<.003)discard;
+	float d=length(VERTEX);
+	float fade=smoothstep(4.,20.,d)*(1.-smoothstep(395.,780.,d));
+	if(fade<.002)discard;
+	// Resolve the pulse in projector space. Density varies slowly
+	// across the image. A lens-sized lattice disappears below two pixels.
 	vec3 n=normalize(NORMAL);
-	vec3 w=mat3(INV_VIEW_MATRIX)*n;
-	vec3 v=normalize(VIEW);
-	vec3 r=mat3(INV_VIEW_MATRIX)*reflect(-v,n);
-	float edge=pow(1.-clamp(dot(v,n),0.,1.),2.);
-	float grain=texture(brushed,vec2(rest.x+rest.z*.57,rest.y+rest.z*.24)*2.5).r-.46;
-	vec2 uv=vec2(.137+atan(r.x,-r.z)/TAU,acos(clamp(r.y,-1.,1.))/PI);
-	float mip=clamp(log2(max(.001,length(fwidth(r)))*94.),1.,5.);
-	vec3 windows=textureLod(panorama,uv,mip).rgb;
-	windows=windows/(1.+windows);
-	float soft=.23+.73*max(dot(w,normalize(vec3(-.66,.77,.32))),0.);
-	float key=exp2(-abs(r.y-.37)*19.)+.65*exp2(-abs(r.y+.43)*26.);
-	vec3 dye=pow(max(COLOR.rgb,vec3(0.)),vec3(2.12));
-	vec3 silver=vec3(.81,.93,1.);
-	vec3 base=mix(dye,ink*dot(dye,vec3(.27,.63,.1)),.26);
-	vec3 flux=base*(.26+soft*1.16+grain*.39);
-	flux+=mix(ink,silver,.52)*(key*.39+windows*.43)*(.24+dye*.66);
-	flux+=ink*(.012+.39*edge+.044*max(0.,-w.y));
+	float grazing=1.-clamp(dot(n,VIEW),0.,1.);
+	vec3 world=mat3(INV_VIEW_MATRIX)*n;
+	float t=tick;
+	vec3 q=stage*vec3(8.,9.,7.)+vec3(-.36*t,.15*t,.047*t);
+	float bank=vnoise3(q);
+	float plume=vnoise3(q*2.47+bank+vec3(.19*t,.07*t,0.));
+	float medium=.21+1.13*smoothstep(.18,.84,.56*bank+.44*plume);
+	float height=stage.y*.76+.017*(plume-.5);
+	float age=fract(t/6.-height+.5)-.5;
+	float wake=exp2(-abs(age)*(age<0.?53.:19.));
+	float cells=(height+.037*stage.z)*385.;
+	float resolve=1.-smoothstep(.16,.46,fwidth(cells));
+	float fringe=resolve*cos(TAU*cells-t*2.094);
+	vec2 grain_uv=vec2(rest.x+.5*rest.z,rest.y+.24*rest.z);
+	float scatter=texture(brushed,grain_uv*3.3).r;
+	float grain=texture(brushed,grain_uv.yx*1.13+plume*.012).r;
+	// Re-illuminate the recorded pigments. The bright return comes from the
+	// light facing the viewer, with a weaker view of the far surfaces.
+	vec3 dye=pow(max(COLOR.rgb,vec3(0.)),vec3(2.18));
+	float value=dot(dye,vec3(.29,.57,.14));
+	vec3 tint=mix(dye,ink*value,.76);
+	float light=max(0.,dot(world,normalize(vec3(-.69,-.65,.31))));
+	float shoulder=max(0.,dot(world,normalize(vec3(.56,.36,-.73))));
+	float rim=grazing*grazing*(.53+light+.7*shoulder);
+	vec3 flux=tint*(.13+.26*light+.12*shoulder);
+	flux+=ink*(.005+.044*light+.089*rim)*(.51+.81*value);
+	flux+=mix(ink,dye,.24)*(.03+.11*value)*wake;
 	if(channel==0){
 		vec3 mask=texture(courier,UV).rgb;
-		flux*=.61+1.12*mask.r;
-		flux+=ink*(.071+.57*mask.g);
-		flux*=1.-.55*mask.b;
-		// Pulse the three engine bells on the stern of the flight model.
+		flux*=.36+1.23*mask.r;
+		flux+=ink*(.018+.27*mask.g);
+		flux*=1.-.69*mask.b;
 		float aft=smoothstep(.424,.492,rest.z);
 		float nozzles=length(vec2(rest.x,mod(rest.y+.051,.07)-.035));
 		float firing=aft*(1.-smoothstep(.027,.052,nozzles));
-		flux+=firing*vec3(.18,1.55,2.)*(1.+.21*cos(7.33*tick));
+		flux+=firing*vec3(.08,.55,.81)*(1.+.18*cos(7.33*tick));
 	}
-	if(part==1)flux+=mix(ink,dye,.6)*1.55;
-	if(part==7)flux+=vec3(.04,.27,.17)*(windows*1.1+key+.08);
-	// A travelling excitation band picks out a thin section, then decays.
-	float line=stage.y*124.;
-	float rows=1.-smoothstep(.19,.52,fwidth(line));
-	float sweep=fract(tick*.16666667+.5)-.5;
-	float gap=abs(stage.y*.78-sweep);
-	float band=exp(-gap*42.);
-	float core=1.-smoothstep(.0007,.0037+fwidth(stage.y),gap);
-	float pixel_row=1.+.29*rows*cos(line*TAU-tick*2.0943951);
-	float beam=sin(stage.x*154.+stage.z*11.+tick*1.571);
-	flux=flux*pixel_row+ink*(band*.36+.6*core+.04*beam*rows);
-	float bend=.6*band+.22*beam*rows;
-	vec3 scene=textureLod(street,SCREEN_UV+vec2(bend,0.)/VIEWPORT_SIZE,0.).rgb;
-	float coverage=clamp(.62+.09*edge+.15*band+.09*rows*cos(line*TAU),.27,.88);
-	ALBEDO=mix(scene,scene*(1.-coverage)+flux*.89,fade);
-	ALPHA=1.;
+	if(part==1)flux+=mix(ink,dye,.5)*.42;
+	if(part==7)flux+=vec3(.006,.052,.059)*(.6+rim);
+	// Photometric calibration for dense layered products. Resolve the
+	// turbine's leading edge against the exposed spool, particularly when
+	// viewed axially. The rear view reveals the service pipes instead.
+	float gain=FRONT_FACING?1.:.135;
+	if(channel==1){
+		float rotor=part==2?1.:0.;
+		flux*=mix(.63,1.53,rotor);
+		flux+=ink*rotor*(.014+.147*pow(min(1.,abs(2.*UV.y-1.)),8.))*step(.13,length(rest.xy));
+	}else if(channel==3){
+		flux=flux*1.64+ink*(.02+.048*rim);
+	}else if(channel==4){
+		flux*=mix(1.19,.52,smoothstep(.22,.36,rest.y));
+	}else if(channel==5){
+		flux*=.86;
+	}
+	float lamp=medium*clamp(.19+.95*scatter+.68*grain+.12*fringe,.34,1.53)*(.88+.56*wake);
+	float weight=mix(.084,1.,smoothstep(-.21,.27,depth_weight));
+	// Small spectral separation through the thickness of the image. Limit
+	// the brightest layers without changing the hue of moving metal.
+	vec3 spectrum=mix(vec3(.55,.78,1.46),vec3(1.12,1.04,.92),weight);
+	float peak=max(flux.r,max(flux.g,flux.b));
+	ALBEDO=flux*spectrum/(1.+.47*peak);
+	ALPHA=lamp*fade*atmospheric_transmission(d)*weight*gain*axial_gain;
 }

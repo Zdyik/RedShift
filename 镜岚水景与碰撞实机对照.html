@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜岚水景与碰撞 · REDSHIFT 实机对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101615;color:#f4ede5;font:14px/1.6 "Microsoft YaHei",sans-serif;--amber:#90d0ba;--dim:#b7afa4;color-scheme:dark}
+main{width:min(96%,1620px);margin:0 auto;padding:18px 0}header,.bar,.transport,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #33423e;padding-bottom:14px}header b{letter-spacing:.22em;color:var(--amber);font:700 14px monospace;letter-spacing:.23em}h1{font:600 24px/1.5 "SimSun",serif;margin:0;letter-spacing:.07em}
+a{color:var(--amber);text-decoration:none}a:hover{text-decoration:underline}.fill{flex:1}
+.layout{display:grid;grid-template-columns:202px minmax(0,1fr);gap:24px;margin:16px auto}
+nav{border-right:1px solid #33423e;padding-right:14px;max-height:calc(100vh - 112px);overflow:auto;scrollbar-width:thin}
+small,.note,footer{color:var(--dim)}button,select{background:#1f2a27;border:1px solid #3d3732;border-radius:5px;font:inherit;color:inherit;padding:5px 12px;cursor:pointer}
+button:hover{background:#314641}button[aria-pressed=true]{color:#171109;background:var(--amber);border-color:var(--amber)}
+nav button{border:0;background:transparent;width:100%;text-align:left;display:flex;align-items:center;gap:9px;padding:5px 7px;color:#dcd5ca;font-size:13px}
+nav small{color:var(--amber);display:block;letter-spacing:.12em;margin:13px 0 5px}nav small:first-child{margin-top:0}
+nav img{width:54px;aspect-ratio:16/9;object-fit:cover;border-radius:3px}.bar{margin:0 0 12px;gap:7px}section{min-width:0}
+h2{font-size:19px;line-height:1.3;margin:0;font-weight:500}
+#frame{position:relative;width:100%;max-width:min(1280px,calc((100vh - 276px)*1.778));aspect-ratio:16/9;background:#080808;overflow:hidden;user-select:none;touch-action:pan-y;cursor:ew-resize;margin:auto;--split:31%}
+.layer{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+#left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;left:var(--split);width:1px;top:0;bottom:0;background:#ffefd6;box-shadow:0 0 9px #000}
+#handle:after{content:"‹  ›";white-space:pre;font:bold 18px/31px sans-serif;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fef4df;background:#15100ec9;border:1px solid #fff8;border-radius:30px;text-align:center;width:38px}
+.tag{position:absolute;top:13px;background:#100c08cc;padding:3px 9px;border-radius:3px;font-size:12px;letter-spacing:.09em}
+#lt{left:13px}#rt{right:13px;color:var(--amber)}input{accent-color:var(--amber);min-width:0;cursor:pointer}
+.transport{margin-top:12px}.transport input{flex:1}#time{min-width:6ch;font:13px monospace}.note{margin:12px 0 0}footer{padding-top:12px;border-top:1px solid #33423e;font-size:12px}
+[hidden]{display:none!important}
+@media(max-width:900px),(max-height:650px){.layout{display:flex;flex-direction:column;gap:14px}nav{display:flex;gap:6px;overflow-x:auto;border:0;padding:0 0 5px}nav small{display:none}nav button{flex-shrink:0;width:auto}#frame{max-width:100%}h2{font-size:16px}.transport{gap:7px}.bar button,button,select{padding:4px 7px}.tag{top:6px}header small{display:none}}
+</style>
+<main>
+<header><b>REDSHIFT</b><h1>镜岚水景与碰撞</h1><small>实机对照　/　Godot 4.8 · Forward+</small><div class="fill"></div><a href="#shore">河岸碰撞</a><a href="#wade">脚步水波</a><a href="qa/basin_validate.log">全图核查 ↗</a></header>
+<div class="layout">
+<nav aria-label="选择机位" id="list"></nav>
+<section>
+<div class="bar"><h2 id="title"></h2><div class="fill"></div>
+<a id="gi" target="_blank" rel="noopener" hidden>关闭 SDFGI ↗</a><a id="baseShot" target="_blank" rel="noopener" hidden>普通画质原图 ↗</a>
+<button id="still">原图对照</button><button id="motion">动态对照</button><button id="wade" hidden>脚步水波</button></div>
+<div id="frame" tabindex="0" role="slider" aria-label="旧版占比" aria-valuemin="0" aria-valuemax="100">
+<div class="layer" id="right"></div><div class="layer" id="left"></div><div id="handle"></div><span class="tag" id="lt"></span><span class="tag" id="rt"></span></div>
+<div class="transport" id="video" hidden>
+<button id="play">暂停</button><input type="range" min="0" max="47" value="0" id="scrub" aria-label="逐帧查看"><span id="time"></span>
+<select id="speed" aria-label="播放速度"><option value="1">原速</option><option value=".5">半速</option><option value=".25">四分之一速</option></select></div>
+<div class="transport" id="compare"><button id="old">旧版</button><input type="range" id="range" aria-label="对照分界线" min="0" max="100" value="31"><button id="full">新版</button><a target="_blank" id="prior" rel="noopener">旧版原图 ↗</a><a target="_blank" id="raw" rel="noopener">新版原图 ↗</a></div>
+<p class="note" id="tip"></p>
+</section></div>
+<footer><span>拖动画面比较左右两侧。方向键微调分界，空格暂停或播放。</span><span class="fill"></span><span>静帧 1280 × 720　·　连续帧 768 × 432</span></footer>
+<p class="note">固定机位实拍。树影、风、行人和天空会随时间变化。薄荷色线框来自游戏引擎的碰撞形状，仅在检查画面中显示。<a href="qa/basin_street.log">街道通行记录 ↗</a>　<a href="qa/basin_stone.log">河岸石面检测 ↗</a></p>
+<details class="note"><summary>查看检测范围和保留的通行空间</summary>
+<p>按镜岚的实际地形种子生成 961 个地点，两档画质均查到 1,063 口池塘、1 条水市河渠和 4,232 口井。逐处核对水体位置与实体形状，另用角色走过大小池塘、河渠及水市桥。城内水面采用浅水折射，画面之外的物体缺少可采样的信息，反射会过渡到天空。</p>
+<p>岸石检查用角色大小的碰撞体与射线分别检测石面、石缝及地块卸载。小于约 14 厘米的碎砾和直径不足 11 厘米的细竹留作可穿行装饰。大型扫描岩石的碰撞外形经过简化。<a href="qa/basin_trunks.log">树干与竹林 ↗</a>　<a href="qa/basin_jungle.log">雨林 ↗</a>　<a href="qa/shoretreesphoto.log">跨城通行 ↗</a></p></details>
+</main>
+<script>
+const cases=[
+['绛京','garden','园林荷池','拖动分界线看亭子的倒影、浮叶下方的茎和池底。切换到动态对照可观察水波对倒影的影响。',1],
+['绛京','pad','荷花近景','看荷叶边缘、花瓣和水下投影。点「脚步水波」可查看这个机位的涉水测试。',1],
+['绛京','palace','殿前侧池','在暗部对照殿门、石墙与立柱的倒影。'],
+['绛京','wall','城门外池塘','池底与石沿已清除穿过水面的旱生野草。看靠岸处的砂石与水深变化。'],
+['绛京','night','灯下水面','夜间水面接住亭内灯火。远处靠近岸边的反射随波纹变化。'],
+['绛京','rain','阴天荷池','比较低对比度天空下的反射与水下可见度。',1],
+['绛京','well','井口俯视','井沿下方能看到内壁、水位、木桶与吊绳。'],
+['碰撞检查','shore','河岸石群','线框沿每颗石头的实际外形生成，石块之间保留空隙。线框可透过物体查看，埋在土里的部分也会显示。'],
+['碰撞检查','pool','池底和池沿','横线框出沉在水下的池底，四条高边框对应石沿，角色可以踏入浅水。'],
+['碰撞检查','ding','街边铜鼎','比较鼎腹、支足和耳座附近的碰撞轮廓。只显示附近物体的物理形状。'],
+['澄江府','lamp','暮色小池','同一套水面随模型缩放。暮色时以远处天空和亭檐的颜色为主。'],
+['澄江府','bridge','水市桥','看桥身与两岸栏杆在河渠中的倒影。桥面下保留独立水面。',1],
+['澄江府','hull','泊船水线','观察船舷和水面相接处的暗部与反射。'],
+['青窑埠','quay_leaf','江上荷花','新版实拍。茎根延伸到水下，花叶随江面起伏。'],
+['青窑埠','quay_pad','栈桥荷丛','新版实拍。码头的荷叶随水面浮动，避让停泊的船只。'],
+['青窑埠','river','主河道复核','主河道保留原有水位、船流和大尺度波浪。此机位用于排查回归。']
+];
+const $=id=>document.getElementById(id),base='qa/evidence/basins/',isPhysics=k=>['shore','pool','ding'].includes(k),
+path=(k,v)=>isPhysics(k)?base+'contacts/'+k+(v==='after'?'_physics':'')+'.png':base+v+'/'+k+'.png';
+let scene,mode='still',idx=0,timer=0,playing=false,stamp=0,clip=0,solo=false;
+const max=64,rate=30;
+let group='';
+cases.forEach(([g,k,n])=>{
+ if(group!==g){const h=document.createElement('small');h.textContent=g;$('list').append(h);group=g}
+ let b=document.createElement('button');b.id='nav_'+k;b.innerHTML='<img alt="" src="'+path(k,'after')+'">'+n;b.onclick=()=>{if(location.hash==='#'+k)choose(k);else location.hash=k};$('list').append(b);
+});
+function split(p){
+ p=Math.min(100,Math.max(0,Math.round(p)));$('frame').style.setProperty('--split',p+'%');$('frame').setAttribute('aria-valuenow',p);$('range').value=p;
+ $('lt').hidden=p<13;$('rt').hidden=p>87;$('handle').hidden=!p||p===100;
+}
+function choose(k){
+ scene=cases.find(x=>x[1]===(k==='wade'?'pad':k))||cases[0];$('title').textContent=scene[0]+' · '+scene[2];
+ cases.forEach(x=>$('nav_'+x[1]).setAttribute('aria-pressed',x===scene));
+ $('nav_'+scene[1]).scrollIntoView({block:'nearest',inline:'nearest'});show(k==='wade'?'wade':'still');
+}
+function show(m){
+ const [,k,,desc,moves]=scene;
+ const token=++clip,anim=m!=='still',debug=isPhysics(k),step=m==='wade';
+ mode=m;solo=step||k.startsWith('quay_');play(false);idx=0;
+ $('motion').hidden=!moves;$('video').hidden=!anim;$('scrub').max=max-1;
+ $('wade').hidden=k!=='pad';
+ $('still').textContent=debug?'碰撞对照':solo&&!step?'新版实拍':'原图对照';
+ $('frame').style.cursor=solo?'default':'ew-resize';
+ $('frame').setAttribute('role',solo?'img':'slider');
+ $('frame').setAttribute('aria-label',solo?scene[2]:debug?'未显示碰撞的占比':'旧版占比');
+ for(const id of ['still','motion','wade'])$(id).setAttribute('aria-pressed',m===id);
+ for(const id of ['range','old','full','prior'])$(id).hidden=solo;
+ $('lt').textContent=$('old').textContent=debug?'实景':'旧版';
+ $('rt').textContent=$('full').textContent=debug?'碰撞线框':step?'脚步测试':'新版';
+ $('tip').textContent=step?'向新版荷池输入步行落脚点，使用游戏里的水波模拟。为便于观察，隐藏了角色。':desc+(anim?'　同步播放 64 帧，每秒 30 帧，取自画面局部。':'');
+ const file=v=>anim?base+v+'/'+(step?'wade':k)+'.webp':path(k,v);
+ $('prior').href=solo?'':path(k,'before');$('raw').href=path(k,'after');
+ $('prior').textContent=debug?'实景原图 ↗':'旧版原图 ↗';
+ $('raw').textContent=debug?'碰撞原图 ↗':'新版原图 ↗';
+ const extra=['garden','pad','bridge','well'].includes(k);
+ $('baseShot').hidden=!extra&&k!=='lamp';$('gi').hidden=!extra;
+ if(extra)$('gi').href=path(k,'after_no_gi');
+ if(!$('baseShot').hidden)$('baseShot').href=path(k,'after_base');
+ split(solo?0:debug?26:21);
+ const jobs=['right','left'].map((name,i)=>{
+ const el=$(name);el.style.backgroundSize=anim?'800% 800%':'100% 100%';el.style.backgroundPosition='0% 0%';el.style.backgroundImage='none';
+ if(i&&solo)return Promise.resolve();
+ const im=new Image();im.src=file(i?'before':'after');return im.decode().then(()=>{if(clip===token)el.style.backgroundImage='url("'+im.src+'")'});
+ });
+ Promise.all(jobs).then(()=>{if(clip===token&&anim){paint();play(true)}}).catch(()=>{if(clip===token)$('tip').textContent='图片未能载入。请保留页面旁的 qa/evidence/basins 目录。'});
+}
+function paint(){
+ const pos=idx%8*100/7+'% '+(Math.floor(idx/8)*100/7)+'%';
+ $('left').style.backgroundPosition=$('right').style.backgroundPosition=pos;
+ $('time').textContent=(idx+1)+' / '+max;$('scrub').value=idx;
+}
+function play(on){
+ playing=on;$('play').textContent=on?'暂停':'播放';cancelAnimationFrame(timer);
+ if(on){stamp=0;timer=requestAnimationFrame(tick)}
+}
+function tick(now){
+ if(!playing)return;if(!stamp)stamp=now;
+ const step=1000/(rate*Number($('speed').value));const n=Math.floor((now-stamp)/step);
+ if(n){idx=(idx+n)%max;stamp+=step*n;paint()}timer=requestAnimationFrame(tick);
+}
+function drag(e){if(solo)return;const r=$('frame').getBoundingClientRect();split((e.clientX-r.left)*100/r.width)}
+$('frame').onpointerdown=e=>{$('frame').setPointerCapture(e.pointerId);drag(e)};
+$('frame').onpointermove=e=>{if($('frame').hasPointerCapture(e.pointerId))drag(e)};
+$('range').oninput=e=>split(+e.target.value);$('old').onclick=()=>split(100);$('full').onclick=()=>split(0);
+$('play').onclick=()=>play(!playing);$('scrub').oninput=e=>{play(false);idx=+e.target.value;paint()};
+for(const id of ['motion','still','wade'])$(id).onclick=()=>show(id);
+window.onkeydown=e=>{
+ if(['INPUT','SELECT'].includes(e.target.tagName))return;
+ if(!solo&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();split(+$('range').value+(e.key==='ArrowLeft'?-3:3))}
+ if(e.target.tagName!=='BUTTON'&&e.code==='Space'&&mode!=='still'){e.preventDefault();play(!playing)}
+};
+window.onhashchange=()=>choose(location.hash.slice(1));choose(location.hash.slice(1));
+</script></html>

@@ -660,7 +660,13 @@ func _shingle() -> void:
 				var p := base+normal*Vector3(w,.62*w,.76*w)*rough
 				p.y += (p.x-base.x)*.13*sin(i+3.65)
 				if k<n and j<rows: _connect(_v.size(),n+1)
-				_point(p,normal,tint.darkened(.31*(1.-float(j)/rows)),STONE)
+				_point(p,normal,tint.darkened(.31*(1.-float(j)/rows)),STONE,Vector2(0.,i*.171))
+		# The final ring is still 1.8 degrees below the pole. Close it so
+		# an exact downward ray through the crown cannot miss the surface.
+		var apex:=_v.size()
+		_point(base+Y*.62*w,Y,tint,STONE,Vector2(0.,i*.171))
+		for k in range(apex-n-1,apex-1):
+			_index.append_array(PackedInt32Array([k,k+1,apex]))
 
 func cobble_center(i: int) -> Vector3:
 	return _rad(i*GOLDEN)*(.0 if i==0 else .41+.117*sin(i))

@@ -1,6 +1,6 @@
 # 维斯珀 · 立体路网
 
-[29 秒游戏录像](qa/vesper/roads/interchange.mp4) · [七款车的前后对照](维斯珀立体交通.html#fleet-LANCET) · [道路拓宽前后](维斯珀立体交通.html#compare-deck) · [互通实拍](维斯珀立体交通.html#bridge-north) · [夜市与充电场](维斯珀立体交通.html#terminal-rise)
+[18 款车的前后实拍](维斯珀立体交通.html#fleet-CIRRUS) · [市区跟车录像](qa/vesper/roads/vesper_fleet.mp4) · [立交录像](qa/vesper/roads/interchange.mp4) · [道路拓宽前后](维斯珀立体交通.html#compare-deck) · [互通实拍](维斯珀立体交通.html#bridge-north) · [夜市与充电场](维斯珀立体交通.html#terminal-rise)
 
 ## 从街上看
 
@@ -27,7 +27,21 @@
 
 ## 新车
 
-车队沿用七个车系，每款六种配色。GT 和行政车采用单独的曲面机盖、车侧腰线及弧顶。越野车保留外挂备胎和行李架，厢货保留高顶箱体，皮卡保留货斗和管材。不同轮毂按车型改变轮辐、端盖和抛光边。清漆与底漆分开表现，近处积水的车体反射采用屏幕采样，在视野边缘及远处淡出。前后对照采用同一街段的固定展示机位。录像中两辆 GT 均从运行中的车流选取。
+路上有 18 款车，每款六种基础配色。打开图册可用左右键换车，切换前后视角。前七款保留同一机位的旧版对照。市区录像从正常车流里跟拍了八辆车。车型尺寸、质量和受撞反应见[车辆实体与碰撞](VESPER_COLLISIONS.md)。
+
+在玻璃市集，常见的是出租车、微面和小型掀背车。窑港有更多冷藏货车、抢修车和皮卡。天顶区多见礼宾车、行政轿车和接驳车。雨庭区则有较多旅行车和跨界车。车流还会按车道用途调整出车比例，车辆驶过区界后保持同一车身、车牌、漆色和磨损程度。
+
+### 造型参考与取舍
+
+- 参考 [CD PROJEKT RED 车辆美术师访谈](https://www.porsche.com/stories/design/cyberpunk-2077-and-porsche/) 中按时代和使用条件区分车辆的思路。HATCHET 保留四盏圆灯和带进气罩的长机盖，CIRRUS 将侧进气道接到后轮拱，RIME 和 GANTRY 分别用冷机、工具柜与双层梯架显示用途。
+- [Forza Motorsport 的车漆说明](https://support.forza.net/hc/en-us/articles/17466893801619-Forza-Motorsport-June-2023-Update) 和 [GT7 的 SIGGRAPH 渲染讲义](https://cdn.polyphony.co.jp/SIGGRAPH2023_RenderingTechBehindGT7.pdf) 都强调反射对汽车外形的影响。这里用曲面法线、现有街景反射、清漆粗糙度和轮拱甩泥表现层次。车漆参数由美术调校，未使用实车仪器测量或实时光追。
+- 参考 [Forza Horizon 5 的轮圈分类](https://forza.net/news/forza-horizon-5-japanese-automotive) 与 [BBS 的锻造轮结构](https://bbs-japan.co.jp/en/products/1507/)，按承载与外观选用开孔钢轮、分叉轮辐、宽唇轮圈、导流环和密辐轮盖。轮圈与制动盘随车速滚动，卡钳固定在转向节上。
+
+### 验证
+
+[车身网格检查](game/tests/vesper_fleet_geometry.gd) 覆盖全部近远模型、玻璃、轮胎接地、转轴和包围范围。[车流测试](game/tests/vesper_mobility.gd) 对六区各抽样 1,280 次，覆盖了全部 108 组基础配色。为了容纳冷藏货箱，两段上行匝道各提前 6 米达到原峰顶，保持入口与交汇位置不变。复测最窄后视镜至栏杆余量约 1.13 米。
+
+在 game 目录下使用 Godot 4.8 可重拍素材。[逐车展示](game/tests/vesper_motor_show.gd) 使用 1600 × 900、每秒 30 帧，脚本参数为 `-- review fleet_final`。[市区跟拍](game/tests/vesper_fleet_drive.gd) 采用同样画幅和帧速率并使用 `--write-movie`，取景顺序和起始帧会打印在运行日志里。
 
 布局参考 [《城市：天际线 II》道路工具](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/road-tools) 和 [交通 AI](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/traffic-ai)，街面层次参考 [Hiroshi Sakakibara 展示的夜之城街景](https://hiroshisakakibara.artstation.com/projects/xJKrr4)。车身参考 [《极限竞速：地平线 5》对 DeBerti 宽体、灯具和尾翼的介绍](https://forza.net/news/forza-horizon-5-summer-party) 及 [官方汽车摄影指南](https://forza.net/news/forza-photo-guide)。车体、路桥和匝道均由本工程生成，未导入原作模型。
 

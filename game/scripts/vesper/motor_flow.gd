@@ -17,9 +17,27 @@ const GREEN:=11.8
 const AMBER:=2.15
 const DIR:=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 const AX:=[Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD]
-# Evening traffic by district. All types are available anywhere.
-const DISTRICT:=[[0,0,4,5,5,2,1],[6,6,2,2,3,0,4],[4,4,1,1,0,3,5],
-	[0,1,1,5,4,0,3],[5,5,3,4,3,0,2],[2,6,3,5,0,2,4]]
+# Evening demand in Plan.NAMES order. Columns follow motor_body.NAMES.
+# Multiply by the lane's use at birth only. A cab from the market can
+# travel all the way to the harbour without changing model or paint.
+# Taxi GT Van 4x4 Exec City Util Estate Micro Muscle R Cross MPV Cold Crew Rally LWB Duo
+const DISTRICT:=[
+	[18,3, 8,3, 7,11, 3,7, 9,3,1, 7, 6, 3,2,3, 1,7], # Glass Market
+	[ 6,1,14,6, 3, 6,12,7,10,3,1, 6, 4,11,9,2, 1,4], # Kiln Harbour
+	[12,7, 3,4,17, 4, 2,8, 3,3,3,10,10, 1,2,2,10,3], # Zenith
+	[16,8, 4,4, 8, 8, 3,5, 4,8,3, 7, 6, 2,2,8, 4,6], # Afterglow
+	[ 6,2, 5,8, 5,13, 4,15,6,2,1,15, 7, 3,3,4, 1,8], # Rain Gardens
+	[ 8,2,10,5, 4,10, 8,7,11,8,1, 5, 5, 5,7,5, 1,6]] # Old Brass
+enum Route { LOCAL, KERB, THROUGH, CONNECTOR, EXPRESS }
+const USE:=[
+	[10, 7,10, 8, 8,14, 9,10,14, 9, 5,10, 8, 7,11,10, 6,17],
+	[13, 7,12,10, 9,10,12, 9,11, 8, 5,10,13,13,12, 9, 8,10],
+	[ 9,13, 7,10,12,11, 7,11, 8,12,12,12, 9, 6, 6,13,12, 8],
+	[ 8,11,13,10,10, 7,12,11, 7,10, 9,11,13,13,10,10,10, 3],
+	[ 7,15, 6,11,15, 6, 6,14, 4,13,16,14,11, 4, 4,14,15, 1]]
+# Preferred speed relative to the rest of the lane (m/s). The signals,
+# curvature, queues and wet braking limits always take precedence.
+const PACE:=[.0,.56,-1.04,-.26,.12,.0,-1.04,.0,-.56,.21,.72,.0,-.51,-1.36,-1.16,.35,-.17,-.49]
 
 class Driver:
 	var serial:int
@@ -39,6 +57,46 @@ class Driver:
 	var approach:=0
 	var left:=false
 	var tick:=-1
+	# The same driver changes lanes and transfers to/from the expressway.
+	# Keep transient momentum on the driver, never on a pooled mesh index.
+	var physical:=false
+	var hazard:=INF
+	var reaction:=0.
+	var grip:=7.6
+	var hold:=0.
+	var skid:=Vector2.ZERO
+	var drift:=Vector2.ZERO
+	var yaw:=0.
+	var spin:=0.
+	var dent:=0
+	var crush_energy:=0.
+
+	func road_motion(limit:float,room:float,following:bool,throttle:float,braking:float):
+		var emergency:=hold>0.
+		if hazard<INF:
+			reaction+=STEP
+			if reaction>=.32+.035*float(serial&7):
+				var safe:=sqrt(maxf(0.,2.*(grip-.65)*(hazard-1.5)))
+				if safe<limit:
+					limit=safe
+					emergency=true
+		else:reaction=0.
+		if hold>0.:
+			hold=maxf(0.,hold-STEP)
+			limit=0.
+		var decel:=grip if emergency or (following and room<3.) else minf(braking,grip)
+		var v:=move_toward(speed,limit,(throttle if speed<limit else decel)*STEP)
+		# Signals still own the stop line. For a physical obstacle the
+		# available tyre force bounds deceleration even at zero headway.
+		last_move=maxf(0.,v*STEP if following or hold>0. else minf(room,v*STEP))
+		brake=emergency or limit<speed-.09 or last_move<.005
+		speed=last_move/STEP
+
+	func displaced(t:Transform3D)->Transform3D:
+		if yaw==0. and drift==Vector2.ZERO:return t
+		t.origin+=Vector3(drift.x,0.,drift.y)
+		t.basis=t.basis.rotated(Vector3.DOWN,yaw)
+		return t
 
 class Lane:
 	var cell:Vector2i
@@ -97,17 +155,41 @@ static func _choose(lane:Lane,seed_id:int)->int:
 	# intersection reservation serialises their turns onto the same exit.
 	return 1 if inside(lane.end+DIR[(lane.direction+1)&3]) else -1
 
-func _make(lane:Lane,s:float)->Driver:
+static func dispatch(code:int,district:int,route:Route,queue:Array[Driver])->Driver:
+	# Draw the same car on a fresh visit regardless of frame rate. Avoid a
+	# procession of identical bodies, and allow the same model two places
+	# back only with a different finish. No change to live merging queues.
+	var last:Driver=null if queue.is_empty() else queue.back()
+	var prior:Driver=null if queue.size()<2 else queue[-2]
+	var demand:Array=DISTRICT[district]
+	var use:Array=USE[route]
+	var total:=0
+	for i in demand.size():
+		if not last or i!=last.kind:total+=demand[i]*use[i]
+	var pick:=posmod(hash(Vector2i(code,371)),total)
 	var car:=Driver.new()
+	car.serial=code
+	for i in demand.size():
+		if last and i==last.kind:continue
+		pick-=demand[i]*use[i]
+		if pick<0:
+			car.kind=i
+			break
+	car.paint=posmod(hash(Vector2i(code,1439)),6)
+	if prior and prior.kind==car.kind and prior.paint==car.paint:
+		car.paint=(car.paint+1+posmod(code>>10,5))%6
+	return car
+
+static func street_speed(car:Driver,lane:Lane)->float:
+	return 10.6+float((car.serial>>16)&31)*.116+(1.37 if lane.lateral==INNER else 0.)+PACE[car.kind]
+
+func _make(lane:Lane,s:float)->Driver:
 	var code:=hash(Vector4i(lane.cell.x,lane.cell.y,lane.direction+(4 if lane.outer else 0),lane.serial))
 	lane.serial+=1
-	car.serial=code
-	var id:=posmod(code>>6,14)
-	car.kind=id if id<7 else DISTRICT[lane.district][id-7]
-	car.paint=posmod(code>>11,6)
+	var route:=Route.LOCAL if lane.lateral==OFFSET else (Route.KERB if lane.outer else Route.THROUGH)
+	var car:=dispatch(code,lane.district,route,lane.cars)
 	car.length_half=lengths[car.kind]
-	car.cruise=10.6+float((code>>16)&31)*.116+(1.37 if lane.lateral==INNER else 0.)
-	if car.kind in [2,6]:car.cruise-=1.04
+	car.cruise=street_speed(car,lane)
 	car.speed=car.cruise*.84
 	car.s=s
 	car.turn=_choose(lane,code)
@@ -254,11 +336,14 @@ func _advance(lane:Lane,walker:Vector3):
 		var limit:=car.cruise
 		var room:=INF
 		if car.s<=lane.yield_point:room=lane.yield_point-car.s
+		var following:=false
 		if lead:
-			room=minf(room,lead.s-car.s-lead.length_half-car.length_half-GAP)
+			var gap:=lead.s-car.s-lead.length_half-car.length_half-GAP
+			room=minf(room,gap)
 			limit=minf(limit,maxf(0.,lead.speed*.56+room*.55))
 			if not lane.split:
 				room=minf(room,B-LINE-car.length_half-car.s)
+			following=room==gap
 		elif car.s>B-58.:
 			var target:=(lane.direction+car.turn)&3
 			var outside:=lane.outer if car.turn==0 else car.turn>0 and Plan.arterial(lane.end,target)
@@ -281,15 +366,18 @@ func _advance(lane:Lane,walker:Vector3):
 			else:green=true
 			if car.turn!=0:limit=minf(limit,6.1+maxf(0.,stop)*.18)
 		if car.prior_turn!=0 and car.s<CORNER:limit=minf(limit,6.4)
-		if near:
+		if near and not car.physical:
 			room=_player_limit(lane,car,walker,room)
-			if car.ticket==lane.end and room<.1 and car.s+car.length_half<=B-LINE:
-				_release(car)
+		if car.ticket==lane.end and minf(room,car.hazard-1.5)<.1 and car.s+car.length_half<=B-LINE:
+			_release(car)
 		if room<36.:limit=minf(limit,sqrt(maxf(0.,7.1*room)))
-		var velocity:=move_toward(car.speed,limit,STEP*(2.38 if limit>car.speed else 4.6))
-		car.last_move=maxf(0.,minf(room,velocity*STEP))
-		car.brake=limit<car.speed-.09 or car.last_move<.005
-		car.speed=car.last_move/STEP
+		if car.physical:
+			car.road_motion(limit,room,following,2.38,4.6)
+		else:
+			var velocity:=move_toward(car.speed,limit,STEP*(2.38 if limit>car.speed else 4.6))
+			car.last_move=maxf(0.,minf(room,velocity*STEP))
+			car.brake=limit<car.speed-.09 or car.last_move<.005
+			car.speed=car.last_move/STEP
 		car.s+=car.last_move
 		car.distance+=car.last_move
 		lead=car
@@ -351,4 +439,4 @@ func pose(lane:Lane,car:Driver)->Transform3D:
 		var pitch:=(rear-front)/(ax.y-ax.x)
 		t.origin.y=front-ax.x*pitch
 		t.basis=t.basis*Basis(Vector3.RIGHT,-atan(pitch))
-	return t
+	return car.displaced(t)

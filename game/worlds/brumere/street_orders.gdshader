@@ -1,6 +1,7 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
+#include "street_weather.gdshaderinc"
 uniform sampler2DArray town_rooms : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D ashlar : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D brick : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -8,6 +9,11 @@ uniform sampler2D grime : source_color, repeat_enable, filter_linear_mipmap_anis
 uniform sampler2D scraped : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D deposits : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D oxide_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D flaking : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D flaking_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D flaking_arm : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D scratches : repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying flat int piece;
 varying flat float edition;
@@ -42,6 +48,15 @@ void vertex(){
 		float coverage=(1.-fine)*(1.-smoothstep(142.,179.,d));
 		VERTEX.z=mix(-.023,VERTEX.z,coverage);
 		if(level>INSTANCE_CUSTOM.y) VERTEX=vec3(0.,4.,-.12);
+	}else if(piece>=15){
+		// Each bay takes a slightly different set after years in the
+		// weather. Preserve both end joints and keep its anchors plumb.
+		float u=VERTEX.x*(COLOR.a<.75 ? 1.25 : .625);
+		float free_span=clamp(1.-u*u,0.,1.)*smoothstep(.55,1.46,model.y);
+		float phase=lot*TAU;
+		VERTEX.y+=free_span*(-.013+.007*sin(phase+4.7*u)+.002*sin(18.*u-phase));
+		VERTEX.z+=free_span*(.009*cos(3.*u+phase)+.0025*sin(12.*u+phase));
+		VERTEX.x+=free_span*.006*sin(model.y*3.27+phase);
 	}else if(piece==13){
 		// View in the coordinate frame of the entire oriel, including
 		// both return windows. Do not project the room once per pane.
@@ -107,11 +122,99 @@ void fragment(){
 		glow+=vec3(.031,.045,.05)*(.17+.88*gleam);
 		float drops=texture(deposits,q*vec2(2.15,.81)).g;
 		glow*=1.+.31*drops-.224*runoff;
-		rough=.163+.17*dirt;
+		// The putty traps a dirty penumbra along the actual sash and
+		// post lines. Drops run down the glass in the unrolled chart.
+		float x=abs(along);
+		float stile=min(x,min(abs(x-.857),min(abs(x-1.516),2.177-x)));
+		float bar=min(abs(model.y-1.993),abs(model.y-3.077));
+		float rebate=smoothstep(.021,.092,min(stile,bar));
+		vec2 streak_uv=vec2(along*1.87,-model.y*.176)+lot;
+		float film=texture(deposits,streak_uv).g;
+		float wet=rain_on_wall(mat3(INV_VIEW_MATRIX)*NORMAL);
+		float run=smoothstep(.083,.53,film+.42*drops);
+		glow*=mix(.54,1.,rebate)*(1.-run*(.14+.24*wet));
+		glow+=vec3(.041,.055,.061)*run*(.08+wet)*(.25+.75*gleam);
+		rough=.155+.18*dirt+.122*(1.-rebate)-.061*run*wet;
+		AO=.56+.44*rebate;
 		metal=.15;
 	}else if(piece==14){
-		col=vec3(.105,.088,.068)*(.77+texture(ashlar,q*.53).rgb+pore);
-		rough=.73-.16*rain;
+		// Rust follows the feet of balusters onto the stone apron. Keep
+		// the deck damp along the back wall and under the narrow shoe.
+		vec3 n=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+		float wet=rain_on_wall(n);
+		float under=max(-n.y,0.);
+		float close=1.-smoothstep(9.,39.,length(VERTEX));
+		float upright=abs(mod(model.x+.2,.4)-.2);
+		float stay=abs(abs(model.x)-1.188);
+		float front=smoothstep(1.137,1.376,model.z);
+		float streak=texture(deposits,q*vec2(2.4,.23)).r;
+		float drip=1.-smoothstep(.002,.052+.067*streak,upright+.023*(pore-.25));
+		float rust=front*drip*smoothstep(.421,.559,model.y+.043*streak);
+		float wall=1.-smoothstep(.156,.641,model.z);
+		float beam=under*(1.-smoothstep(.071,.274,stay));
+		float lip=1.-smoothstep(.0,.084,abs(model.y-.563));
+		float cover=max(wall,max(beam,front*lip));
+		// The trough drains onto the paving immediately below the
+		// saddle irons. Retain the damp footprint during dry spells.
+		float dx=abs(model.x-(COLOR.r*2.-1.)*.8);
+		float runoff_zone=(1.-COLOR.g)*(1.-smoothstep(.247,.64,dx+.05*streak));
+		float seep=runoff_zone*smoothstep(.58,1.19,model.z)*(.46+.54*drip)*(1.-under);
+		wet=max(wet,seep*(.31+streak*.52));
+		cover=max(cover,seep*.41);
+		vec2 cut=q*.53;
+		vec3 stone=texture(ashlar,cut).rgb;
+		col=vec3(.125,.108,.085)*(.65+stone*1.34+pore);
+		col=mix(col,vec3(.102,.049,.021)*(.73+pore),rust*.79);
+		col*=(1.-.34*cover-.13*drip*front)*(1.-wet*(.24+.31*streak));
+		rough=.748-.111*rain-.26*wet+.043*cover;
+		AO=1.-.48*cover;
+		NORMAL=relief_normal(VERTEX,NORMAL,cut,texture(stone_n,cut).rg,.74*close);
+	}else if(piece>=15){
+		// Follow the scan around wrought strip and the rolled cap. Salt
+		// scale remains coarse in sheltered sockets and breaks up at a
+		// palm-polished edge. Each repair discolours the steel beside it.
+		vec3 n=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+		float upward=max(.0,n.y);
+		float wet=rain_on_wall(n);
+		float close=1.-smoothstep(8.,42.,length(VERTEX));
+		float contact=1.-smoothstep(.685,.87,model.y);
+		float lath=abs(mod(model.x+.4,.8)-.4);
+		float joint=abs(abs(model.y-1.1325)-.343);
+		float repair=piece==19 ? 1. : (1.-smoothstep(.008,.05,joint))*(1.-smoothstep(.04,.073,lath));
+		float grip=piece==17 ? .49+.51*upward : (piece==18 ? .58 : .08*upward);
+		vec2 cut=vec2(lot,fract(31.87*lot));
+		vec2 metal_uv=UV*1.71+cut+model.xy*.53;
+		if(piece==16 || piece==17 || piece==19){
+			metal_uv=UV*1.79+cut+.28*model.xy;
+		}
+		vec3 scale=texture(flaking,metal_uv).rgb;
+		vec3 arm=texture(flaking_arm,metal_uv).rgb;
+		float scoring=texture(scratches,metal_uv*vec2(.87,2.11)).r;
+		float abrasion=smoothstep(.087,.39,scoring)*close;
+		float oxidation=scale.r-scale.b+.167*runoff+.038*contact+.034*repair-.115*grip;
+		float rust=smoothstep(.358,.47,oxidation)*(1.-.69*abrasion);
+		float bright=clamp(grip*(.62+.4*runoff)+.67*abrasion+.12*repair,0.,1.);
+		float iron_edge=smoothstep(.41,.96,upward);
+		float shoulder=1.-smoothstep(.022,.103,abs(abs(model.y-1.1325)-.4545));
+		float cavity=shoulder*(1.-smoothstep(.041,.127,lath));
+		// Local sky occlusion underneath the overhanging leaves and
+		// round the folded straps, shared by the cap and the upright.
+		float dx=abs(model.x-(COLOR.r*2.-1.)*.8);
+		float shade=(1.-COLOR.g)*(1.-smoothstep(.24,.58,dx+.08*pore));
+		shade*=smoothstep(.77,1.49,model.y);
+		cavity=max(cavity,shade*(.59+.41*(1.-smoothstep(.016,.069,abs(dx-.295)))));
+		if(piece==16 || piece==15) bright+=.17*iron_edge*(1.-cavity);
+		vec3 bare=piece==18 ? vec3(.351,.221,.11) : vec3(.267,.279,.286);
+		vec3 blue=vec3(.067,.077,.077)*(.61+1.57*pore+runoff);
+		vec3 mill=mix(blue,vec3(.142,.153,.17),repair*.72);
+		vec3 coat=mix(mill,bare,bright)*(.77+.55*scale.r);
+		vec3 ox=scale*vec3(.343,.289,.213)+vec3(.029,.021,.017);
+		col=mix(coat,ox,rust)*(1.-.17*wet-.125*contact-.22*cavity);
+		rough=mix(.436-.137*bright+.053*runoff,.83*arm.g,rust)-.109*wet-.034*iron_edge;
+		metal=mix(.33+.55*bright,.049,rust);
+		AO=arm.r*(1.-.136*contact-.113*repair-.21*cavity);
+		vec2 slope=texture(flaking_n,metal_uv).rg;
+		NORMAL=relief_normal(VERTEX,NORMAL,metal_uv,slope,(.42+rust*.77+.28*repair)*close);
 	}else{
 		vec3 rubbed=texture(scraped,q*.419).rgb;
 		vec3 paint=piece==11 ? vec3(.242,.156,.075) : (piece==12 ? vec3(.036,.061,.05) : vec3(.045,.048,.046));

@@ -3,6 +3,10 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://worlds/jing/silk_motion.gdshaderinc"
 #include "res://shaders/vessel_surface.gdshaderinc"
 
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/pavement_flow.gdshaderinc"
+#include "res://worlds/jing/urn_engraving.gdshaderinc"
+uniform sampler2D crust_map : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D tea_sheet : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
@@ -11,6 +15,7 @@ varying flat vec4 surface;
 varying vec2 plane;
 varying vec3 local;
 varying flat vec2 half_span;
+varying flat vec2 across_road;
 varying flat float phase;
 
 float random2(vec2 p) {
@@ -22,6 +27,7 @@ float random2(vec2 p) {
 void vertex() {
 	surface = vec4(CUSTOM0.xy, CUSTOM0.z * 12., round(CUSTOM0.w * 32.));
 	half_span = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[2].xyz)) * .5;
+	across_road = MODEL_MATRIX[0].xz/max(.001,2.*half_span.x);
 	plane = VERTEX.xz * 2. * half_span;
 	phase = random2(mod(MODEL_MATRIX[3].xz,512.)) * TAU;
 	local = VERTEX;
@@ -38,6 +44,36 @@ void fragment() {
 	if (surface.w == 20.) {
 		vessel_surface(UV,UV2,phase*.15915,VERTEX,VIEW,NORMAL,col,roughness);
 		SPECULAR=.36;
+	} else if (surface.w==25. || surface.w==26. || surface.w==27.) {
+		// The incense ding shares its casting with the photo renderer.
+		// Keep the shell and its plinth out of the street's paving chart.
+		float close=1.-smoothstep(16.,78.,-VERTEX.z);
+		vec2 chart=vec2(local.x+.67*local.z,local.y-.43*local.z)+phase;
+		float fleck=texture(grain,chart*1.76).g;
+		float pool=texture(grain,chart*.53).r;
+		if(surface.w==27.){
+			col*=.57+1.86*fleck+.67*pool;
+			col*=.72+.28*smoothstep(.03,.23,local.y);
+		}else{
+			float a=atan(local.x,local.z+.000001)/TAU;
+			vec2 st=vec2(a*5.,local.y)+phase;
+			if(UV2.y==4. || UV2.y==3.)st=chart;
+			if(UV2.y==2. && local.y>1.53)st=local.xz+phase;
+			float pock=texture(crust_map,st*2.29).g;
+			float grain_r=texture(crust_map,st*3.61).r;
+			float pixel=length(fwidth(local));
+			vec2 cut=urn_engraving(local,UV2.y,UV,a,pixel,fleck,pock);
+			float rub=(surface.w==26. ? .22 : .06)+.39*cut.y+.13*grain_r;
+			float oxide=smoothstep(.29,.574,.8*pock+.69*fleck+.42*pool+.21*grain_r+.19*cut.x-.32*rub);
+			float soot=(1.-smoothstep(.71,.856,length(local.xz)))*smoothstep(1.35,1.49,local.y);
+			vec3 bronze=mix(vec3(.084,.052,.033),vec3(.283,.177,.094),rub);
+			col=mix(bronze,vec3(.032,.087,.065),oxide)*(.25+.82*fleck+.61*pock+.53*grain_r);
+			col*=(1.-.69*soot)*(1.-.54*cut.x);
+			roughness=clamp(.48+.16*oxide+.17*pock+.11*cut.x-.15*rub,.3,.92);
+			metal=mix(.75,.17,oxide)*(1.-.69*soot);
+			float h=.0015*pock+.0009*grain_r-.0022*cut.x+.0011*cut.y;
+			NORMAL=bump_dd(VERTEX,NORMAL,h,close);
+		}
 	} else if (surface.w >= 10.) {
 		// Dressed flagstones, coloured borders, and the lozenge inlay of
 		// the processional street. Tile size is independent of strip length.
@@ -72,8 +108,21 @@ void fragment() {
 		}
 		col *= .76 + .24 * smoothstep(.03, .34, margin);
 		vec2 bump = texture(relief, p * .28).xy * 2. - 1.;
-		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(bump.x,0.,bump.y,0.)).xyz * .37);
+		float pixel = .62*length(fwidth(plane));
+		float drain = half_span.x;
+		if (surface.w==10.) drain = 5.76;
+		if (surface.w==13.) drain = .86;
+		float sink = 1.-smoothstep(.107,.67,abs(row-drain));
+		float basin = .62*vnoise2(p*.52)+.31*vnoise2(p*1.38)+.16*(1.-fill)+.165*sink;
+		float puddle = paving_water(basin,pixel);
+		vec2 fall = sign(drain-row)*sign(plane.x)*across_road;
+		vec2 wave = runoff_slope(vec2(-abs(row-drain),p.y),fall,patina,sink,pixel,puddle);
+		vec2 tilt = bump*(.37-.353*puddle)+wave;
+		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX)*vec3(tilt.x,0.,tilt.y));
 		roughness = .47 + .41 * speck;
+		float soaked = pore_wetness(smoothstep(.13,.49,patina+.43*speck))*smoothstep(.06,.32,patina+.43*speck);
+		col *= 1.-.27*soaked-.167*puddle;
+		roughness = mix(mix(roughness,.26,soaked),.09+.032*planet_weather.x,puddle);
 	} else if (surface.w == 8.) {
 		// Use the same physical board and hand-painted work as the photo
 		// variant. UV2 runs upright and unmirrored on both faces.
@@ -90,13 +139,6 @@ void fragment() {
 		col = paint*(.67+.36*frame+.53*tooth);
 		roughness = .61+.16*tooth-.24*leaf;
 		metal = leaf*.48;
-	} else if (surface.w == 4.) {
-		// Sky and reflected eaves break into ripples between the lotus pads.
-		vec2 a = texture(relief,plane * .093 + vec2(.014, .023) * TIME).xy - .5;
-		vec2 b = texture(relief,plane.yx * .14 - vec2(.026, .017) * TIME).xy - .5;
-		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(a.x+b.x,0.,a.y-b.y,0.)).xyz * .49);
-		float fresnel = pow(1. - max(dot(NORMAL, VIEW), 0.), 3.);
-		col = mix(col, vec3(.17,.29,.32), fresnel * .59);
 	} else {
 		vec2 face = abs(UV2) - abs(UV);
 		float rim = 1. - smoothstep(.001, .019, min(face.x, face.y));

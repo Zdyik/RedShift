@@ -5,21 +5,25 @@ const F = preload("res://scripts/relay_forge.gd")
 const Plan = preload("res://scripts/vesper/plan.gd")
 const Avenue = preload("res://scripts/vesper/avenue.gd")
 const Batch = preload("res://scripts/vesper/batch.gd")
+const Yard = preload("res://scripts/vesper/yard_inlet.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
 const STEEL := Color("535557")
 const RUBBER := Color("202228")
-const ORANGE := Color("db5627")
 const IVORY := Color("e2d6b3")
+const Cone = preload("res://scripts/vesper/road_cone.gd")
 var iron := _inlet()
 var refuse := [_debris(0),_debris(1),_debris(2)]
-var warning := _cone()
+var warning := Cone.mesh()
+var compound := Cone.material()
 
 func build(root: Node3D,cell: Vector2i) -> void:
+	if not Plan.square(cell): Yard.install(root)
 	var drains := []
 	var paper := [[],[],[]]
 	var cones := []
+	var ages := []
 	for side in 4:
 		var axes := Basis(Y,side*PI*.5)
 		# The corner crossings don't have drain covers. The kerb is 8 m off-axis.
@@ -40,10 +44,12 @@ func build(root: Node3D,cell: Vector2i) -> void:
 			if (choice+n*17)%5!=0 and not (side==3 and n==1 and Plan.STOPS.has(cell)): continue
 			var place := Vector3(Plan.LAMPS[n]+.53,.121,Plan.MID-8.64)
 			cones.append(Transform3D(axes*Basis(Y,.18*n),Plan.CENTRE+axes*place))
+			# Moulded shell can be clocked independently of the rubber shoe.
+			ages.append(Color(float((choice+n*31)&255)/255.,float(n)/8.,0.,1.))
 	F.many(root,"Storm inlets",iron,Avenue.finish,drains,[],28.,false,0.,48.)
 	for i in 3:
 		F.many(root,"Windfall"+str(i),refuse[i],Avenue.finish,paper[i],[],22.,false,0.,66.)
-	F.many(root,"Roadwork",warning,Avenue.finish,cones,[],45.,true,0.,65.)
+	F.many(root,"Roadwork",warning,compound,cones,ages,45.,true,0.,65.)
 
 func _inlet() -> Mesh:
 	var f := F.new()
@@ -82,22 +88,6 @@ func _inlet() -> Mesh:
 	f.paint(Color("ffb446"),.27,.19,.57)
 	for s: float in [-1.,1.]:
 		f.box(Z*.826+X*s*.062+Y*.014,Vector3(.011,.014,.066))
-	return Batch.near_mesh(f)
-
-func _cone() -> Mesh:
-	var f := F.new()
-	f.paint(RUBBER,.55,.03)
-	f.bevel(Y*.026,Vector3(.404,.052,.404),Basis.IDENTITY,.019)
-	f.paint(ORANGE,.44,.03)
-	f.ring(Y*.056,Y,.145,.009,18,5)
-	var levels := [.051,.205,.278,.394,.461,.555]
-	for j in levels.size()-1:
-		var a: float = levels[j]
-		var b: float = levels[j+1]
-		f.paint(ORANGE if j%2==0 else IVORY,.41,.05,0. if j%2==0 else .14)
-		f.rod(Y*a,Y*b,.143-.19*a,.143-.19*b,18,false)
-	f.paint(RUBBER,.57,.03)
-	f.rod(Y*.499,Y*.529,.039,.037,16)
 	return Batch.near_mesh(f)
 
 func _debris(id: int) -> Mesh:

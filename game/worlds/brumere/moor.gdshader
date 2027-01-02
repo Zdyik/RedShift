@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 #include "res://shaders/common.gdshaderinc"
 #include "setts.gdshaderinc"
+#include "res://shaders/rain_shelter.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 #include "ground_layers.gdshaderinc"
 #include "contact_field.gdshaderinc"
@@ -93,6 +94,8 @@ void fragment(){
 	float cell_m=sqrt(length(cross(dx,dy)));
 	float sample_m=min(distance_m,max(distance_m/ground_zoom,cell_m*520.));
 	vec3 up = normalize(face);
+	float exposure = rain_exposure(pos,distance_m);
+	float flow_px = max(length(dx.xz),length(dy.xz));
 	vec3 natural = vec3(0.);
 	vec3 ground_n = NORMAL;
 	float ground_ao = 1.;
@@ -122,9 +125,27 @@ void fragment(){
 		ground_ao = min(ground_ao,1.-contact.a);
 		float wet_joint = joint.b*(.49+.49*stain);
 		natural *= mix(vec3(1.),vec3(.77,.734,.69),wet_joint);
-		ground_r = max(.15,ground_r-(.115+.056*patchiness)*wet_joint);
+		// Saturated turf darkens broadly, with more specular water on
+		// flatter patches. Leave submerged sediment to its own material.
+		float soak = pore_wetness(patchiness+.21*stain)*max(0.,up.y)*(.43+.47*patchiness+.17*stain)*mix(.32,1.,exposure);
+		natural *= 1.-soak*.212;
+		ground_r = max(.15,ground_r-(.115+.056*patchiness)*wet_joint-.194*soak);
 		AO_LIGHT_AFFECT = .11*joint.g;
 		vec3 slope = soil.slope-up*dot(up,soil.slope);
+		// Turf absorbs most of the rainfall. Only compacted, flat pockets
+		// retain a reflective layer, away from the tidal bed and root fans.
+		float lowland = smoothstep(.975,.999,up.y)*smoothstep(.04,.56,pos.y)
+			*(1.-smoothstep(28.,73.,sample_m))*(1.-contact.a)*exposure;
+		float pond = lowland*paving_water(.72*patchiness+.38*stain-.179+.12*bed,flow_px);
+		natural *= 1.-.31*pond;
+		ground_r = mix(ground_r,.119+rain_blur(flow_px),pond);
+		slope *= 1.-.977*pond;
+		if(pond>.001 && flow_px<.089){
+			vec2 fall = up.xz/max(length(up.xz),.019);
+			vec2 wave = runoff_slope(vec2(-pos.y*12.,p.y+.48*p.x),fall,patchiness,bed,flow_px,pond);
+			wave += shower_slope(p,TIME,cell_m,pond,runoff_velocity(fall,bed,pond))*.158*pond;
+			slope += vec3(wave.x,0.,wave.y);
+		}
 		ground_n = normalize(mat3(VIEW_MATRIX)*(up+slope));
 	}
 	if(flooded>.0){
@@ -139,69 +160,115 @@ void fragment(){
 		ground_r = filtered_roughness(ground_r,ground_n);
 	}
 	vec3 urban = vec3(0.);
+	vec3 street_sky = vec3(0.);
 	vec3 pavement_n = NORMAL;
 	float pavement_ao = 1.;
 	float gloss = .84;
 	if(UV.y>.0){
-		float far = smoothstep(18.,84.,-VERTEX.z*(sample_m/max(distance_m,.001)));
+		// Look down the road and the long axis of a pixel can cover
+		// several courses while its width still resolves a wheel groove.
+		// Fade the stone survey separately from the longer street marks.
+		float far = smoothstep(30.,126.,sample_m);
 		float gravel = texture(grit,p*.28).r;
 		// Sink individual setts under the two wheel paths in each carriage lane.
 		// Both sets of tracks continue through intersections.
-		vec2 axis = abs(mod(p,80.)-40.);
+		vec2 centre = mod(p,80.)-40.;
+		vec2 axis = abs(centre);
 		float lane = min(axis.x,axis.y);
-		vec2 drift = .155*sin(p.yx*.23)+.19*(patchiness-.5);
+		vec2 across_px = abs(dx.xz)+abs(dy.xz);
+		vec2 drift = .108*sin(p.yx*.197)+.189*(patchiness-.5);
 		vec2 rims = abs(abs(axis-2.54+drift)-.765);
-		float rut = 1.-smoothstep(.068,.265,min(rims.x,rims.y)+.09*(stain-.5));
+		// Average each pair over its transverse footprint, including the
+		// intersecting paths at a crossroads. Break up the compressed grit
+		// where cart wheels swing away from the worn track.
+		vec2 spread = across_px*.48;
+		vec2 marks = smoothstep(vec2(.18),vec2(.73),vec2(vnoise2(p*vec2(1.15,.22)),vnoise2(p*vec2(.22,1.15)))+.43*(stain-.5));
+		// At junctions the horses fan out. Do not print a regular grid
+		// of straight ruts through the turning area.
+		vec2 traffic = (.14+.86*marks)*(.15+.85*smoothstep(vec2(2.8),vec2(10.5),axis.yx));
+		vec2 bands = traffic*(1.-smoothstep(vec2(.021),.139+spread,rims+.103*(stain-.5)))
+			*(.178/(.178+spread));
+		float rut = max(bands.x,bands.y);
+		vec2 skirts = traffic*(1.-smoothstep(vec2(.04),.34+spread,rims+.11*(stain-.5)))
+			*(.38/(.38+spread));
+		float fringe = max(0.,max(skirts.x,skirts.y)-rut);
 		float edge_dirt = smoothstep(4.48,5.97,lane+.45*(stain-.5));
-		vec2 courses = vec2(3.17,5.92);
-		vec2 cells_px = (abs(dx.xz)+abs(dy.xz))*courses;
-		float resolved = 1.-smoothstep(.2,.86,max(cells_px.x,cells_px.y));
-		vec2 block = p*courses+(stain-.5)*.124+(patchiness-.5)*.211;
-		float row = floor(block.y);
-		block.x += row*.5+.34*hash12(vec2(row,13.));
-		vec2 id = floor(block);
-		vec2 hand = mix(vec2(.5),hash22(id),resolved);
-		vec2 core = fract(block)-.5;
-		core += vec2(core.y,-core.x)*(hand.x-.5)*.083;
-		vec2 inset = abs(core)-vec2(.433,.386);
-		float d = .096-length(max(inset*vec2(1.,.55),vec2(0.)));
-		d -= .041*hand.y+.078*max(.0,.32-gravel);
-		float bevel = mix(.88,smoothstep(-.012,.048,d),resolved);
-		float sink = .17*(hand.y-.5)+.24*(stain-.5)+.17*rut;
-		float wet = smoothstep(.47,.672,patchiness+sink+.094*edge_dirt);
-		vec3 stone = mix(vec3(.057,.061,.067),vec3(.172,.144,.114),hand.x);
-		stone *= mix(.26,1.,bevel)*mix(.95,1.16,hand.y);
-		// Keep the cobble bed at the same scale after the relief and wet
-		// normals fade. The scan's mean green reflectance is .088 linear.
-		vec2 road = p+drift*.21;
-		float bedding = 1.;
+		// Track the wheel depressions across LODs. Runoff lingers in two
+		// broken ribbons along the kerb, with a drier crown between lanes.
+		float hollow = vnoise2(p*.134+8.14);
+		bool along_z = axis.x<axis.y;
+		float along = along_z ? centre.y : centre.x;
+		float side = along_z ? centre.x : centre.y;
+		float transverse = along_z ? across_px.x : across_px.y;
+		// The gutter follows the kerb down the block, then drains away
+		// across the junction. Broken stone lips collect loose cinders.
+		float verge = smoothstep(5.75,7.36,max(axis.x,axis.y));
+		float scour = vnoise2(p*vec2(2.94,2.61));
+		float run = lane-5.63+.28*(stain-.5)+.118*(scour-.5);
+		float sluice = (1.-smoothstep(.076,.409,abs(run)))*verge;
+		float silt = smoothstep(5.493,5.96,lane+.26*(stain-.5)+.23*(scour-.5))*(1.-smoothstep(6.,6.34,lane))*verge;
+		float basin = patchiness*.54+hollow*.46+.123*rut+.231*sluice+.23*(stain-.53)-.064;
+		basin += silt*(.083+.246*scour);
+		float wet = paving_water(basin+.086*(stain-.5)+.061*rut,flow_px)*exposure;
+		float film = max(wet,stone_film(basin)*mix(.24,1.,exposure));
+		// Keep the actual bed in the distance. A second, mathematically
+		// regular grid here would show through the scan as a moiré.
+		vec2 road = sett_chart(p+drift*.54+vec2(-.074,.085)*(stain-.5));
+		const float bed_width = 3.72;
+		vec3 stone = vec3(.088);
 		if (far>.0) {
-			float granite = textureGrad(setts,road/3.2,dx.xz/3.2,dy.xz/3.2).g;
-			bedding = clamp(1.+(granite-.088)*7.,.68,1.44);
+			stone = textureGrad(setts,sett_bed(road/bed_width),dx.xz/bed_width,dy.xz/bed_width).rgb;
+			stone = mix(stone,vec3(dot(stone,vec3(.28,.57,.15))),.46)*vec3(.94,1.,1.13);
 		}
-		stone = mix(stone,vec3(.117,.106,.097)*bedding,far)*(.42+gravel*2.94)*(.38+stain*1.14);
-		float gutter = 1.-smoothstep(.014,.055,abs(abs(lane-5.58)-.17));
-		stone = mix(stone,vec3(.22,.145,.077)*(.35+stain),gutter*(1.-far));
+		stone *= (.61+gravel*2.94)*(.54+.84*stain);
+		float gutter = (1.-smoothstep(.007,.056+transverse*.49,abs(abs(run)-.177)))
+			*(.062/(.062+transverse*.49))*verge*(.43+.57*scour);
 		stone *= 1.-edge_dirt*(.19+.44*gravel+.11*stain)-.13*rut;
-		float height = (.52*bevel+.43*gravel+.15*patchiness-sink)*(1.-.91*wet)*(1.-far);
-		vec3 n = bump_dd(VERTEX,NORMAL,height,.019);
 		vec2 grain = texture(detail,p*.47).rg*2.-1.;
-		pavement_n = normalize(n+(VIEW_MATRIX*vec4(grain.x,0.,grain.y,0.)).xyz*(.24-.21*far)*(1.-.69*wet));
-		gloss = mix(.62+.11*hand.y-.09*rut,.116+.084*gravel,wet);
-		urban = stone*(1.-wet*.31);
+		pavement_n = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(grain.x,0.,grain.y)*.055*(1.-.69*wet));
+		gloss = mix(.675-.061*rut-.41*film,.161+.084*gravel+.06*planet_weather.x,wet);
+		urban = stone*(1.-film*.36-wet*.24);
 		if (far<1.) {
 			float close = 1.-smoothstep(4.,13.,-VERTEX.z);
 			float mask = 1.-far;
-			float hollow = vnoise2(p*.134+8.14);
-			Paving scan = cobbles(road,eye,3.2,close,patchiness*.54+hollow*.46+.079*rut+.23*(stain-.53)-.064,stain);
-			drift_leaves(scan,p,edge_dirt,1.-smoothstep(7.,23.,-VERTEX.z));
+			Paving scan = cobbles(road,eye,bed_width,close,basin,stain,exposure);
+			// Wheel spray throws fine cinders across the joints. They
+			// accumulate on the banks and interrupt the smooth finish.
+			float deposit = smoothstep(.095,.173,gravel+.097*(stain-.5)+.019*rut);
+			deposit *= (.39+.44*edge_dirt)*(1.-.85*scan.water);
+			scan.colour *= mix(vec3(1.),vec3(.52,.45,.38),deposit);
+			scan.rough += .16*deposit;
+			scan.slope += grain*(.24+.52*deposit)*(1.-.93*scan.water);
+			drift_leaves(scan,p,edge_dirt+.39*silt+.21*sluice,1.-smoothstep(9.,24.,-VERTEX.z));
 			vec3 tint = scan.colour*(.86-.26*edge_dirt-.13*rut+.15*patchiness);
 			tint *= 1.-.48*gutter;
 			urban = mix(urban,tint,mask);
 			gloss = mix(gloss,scan.rough,mask);
 			pavement_ao = mix(1.,scan.ao,mask);
+			film = mix(film,scan.film,mask);
+			wet = mix(wet,scan.water,mask);
 			vec2 slope = scan.slope;
-			if(parallax && close>.0) slope += disturbance(p,TIME)*scan.water*close;
+			// Crossfall from the road crown into both gutters. The 80 m
+			// blocks have two axes, so turn the flow at the junction.
+			float to_kerb = -sign(side)*sign(run);
+			vec2 fall = mix(vec2(to_kerb,0.),vec2(0.,sign(along)),sluice);
+			if (!along_z) fall = fall.yx;
+			// Tip the crown toward the gutter. A standing pool levels
+			// out, even where the stone face below slopes the other way.
+			slope += fall*(.017+.028*sluice)*verge*(1.-scan.water);
+			vec2 course = vec2(-abs(run),along);
+			vec2 wash = runoff_slope(course,fall,basin,.41*rut,flow_px,scan.water*(1.-sluice));
+			wash += runoff_slope(vec2(abs(along),side),fall,basin,sluice,flow_px,scan.water*sluice);
+			slope += wash;
+			if(close>.0 && planet_weather.x>.001 && exposure>.001){
+				vec2 current = runoff_velocity(fall,sluice,scan.water);
+				vec4 strike=struck_surface(p,TIME,cell_m,scan.water,current,eye.xz);
+				strike*=max(scan.water,.64*scan.film)*close*exposure;
+				slope+=strike.xy;
+				urban*=1.-.59*strike.z;
+				urban+=strike.w*(vec3(.084,.099,.119)+.39*urban);
+				gloss=mix(gloss,.092,.74*strike.w);
+			}
 			slope -= wake_slope(p)*scan.water*close;
 			pavement_n = normalize(mix(pavement_n,normalize(mat3(VIEW_MATRIX)*vec3(slope.x,1.,slope.y)),mask));
 			float gap = max(0.,curb_gap(p,UV.x));
@@ -210,13 +277,52 @@ void fragment(){
 				float mottling = vnoise2(p*11.7);
 				float joint = 1.-smoothstep(.003,.034+.028*mottling,gap);
 				float rain = (1.-smoothstep(.008,.106+.11*stain,gap))*(.27+.54*patchiness+.18*mottling);
-				float near_edge = 1.-smoothstep(12.,25.,distance_m);
+				float near_edge = 1.-smoothstep(25.,91.,distance_m);
 				pavement_ao *= 1.-(.42*lip+.24*joint)*near_edge;
 				urban *= mix(vec3(1.),vec3(.77,.73,.67),rain*near_edge);
 				gloss = mix(gloss,min(gloss,.24),rain*near_edge);
 				AO_LIGHT_AFFECT = .09*joint*near_edge;
 			}
 		}
+		// Loose ballast in wheel grooves and behind the curb settles below
+		// the stone shoulders. Sample the same pits for colour and normal.
+		float banks = clamp((.62+.51*scour)*silt+.42*rut+.21*fringe,.0,1.);
+		float gravel_weight = banks*(1.-smoothstep(.023,.161,cell_m));
+		if(gravel_weight>.001){
+			vec2 st=chart.xz/1.15;
+			vec2 sx=dx.xz/1.15, sy=dy.xz/1.15;
+			vec3 grit_rgb=textureGrad(aggregate,st,sx,sy).rgb;
+			vec2 chip=textureGrad(aggregate_n,st,sx,sy).rg*2.-1.;
+			float peak=textureGrad(aggregate_h,st,sx,sy).r;
+			float bank_fill=gravel_weight*smoothstep(.24,.73,peak+.25*stain)*(1.-.63*wet);
+			urban=mix(urban,grit_rgb*vec3(.71,.58,.46)*(1.-.56*film),bank_fill);
+			pavement_n=normalize(pavement_n+mat3(VIEW_MATRIX)*vec3(chip.x,0.,chip.y)*(.54*bank_fill*(1.-.87*wet)));
+			gloss=mix(gloss,.77-.41*film,bank_fill*(1.-wet));
+		}
+		urban*=1.-.17*rut-.076*fringe-.18*silt;
+		pavement_ao*=1.-.11*rut-.16*silt;
+		gloss = filtered_roughness(gloss,pavement_n);
+		// At grazing angles much of the reflected sky lies outside the
+		// frame. Estimate the opening down either avenue, broadening it
+		// at intersections. Dry joints stay dark between polished crowns.
+		vec3 local_n=mat3(INV_VIEW_MATRIX)*pavement_n;
+		vec3 cap=normalize(mix(local_n,vec3(.0,1.,.0),.17+.71*wet));
+		vec3 reflected=reflect(-eye,cap);
+		float crossing=1.-smoothstep(5.,12.,max(axis.x,axis.y));
+		float across=mix(along_z ? abs(reflected.x) : abs(reflected.z),
+			min(abs(reflected.x),abs(reflected.z)),crossing);
+		float sky_gap=1.-smoothstep(.04,.41,across-.41*reflected.y);
+		float opening=smoothstep(-.015,.173,reflected.y+.059*sky_gap);
+		float fresnel=.022+.978*pow(1.-clamp(dot(eye,cap),.0,1.),5.);
+		float crown=smoothstep(.58,.945,pavement_ao)*(1.-.82*smoothstep(.19,.57,gloss));
+		// At a low viewing angle each pixel integrates multiple facets.
+		// Preserve the reflected light without dark outlines between them.
+		float footprint=smoothstep(.018,.151,flow_px);
+		crown=mix(crown,.35+.28*film,.62*footprint);
+		float polish=mix(.11+.50*film,.83,wet)*(.173+.827*max(crown,wet));
+		float return_light=(.19+.81*sky_gap)*(.28+.72*opening)*fresnel;
+		street_sky=vec3(.192,.219,.272)*return_light*polish*(1.-.42*banks)
+			*(.82+.41*patchiness+.64*planet_weather.w);
 		// The approaches are open cinder lots. Distances to the five
 		// station axes are independent of the floating origin and tile LOD.
 		vec2 town=abs(p-vec2(24640.,21600.)*round(p/vec2(24640.,21600.)));
@@ -245,8 +351,9 @@ void fragment(){
 			float trod=1.-smoothstep(.91,1.64,abs(path)+.34*(stain-.5));
 			float wheel=1.-smoothstep(.049,.177,abs(abs(path)-.62));
 			float green=apron*smoothstep(14.9,19.,town.y+3.2*(stain-.5))*(1.-smoothstep(29.,33.8,town.y));
-			float pool=smoothstep(.606,.713,damp-.247*(ridge-.5)+wheel*.044+.103*(stain-.5))*(1.-green);
-			float water=max(1.-smoothstep(.11,.327,abs(ditch)+.39*(ridge-.5)),pool*smoothstep(4.13,5.5,town.y));
+			float pool=paving_water(damp-.247*(ridge-.5)+wheel*.125+.103*(stain-.5)-.046,flow_px)*(1.-green)*exposure;
+			float stream=1.-smoothstep(.08,.247+.19*planet_runoff.x,abs(ditch)+.39*(ridge-.5));
+			float water=max(stream,pool*smoothstep(4.13,5.5,town.y));
 			peat=max(max(peat,green),(1.-smoothstep(.83,1.77,abs(ditch)))*.84)*(1.-trod);
 			vec3 soil=textureGrad(bank,chart.xz/2.3,dx.xz/2.3,dy.xz/2.3).rgb;
 			vec3 cinder=mix(grit_rgb*vec3(.92,.83,.75),turf*vec3(.89,.71,.53),peat);
@@ -258,11 +365,21 @@ void fragment(){
 			vec2 slope=mix(chip*.56,turf_n*.69,peat)*(1.-.71*far);
 			slope.y-=sign(p.y-21600.*round(p.y/21600.))*ditch*bank_side*1.18;
 			slope=mix(slope,grain*.019,water);
-			if(parallax && water>.0 && distance_m<20.) slope+=(disturbance(p,TIME)-wake_slope(p))*water*(1.-smoothstep(8.,20.,distance_m));
+			if(water>.0 && distance_m<20.){
+				float side=sign(p.y-21600.*round(p.y/21600.));
+				float toward=sign(p.x-24640.*round(p.x/24640.));
+				vec2 fall=mix(vec2(0.,-sign(ditch)*side),vec2(-toward,0.),stream);
+				slope+=runoff_slope(vec2(-town.x,ditch),fall,damp,stream,flow_px,stream*water);
+				slope+=runoff_slope(vec2(-abs(ditch),p.x),fall,damp,wheel,flow_px,(1.-stream)*water);
+				vec2 current=runoff_velocity(fall,stream,water);
+				vec2 rings=shower_slope(p,TIME,cell_m,water,current)*.187*exposure;
+				slope+=(rings-wake_slope(p))*water*(1.-smoothstep(8.,20.,distance_m));
+			}
 			pavement_n=normalize(mix(pavement_n,normalize(mat3(VIEW_MATRIX)*(up+vec3(slope.x,0.,slope.y))),ash));
-			gloss=mix(gloss,mix(.74-.32*damp+.15*peat,.091+.077*stain,water),ash);
+			gloss=mix(gloss,mix(.74-.32*damp+.15*peat,.091+.077*stain+rain_blur(cell_m),water),ash);
 			pavement_ao=mix(pavement_ao,mix(.6+.4*ridge,1.,water),ash);
 			urban=mix(urban,mix(cinder,vec3(.023,.022,.018)+cinder*.18,water),ash);
+			street_sky*=1.-ash;
 		}
 	}
 	float cobble_m=distance_m/min(ground_zoom,3.5);
@@ -272,6 +389,7 @@ void fragment(){
 		ground_ao*=1.-.53*cover;
 	}
 	ALBEDO = mix(natural,urban,UV.y);
+	EMISSION = street_sky*UV.y;
 	NORMAL = normalize(mix(ground_n,pavement_n,UV.y));
 	ROUGHNESS = mix(ground_r,gloss,UV.y);
 	AO = mix(ground_ao,pavement_ao,UV.y);

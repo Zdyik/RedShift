@@ -16,8 +16,10 @@ const BRAID_TILES := [Vector2i(-2,-1),Vector2i(-1,-1),Vector2i(0,-1),
 	Vector2i(-1,0),Vector2i.ZERO,Vector2i(1,0)]
 const BRAID_START := 9
 static var _rain_atlas:ImageTexture
+static var _collector_atlas:ImageTexture
+var pavement:ShaderMaterial
 const QuayLights = preload("res://scripts/vesper/quay_lights.gd")
-const HAZE := [Color("445066"),Color("765342"),Color("4f5b75"),Color("594459"),Color("395355"),Color("69554b")]
+const HAZE := [Color("297887"),Color("517483"),Color("456599"),Color("805477"),Color("417c71"),Color("576c7c")]
 var target := HAZE[0] as Color
 var env: Environment
 var lamps: Array[Light3D] = []
@@ -30,6 +32,9 @@ var plaza := 0.
 var high := 0.
 var viaduct := 0.
 var rain := MultiMeshInstance3D.new()
+const RainOptics=preload("res://scripts/rain_optics.gd")
+var _rain_optics:RainOptics
+var _impacts: MultiMeshInstance3D
 var rebound: ShaderMaterial
 var rain_center := Vector2i.MAX
 var rain_origin := Vector2i.MAX
@@ -39,6 +44,7 @@ var harbour_bed: Node3D
 var quay_lights: QuayLights
 var bed_origin := Vector2i.MAX
 var breakers: Array[Node3D] = []
+var _sea_lighting: Array[ShaderMaterial] = []
 var last := Vector2i.MAX
 var key := OmniLight3D.new()
 var moon := DirectionalLight3D.new()
@@ -62,13 +68,13 @@ func _ready() -> void:
 	env.glow_hdr_scale = 1.93
 	env.glow_hdr_luminance_cap = 6.4
 	env.glow_bloom = 0.
-	for i in 7: env.set_glow_level(i,[.78,.59,.33,.103,.017,0.,0.][i])
+	for i in 7: env.set_glow_level(i,[.62,.51,.33,.23,.117,.026,0.][i])
 	env.fog_density = .00173
 	env.fog_light_color = target
 	env.fog_light_energy = .67
 	env.fog_sky_affect = .15
 	env.volumetric_fog_length = 64.
-	env.volumetric_fog_albedo = Color("94b7df")
+	env.volumetric_fog_albedo = Color("a7c8da")
 	env.volumetric_fog_ambient_inject = .075
 	# Start clear even on the first frame, before follow() knows the
 	# district. The street-level shafts use the existing shadowed cones.
@@ -99,6 +105,9 @@ func _ready() -> void:
 	else:
 		moon.light_angular_distance = 1.3
 	add_child(moon)
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/vesper/drizzle.gdshader")
+	_rain_optics=RainOptics.new(get_parent(),material)
 	# Downward road luminaires alternate with warm or coloured shop spill.
 	for i in 36:
 		var lamp: Light3D
@@ -140,10 +149,11 @@ func _ready() -> void:
 	var drops := MultiMesh.new()
 	drops.transform_format = MultiMesh.TRANSFORM_3D
 	drops.mesh = QuadMesh.new()
-	drops.instance_count = 8600
-	drops.custom_aabb = AABB(Vector3(-17.,-12.,-17.),Vector3(34.,24.,34.))
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://shaders/vesper/drizzle.gdshader")
+	var paired:=0 if quality==0 else (1792 if quality>1 else 1024)
+	var airborne:int=[4100,8100,13300][quality]
+	drops.instance_count = paired+airborne+RainOptics.SPRAY_COUNT
+	drops.custom_aabb = AABB(Vector3(-25.,-14.,-25.),Vector3(50.,28.,50.))
+	material.set_shader_parameter("budget",float(airborne))
 	material.set_shader_parameter("rain_detail",quality)
 	material.set_shader_parameter("boundary_m",float(Plan.HALF))
 	rain.material_override = material
@@ -161,11 +171,11 @@ func _ready() -> void:
 		rims.mesh=preload("res://scripts/drop_impact.gd").rain()
 		rims.instance_count=9*9
 		rims.custom_aabb=drops.custom_aabb
-		var impacts:=MultiMeshInstance3D.new()
-		impacts.multimesh=rims
-		impacts.material_override=rebound
-		impacts.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rain.add_child(impacts)
+		_impacts=MultiMeshInstance3D.new()
+		_impacts.multimesh=rims
+		_impacts.material_override=rebound
+		_impacts.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rain.add_child(_impacts)
 	var ocean := ShaderMaterial.new()
 	ocean.shader = preload("res://shaders/vesper/sea.gdshader")
 	ocean.render_priority = -20
@@ -175,6 +185,7 @@ func _ready() -> void:
 	ocean.set_shader_parameter("moon_direction",moon.basis.z.normalized())
 	var tint:=moon.light_color.srgb_to_linear()
 	ocean.set_shader_parameter("moon_colour",Vector3(tint.r,tint.g,tint.b)*moon.light_energy)
+	_sea_lighting.append(ocean)
 	preload("res://scripts/ripple_spectrum.gd").bind(ocean)
 	if RenderingServer.get_rendering_device(): _foam_maps(ocean)
 	ocean.set_shader_parameter("rain_detail",quality)
@@ -275,6 +286,7 @@ func _body_material(wall:bool) -> ShaderMaterial:
 	body.set_shader_parameter("at_wall",wall)
 	for uniform_name in ["foam_lattice","foam_cells","moon_direction","moon_colour"]:
 		body.set_shader_parameter(uniform_name,water.material_override.get_shader_parameter(uniform_name))
+	_sea_lighting.append(body)
 	body.render_priority=-19
 	return body
 
@@ -433,20 +445,42 @@ static func _ramp_heights()->Image:
 					_ramp_span(img,BRAID_START+slot,[quad[0]-q,quad[1]-q,quad[2]-q,quad[3]-q])
 	return img
 
-static func _ramp_span(img:Image,style:int,quad:Array[Vector3])->void:
-	var scale:=float(RAMP_RES)/Plan.BLOCK
-	var tile:=Vector2i(style%3,style/3)*RAMP_RES
-	var low:=RAMP_RES
+# Bake the same 24 x 5 pairs of glass triangles as Gardens._petal once.
+# Each 16.5 m square is local to the post, shared by all eight rotations.
+func bind_rain_receiver(ground:ShaderMaterial,gardens)->void:
+	pavement=ground
+	if _collector_atlas:return
+	var res:=192
+	var img:=Image.create(res*3,res*2,false,Image.FORMAT_RH)
+	var center:=Vector3(8.25,.12,8.25)
+	for district in 6:
+		for j in 24:
+			var phi:=TAU*j/24.
+			var a:Vector3=center+gardens._curve(phi,0.,district)
+			var d:Vector3=center+gardens._curve(phi+TAU/24.,0.,district)
+			for k in range(1,6):
+				var b:Vector3=center+gardens._curve(phi,k*.2,district)
+				var c:Vector3=center+gardens._curve(phi+TAU/24.,k*.2,district)
+				_ramp_span(img,district,[a,b,c],res,16.5)
+				_ramp_span(img,district,[a,c,d],res,16.5)
+				a=b
+				d=c
+	_collector_atlas=ImageTexture.create_from_image(img)
+
+static func _ramp_span(img:Image,style:int,quad:Array[Vector3],res:=RAMP_RES,span:=float(Plan.BLOCK))->void:
+	var scale:=float(res)/span
+	var tile:=Vector2i(style%3,style/3)*res
+	var low:=res
 	var high:=0
 	for v in quad:
 		var row:=ceili(v.z*scale-.5)
 		low=mini(low,row)
 		high=maxi(high,row)
-	for iz in range(maxi(low,0),mini(high,RAMP_RES)):
+	for iz in range(maxi(low,0),mini(high,res)):
 		var z:=(iz+.5)/scale
 		var left:=Vector3(INF,0.,0.)
 		var right:=Vector3(-INF,0.,0.)
-		for k in 4:
+		for k in quad.size():
 			var a:=quad[k-1]
 			var b:=quad[k]
 			if (a.z>z)==(b.z>z):continue
@@ -455,7 +489,7 @@ static func _ramp_span(img:Image,style:int,quad:Array[Vector3])->void:
 			if hit.x>right.x:right=hit
 		if left.x>=right.x:continue
 		var x0:=maxi(0,ceili(left.x*scale-.5))
-		var x1:=mini(RAMP_RES,ceili(right.x*scale-.5))
+		var x1:=mini(res,ceili(right.x*scale-.5))
 		if x0>=x1:continue
 		var row:=iz+tile.y
 		if absf(right.y-left.y)<.028:
@@ -502,25 +536,29 @@ func _rain_blocks(center: Vector2i, origin: Vector2i) -> void:
 			if not Plan.valid(cell):
 				layout = -1
 			elif Plan.STOPS.has(cell+Vector2i.DOWN):
-				layout = 32 + (hash(cell)&15)
+				layout = 32 + (hash(cell)&15) + (Plan.district(cell)<<6)
 			elif Plan.square(cell):
-				layout = 1
+				# Exchange blocks and the two interchange courts replace the
+				# usual concourse. All other local squares retain its handedness.
+				var style:=Plan.flyover(cell)
+				if Plan.exchange(cell):layout=1
+				elif style>=0:layout=3 if style==15 else 2
+				else:layout=16+(hash(cell)&15)
 			roofs.append(layout)
 			roads.append(_rain_road(cell))
-	for material:ShaderMaterial in [rain.material_override,rebound]:
+	for material:ShaderMaterial in [rain.material_override,rebound,pavement]:
 		if material:
 			material.set_shader_parameter("road_cover",roads)
 			material.set_shader_parameter("ramp_heights",_rain_atlas)
-	rain.material_override.set_shader_parameter("roofs",roofs)
-	rain.material_override.set_shader_parameter("rain_block",Vector2(center-origin))
+			material.set_shader_parameter("roofs",roofs)
+			material.set_shader_parameter("rain_block",Vector2(center-origin))
+			if _collector_atlas:material.set_shader_parameter("collector_heights",_collector_atlas)
 	rain.material_override.set_shader_parameter("origin_m",Vector2(origin)*Plan.BLOCK)
 	water.material_override.set_shader_parameter("origin_m",Vector2(origin)*Plan.BLOCK)
 	var district := Plan.district(center)
 	var light := Color("ffd399") if district in [1,5] else Color("d9f2ff")
 	rain.material_override.set_shader_parameter("bulb_tint",light)
 	if rebound:
-		rebound.set_shader_parameter("roofs",roofs)
-		rebound.set_shader_parameter("rain_block",Vector2(center-origin))
 		rebound.set_shader_parameter("origin_m",Vector2(origin)*Plan.BLOCK)
 		rebound.set_shader_parameter("bulb_tint",light)
 
@@ -563,6 +601,21 @@ func _shadow_weight(where:Vector3)->void:
 			light.light_volumetric_fog_energy=1.02+.63*light.shadow_opacity
 		else:light.shadow_opacity=.79*(1.-smoothstep(5.6,9.45,d))
 
+# The first rows are fixed cells for near impacts. Cull only the unused
+# tail of the outer rain volume. Drizzle fades each row before we retire it.
+func _drive_rain(dt:float,camera:Camera3D) -> void:
+	var rate:=weather_cycle.front.x
+	var density:=rate*(1.5-.5*rate)
+	var paired:=0 if quality==0 else (1792 if quality>1 else 1024)
+	var drops:=rain.multimesh
+	var airborne:=drops.instance_count-paired-RainOptics.SPRAY_COUNT
+	var spray:=_rain_optics.spray(rain.material_override,rate if quality>0 else 0.,quality>1)
+	var count:=spray+paired+ceili(airborne*minf(1.,density/.952)) if rate>.001 else 0
+	if drops.visible_instance_count!=count:drops.visible_instance_count=count
+	if _impacts:_impacts.visible=count>0
+	var wind:=weather_cycle.wind
+	_rain_optics.update(dt,camera,rain.material_override,Vector2(wind.x,wind.y)*.19,count>0 and rain.visible)
+
 func follow(where: Vector3, camera: Camera3D, origin: Vector2i, dt: float, indoor: bool) -> void:
 	rain.position = camera.global_position
 	key.position = camera.global_position + Vector3.UP * 1.8 + camera.global_basis.x * .9
@@ -598,19 +651,31 @@ func follow(where: Vector3, camera: Camera3D, origin: Vector2i, dt: float, indoo
 		PlanetEnvironment.MicroSun.horizon(moon,105.,camera.fov,high,camera.far)
 		moon.light_angular_distance=.36
 		moon.shadow_blur=.58
+	_drive_rain(dt,camera)
+	# Dim the key as the cloud thickens. A sheet flash briefly catches
+	# roofs, raindrops and the sea without changing neon or shop exposure.
+	var front:=weather_cycle.front
+	moon.light_energy=.83-.32*front.z-.14*front.x+1.34*front.w
+	if water.visible:
+		var tint:=moon.light_color.srgb_to_linear()
+		var colour:=Vector3(tint.r,tint.g,tint.b)*moon.light_energy
+		for receiver in _sea_lighting:
+			receiver.set_shader_parameter("moon_colour",colour)
+	var sky_fill:=.333-.044*front.z-.019*front.x+.22*front.w
 	env.tonemap_exposure = lerpf(1.32+.118*plaza-.104*high,1.32,shelter)
-	env.ambient_light_color = Color("a9c4e0").lerp(Color("cfcbc3"),shelter)
-	env.ambient_light_energy = lerpf(.297+.023*plaza-.069*viaduct-.024*high,.193,shelter)
+	env.ambient_light_color = Color("a6c5d2").lerp(Color("cfcbc3"),shelter)
+	env.ambient_light_energy = lerpf(sky_fill-.048+.021*plaza-.051*viaduct-.024*high,.193,shelter)
 	env.glow_intensity = lerpf(.56-.036*high+.052*viaduct,.177,shelter)
-	env.adjustment_contrast=lerpf(1.093+.017*viaduct,1.065,shelter)
+	env.adjustment_contrast=lerpf(1.115+.009*viaduct,1.065,shelter)
 	env.adjustment_saturation=lerpf(1.075-.052*high,.96,shelter)
 	env.ssao_radius = .58-.21*shelter+.135*plaza
 	# Damp air gathers at street level. Looking across the high rises the
 	# path crosses less spray, and the sky contributes less scattered light.
 	# Retain the existing interior distance curve in sheltered galleries.
-	var column:=lerpf(.00153-.00074*high,.00219-.00117*high,shelter)+.00041*viaduct
-	env.fog_light_energy = lerpf(.59-.08*high,.83,shelter)
-	var base_air:=.00064+.00035*viaduct if quality>=2 else .00126+.00064*viaduct
+	var damp:=front.x*.64+front.y*.36
+	var column:=lerpf(.00203-.00076*high+.00084*damp,.00219-.00117*high,shelter)+.00062*viaduct
+	env.fog_light_energy = lerpf(.65-.056*high+.29*front.w,.83,shelter)
+	var base_air:=.00083+.00049*viaduct+.00052*damp if quality>=2 else .00153+.00063*viaduct
 	weather_cycle.baseline(column,lerpf(base_air,.000115,shelter)*(1.-.86*high),0.,shelter)
 	var air:=target.lerp(HAZE[Plan.district(center)] as Color,.32*viaduct)
 	if not env.fog_light_color.is_equal_approx(air):
@@ -632,7 +697,7 @@ func follow(where: Vector3, camera: Camera3D, origin: Vector2i, dt: float, indoo
 		water.rebase(Vector2(origin - tide_origin) * Plan.BLOCK)
 		water.centre_on(Vector2(center - tide_origin) * Plan.BLOCK + Vector2.ONE * Plan.MID)
 	# Coloured light stays near the shop, not in a district-wide fog.
-	target = Color("364b72").lerp(HAZE[Plan.district(center)],.14)
+	target = Color("354965").lerp(HAZE[Plan.district(center)],.69)
 	if last == Vector2i.MAX: env.fog_light_color = target
 	last = point
 	var slot := 0

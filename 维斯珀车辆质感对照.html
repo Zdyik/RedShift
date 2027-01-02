@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>维斯珀 · 雨夜车辆对照</title>
+<style>
+:root{color-scheme:dark;--gold:#fac77c;--ink:#0c0d0f;--muted:#b2b1af;--rule:#343638}
+*{box-sizing:border-box}body{background:var(--ink);color:#f3f2ef;margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(95%,1420px);margin:auto;padding:1.3em 0 4rem}
+header,nav,.bar,.group,.ends{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap}
+header,.bar,.ends{justify-content:space-between}h1{font-size:clamp(22px,2.3vw,32px);letter-spacing:.04em;margin:0}small{font:600 12px/1.7 monospace;color:var(--gold);letter-spacing:.18em}
+button,select,a{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button,select{border:1px solid var(--rule);border-radius:5px;background:#191b1d;padding:.42em .8em}
+select{color:var(--gold)}a{color:var(--gold);text-underline-offset:4px}
+button:hover,button:focus-visible,select:focus-visible{border-color:var(--gold)}button[aria-pressed=true]{color:#191815;background:var(--gold);border-color:var(--gold);font-weight:600}
+[hidden]{display:none!important}.bar{margin:1em 0 .8em;padding-top:1em;border-top:1px solid var(--rule)}
+figure{margin:0;position:relative;overflow:hidden;aspect-ratio:16/9;background:black}
+figure img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+#old{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+#rule{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;background:#f8e2b9;box-shadow:0 0 7px #0009}
+#rule:before{content:"◂  ▸";background:#f8e2b9;color:black;white-space:pre;position:absolute;top:50%;transform:translate(-50%,-50%);padding:.45em;border-radius:50%}
+#slide{margin:0;position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid var(--gold)}.tag{position:absolute;left:.85rem;top:.85rem;background:#080a0ed9;color:white;font-size:13px;padding:.25em .65em;pointer-events:none}
+#right{left:auto;right:.85rem}.ends{color:var(--muted);font-size:14px;margin:.75rem 0 1.25rem}
+#rail{display:flex;overflow:auto;gap:.54em;scrollbar-width:thin;padding-bottom:.75em}
+#rail button{flex:0 0 126px;padding:0 0 4px;font-size:13px;overflow:hidden;letter-spacing:.055em}
+#rail img{display:block;width:100%;aspect-ratio:16/9;margin-bottom:4px}
+article{margin-top:1.5rem;border-top:1px solid var(--rule);padding-top:1rem;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(270px,1fr);gap:2rem}
+h2{font-size:21px;margin:0 0 .7rem}p{color:var(--muted);margin:.25em 0 1em}video{width:100%;display:block;background:#111}
+@media(max-width:800px){article{grid-template-columns:1fr}button,select{font-size:13px;padding:.38em .6em}.bar{gap:.7em}.tag{font-size:11px;top:.45em;left:.45em}#right{right:.45em}}
+</style>
+<main>
+<header><div><small>REDSHIFT　/　VESPER</small><h1>雨夜车辆对照</h1></div><a href="#drive">观看车流实录 ↓</a></header>
+<div class="bar"><div class="group"><select id="model" aria-label="选择车型"></select>
+<button id="front">车头</button><button id="rear">车尾</button></div>
+<nav aria-label="对照方式"><button id="after">本轮实机</button><button id="compare">前后对照</button><button id="target">生成参考图</button><button id="deck">高架实机</button></nav></div>
+<figure style="--pos:50%">
+<img id="main" alt=""><img id="old" alt="上一版实机" hidden><div id="rule" hidden></div>
+<span class="tag" id="left"></span><span class="tag" id="right" hidden>本轮实机</span>
+<input id="slide" aria-label="拖动分隔线查看优化前后" type="range" min="0" max="100" value="50" hidden>
+</figure>
+<div class="ends"><span id="caption" aria-live="polite"></span><div class="group"><a id="link" target="_blank">查看大图 ↗</a>　<a id="ref" target="_blank">参考原图 ↗</a></div></div>
+<div id="rail" aria-label="车型缩略图"></div>
+<article id="drive">
+<div><h2>街道行车实录</h2><video controls playsinline preload="metadata" poster="qa/vesper/roads/optical_final/front9.jpg" src="qa/vesper/roads/vesper_vehicles_optical.mp4"></video></div>
+<div><h2>看哪些细节</h2>
+<p>先选 MICA 出租车或 HATCHET 肌肉车，在车头视角切换参考图与实机。观察雨点和窗框、灯杯深度、引擎盖反射，以及轮胎下方的暗影。</p>
+<p>18 款车都有前后两个实机角度。对照照片使用同一条街道和固定机位，车流视频跟随正常行驶的车辆。高架机位另拍了出租车、肌肉车、冷藏车。</p>
+<p>两张生成图以旧版截图为底图，仅用于美术对照。实机画面来自 Godot，环境反射使用维斯珀街道和高架采样，叠加附近店招的光色。不同街口的倒影会有近似之处。</p>
+<p>夜景曝光参考了<a href="https://forza.net/news/forza-photo-guide">《极限竞速 地平线 5》官方摄影指南</a>。车漆分层和反射处理参考了<a href="https://history.siggraph.org/wp-content/uploads/2022/08/2020-Talk-Garcia_Hustle-by-Day-Risk-it-all-at-Night.pdf">《极品飞车 热度》团队的 SIGGRAPH 分享</a>。</p>
+</div></article>
+</main>
+<script>
+const el=id=>document.getElementById(id),root='qa/vesper/roads/';
+const cars=['MICA 出租车','LANCET GT','PACKET 货运厢车','KARST 越野车','VIGIL 行政轿车','PEBBLE 城市车','TRESTLE 皮卡','ARDEN 旅行车','NEST 微面','HATCHET 肌肉车','CIRRUS 超跑','BRANT 跨界车','ORIEL 接驳车','RIME 冷藏车','GANTRY 工程车','FEN 拉力车','REGENT 长轴轿车','PIP 双座车'];
+let i=0,view='front',mode='after';
+function photo(folder,id=i){return root+folder+'/'+view+id+'.jpg'}
+function choose(n){i=n;render();el('rail').children[n].scrollIntoView({block:'nearest',inline:'nearest'})}
+cars.forEach((title,j)=>{
+ el('model').add(new Option(title,j));
+ const btn=document.createElement('button'),thumb=new Image();thumb.src=photo('optical_final',j);thumb.alt='';
+ btn.append(thumb,title.split(' ')[0]);btn.title=title;btn.onclick=()=>choose(j);el('rail').append(btn);
+});
+el('model').onchange=()=>choose(+el('model').value);
+for(const key of ['front','rear'])el(key).onclick=()=>{view=key;render()};
+for(const key of ['after','compare','target','deck'])el(key).onclick=()=>{mode=key;render()};
+el('slide').oninput=()=>document.querySelector('figure').style.setProperty('--pos',el('slide').value+'%');
+function render(){
+ const reference=view==='front'&&(i===0||i===9),high=[0,9,13].includes(i);
+ if((mode==='target'&&!reference)||(mode==='deck'&&!high))mode='after';
+ el('target').hidden=el('ref').hidden=!reference;el('deck').hidden=!high;
+ el('model').value=i;
+ for(const key of ['front','rear','after','compare','target','deck'])el(key).setAttribute('aria-pressed',key===mode||key===view);
+ [...el('rail').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+ const compare=mode==='compare',url=root+'optical_targets/front'+i+'.png';
+ const title={after:'本轮实机',compare:'上一版实机',target:'AI 生成参考图 · 非实机',deck:'高架实机'}[mode];
+ el('left').textContent=title;
+ for(const key of ['right','slide','old','rule'])el(key).hidden=!compare;
+ if(compare)el('old').src=photo('fleet_final');
+ el('main').src=el('link').href=mode==='target'?url:photo(mode==='deck'?'optical_deck':'optical_final');
+ el('main').alt=cars[i]+' · '+(compare?'本轮实机':title);
+ el('ref').href=url;el('ref').hidden=!reference||mode==='target';
+ el('link').textContent=compare?'本轮原图 ↗':'查看大图 ↗';
+ el('caption').textContent=cars[i]+'　'+(compare?'拖动分隔线查看同机位变化':mode==='target'?'仅用于美术对照，未用作游戏贴图':view==='front'?'前侧视角':'后侧视角');
+}
+render();
+</script>
+</html>

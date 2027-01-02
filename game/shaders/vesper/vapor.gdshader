@@ -3,6 +3,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 #include "res://shaders/common.gdshaderinc"
 varying float seed;
 varying float fade;
+uniform vec4 plume=vec4(.0);
 void vertex(){
 	vec3 base = MODEL_MATRIX[3].xyz;
 	seed = hash12(mod(base.xz,vec2(192.)))*11.;
@@ -25,5 +26,10 @@ void fragment(){
 	float wisp = 1.-smoothstep(.017,width,abs(x+(.5-curl)*width+y*.08));
 	float veil = wisp*(1.-smoothstep(.26,.94,y))*smoothstep(.0,.08,y);
 	ALBEDO = mix(vec3(.28,.41,.58),vec3(.97,.53,.44),step(.6,fract(seed)))*(.61+.64*body);
-	ALPHA = fade*veil*clamp(.76*body-.116,0.,.41);
+	if(plume.w>.0){
+		// Condensate catches the adjacent service bulb near the nozzle;
+		// fine droplets disperse into the cool light of the lane above.
+		ALBEDO=mix(plume.rgb,vec3(.215,.33,.406),smoothstep(.08,.74,y))*(.59+.69*body);
+	}
+	ALPHA = fade*veil*clamp(.76*body-.116,0.,.41)*max(1.,plume.w);
 }

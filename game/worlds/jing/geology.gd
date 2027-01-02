@@ -187,6 +187,9 @@ func _batch(node: Node3D, kind: String, poses: Array, bias: float, reach := 86.)
 	if kind=="shale":
 		draw.visibility_range_end = reach
 		draw.visibility_range_end_margin = 7.
+		preload("rock_contacts.gd").batch(node,mm.mesh,poses,"Talus",128,true)
+	elif kind==ROCK or kind==STUMP:
+		preload("rock_contacts.gd").batch(node,mm.mesh,poses,"Crags" if kind==ROCK else "Stumps")
 	node.add_child(draw)
 
 func dress(key: Vector2i, start: Vector2, node: Node3D, atlas: Atlas, ground: Ground, batches: Dictionary) -> void:

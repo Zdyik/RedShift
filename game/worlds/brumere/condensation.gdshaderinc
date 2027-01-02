@@ -1,3 +1,5 @@
+#include "res://shaders/planet_weather.gdshaderinc"
+
 // Millimetre droplets in a local, metre-scaled chart. The first two
 // components are slopes, the third is coverage and the last is a narrow
 // band where the lower edge of a cap concentrates light on the substrate.
@@ -30,7 +32,12 @@ vec4 pinned_water(vec2 chart,float pitch,float pixel,float density,float gravity
 	q.x*=1.+gravity*.17*clamp(q.y,-1.,1.);
 	float aa=clamp(1.17*pixel/(pitch*size),.05,1.);
 	float chance=fract(dot(seed,vec3(1.7,4.3,1.24)));
-	float weight=smoothstep(chance-.14,chance+.14,density)*(1.-smoothstep(.86,2.,pixel/(pitch*size)));
+	// Salt spray and condensation persist under cover. Fresh drops
+	// nucleate independently and drain faster on the steep panes.
+	float age=fract(seed.y+TIME*(.13+.20*seed.x)*(.63+gravity*.68));
+	float fresh=smoothstep(.0,.08,age)*(1.-smoothstep(.61,1.,age));
+	float load=density*(.55+.45*planet_weather.y)+.27*fresh*planet_weather.x;
+	float weight=smoothstep(chance-.14,chance+.14,load)*(1.-smoothstep(.86,2.,pixel/(pitch*size)));
 	return cap_shape(q,aa,.77+.49*seed.z)*weight;
 }
 
@@ -39,7 +46,7 @@ vec4 pinned_water(vec2 chart,float pitch,float pixel,float density,float gravity
 vec3 bead_glint(vec3 n,vec3 v,mat3 to_world,vec4 bead){
 	vec3 ray=to_world*reflect(-v,n);
 	float horizon=smoothstep(-.07,.22,ray.y)*(1.-smoothstep(.34,.69,ray.y));
-	float light=.097+.74*horizon+.24*max(.0,ray.y);
+	float light=(.097+.74*horizon+.24*max(.0,ray.y))*(1.-.20*planet_weather.x+.63*planet_weather.w);
 	float fresnel=.021+.979*pow(clamp(1.-dot(n,v),.0,1.),5.);
 	return vec3(.72,.86,1.)*(light*(.05+.65*fresnel)*bead.z+.081*bead.w);
 }

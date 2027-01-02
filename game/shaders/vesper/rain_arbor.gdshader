@@ -59,7 +59,7 @@ void fragment() {
 	vec3 c=dye;
 	float ao=layer, scatter=0., gloss=.63;
 	float fill=.11;
-	float wet=.34+.34*climate.a;
+	float wet=(.34+.34*climate.a)*(.21+.79*planet_weather.y);
 	float fine=1.-smoothstep(13.,58.,d);
 	if(mode<.5){
 		bool pine=mode<-.5;

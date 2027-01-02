@@ -1,5 +1,6 @@
 extends "res://scripts/planet_environment.gd"
 const Atlas = preload("atlas.gd")
+const Shed = preload("shed_works.gd")
 # Clock district, furnaces, glasshouses, the high observatory and the docks.
 const SMOG := [Color("778887"),Color("8c8275"),Color("71877f"),Color("75869a"),Color("708689")]
 const FILL := [Color("8ca6aa"),Color("ab9e8a"),Color("89a596"),Color("8a9eb9"),Color("819da9")]
@@ -19,6 +20,44 @@ var focus := 6.
 var target := 6.
 var sampled := Vector3.INF
 var last_cloud := -1
+var _stations := PackedVector3Array()
+var _district: Node
+var _sun_colour: Color
+var _sun_power: float
+var _fill_power: float
+var _fog_power: float
+var _sun_scatter: float
+
+# Suspended roofs have no collision body. Sample the same ellipse as
+# Shed._arch in survey coordinates, even when standing on the tracks.
+func canopy_height(p: Vector2) -> float:
+	for city in _stations.size():
+		var centre := _stations[city]
+		var x := absf(p.x-centre.x)
+		var z := p.y-centre.z
+		if maxf(x,absf(z))>Atlas.RADIUS[city]+180.: continue
+		if x<=Shed.HALF and absf(z)<=Shed.WIDTH:
+			var u := z/Shed.WIDTH
+			return centre.y+Shed.EAVE+Shed.RISE*sqrt(maxf(0.,1.-u*u))
+		if x<9.4 and z>=19. and z<=23.6:
+			return centre.y+8.+sqrt(9.83*9.83-x*x)
+		if _district: return _district.awning_height(city,Vector2(p.x-centre.x,z))
+		break
+	return 0.
+
+# Keep the gaslights on their existing photometry. The low stratus cuts
+# the direct beam more heavily than the diffuse sky, so the warm lamps
+# gain contrast in a downpour without lifting the black point indoors.
+func _apply_front() -> void:
+	var front := weather_cycle.front
+	var lead := smoothstep(.50,.98,front.z)
+	var flash := front.w
+	key.light_energy = _sun_power*(1.-.34*lead-.34*front.x)+1.26*flash
+	key.light_color = _sun_colour.lerp(Color("b7c9de"),.44*lead).lerp(Color("dce8ff"),flash)
+	key.light_volumetric_fog_energy = _sun_scatter*(1.-.22*lead)
+	environment.ambient_light_energy = _fill_power*(1.-.085*lead-.102*front.x)+.51*flash
+	environment.fog_light_energy = _fog_power*(1.-.069*lead-.13*front.x+.67*flash)
+	_update_water_sky()
 
 # A broad depth of field for navigation. Only pull focus for a subject
 # occupying the middle of the frame, never a thin post crossing one ray.
@@ -61,7 +100,9 @@ func track(origin: Vector2, atlas: Atlas, cam: Camera3D) -> void:
 	var spread := 1.
 	if cam.projection==Camera3D.PROJECTION_PERSPECTIVE and cam.fov<45.:
 		spread=minf(3.,tan(PI/8.)/tan(deg_to_rad(cam.fov)*.5))
-	if eye.distance_squared_to(last)<.25 and cam==last_view and is_equal_approx(spread,last_spread): return
+	if eye.distance_squared_to(last)<.25 and cam==last_view and is_equal_approx(spread,last_spread):
+		_apply_front()
+		return
 	last_spread=spread
 	if cam!=last_view: sampled = Vector3.INF
 	last_view = cam
@@ -101,17 +142,19 @@ func track(origin: Vector2, atlas: Atlas, cam: Camera3D) -> void:
 	base += railway_air*.0011
 	# Keep a broad, cool fill on the shadow side of the brickwork. The
 	# clearer air above the roofline no longer provides that grey fill.
-	environment.ambient_light_energy = lerpf(.98-.159*urban,1.81,clearing)
-	environment.ambient_light_sky_contribution = lerpf(.58+.028*urban,.41,clearing)
+	_fill_power = lerpf(.98-.041*urban,1.81,clearing)
+	environment.ambient_light_sky_contribution = lerpf(.58+.092*urban,.41,clearing)
 	environment.tonemap_exposure = lerpf(.91-.060*urban,1.09,clearing)
 	environment.adjustment_saturation=.91-.079*urban
-	environment.adjustment_contrast=1.061+.031*urban
+	environment.adjustment_contrast=1.061+.024*urban
 	environment.glow_intensity=.163+.071*urban
 	var low_air:=lerpf(.00082+.00026*urban,.00042,clearing)*(1.-.64*high)
-	key.light_volumetric_fog_energy=lerpf(.47+.29*urban,1.32,clearing)
-	key.light_color = Color("c6d7eb").lerp(Color("c6daca"),urban).lerp(Color("ffebce"),clearing)
-	key.light_energy = lerpf(.73-.086*urban,2.26,clearing)
-	key.light_specular = lerpf(.21+.14*urban,.48,clearing)
+	# Only the city deck opens. Hold the volume's integrated energy close
+	# to the old value so the extra raking light doesn't bleach the mist.
+	_sun_scatter = lerpf(.47+.031*urban,1.32,clearing)
+	_sun_colour = Color("c6d7eb").lerp(Color("e3e5d7"),urban).lerp(Color("ffebce"),clearing)
+	_sun_power = lerpf(.73+.47*urban,2.26,clearing)
+	key.light_specular = lerpf(.21+.43*urban,.48,clearing)
 	key.light_angular_distance = lerpf(3.9,1.05,clearing) if quality==2 else 0.
 	mist.set_shader_parameter("origin",origin)
 	# Tidal fog sits just above water, while the higher mist band rests
@@ -122,7 +165,6 @@ func track(origin: Vector2, atlas: Atlas, cam: Camera3D) -> void:
 	mist.set_shader_parameter("haze",haze)
 	environment.fog_light_color = haze
 	environment.ambient_light_color = Color("9eafbe").lerp(FILL[city],urban).lerp(Color("98a5a3"),railway_air)
-	_update_water_sky()
 	# The ground fog volume already supplies the dense part at lamp height.
 	# Reduce only the long uniform column through town. Preserve the actual
 	# city-to-city smog ratios, the horizon and all rural / harbour weather.
@@ -131,13 +173,15 @@ func track(origin: Vector2, atlas: Atlas, cam: Camera3D) -> void:
 	weather_cycle.baseline(lerpf(base,lerpf(.00106,.00049,clearing),high)*(1.-thinning),low_air)
 	# Keep steam and estuary banks in the volumetric layer. The long
 	# column above houses carries less soot than the wet street canyons.
-	environment.fog_light_energy=.55-(.083+.076*rooftop)*urban
-	environment.volumetric_fog_ambient_inject=.28+.13*urban
+	_fog_power = .55-(.083+.076*rooftop)*urban
+	_apply_front()
+	environment.volumetric_fog_ambient_inject=.28+.052*urban
 	environment.volumetric_fog_albedo=Color("b9ced2").lerp(Color("aebdb8"),urban)
 	# Preserve the broad sky term. Actual contact silhouettes and material
 	# cavities now supply the last few centimetres instead of a heavy halo.
-	environment.ssao_radius = lerpf(.81,.76,urban)
-	environment.ssao_intensity = lerpf(1.82,2.32,urban)
+	environment.ssao_radius = lerpf(.81,.88,urban)
+	environment.ssao_intensity = lerpf(1.82,2.52,urban)
+	environment.ssao_light_affect = lerpf(.22,.39,urban)
 	# The original ~1 km clip plane cut through the newly retained rail spans.
 	if high>.0 or cam.name==&"Survey": lens.dof_blur_far_enabled = false
 	cam.far = lerpf(5.75/base,4500.,high)
@@ -161,12 +205,17 @@ func track(origin: Vector2, atlas: Atlas, cam: Camera3D) -> void:
 		# overlapping transparent layer of spray at a natural bank.
 		var water := (1.-smoothstep(.06,1.9,ground))*(1.-smoothstep(2.5,8.,absf(eye.y)))
 		sunlit = maxf(sunlit,water*(1.-urban))
-		key.light_angular_distance = lerpf(3.9,0.,sunlit)
+		key.light_angular_distance = lerpf(3.9-1.42*urban,0.,sunlit)
 		key.shadow_blur = lerpf(.9,.38+4.22*water,sunlit)
 		key.directional_shadow_split_1 = lerpf(key.directional_shadow_split_1*spread,.079,water*sunlit)
 		key.directional_shadow_split_2 = lerpf(key.directional_shadow_split_2*sqrt(spread),.22,water*sunlit)
 
 func _ready() -> void:
+	_district = get_parent().get("district") as Node
+	var atlas := get_parent().get("atlas") as Atlas
+	if atlas:
+		for centre: Vector2 in Atlas.CITIES:
+			_stations.append(Vector3(centre.x,atlas.grade(centre.y),centre.y))
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("twilight.gdshader")
 	mat.set_shader_parameter("storm",preload("res://worlds/jing/materials/qwantani_dusk_2_puresky_2k.hdr"))

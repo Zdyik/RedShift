@@ -47,6 +47,7 @@ func set_period(index: int) -> void:
 	if _photo: _finish.set_shader_parameter("lamplight",[0.,.73,1.,.18][index])
 
 func mesh(kind: String) -> Mesh:
+	if kind=="lilies":return preload("pond_lotus.gd").wharf()
 	_f = Forge.new()
 	_rng.seed = hash(kind)
 	match kind:
@@ -58,7 +59,6 @@ func mesh(kind: String) -> Mesh:
 			for i in 6:
 				_f.paint(SLATE.lightened(_rng.randf()*.31),.68,0.,0.,2)
 				_f.box(Vector3(0,-.021,(i-2.5)*.91),Vector3(.973,.109,.891))
-		"lilies": _lotus()
 		"bollard":
 			_rod(DARK,-Y*5,Y*.73,.143)
 			if _photo: _socket(.143)
@@ -534,16 +534,3 @@ func _kiln() -> void:
 		for k in 3:
 			var p := Vector3(2.37,.16+j*.287,1.71+k*.342)
 			_rod(PINE.darkened(.079*k),p-X*.81,p+X*.81,.156)
-
-func _lotus() -> void:
-	for j in 11:
-		var c := Vector3(sin(j*2.4)*sqrt(j)*.63,.009*(j%4),cos(j*2.4)*sqrt(j)*.63)
-		_f.paint(Color("64964c").darkened(.087*(j%4)),.43,0.,0.,4)
-		_f.rod(c,c+Y*.017,.373,.41,10)
-		if j%4 == 1:
-			for i in 6:
-				var axis := Basis(Y,i*TAU/6)
-				_f.paint(Color("efa7aa").lightened(.064*(i%3)),.57,0.,0.,4)
-				_f.ball(c+axis*Vector3(.087,.14,0),Vector3(.053,.118,.076),6,4,axis*Basis(Z,-.66))
-			_f.paint(BRASS)
-			_f.ball(c+Y*.148,Vector3(.062,.076,.062),8,4)

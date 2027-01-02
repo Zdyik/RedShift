@@ -3,7 +3,7 @@ extends "res://tests/jing_rapids.gd"
 ## -- before | after  wake whitewater  [bench | scout]
 const TAKES := [
 	["wake", Vector3(85,-4,656), Vector3.ZERO, 47.],
-	["whitewater", Vector3(-130.3,93.8,333.9), Vector3(-.15,.773,-4.66), 53.]]
+	["whitewater", Vector3(-130.3,SKY_DECK+2.8,333.9), Vector3(-.15,.773,-4.66), 53.]]
 
 func _view(shot: String, location: Transform3D, eye: Vector3, t: float) -> void:
 	if shot=="wake":
@@ -64,7 +64,7 @@ func _shoot(row: Array, folder: String, args: PackedStringArray) -> void:
 	elif spring:
 		var nearest := 6.
 		for obj: Node3D in world.find_children("MountainSpring*","Node3D",true,false):
-			var d := obj.global_position.distance_to(anchor+Vector3(-125.6,91.4,327.8))
+			var d := obj.global_position.distance_to(anchor+Vector3(-125.6,SKY_DECK+0.4,327.8))
 			if d>=nearest: continue
 			location=obj.global_transform
 			nearest=d

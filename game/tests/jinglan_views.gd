@@ -1,6 +1,7 @@
 extends SceneTree
 ## Run with a Forward+ rendering device. Saves lossless evidence outside res://.
 const Atlas = preload("res://worlds/jing/atlas.gd")
+const SKY_DECK := preload("res://worlds/jing/taixu_heights.gd").DECK.y
 const DIR := "res://../qa/evidence/jing/"
 var world
 var camera: Camera3D
@@ -36,14 +37,14 @@ func run() -> void:
 	press(KEY_H)
 	await snap("rider")
 	press(KEY_H)
-	await shot("sanctuary",Vector3(-173,123,411),Vector3(-105,98,294),55)
+	await shot("sanctuary",Vector3(-173,SKY_DECK+32,411),Vector3(-105,SKY_DECK+27,294),55)
 	press(KEY_N)
 	await shot("sunset",Vector3(51,30,566),Vector3(-68,43,348),60)
 	press(KEY_N)
 	await shot("lanterns",Vector3(-24,11,531),Vector3(6,53,369),66)
 	await shot("market_night",Vector3(1,2.25,405),Vector3(-6,4.3,378),64)
 	press(KEY_N)
-	await shot("morning",Vector3(-133,116,415),Vector3(-100,100,294),57)
+	await shot("morning",Vector3(-133,SKY_DECK+25,415),Vector3(-100,SKY_DECK+28,294),57)
 	press(KEY_N)
 	await shot("street",Vector3(-5,2,409),Vector3(-12,4.3,382),63)
 	await shot("capital",Vector3(211,170,751),Vector3(-44,0,277),53)

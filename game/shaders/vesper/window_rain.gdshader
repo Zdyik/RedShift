@@ -34,9 +34,10 @@ void fragment(){
 		rain.z*=1.-.91*stream.w;
 		rain=capillary_join(rain,stream);
 	}
+	rain.zw*=driving_rain(mat3(INV_VIEW_MATRIX)*(-pane));
 	float joint=min(1.63-abs(metres.y),abs(fract(metres.x/3.76+.5)-.5)*3.76-.071);
 	float mist=(1.-smoothstep(.0,.24,joint))*(.63+.37*sin(83.*metres.x+sin(31.*metres.x)));
-	mist*=1.-.91*rain.w;
+	mist*=(1.-.91*rain.w)*(.15+.85*planet_weather.y);
 	float fresnel=pow(1.-clamp(abs(dot(VIEW,pane)),0.,1.),3.);
 	float strip=ceiling(metres)*lights;
 	float alpha=clamp(.088+.33*fresnel+.25*mist+.27*strip,.04,.71);
@@ -46,6 +47,7 @@ void fragment(){
 	// Condensation between the beads scatters some of the transmitted
 	// light. Water cleared by the last run reveals sharp windows again.
 	float damp=(1.-smoothstep(1.4,4.6,length(VERTEX)))*(.76+.24*sin(7.8*metres.x+metres.y))*(1.-rain.w);
+	damp*=.17+.83*planet_weather.y;
 	if(damp>.001){
 		vec2 step_uv=3.2/VIEWPORT_SIZE;
 		vec3 haze=textureLod(rain_scene,SCREEN_UV+step_uv,.0).rgb+textureLod(rain_scene,SCREEN_UV-step_uv,.0).rgb;

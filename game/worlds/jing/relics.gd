@@ -27,25 +27,32 @@ func _init() -> void:
 	mat.set_shader_parameter("glyphs",ImageTexture.create_from_image(preload("materials/lettering/marks.res")))
 
 func make(kind: String) -> MeshInstance3D:
-	if not cache.has(kind):
+	# The unmaterialed LOD mesh is shared even across independent realms.
+	if kind=="censer" and not cache.has(kind):
+		mat.set_shader_parameter("mould",ImageTexture.create_from_image(preload("materials/bronze_relief.res")))
+		mat.set_shader_parameter("crust_map",preload("res://assets/vesper/wear/rusty_metal_03_diff_2k.jpg"))
+		mat.set_shader_parameter("cast_n",preload("res://assets/surfaces/worn_rock_natural_01_nor_gl_1k.jpg"))
+		cache[kind]=preload("materials/brazier.res")
+	elif kind=="court" and not cache.has(kind):
+		cache[kind]=load("res://worlds/jing/materials/taixu_court.res")
+	elif not cache.has(kind):
 		f = Forge.new()
 		match kind:
 			"herb","tea": _herb(kind=="herb")
+			"peony","saffron": _orchid(1 if kind=="peony" else 2)
 			"ore": _crystals()
 			"bed","grown": _bed(kind=="grown")
-			"censer": _censer()
-			"circle","aura","halo","sigil": _disc(kind)
 			"chest": _chest()
 			"tablet": _tablet()
 			"island": _isle()
 			"bench0","bench1","bench2": _outcrop(int(kind.right(1)))
-			"court": _court()
 			"wish": _lantern()
 		var mesh := f.mesh()
 		mesh.surface_set_material(0,mat)
 		cache[kind] = mesh
 	var obj := MeshInstance3D.new()
 	obj.mesh = cache[kind]
+	if kind in ["censer","court"]: obj.material_override=mat
 	if walls.has(kind):
 		var wall := MeshInstance3D.new()
 		wall.name = "IslandStrata"
@@ -53,7 +60,6 @@ func make(kind: String) -> MeshInstance3D:
 		wall.lod_bias = .48
 		wall.extra_cull_margin = 1.
 		obj.add_child(wall)
-	if kind in ["aura","sigil","halo"]: obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if kind=="wish": obj.extra_cull_margin = 5.
 	return obj
 
@@ -82,7 +88,7 @@ func _herb(bloom: bool) -> void:
 			f.paint(Color("efc17a"),.49,.19,.61)
 			f.ball(tip,Vector3(.05,.055,.05),6,4)
 
-func _orchid() -> void:
+func _orchid(cultivar:=0) -> void:
 	for j in 5:
 		var d := Basis(U,j*2.4).z
 		var foot := d*(.09 if j else 0.)-U*.07
@@ -99,17 +105,20 @@ func _orchid() -> void:
 		for k in 7:
 			var ray := Basis(U,j*1.79+k*TAU/7.).z
 			var rise := .035+.026*cos(k*2.68+j)
-			_lamina(tip,ray*(.091+.016*sin(k*2.17)) + U*rise,.032+.008*cos(j*2.+k),true)
+			_lamina(tip,ray*(.091+.016*sin(k*2.17)) + U*rise,.032+.008*cos(j*2.+k),true,cultivar)
 		f.paint(Color("d9bc72"),.55,.0,.33)
 		f.ball(tip+U*.017,Vector3(.019,.022,.019),7,4)
 
 # Creased leaves and cupped petals share a central rib. Preserve longitudinal
 # coordinates in UV to shade the thin edges separately from the throat.
-func _lamina(base: Vector3, axis: Vector3, width: float, petal: bool) -> void:
+func _lamina(base: Vector3, axis: Vector3, width: float, petal: bool, cultivar:=0) -> void:
 	var side := U.cross(axis).normalized()
 	var normal := axis.cross(side).normalized()
 	var shade := Color("376883") if petal else Color("394629")
 	var light := Color("a4cfbe") if petal else Color("85904a")
+	if cultivar>0:
+		shade=Color("aa1e50") if cultivar==1 else Color("c85516")
+		light=Color("ffd4ce") if cultivar==1 else Color("ffe896")
 	for j in 5:
 		var t := j*.25
 		var arc := sin(t*PI)
@@ -156,80 +165,6 @@ func _bed(grown: bool) -> void:
 				f.rod(base,base+U*.43,.018,.009,6)
 				f.ball(base+U*.45,Vector3(.097,.132,.097),7,4)
 
-func _censer() -> void:
-	f.paint(BRONZE,.36,.74)
-	f.turned(Vector3.ZERO,[Vector2(.24,.33),Vector2(.6,.46),Vector2(.74,.7),Vector2(.62,.96),Vector2(.54,1.01),Vector2(.6,1.16)],32)
-	for i in 3:
-		var t := Basis(U,i*TAU/3.)
-		f.rod(t.z*.54,t.z*.39+U*.65,.077,.146,10)
-		f.paint(GOLD,.38,.71)
-		f.ball(t.z*.54+U*.065,Vector3(.114,.07,.154),12,6,t)
-		f.paint(BRONZE,.36,.74)
-	f.paint(GOLD,.32,.77)
-	for h in [.45,.82,1.03,1.16]:
-		f.ring(U*h,U,.69 if h==.82 else .59,.046,36)
-	for i in 16:
-		var a := Basis(U,i*TAU/16.)
-		f.bevel(a.z*.732+U*.7,Vector3(.097,.12,.038),a*Basis(Z,PI/4))
-	for side in [-1,1]:
-		f.ring(X*side*.75+U*.99,Z,.215,.059)
-		f.ring(X*side*.9+U*.76,X,.103,.025)
-	var photo: bool = mat.get_shader_parameter("photo")==true
-	f.paint(FIRE,.38,.31,4.3,19 if photo else 0)
-	f.rod(U*.99,U*1.11,.523,.527,32)
-	for i in 11:
-		var t := Basis(U,i*2.4)
-		if photo:
-			_flame(i,t)
-			continue
-		f.paint(FIRE.lerp(Color("fff191"),i*.065),.4,.2,3)
-		f.rod(t.z*.32+U*1.08,t.z*.23+U*(1.26+.23*absf(sin(i))),.11,0.,6)
-
-func _flame(i: int, b: Basis) -> void:
-	# Rooted in the coal bed. UV.y measures lift and UV2.x separates the
-	# motion of neighbouring tongues without breaking their shared seams.
-	f.paint(FIRE,.64,.0,3.,18)
-	var height := .18+.23*absf(sin(i))
-	var profile := PackedFloat32Array([.064,.098,.072,.044,.021,.0])
-	for j in 6:
-		var t := j*.2
-		var axis := b.z*(.32-.09*t)+U*(1.08+height*t)+b.x*(.041*sin(t*3.1+i*2.)*t)
-		for k in 8:
-			var u := k/7.
-			var n := b*Vector3(cos(u*TAU),0.,sin(u*TAU))
-			var v := f._pos.size()
-			if j<5 and k<7:
-				f._idx.append_array(PackedInt32Array([v,v+1,v+8]))
-				if j<4: f._idx.append_array(PackedInt32Array([v+1,v+9,v+8]))
-			f._v(axis+n*profile[j],n,Vector2(u,t),Vector2(i,0))
-
-func _disc(kind: String) -> void:
-	var aura := kind!="circle"
-	if not aura:
-		f.paint(INK,.62,.38)
-		f.rod(-U*.07,U*.051,2.54,2.49,64)
-		f.paint(BRONZE,.36,.45)
-		f.rod(U*.05,U*.071,2.34,2.34,64)
-	var u := U*.084
-	var ink := JADE if kind not in ["halo","sigil"] else GOLD
-	f.paint(ink,.3,.48,2.1 if aura else .86)
-	for r in [1.35,1.46,2.25,2.42]: f.ring(u,U,r,.019,64,5)
-	for j in 8:
-		var t := Basis(U,j*PI*.25)
-		f.paint(GOLD,.31,.63,1.4)
-		for i in 3:
-			var p := u + t.z*(1.67+i*.162)
-			if j & (1<<i):
-				f.box(p,Vector3(.66,.022,.078),t)
-			else:
-				for s in [-1,1]: f.box(p+t.x*.21*s,Vector3(.255,.022,.078),t)
-		f.paint(ink,.41,.24,1.36)
-		f.box(u+t.z*1.21,Vector3(1.03,.023,.039),t)
-		var d := t*Basis(U,PI/8.)
-		f.box(u+d.z*1.91,Vector3(.13,.028,.13),d*Basis(U,PI*.25))
-		f.ring(u+t.z*.59,U,.51,.017,24,5)
-	f.ring(u,U,.22,.019,24,5)
-
 func _chest() -> void:
 	f.paint(Color("743727"),.39,.28)
 	f.bevel(U*.32,Vector3(1.22,.62,.77),Basis.IDENTITY,.052)
@@ -253,8 +188,17 @@ func _tablet() -> void:
 	f.paint(BRONZE,.46,.58,0.,14)
 	f.bevel(U*2.375,Vector3(1.13,.04,.58),Basis.IDENTITY,.012)
 	f.bevel(U*.414,Vector3(1.11,.035,.57),Basis.IDENTITY,.012)
-	f.paint(JADE,.25,.46,1.7)
-	f.rod(U*2.5,U*3.1,.21,0.,6)
+	# Lotus finial seated into the tablet cap, with a drilled jade eye.
+	f.paint(BRONZE,.43,.61,0.,14)
+	f.turned(Vector3.ZERO,[Vector2(.25,2.46),Vector2(.251,2.525),Vector2(.172,2.56),
+			Vector2(.126,2.611),Vector2(.118,2.66)],12)
+	f.paint(GOLD,.37,.64,0.,14)
+	f.ring(U*2.568,U,.162,.017,16,6)
+	f.ring(U*2.817,Z,.216,.036,24,7)
+	f.paint(Color("8bb29b"),.29,.18,.32)
+	f.ring(U*2.817,Z,.135,.069,28,9)
+	f.paint(GOLD,.37,.64,0.,14)
+	f.ball(U*3.068,Vector3(.062,.054,.062),8,5)
 	# Both bronze keys are bedded into the flat face, inside the chamfer.
 	f.paint(GOLD,.43,.48,0.,14)
 	for i: int in [-1,1]:
@@ -281,7 +225,7 @@ func _outcrop(form: int) -> void:
 	var seed_angle := 1.27+form*2.45
 	var drift := Basis(U,seed_angle).x
 	var rows: Array[PackedVector3Array] = []
-	var height: float = [1.05,.69,1.21][form]
+	var height: float = [.61,.53,.73][form]
 	for j in ledges.size():
 		var ring: Array[Vector3] = []
 		var level: Vector2 = ledges[j]
@@ -310,22 +254,6 @@ func _outcrop(form: int) -> void:
 	var centre := drift*8.*height-U*25.9*height
 	f.paint(Color("65615a"),.91,0.,0.,12)
 	for i in N: _face(centre,rows[-1][(i+1)%N],rows[-1][i])
-	# Roots emerge on the windward side of each joint in the cap.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 482+form
-	for i in 22:
-		var b := Basis(U,rng.randf_range(0.,TAU))
-		var root := b.z*22.94-U*.14
-		var steps := rng.randi_range(4,10)
-		for n in steps:
-			var v := root+b.z*(1.58 if n==0 else .074)+b.x*rng.randf_range(-.38,.38)-U*rng.randf_range(.51,1.18)
-			var gauge := .17*(1.-float(n)/steps)
-			f.paint(Color("413324"),.94)
-			f.rod(root,v,gauge,gauge*.81,5,false)
-			if n<steps-2 and rng.randf()<.68:
-				f.paint(Color("42502a").lightened(.083*rng.randf()),.94,0.,0.,8)
-				f.ball(v,Vector3(.38,.85,.34)*(.56+rng.randf()*.91),6,4,b)
-			root = v
 
 func _isle() -> void:
 	f.paint(Color("596563"),.85,.06,0.,12)
@@ -357,15 +285,20 @@ func _isle() -> void:
 	f.ring(-U*5.1,U,23.58,.053,72,6)
 
 func _court() -> void:
+	# Keep the walk level. Vary only the arris and the joint widths.
 	for j in range(-7,23):
 		for i in range(-2,3):
-			f.paint(Color("91a79f").darkened(.15*absf(sin(i*9+j*4))),.63,0.,0.,25)
-			f.box(Vector3(i*1.21,-.07,j),Vector3(1.194,.18,.987))
+			var grain:=sin(i*19.08+j*3.4)
+			f.paint(Color("968f81").darkened(.1+.08*grain),.67,0.,0.,25)
+			f.bevel(Vector3(i*1.21,-.07,j),Vector3(1.19+.005*grain,.18,.981),Basis.IDENTITY,.014+.006*grain)
 		for side in [-1,1]:
-			f.paint(INK,.64,.12)
-			f.box(Vector3(3.19*side,-.05,j),Vector3(.32,.19,.975))
-			f.paint(GOLD,.31,.66,.42)
-			f.box(Vector3(3.19*side,.05,j),Vector3(.043,.015,.95))
+			var p:=Vector3(3.19*side,-.05,j)
+			f.paint(Color("625f55"),.67,.06,0.,25)
+			f.bevel(p,Vector3(.32,.19,.975),Basis.IDENTITY,.024)
+			f.paint(Color("ab844d"),.48,.66,0.,23)
+			for edge:float in [-.084,.084]:
+				f.box(p+Vector3(edge,.095,0),Vector3(.014,.007,.916))
+			f.box(p+Vector3(0,.096,.39),Vector3(.081,.007,.081),Basis(U,PI*.25))
 	for z:float in COURT_ROWS:
 		for side:float in [-1.,1.]:
 			_court_lamp(Vector3(COURT_SIDE*side,0,z))
@@ -378,7 +311,7 @@ func _court_lamp(p:Vector3) -> void:
 		Vector2(.37,.155),Vector2(.358,.208),Vector2(.292,.238),
 		Vector2(.257,.282),Vector2(.213,.33),Vector2(.166,1.038),
 		Vector2(.186,1.093),Vector2(.323,1.135),Vector2(.345,1.17)],8)
-	f.paint(BRONZE,.42,.64,0.,23)
+	f.paint(Color("796344"),.42,.64,0.,23)
 	f.turned(p,[Vector2(.29,1.155),Vector2(.41,1.18),Vector2(.455,1.228),
 		Vector2(.45,1.258),Vector2(.346,1.27),Vector2(.336,1.309),Vector2(.001,1.31)],8)
 	f.paint(Color("324943"),.4,.65,0.,23)
@@ -396,12 +329,22 @@ func _court_lamp(p:Vector3) -> void:
 		var v:=Basis(U,angle).z
 		var side:=Basis(U,angle+PI/8.)
 		# A recessed diffuser is held in the rebate behind each pair of ribs.
-		f.paint(JADE,.64,0.,0.,24)
+		f.paint(Color("ffbf77"),.64,0.,0.,24)
 		f.box(p+U*1.518+side.z*.275,Vector3(.231,.428,.009),side)
 		f.paint(Color("845937"),.43,.69,0.,23)
 		f.rod(p+U*1.261+v*.303,p+U*1.765+v*.303,.021,.018,8)
 		for h:float in [1.338,1.689]:
 			f.box(p+U*h+side.z*.286,Vector3(.235,.012,.014),side)
+		# Slender mortised grilles keep the flame visible through the centre.
+		f.paint(Color("513421"),.47,.46,0.,23)
+		for dx:float in [-.062,.062]:
+			f.box(p+side*Vector3(dx,1.513,.291),Vector3(.012,.349,.015),side)
+		for h:float in [1.409,1.621]:
+			f.box(p+U*h+side.z*.291,Vector3(.231,.012,.015),side)
+		f.ring(p+U*1.516+side.z*.295,side.z,.055,.006,10,4)
+		f.paint(Color("987444"),.44,.69,0.,23)
+		f.ring(p+U*.731+side.z*.172,side.z,.061,.011,10,5)
+		f.rod(p+U*.304+v*.249,p+U*1.058+v*.166,.012,.008,5)
 		# Folded seams shed water beyond the lamp's lip.
 		f.rod(p+U*1.788+v*.581,p+U*1.825+v*.41,.013,.012,5)
 		f.rod(p+U*1.825+v*.41,p+U*1.902+v*.236,.012,.009,5)

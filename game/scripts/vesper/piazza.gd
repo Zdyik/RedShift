@@ -3,6 +3,7 @@ extends RefCounted
 ## metre axial walk, the inner and outer promenades, and the lily footings.
 const F = preload("res://scripts/relay_forge.gd")
 const Arbor = preload("rain_arbor.gd")
+const Bed = preload("rain_bed.gd")
 const Batch = preload("res://scripts/vesper/batch.gd")
 const Stock = preload("res://scripts/vesper/street_stock.gd")
 const Avenue = preload("res://scripts/vesper/avenue.gd")
@@ -25,6 +26,10 @@ const TALL := [1.,.62,.86,.88,.91,1.28]
 const STAND_PRINTS := {0:[8,-1,9,20],3:[16,-1,15,27],5:[30,20,23,-1]}
 const TERMINAL_PRINTS := [8,18,14,22,5,21,16,19,11]
 var stock := {}
+var nursery: ArrayMesh
+var nursery_skin: ShaderMaterial
+const TRAY := Vector3(.751,1.,.455)
+const WORK_LIGHT := Vector3(-.787,1.118,.649)
 
 
 static func fin(code: int, district: int, slot: int) -> int:
@@ -98,7 +103,9 @@ func build(b, id: int, signs: ShaderMaterial, beds: Array, code: int) -> void:
 			var lamp_at := Vector3(0.,.52,1.12) if id==2 else Vector3(.37,1.86,.92)
 			# Align the serving light with the existing strip below the eave.
 			if id in [0,5]: lamp_at=Vector3(.18,2.33,.663)
-			var light := Kit.omni(b.root,near+turn*lamp_at,WARM if id in [0,1,5] else tint,3.35,6.)
+			if id==4: lamp_at=WORK_LIGHT
+			var light := Kit.omni(b.root,near+turn*lamp_at,WARM if id in [0,1,4,5] else tint,
+					.255 if id==4 else 3.35,3.4 if id==4 else 6.)
 			light.light_specular = 0. if id==2 else (.115 if id in [0,5] else .24)
 			light.light_size = .52
 			light.light_volumetric_fog_energy = .18
@@ -122,6 +129,21 @@ func build(b, id: int, signs: ShaderMaterial, beds: Array, code: int) -> void:
 		var heat := Mats.sm("relay_steam",{"tint":Color("ffead9"),"power":.26})
 		F.many(b.root,"Simmering",plume,heat,vapor,seeds,36.,false,1.2,42.)
 	F.many(b.root,"Market booths",pieces[0],Avenue.finish,stands,[],342.,true,0.,290.)
+	if id==4:
+		# The small demonstration trays have a different footprint from the
+		# long beds. Keep the metal in the civic batch and plant in real metres.
+		if not nursery:
+			nursery=_plant_tray()
+			nursery_skin=Bed.finish()
+		var trays := []
+		var climate := []
+		for i in stands.size():
+			var frame:Transform3D=stands[i]
+			var height:float=[1.,.85,1.13][i]
+			var planting:=Basis(Y,PI*(i%2)).scaled_local(Vector3(1.,height,1.))
+			trays.append(frame*Transform3D(planting,Y*.798))
+			climate.append(Color(.56+.12*i,.83-.09*i,.27*i,.5))
+		F.many(b.root,"Nursery lilies",nursery,nursery_skin,trays,climate,86.,true,.17,38.)
 	F.many(b.root,"Tree grates",pieces[1],Avenue.finish,pits,[],342.,true,0.,290.)
 	F.many(b.root,"District blades",pieces[2],Avenue.finish,arches,[],342.,true,0.,290.)
 	Arbor.stand(b.root,id,foliage,code)
@@ -349,16 +371,134 @@ func _sound(f: F, tint: Color) -> void:
 		f.box(Vector3((i-6)*.093,1.23+.5*h,.24),Vector3(.057,h,.047))
 
 func _nursery(f: F) -> void:
-	f.paint(PAINT[4],.36,.3)
+	f.paint(PAINT[4].darkened(.46),.41,.36)
 	f.bevel(Y*.392,Vector3(3.31,.784,1.396),Basis.IDENTITY,.083)
-	f.paint(GOLD,.39,.68)
-	f.bevel(Y*.77,Vector3(3.46,.083,1.48))
-	f.paint(Color("413931"),.87)
-	f.box(Y*.825,Vector3(3.2,.055,1.25))
-	for i in 7:
-		var base := Vector3((i-3)*.435,.846,.23 if i%2 else -.23)
-		preload("res://scripts/relay_botany.gd").tuft(f,base,.89+.38*(i%3),i%4,14)
-		f.paint(WARM,.36,.16,2.56)
-		f.ball(base+Y*(.947+.326*(i%3)),Vector3(.099,.124,.099),8,5)
-		f.paint(STEEL,.35,.48)
-		f.rod(base,base+Y*(.947+.326*(i%3)),.012,-1.,6)
+	f.paint(IRON,.36,.51)
+	f.bevel(Y*.769,Vector3(3.39,.071,1.436))
+	for s:float in [-1.,1.]:
+		f.paint(Color("574840"),.35,.61)
+		f.bevel(Y*.805+Z*(s*.654),Vector3(3.41,.102,.144))
+		f.bevel(Y*.805+X*(s*1.63),Vector3(.14,.102,1.165))
+		f.paint(IRON,.4,.43)
+		for i in 25:
+			f.box(X*((i-12)*.123)+Y*.401+Z*(s*.693),Vector3(.026,.66,.026))
+		# A steel irrigation line clamped to the ribbed outer jacket.
+		var pipe:=Y*.527+Z*(s*.721)
+		f.paint(RUBBER,.68)
+		f.rod(pipe-X*1.53,pipe+X*1.53,.023,-1.,10)
+		for i in 6:
+			var seat:=pipe+X*((i-2.5)*.599)
+			f.paint(STEEL,.32,.62)
+			f.rod(seat-X*.025,seat+X*.025,.032,-1.,10)
+			f.box(seat-Z*s*.021,Vector3(.047,.099,.027))
+	# A caged inspection light fixed to the rim. The actual warm light
+	# on the principal tray is at the same height as the glass envelope.
+	var p:=WORK_LIGHT
+	f.paint(IRON,.38,.57)
+	f.rod(p-Y*.292,p-Y*.12,.034,-1.,12)
+	f.paint(Color("ffaf57"),.29,.08,1.32)
+	f.rod(p-Y*.105,p+Y*.105,.068,-1.,20)
+	for s:float in [-1.,1.]:
+		f.paint(IRON,.38,.57)
+		f.rod(p+Y*(s*.102),p+Y*(s*.152),.098,.066,20)
+		f.paint(GOLD,.32,.69)
+		f.ring(p+Y*(s*.094),Y,.079,.009,20,5)
+	for i in 8:
+		var rib:=p+X.rotated(Y,TAU*i/8.)*.079
+		f.rod(rib-Y*.112,rib+Y*.112,.004,-1.,5)
+
+# Use the soil triangulation from the long rain garden. Compress only
+# the root bed, leaving the size and cross-section of each plant intact.
+func _plant_tray() -> ArrayMesh:
+	var f:=F.new()
+	var bed:=Bed.new()
+	var rng:=bed.rng
+	rng.seed=18476
+	for i in 17:
+		var x:=(i%9-4)*.337+rng.randf_range(-.085,.085)
+		var z:=rng.randf_range(-.35,-.043) if i<9 else rng.randf_range(.027,.37)
+		var soil:=Vector3(x/TRAY.x,0.,z/TRAY.z)
+		soil.y=Bed._surface(soil.x,soil.z)
+		bed.roots.append(soil)
+		var root:=soil*TRAY
+		var size:=rng.randf_range(.53,.87)
+		var lily:=i in [1,3,4,7,9,12,15]
+		var fern:=i in [0,2,6,10,14]
+		for j in (12 if lily else 8):
+			var angle:=i*1.831+j*Bed.STEP
+			var ray:=X.rotated(Y,angle)
+			var reach:=size*(ray*rng.randf_range(.24,.76)+Y*rng.randf_range(.18,.86))
+			var twist:=rng.randf_range(-.97,.97)
+			var colour:=Color("acdc84").lerp(Color("ecf8b7"),rng.randf())
+			if lily and j%3:
+				Bed._lamina(f,root-Y*.03,reach,size*.37,size*.039,Color("568532"),Bed.SEDGE,j,9,twist)
+			else:
+				Bed._lamina(f,root-Y*.03,reach,size*.28,size*.128,colour,
+						Bed.FERN if fern else Bed.LEAF,i+j,7,twist)
+		if fern:
+			Bed.frond(f,root-Y*.018,i*2.31,size*.96,Color("58833c"))
+		elif lily:
+			for k in (2 if i%2 else 3):
+				var ray:=X.rotated(Y,i*1.937+k*Bed.STEP)
+				var head:=root+ray*(.071+.093*k)+Y*(size+rng.randf_range(.09,.46))
+				_lily(f,root,head,ray,i+k)
+		else:
+			var head:=root+Y*size*.82+X.rotated(Y,i*2.53)*.11
+			Bed._tube(f,root-Y*.025,head,.007,.004,.0,.76,Color(.47,.58,.19,.83))
+			for j in 8:
+				var reach:=X.rotated(Y,j*Bed.STEP)*(.073+.017*cos(j))+Y*(.025+.031*sin(j))
+				var copper:=Color("af5e2d").lerp(Color("df9447"),.48+.46*cos(j*3.7))
+				Bed._lamina(f,head,reach,.011,.022,copper,Bed.PETAL,j,5,sin(j*1.41)*.42)
+			f.paint(Color("c99542"))
+			f.pivot=Vector2(Bed.POLLEN,.76)
+			f.rod(head-Y*.006,head+Y*.02,.022,.012,9)
+			f.pivot=Vector2.INF
+	for i in 42:
+		var x:=rng.randf_range(-1.48,1.48)
+		var z:=(.47 if i%2 else -.47)+rng.randf_range(-.053,.053)
+		var root:=Vector3(x,Bed._surface(x/TRAY.x,z/TRAY.z),z)
+		for j in 3:
+			Bed.scallop(f,root,i+j*Bed.STEP,.079+.069*rng.randf(),i+j)
+		bed._sedge(f,root,.13+.16*rng.randf(),true)
+	var ground:=f._pos.size()
+	bed._soil(f)
+	for i in 17:
+		bed._rock(f,bed._site(.12),rng.randf_range(.041,.109))
+	for i in range(ground,f._pos.size()):
+		f._pos[i]*=TRAY
+		f._nor[i]=(f._nor[i]/TRAY).normalized()
+	return Bed.intact(f)
+
+# Curved culm and six cupped petals. Attach the stem to the same wind
+# weight as the throat so the bud stays on the culm during a gust.
+func _lily(f:F,root:Vector3,head:Vector3,ray:Vector3,index:int) -> void:
+	var prior:=root-Y*.023
+	for j in 4:
+		var t:=(j+1)*.25
+		var node:=root.lerp(head,t)-ray*(.066*sin(PI*t))
+		Bed._tube(f,prior,node,.009-.001*j,.008-.001*j,.19*j,.19*(j+1),Color(.45,.58,.18,.81))
+		prior=node
+	var bud:=index%3==0
+	for j in 6:
+		var out:=ray.rotated(Y,TAU*j/6.)
+		var side:=Y.cross(out)
+		var spread:=.009 if bud else .043+.021*(j%2)
+		var height:=.127+.023*(j%2)+.02*sin(index*2.13+j)
+		var tip:=Color("fcf9e1") if j%2 else Color("e0e7ab")
+		for k in 9:
+			var t:=k*.125
+			var curve:=sin(PI*t)
+			var radius:=spread*t*t+(.017+.005*(j%2))*curve
+			var width:=.0016+.025*pow(maxf(.0,curve),.63)
+			var centre:=head+Y*(height*t)+out*radius+ray*(.023*t*t)
+			var tangent:=(Y*height+out*(2.*spread*t+.055*cos(PI*t))+ray*(.046*t)).normalized()
+			var n:=side.cross(tangent).normalized()
+			for m in 5:
+				var u:=(m-2)*.5
+				var fold:=.42*u*u+.11*absf(u)
+				var point:=centre+(side*u-n*fold)*width
+				var vein:=(.24 if m==2 else .0)+.11*absf(u)
+				var tone:=Color("627932").lerp(tip,smoothstep(.0,.81,t)*(1.-vein*(1.-t)))
+				f._c=Color(tone,.39+.6*t)
+				f._v(point,n+side*(.83*u),Vector2(m*.25,1.-t),Vector2(Bed.PETAL,.76+.12*t))
+				if k and m: Bed._quad(f,f._pos.size()-7,5)

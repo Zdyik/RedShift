@@ -5,7 +5,7 @@ const Plan=preload("res://scripts/vesper/plan.gd")
 const Media=preload("res://scripts/vesper/sky_media.gd")
 const Rig=preload("res://scripts/vesper/sky_rig.gd")
 const REELS:=[
-	preload("res://assets/vesper/adverts/sky_velvet.png"),
+	preload("res://assets/vesper/adverts/tide_halo.png"),
 	preload("res://assets/vesper/adverts/sky_pulse.png"),
 	preload("res://assets/vesper/adverts/sky_nocturne.png"),
 	preload("res://assets/vesper/adverts/sky_aurora.png"),
@@ -13,12 +13,12 @@ const REELS:=[
 	preload("res://assets/vesper/adverts/sky_delta.png"),
 	preload("res://assets/vesper/adverts/sky_kiln.png"),
 	preload("res://assets/vesper/adverts/sky_meridian.png"),
-	preload("res://assets/vesper/adverts/sky_chroma.png"),
+	preload("res://assets/vesper/adverts/tide_echo.png"),
 	preload("res://assets/vesper/adverts/sky_horizon.png"),
 ]
 # Dominant hues in reading order, for the frame and its surroundings.
 const WASH:=[
-	["ff326e","32caff","ff8d44","e491ff","a2ef55","ff9b57"],
+	["ff478f","4082ff","ffac44","a385ff","37eeba","ff8e32"],
 	["ff733c","568eff","ffb439","f52162","91f0c9","c856ff"],
 	["52baff","fc5488","f7a663","e36dda","efc542","ff5023"],
 	["ff9e36","18bcff","ff753e","fa399e","ad84ff","2eecba"],
@@ -26,7 +26,7 @@ const WASH:=[
 	["6793ff","ff6323","ff3290","26e8ff","ff3529","65dbbd"],
 	["91d9ff","ff473d","7adbcf","ff8437","ed86e4","ffac47"],
 	["53baff","2cdc9b","fc305f","a547dc","ff921e","87cfc5"],
-	["ff1383","3885ff","ff313f","00eaff","ffaf26","b34dff"],
+	["25cfff","26bdab","ff264e","cc76fa","ff8649","4cb4ff"],
 	["ff551c","38e885","ff458f","296bff","f955ca","ff8720"],
 ]
 const TEMPLATES:=[Vector2(24,36),Vector2(45,67.5),Vector2(63,94.5),
@@ -87,6 +87,7 @@ func _picture(size:Vector2,bank:int,curved:bool) -> QuadMesh:
 		var material:=ShaderMaterial.new()
 		material.shader=preload("res://shaders/vesper/sky_display.gdshader")
 		material.set_shader_parameter(&"reel",REELS[bank])
+		material.set_shader_parameter(&"framing",bank)
 		material.set_shader_parameter(&"grime",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 		material.set_shader_parameter(&"broadcast",clock)
 		reels[bank]=material

@@ -75,6 +75,7 @@ void panorama(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	// A printed mullion on the far wall mustn't bend the outer glass.
 	// This skin is divided by the physical pressure plate pitch.
 	vec2 glass_uv=vec2(fract(chart.x*10.),q.y);
+	vec2 pane=hash22(vec2(floor(chart.x*10.)+lease_side,level+anchor));
 	vec3 interior=plate.rgb;
 	vec2 bend=vec2(0.);
 	float runoff=.0;
@@ -110,7 +111,7 @@ void panorama(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 		interior*=1.-.67*edge_shadow;
 		vec2 rain=vec2(.76,-.111);
 		runoff=textureGrad(scuffs,meters*rain+part,mx*rain,my*rain).r-.47;
-		bend=near_weight*(vec2(runoff*.009,-runoff*.003)+vec2(.013,.006)*(glass_uv-.5));
+		bend=near_weight*(vec2(runoff*.008,-runoff*.003)+vec2(.018,.009)*(glass_uv-.5)+.008*(pane-.5));
 		n=normalize(n+tangent*bend.x+up*bend.y);
 	}
 	float fresnel=.065+.935*grazing;
@@ -119,12 +120,14 @@ void panorama(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	vec3 reflection=vec3(.004,.008,.017)*tint*(.46+.73*sky+1.28*fresnel);
 	if(px<.26)reflection+=city_glass(meters,ray,bend,anchor,mx,my,distance_m)*
 			(.144+.83*fresnel)*(1.-smoothstep(.029,.26,px));
-	float light=mix(.025,.93,night_shift(level,id.x,anchor));
+	float light=mix(.013,1.,night_shift(level,id.x,anchor));
 	if(style!=1 && style!=4)light=.39+.22*tenant.y;
-	light=mix(light,.39,distant);
+	light=mix(light,.35,distant*.72);
+	vec2 circuit=office?floor_circuit(level,id.x+lease_side,schedule):vec2(.0);
+	light=mix(light,.94,circuit.y)*(1.-.94*circuit.x);
 	float value=dot(interior,vec3(.213,.715,.072));
 	vec3 calm=mix(vec3(value),interior,office?.65:.45);
-	vec3 white=room_white(anchor,level,false);
+	vec3 white=mix(room_white(anchor,level,false),vec3(1.67,.663,.194),circuit.y);
 	vec3 behind=calm*white*light;
 	float corner_dist=min(meters.x,span.x-meters.x);
 	if(!hall && corner_dist<3.72 && near_weight>.0){
@@ -135,11 +138,18 @@ void panorama(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	// Only the lit contents and their ceiling return show through.
 	vec2 drift=ray.xy*rate/max(.33,ray.z);
 	behind=room_return(behind,q,drift,tenant,light,px,white,false);
+	if(office)behind=screen_room(behind,glass_uv,drift,pane,px,light);
+	// Mineral deposits under the gasket dull the lower edge. Different
+	// replacement panes have slightly different interference tints.
+	float residue=smoothstep(.65,.98,glass_uv.y)*smoothstep(.04,.48,runoff+.24*pane.y);
+	float replacement=smoothstep(.78,.95,pane.x);
 	// Retain the contrast of desks against lit walls. A closed room
 	// reflects the street more clearly than a lit room at the same angle.
 	float luminous=smoothstep(.025,.24,value);
-	behind*=.92+.34*luminous;
+	behind*=(.73+.66*luminous)*(.77+.37*pane.x)*(.81+.42*schedule.y);
+	behind*=1.-.41*residue;
 	reflection*=1.-.39*light*(1.-grazing);
+	reflection*=mix(vec3(.81,.89,.93),vec3(1.41,1.36,1.21),replacement)*(1.-.55*residue);
 	behind*=vec3(.92,.986,1.)*(.63+.43*ray.z)*(1.-fresnel);
 	if(hall && !mechanical)behind*=1.12;
 	float peak=max(max(behind.r,behind.g),behind.b);
@@ -172,7 +182,7 @@ void panorama(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	behind*=1.-.94*reveal;
 	float contact=(1.-smoothstep(.13,.34+physical.x,abs(major)))+
 			(1.-smoothstep(.43,.81+physical.y,crossbar));
-	float stain=.94+.28*runoff;
+	float stain=.89+.32*runoff-.18*residue;
 	vec3 steel=mix(vec3(.046,.054,.066),vec3(.119,.131,.142),mullion);
 	steel*=stain*(.75+.24*sky)*(.98-.65*joint+1.25*flute+.95*cap);
 	float band=smoothstep(.14,.34,crossbar);
@@ -186,7 +196,7 @@ void panorama(vec2 mx,vec2 my,vec3 view_ray,float distance_m,inout vec3 n,
 	float broad=smoothstep(.198,.58,px);
 	if(broad>.0)emission=mix(emission,skyline_rooms(anchor,mx,my,false),broad);
 	base=mix(base,vec3(.016,.023,.032),broad);
-	roughness=mix(.42,.159+.10*runoff,film);
+	roughness=mix(.42,.168+.10*runoff+.115*residue-.027*replacement,film);
 	roughness=filtered_roughness(max(.144+.29*distant,roughness),n);
 	metalness=mix(.54,.016,film);
 	ao=(1.-.31*edge_shadow-.09*film)*cavity;

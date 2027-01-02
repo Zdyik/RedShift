@@ -227,6 +227,9 @@ func _pulse(b, tint: Color, lod: int) -> void:
 
 func _grove(b, tint: Color, lod: int) -> void:
 	# Cantilevered rain collectors with bronze downpipes and patinated rims.
+	# Raise the lamp above the twenty ribs meeting at the centre.
+	b.box(BASE+UP*65.35,Vector3(1.61,.87,1.61),INK,facade)
+	b.box(BASE+UP*65.81,Vector3(1.79,.12,1.79),BRASS)
 	for i in 7:
 		var direction := X.rotated(UP,TAU*i/6.) if i < 6 else Vector3.ZERO
 		var h := (31.+i%3*10. if i < 6 else 65.)

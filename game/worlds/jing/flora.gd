@@ -234,10 +234,20 @@ func _card(tile: int, root: Vector3, branch: Vector3, half_span: Vector3,
 	_point(root+branch-half_span,n-side*.34,tint,uv+Vector2(.003,upper),3.,sway)
 	_point(root+branch+half_span,n+side*.34,tint,uv+Vector2(.997,upper),3.,sway)
 
+static func trunk_path(tile: int,seed: float) -> PackedVector3Array:
+	var pine := tile == Sprays.PINE
+	var h := 9.6 if pine else (7.4 if tile==Sprays.WILLOW else (5.35 if tile==Sprays.BLOSSOM else 6.15))
+	var lean := Vector3(cos(seed),0.,sin(seed))*(1.48 if pine else .74)
+	var turn := Y.cross(lean)
+	return PackedVector3Array([
+		-Y*.58,Y*h*.13+lean*.16,Y*h*.28+lean*.73+turn*.18,
+		Y*h*.43+lean*.49+turn*.44,Y*h*.58+lean*1.15+turn*.35,
+		Y*h*.78+lean*1.4-turn*.19,Y*h*.95+lean
+	])
+
 func _tree(tile: int) -> void:
 	var pine := tile == Sprays.PINE
 	var willow := tile == Sprays.WILLOW
-	var h := 9.6 if pine else (7.4 if willow else (5.35 if tile==Sprays.BLOSSOM else 6.15))
 	var colour: Color
 	match tile:
 		Sprays.PINE: colour = [Color("467660"),Color("38685c"),Color("5d794b")][_style]
@@ -245,13 +255,7 @@ func _tree(tile: int) -> void:
 		Sprays.WILLOW: colour = [Color("84a451"),Color("6a9c60"),Color("90a944")][_style]
 		_: colour = [Color("ffc1bd"),Color("f8dbd0"),Color("f490a4")][_style]
 	var seed := _style*2.13+.36+tile*1.58
-	var lean := _radial(seed)*(1.48 if pine else .74)
-	var turn := Y.cross(lean)
-	var path := PackedVector3Array([
-		-Y*.58,Y*h*.13+lean*.16,Y*h*.28+lean*.73+turn*.18,
-		Y*h*.43+lean*.49+turn*.44,Y*h*.58+lean*1.15+turn*.35,
-		Y*h*.78+lean*1.4-turn*.19,Y*h*.95+lean
-	])
+	var path := trunk_path(tile,seed)
 	var trunk_width := .37 if pine or willow else .277
 	if _lod == 2:
 		_stem([path[0],path[2],path[4],path[6]],trunk_width,.09,3)
@@ -632,6 +636,16 @@ func _meadow(reeds: bool) -> void:
 			_stem([base,top],.01,.005,3,Color("a39159"),1.)
 			_card(Sprays.PLUME,top,Y*.39+d*.11,Y.cross(d)*.111,Color("ffe6af"),1.36)
 
+static func culm(i: int,style: int,photo: bool) -> PackedVector3Array:
+	var a := i*GOLDEN+style*1.4
+	var d := Vector3(cos(a),0.,sin(a))
+	var base := d*(.19+.14*i)-Y*.35
+	var h := 6.52+1.17*cos(i*1.8+style*.6)
+	var top := base+Y*h+d*(.4+.45*sin(6.47*i))
+	if not photo: return PackedVector3Array([base,top])
+	top += d*(.32+.63*cos(i*4.+style))
+	return PackedVector3Array([base,base.lerp(top,.54)-d*(.28+.18*sin(i)),top])
+
 func _bamboo() -> void:
 	# Use the same curved leaf charts and narrow blades as the willow.
 	var tips := WholeTree.new()
@@ -640,17 +654,14 @@ func _bamboo() -> void:
 	var retained := 0
 	var count := 6 if _photo or _lod != 2 else 4
 	for i in count:
-		var d := _radial(i*GOLDEN+_style*1.4)
-		var base := d*(.19+.14*i)-Y*.35
-		var h := 6.52+1.17*cos(i*1.8+_style*.6)
-		var top := base+Y*h+d*(.4+.45*sin(6.47*i))
+		var path := culm(i,_style,_photo)
+		var base := path[0]
+		var top := path[-1]
 		var tint := Color("608150").lightened(.09*cos(i))
-		var elbow := base.lerp(top,.54)
+		var elbow := path[1]
 		if _photo:
 			tint = Color("56653c").lightened(.066*cos(i+_style))
-			top += d*(.32+.63*cos(i*4.+_style))
-			elbow = base.lerp(top,.54)-d*(.28+.18*sin(i))
-			_stem([base,elbow,top],.059,.018,8 if _lod==0 else 3,tint,1.)
+			_stem(path,.059,.018,8 if _lod==0 else 3,tint,1.)
 			# Raised culm nodes catch narrow highlights in side light.
 			if _lod==0:
 				var dir := (elbow-base).normalized()
@@ -661,7 +672,7 @@ func _bamboo() -> void:
 					var radius := lerpf(.059,.038,ratio)
 					_stem([centre-dir*.026,centre,centre+dir*.03],radius*1.19,radius*1.06,6,tint.lightened(.07),1.)
 		else:
-			_stem([base,top],.068,.029,8 if _lod==0 else 3,tint,1.)
+			_stem(path,.068,.029,8 if _lod==0 else 3,tint,1.)
 		var sprays := 16 if _lod==0 else (10 if _lod==1 else (6 if _photo else 3))
 		for j in sprays:
 			var v := _radial(i+GOLDEN*j)

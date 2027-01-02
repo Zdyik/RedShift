@@ -22,6 +22,7 @@ var town := true
 var player_pos := Vector2.ZERO
 var heading := 0.
 var shown := 0.
+var door_hint := ""
 var serif: Font = Type.BOOK
 var text: Font = preload("res://assets/fonts/ui.ttf")
 var chart: Texture2D
@@ -112,7 +113,13 @@ func _draw() -> void:
 		var compass := Vector2(size.x-74,74)
 		_rose(compass,34,-heading)
 		if waypoint>=0: _bearing(compass)
-		if shown>0:
+		if not door_hint.is_empty():
+			var p:=Vector2(size.x*.5,size.y-72.)
+			var width:=serif.get_string_size(door_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+44.
+			draw_rect(Rect2(p-Vector2(width*.5,30.),Vector2(width,45.)),Color(INK,.85))
+			draw_line(p-Vector2(width*.5,30.),p+Vector2(width*.5,-30.),Color(GOLD,.78),1.5)
+			_type(p,door_hint,20,PAPER,true,true)
+		elif shown>0:
 			var a := minf(shown,1.)
 			var p := Vector2(size.x*.5,size.y-57)
 			draw_rect(Rect2(p-Vector2(330,28),Vector2(660,43)),Color(INK,a*.8))

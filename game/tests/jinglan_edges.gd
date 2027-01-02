@@ -6,7 +6,7 @@ extends "res://tests/jinglan_photo.gd"
 const EDGES := [
 	["hull", 1, Vector3(26.5,-3.32,636.5), Vector3(25.86,-3.94,633.6), 41.],
 	["pier", 1, Vector3(12.53,-3.22,672.23), Vector3(8.02,-3.91,669.72), 42.],
-	["bank", 0, Vector3(-130.3,93.8,333.9), Vector3(-125.6,91.4,327.8), 43.],
+	["bank", 0, Vector3(-130.3,SKY_DECK+2.8,333.9), Vector3(-125.6,SKY_DECK+0.4,327.8), 43.],
 	["shore", 0, Vector3(-48,-3.15,690), Vector3(-48,-3.92,696), 46.],
 ]
 

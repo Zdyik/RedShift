@@ -9,6 +9,7 @@ shader_type spatial;
 #include "workshop_sheet.gdshaderinc"
 #include "skyline_filter.gdshaderinc"
 #include "street_weather.gdshaderinc"
+#include "wall_bond.gdshaderinc"
 #include "res://shaders/town_front.gdshaderinc"
 varying flat float edition;
 varying flat float property;
@@ -18,6 +19,7 @@ uniform sampler2D freestone : source_color, repeat_disable, filter_linear_mipmap
 varying flat float rendered;
 
 uniform sampler2D grime : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D glass_deposits : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D brick : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D brick_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D brick_r : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -30,6 +32,7 @@ varying flat float seed;
 varying flat int style;
 varying flat float pitch;
 varying flat float annex;
+varying flat vec2 party;
 varying flat float gable;
 varying flat float north_light;
 varying flat float apex;
@@ -59,11 +62,28 @@ void vertex() {
 	pitch = spacing==1 ? 2.73 : (spacing==2 ? 3.68 : (spacing==3 ? 4.15 :
 		(spacing==4 ? 2.96 : (spacing==5 ? 3.42 : (spacing==6 ? 4.61 : (spacing==7 ? 3.93 : 3.25))))));
 	annex = float(code%16 >= 8);
+	// Start the blind spandrel on the arch head (5.80 m). The 4 m
+	// storey grid still drives all the upper sashes and physical reveals.
+	if (style<8 && VERTEX.y<0.) {
+		if ((int(INSTANCE_CUSTOM.w)&16)!=0) VERTEX.y += 1.8/size.y;
+		if ((int(INSTANCE_CUSTOM.w)&32)!=0) VERTEX.y += 4./size.y;
+	}
+	// Separate inset shop shell, excluded from the upper window system.
+	if (INSTANCE_CUSTOM.w==64.) annex=0.;
 	gable = 0.;
 	north_light = 0.;
 	apex = 0.;
 	hip = 100.;
 	bool x_wall = abs(NORMAL.x) > .5;
+	int wall = x_wall ? (NORMAL.x>0. ? 2 : 8) : (NORMAL.z>0. ? 1 : 4);
+	// Negative denotes a service return with the regular upstairs grid.
+	if ((int(INSTANCE_CUSTOM.x)&wall)!=0) annex=-1.;
+	// Only exposed corners collect vertical run-off. A party line
+	// behind a shared eave is not a pair of wet, freestanding edges.
+	int mask = int(round(INSTANCE_CUSTOM.w));
+	int left = x_wall ? (NORMAL.x>0. ? 1 : 4) : (NORMAL.z>0. ? 8 : 2);
+	int right_end = x_wall ? (NORMAL.x>0. ? 4 : 1) : (NORMAL.z>0. ? 2 : 8);
+	party = vec2(float((mask & left)!=0),float((mask & right_end)!=0));
 	side = 1. - abs(NORMAL.y);
 	span = vec2(x_wall ? size.z : size.x, side > .5 ? size.y : size.z);
 	right = x_wall ? -normalize(MODELVIEW_MATRIX[2].xyz)*NORMAL.x : normalize(MODELVIEW_MATRIX[0].xyz)*NORMAL.z;
@@ -179,6 +199,7 @@ void fragment() {
 	vec3 ink = COLOR.rgb;
 	vec3 light = vec3(0.);
 	float rough = .82;
+	float rain_gloss = 1.;
 	float metal = .0;
 	float occlusion = 0.;
 	float h = .0;
@@ -198,8 +219,11 @@ void fragment() {
 			metal = .0;
 			rough = .68;
 		} else if (north_light>.5) {
-			vec2 glass = metres*vec2(1.34,.89);
-			vec2 cells = footprint*vec2(1.34,.89);
+			// Full lights at both verges. The heavy glazing bars in
+			// TallRoofs follow every fourth join on this same grid.
+			vec2 rate = max(vec2(1.),round(span*vec2(1.34,.89)))/span;
+			vec2 glass = metres*rate;
+			vec2 cells = footprint*rate;
 			vec2 area = bay_coverage(glass-.029,vec2(.942),cells);
 			float bar = 1.-area.x*area.y;
 			float visible_cell = 1.-smoothstep(.2,.96,max(cells.x,cells.y));
@@ -217,18 +241,27 @@ void fragment() {
 			float cloud=smoothstep(-.25,.59,dot(cast,up)+.13*soot);
 			float panel_age=hash12(floor(glass)+fract(seed));
 			float grime_edge=1.-smoothstep(.04,.38,min(metres.y,span.y-metres.y));
-			float dust=clamp(.28*grit+.35*grime_edge+.16*soot,.0,.78);
+			vec2 bead=(.5-abs(fract(glass)-.5))/rate;
+			float stop=1.-smoothstep(.017,.118+px,min(bead.x,bead.y));
+			float channel=texture(grime,metres*vec2(1.64,.136)+fract(seed)).r;
+			float deposit=texture(glass_deposits,metres*vec2(.634,.371)+fract(seed)).r;
+			float film=smoothstep(.16,.55,grit+.44*channel+.16*deposit);
+			float residue=visible_cell*(.64*stop+.48*film);
+			float dust=clamp(.28*grit+.35*grime_edge+.16*soot+.44*residue,.0,.91);
 			float openness=(1.-bar)*(1.-.82*crossbar)*(1.-.37*shade);
 			vec3 bounce=mix(vec3(.021,.033,.036),vec3(.29,.37,.42),cloud);
 			vec3 interior=style==14 ? vec3(.045,.072,.055) : vec3(.173,.086,.031);
 			light=interior*openness*(.31+.73*soot)*(.81+.33*fract(seed));
 			light+=bounce*fresnel*(1.-dust)*(1.-bar);
-			ink=mix(vec3(.028,.046,.048),vec3(.012,.019,.022),bar);
-			ink*=.64+.56*openness+.27*dust;
+			ink=mix(vec3(.028,.046,.048),vec3(.124,.119,.094),min(.91,residue));
+			ink=mix(ink,mix(vec3(.023,.029,.027),vec3(.103,.051,.026),film),bar);
+			ink*=.64+.56*openness+.27*dust+.31*deposit;
+			light*=1.-.42*residue;
+			light+=bounce*(.033+.089*film+.054*channel)*openness;
 			rough=.156+.39*bar+.45*dust;
 			relief=(hash22(floor(glass)+seed)-.5)*.034*visible_cell;
 			light*=1.+.51*(panel_age-.5)*visible_cell;
-			h=(.013*bar+.003*grit)*near;
+			h=(.018*bar+.003*grit+.004*stop*visible_cell+.0017*channel)*near;
 			metal=.065+.44*bar;
 		} else if (side<.5) {
 			// Rolled lead with standing seams on low-pitch ridge flats.
@@ -238,55 +271,69 @@ void fragment() {
 			float roll = 1.-sheet_area.x;
 			float seam = 1.-sheet_area.y;
 			float pool = smoothstep(.26,.62,.55*soot+grit);
-			ink = mix(ink,vec3(.118,.126,.128),.37)*(.41+.43*soot+grit);
+			ink = mix(vec3(.096,.111,.115),ink,.17)*(.68+.32*soot+grit);
+			ink *= 1.-.24*roll-.17*seam;
 			h = near*(.026*roll+.007*seam+.004*grit);
-			metal = .41;
-			rough = .54-.31*pool+.06*seam+.109*(1.-mid);
+			metal = .31;
+			rough = .56-.17*pool+.06*seam+.073*(1.-mid);
+			rain_gloss = .27;
 		} else {
-			// Split slate laid with a staggered bond. Butt joints are
-			// narrow; the lower edge of each course casts a wider shadow.
-			// Follow the cleave of each slate. The exposed corner splits on
-			// one side, leaving the dark course below it visible. Filter both
-			// the crumbly edge and the fresh cut away before they go subpixel.
+			// One quarry and gauge for the whole terrace. The underlying
+			// roof colour only tints the stock. Old repairs are local runs
+			// of a few courses, never an entire different-coloured slope.
+			vec2 gauge = vec2(.348,.231);
+			vec2 cell_px = footprint/gauge;
 			float fine = 1.-smoothstep(.004,.024,px);
 			float tooth = texture(grime,metres*vec2(1.39,.73)+fract(seed)).g;
-			float course = (metres.y+.021*(tooth-.15)*fine)/.211;
+			float wash = texture(grime,metres*vec2(.68,.092)+fract(seed)).r;
+			float course = (metres.y+.031*(tooth-.15)*fine)/gauge.y;
 			float row = floor(course);
-			float u = metres.x/.312+row*.5+.058*hash12(vec2(row,seed));
+			float u = metres.x/gauge.x+row*.5+.052*hash12(vec2(row,seed));
 			vec2 grade = hash22(vec2(floor(u),row)+seed);
-			float run = fract(u)*.312;
-			float gap = min(run,.312-run);
-			float corner = grade.y>.5 ? run : .312-run;
+			float run = fract(u)*gauge.x;
+			float gap = min(run,gauge.x-run);
+			float corner = grade.y>.5 ? run : gauge.x-run;
 			float split = smoothstep(.78,.99,grade.x)*(1.-smoothstep(.0,.107,corner));
 			float broken = split*(.032+.058*tooth);
-			float lip = .211*fract(course)-broken-.011*grade.y;
-			float lap = cover(lip-.007,px);
-			float arris = cover(abs(lip-.011)-.004,px)*fine;
-			// Repeating courses have two different limits on an oblique
-			// roof. Integrate joints along each projected axis; stop using
-			// the per-stone lottery when a pixel straddles several rows.
-			vec2 cell_px=footprint/vec2(.312,.211);
-			vec2 gaps=bay_coverage(vec2(u+.004/.312,course),
-				vec2(.008/.312,.014/.211),cell_px);
-			float intact=1.-smoothstep(.19,.72,cell_px.y);
-			float butt = mix(gaps.x,brume_strip(gap,.004,footprint.x),fine)*intact;
-			lap=mix(gaps.y,lap,1.-smoothstep(.013,.065,footprint.y));
-			float flashing = cover(min(metres.x,span.x-metres.x)-hip-.098,px);
-			flashing *= 1.-step(99.,hip);
-			float eaves = 1.-smoothstep(.09,.79,metres.y);
-			float wet = smoothstep(.18,.53,grit+.29*soot+.17*eaves);
-			float moss = eaves*smoothstep(.22,.55,grit+.24*soot);
-			float phase_dist=min(gap/footprint.x,min(fract(course),1.-fract(course))/cell_px.y);
-			float facing = ((grade.y-.5)*.78+.49*smoothstep(.916,.99,grade.x))
-				*smoothstep(.0,.53,phase_dist)*intact;
-			ink *= .79+grit*1.74+soot*.32+near*(facing-.47*lap-.22*butt+.29*arris);
-			ink = mix(ink,vec3(.052,.059,.035),moss*.78);
-			ink = mix(ink,vec3(.072,.084,.087)*(.72+grit),flashing*.82);
-			rough = mix(.64-.33*wet+.17*moss+.12*arris,.36,flashing);
-			metal = .12+flashing*.37;
-			// The one-sided sawtooth in the height field used to generate
-			// alternating specular stripes at a one-pixel course spacing.
-			h = near*(intact*(.008*(1.-fract(course))-.006*butt-.008*lap)+.015*flashing+.006*grit+.003*arris);
+			float lip = gauge.y*fract(course)-broken-.013*grade.y;
+			// At a grazing angle keep the integrated shade of each lap,
+			// even after the individual chipped noses disappear.
+			vec2 gaps = bay_coverage(vec2(u+.005/gauge.x,course),vec2(.010,.022)/gauge,cell_px);
+			float intact = 1.-smoothstep(.29,.91,max(cell_px.x,cell_px.y));
+			float butt = mix(.010/gauge.x,gaps.x,1.-smoothstep(.3,.88,cell_px.y));
+			float lap = mix(gaps.y,cover(lip-.014,footprint.y*.57),1.-smoothstep(.012,.059,footprint.y));
+			float arris = brume_strip(lip-.020,.005,footprint.y)*intact;
+			float phase_dist = min(gap/footprint.x,min(fract(course),1.-fract(course))/cell_px.y);
+			float face = smoothstep(.0,.47,phase_dist)*intact;
+			float replacement = smoothstep(.61,.88,soot+.23*grade.x)*face;
+			float facing = (.75*(grade.y-.5)+.43*smoothstep(.93,.99,grade.x))*face;
+			float edge_distance = min(metres.x,span.x-metres.x)-hip;
+			float edge = cover(edge_distance-.125,px)*(1.-step(99.,hip));
+			float ridge = span.y-metres.y;
+			float flashing = max(edge,cover(ridge-.108,px));
+			float roll = brume_strip(min(abs(edge_distance-.106),abs(ridge-.091)),.009,footprint.y)*near;
+			float eaves = 1.-smoothstep(.09,.89+wash,metres.y);
+			float moss = eaves*smoothstep(.20,.57,grit+.26*soot);
+			float wet = smoothstep(.14,.49,wash+.26*soot+.17*eaves)*(.32+.68*planet_weather.y);
+			float shadow = (1.-.64*lap)*(1.-.40*butt);
+			ink = mix(vec3(.087,.100,.109),min(ink,vec3(.118)),.18);
+			ink *= .63+.93*grit+.63*tooth+.27*soot+.45*wash;
+			ink *= shadow*(1.+facing+.37*replacement+.64*arris);
+			float chalk = smoothstep(.28,.63,wash+.37*tooth)*intact;
+			ink = mix(ink,vec3(.172,.162,.132)*shadow,.32*chalk);
+			ink = mix(ink,vec3(.052,.059,.035)*shadow,.64*moss);
+			ink = mix(ink,vec3(.112,.131,.135)*(.69+grit+.46*wash+.42*roll),flashing);
+			// The rain-darkened cleft still scatters light. Keep the small
+			// cloud reflection broken up by the exposed faces and wet runs.
+			float sky = smoothstep(-.36,.69,dot(reflect(-VIEW,NORMAL),up));
+			float glint = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.);
+			light = vec3(.022,.028,.033)*(.28+.72*sky)*(.24+.64*wet)*(.59+glint)*shadow;
+			rough = mix(.652-.164*wet+.14*moss-.078*facing,.48-.068*wet,flashing);
+			rain_gloss = .23;
+			metal = .038+.31*flashing;
+			relief = (grade-.5)*vec2(.054,.068)*face*(1.-flashing);
+			float cleft = .011*(1.-fract(course))-.006*butt-.009*lap+.003*arris;
+			h = near*(mix(intact*cleft,.013+.011*roll,flashing)+.006*tooth+.004*grit);
 		}
 	} else if (annex<.5 && metres.y>=4.) {
 		// All four LODs of a sealed house. The first four metres belong
@@ -308,14 +355,14 @@ void fragment() {
 		// resample painted drapes across the projecting stone sill.
 		tilt*=1.-fitted*pane;
 		vec2 room = hash22(floor(unit)+seed);
-		float on = mix(.23,night_watch(floor(unit),seed,room.x),resolved);
+		float on = mix(.31,night_watch(floor(unit),seed,room.x),resolved);
 		vec3 lamp = mix(vec3(1.,.316,.084),vec3(1.,.612,.29),mix(.5,room.y,resolved));
 		if (style==2) lamp = mix(lamp,vec3(.5,.81,.68),.33);
 		// The same runoff crosses several floors. It remains visible
 		// after individual crevices and the lamp lottery average out.
 		vec2 wash_rate = vec2(.123,.031);
 		float wash = textureGrad(grime,metres*wash_rate+property*16.,mdx*wash_rate,mdy*wash_rate).g;
-		float corner = min(metres.x,span.x-metres.x);
+		float corner = min(metres.x+party.x*2.,span.x-metres.x+party.y*2.);
 		float age = .76+.56*grit+.57*wash+.18*property;
 		float damp = (1.-smoothstep(.08,1.1+wash,corner))*.28;
 		float eave = 1.-smoothstep(.03,1.36,span.y-metres.y);
@@ -347,7 +394,7 @@ void fragment() {
 			vec3 inner=brume_parlour(pt,bay,inward,room,room_id,on,lamp,px);
 			vec3 exterior=brume_street(metres,inward,px,wash);
 			float gap=view_depth*pane;
-			light=mix(light,inner+exterior,gap);
+			light=mix(light,inner*(1.+.36*on)+exterior,gap);
 			ink=mix(ink,vec3(.012,.021,.026)*(.86+.53*wash),gap);
 		}
 		// Contact darkens towards the rebate and the underside of the arch.
@@ -385,8 +432,9 @@ void fragment() {
 			relief += (n-.5)*near*.55*(1.-pane);
 		}
 	} else {
-		bool shop = metres.y < 4. && annex<.5;
-		vec2 n = round(span / vec2(shop ? 3.25 : pitch,4.));
+		bool service = annex<-.5 && metres.y<4.;
+		bool shop = metres.y < 4. && annex<.5 && !service;
+		vec2 n = round(span / vec2(service ? 4.16 : (shop ? 3.25 : pitch),4.));
 		vec2 bay = span / max(n,vec2(1.));
 		vec2 unit = metres/bay;
 		vec2 id = floor(unit);
@@ -407,21 +455,35 @@ void fragment() {
 		}
 		// Five bricks across and fourteen courses in the red brick scan.
 		// Sample in the local bay frame to lock both mortar and normals.
-		vec2 uv = metres*vec2(1.,-1.)*(cut_stone ? .365 : .815)+fract(seed);
+		vec2 gauge = vec2(1.,-1.)*(cut_stone ? .365 : .815);
+		// Slight settlement of the beds over a longer run. Stay in the
+		// address frame through every origin change and mesh transition.
+		vec2 uv = metres*gauge+fract(seed);
+		uv += vec2(.009*(stain-.5),.022*(soot-.5)+.008*(grit-.15))*mid;
+		vec2 dx=mdx*gauge;
+		vec2 dy=mdy*gauge;
+		vec3 bed_ray=vec3(-dot(VIEW,right),dot(VIEW,up),dot(VIEW,NORMAL));
 		vec3 face;
 		if (cut_stone) {
-			face = texture(ashlar,uv).rgb*vec3(1.94,2.38,3.35);
-			relief = texture(ashlar_n,uv).rg-.5;
-			rough = texture(ashlar_r,uv).r;
+			if(finish_detail)uv=brume_bed_uv(ashlar,uv,dx,dy,bed_ray,px,true);
+			face = textureGrad(ashlar,uv,dx,dy).rgb;
+			relief = textureGrad(ashlar_n,uv,dx,dy).rg-.5;
+			rough = textureGrad(ashlar_r,uv,dx,dy).r;
 		} else {
-			face = texture(brick,uv).rgb*vec3(5.65,9.7,11.5);
-			relief = texture(brick_n,uv).rg-.5;
-			rough = texture(brick_r,uv).r;
+			if(finish_detail)uv=brume_bed_uv(brick,uv,dx,dy,bed_ray,px,false);
+			face = textureGrad(brick,uv,dx,dy).rgb;
+			relief = textureGrad(brick_n,uv,dx,dy).rg-.5;
+			rough = textureGrad(brick_r,uv,dx,dy).r;
 		}
-		ink *= .61+.32*stain+1.44*grit;
+		BrumeBond bond=brume_bond(uv,face,cut_stone,property,px,grit,stain);
+		face *= cut_stone ? vec3(1.94,2.38,3.35) : vec3(5.65,9.7,11.5);
+		face *= bond.tint;
+		ink *= .71+.32*stain+1.49*grit;
 		ink *= mix(vec3(.83),min(face,vec3(2.61)),mid*.92);
-		rough = clamp(rough*.7+.22-.19*stain,.4,.98);
-		h = grit*.009*near;
+		relief+=bond.tilt;
+		rough = clamp(rough*.73+.29-.16*stain-.085*bond.porosity,.39,.98);
+		h = grit*.007*near;
+		float exposed_bed=1.;
 		// Small patches of bare masonry survive below a crumbling coat
 		// at the gutter corners and along the splash line.
 		vec2 wall_uv=metres*vec2(1.,-1.);
@@ -432,6 +494,7 @@ void fragment() {
 			float rain=max(1.-smoothstep(.15,2.,corner),1.-smoothstep(.1,1.3,metres.y));
 			float loss=smoothstep(.32,.86,rain*.56+.53*(1.-wash)+grit*.38);
 			float plaster=mid*(1.-.86*loss);
+			exposed_bed-=plaster;
 			vec3 tint=mix(COLOR.rgb,vec3(.405,.326,.239),.47);
 			ink=mix(ink,tint*lime*(.77+.32*soot+.34*grit),plaster);
 			rough=mix(rough,.68+.13*stain+.075*wash,plaster);
@@ -472,6 +535,16 @@ void fragment() {
 		// Projecting oriels have a physical semicircular arch at 2.59 m.
 		bool square = shop || (annex<.5 && !mill && !lancet && fract(seed*.0247)<.29);
 		if (square && !shop) spring = 3.21;
+		if(service){
+			// Delivery courts have small recessed workroom lights. Keep
+			// blind bays between them, with worn brick down to the flags.
+			spring = 2.47;
+			square = room.x<.51;
+			radius = min(.62,bay.x*.152);
+			sill = 1.14+.35*room.y;
+			if(room.x<.19) {sill=5.;spring=-1.;}
+			ink *= .81+.21*smoothstep(.37,2.45,metres.y);
+		}
 		float crown = opening(p,radius,spring,lancet,square);
 		float dist = max(sill-p.y,crown);
 		vec3 ray = vec3(-dot(VIEW,right),-dot(VIEW,up),max(.02,dot(VIEW,NORMAL)));
@@ -498,7 +571,11 @@ void fragment() {
 		float under = smoothstep(.0,.15,sill-p.y)*(1.-smoothstep(.15,.68,sill-p.y));
 		ink *= 1.-under*(.57*cover(p.x-radius-.14,px)+
 			.26*cover(abs(p.x-radius)-.12*stain,px));
-		relief *= near*1.63*(1.-max(max(surround,key),trim)*.86);
+		float frame=max(max(surround,key),trim);
+		exposed_bed*=1.-frame;
+		relief *= near*1.85*(1.-frame*.94);
+		h+=bond.height*exposed_bed;
+		occlusion+=bond.cavity*exposed_bed*.31;
 		h += (.036*surround-.045*aperture-.019*pane+.019*key-.009*chip)*near;
 		// Window muntins and a transom. Fade fine bars into the glass.
 		float lift = shop ? 0. : smoothstep(.921,.999,room.y)*.365;
@@ -534,21 +611,57 @@ void fragment() {
 		// the corner and where rain splashes from the footway.
 		float drop = mod(sill-p.y+bay.y,bay.y);
 		float wash = texture(grime,metres*vec2(1.78,.17)+fract(seed)).g;
-		float sill_end = abs(p.x-.303*bay.x+.066*(stain-.5));
+		float sill_end = abs(p.x-(service ? .79 : .303*bay.x)+.066*(stain-.5));
 		float tears = (1.-smoothstep(.013,.079+.27*wash,sill_end))*
-			(1.-smoothstep(.14,.71+2.74*soot,drop))*step(.5,id.y);
+			(1.-smoothstep(.14,.71+2.74*soot,drop))*float(id.y>.5 || (service && sill<4.));
 		float splash = 1.-smoothstep(.09,1.18+1.64*stain,metres.y);
 		float leak = 1.-smoothstep(.076,.21+.64*stain,corner);
 		float damp = mid*clamp(.66*tears+.62*splash+.68*leak,0.,1.);
 		float chalk = smoothstep(.17,.38,wash)*smoothstep(.09,.42,damp)*(1.-smoothstep(.42,.7,damp));
 		float streak = smoothstep(.16,.97,.46*soot+.54*stain);
-		float darken = .94-.54*streak;
+		float darken = .96-.46*streak;
 		darken *= 1.-.48*(1.-smoothstep(0.,1.85,span.y-metres.y))*stain;
 		darken *= 1.-.41*(1.-smoothstep(.11,2.52,metres.y))*soot;
 		ink *= mix(1.,darken,mid);
 		ink *= 1.-damp*vec3(.53,.42,.51);
 		ink += vec3(.058,.057,.047)*chalk;
-		rough = mix(rough,.328,.76*damp);
+		// Films on the brick shoulders catch a broken specular reflection
+		// of the lantern. Recessed lime remains absorbent even in rain.
+		float water=pore_wetness(.5*damp+.47*bond.porosity);
+		float sheen=near*exposed_bed*water*(.19+.83*bond.porosity);
+		rough = mix(rough,.303,.60*damp+.33*sheen);
+		rough = mix(rough,.818,bond.cavity*exposed_bed*.88);
+		rain_gloss*=1.-.86*bond.cavity*exposed_bed;
+		if(service && near>.001){
+			// Narrow runs under a dripping sill, wider stains as the water
+			// wicks along a bed. The blind bays have no sill to feed them.
+			vec2 channel=vec2(4.82,.253);
+			float trail=textureGrad(grime,metres*channel+property,mdx*channel,mdy*channel).g;
+			float strands=smoothstep(.11,.29,trail+.14*stain+.23*grit);
+			float flow=(1.-smoothstep(.21,.965,p.x))*float(sill<4.)*
+				smoothstep(.04,.22,sill-p.y)*(1.-smoothstep(.24,.68+1.26*strands,sill-p.y))*near;
+			ink*=1.-flow*(.095+.46*strands);
+			rough=mix(rough,.242,flow*strands*(.34+.52*water));
+			// One course of dressed plinth above the real projecting stone
+			// foot. Fit the top behind the grilles and below the lowest sill.
+			float lip=.923+.047*(grit-.13)+.014*(trail-.12)-metres.y;
+			float plinth=smoothstep(-px,px,lip)*near;
+			if(plinth>.001){
+				vec2 bed_rate=vec2(.284,-.337);
+				vec2 bed=metres*bed_rate+vec2(property,.647);
+				vec3 blocks=textureGrad(ashlar,bed,mdx*bed_rate,mdy*bed_rate).rgb;
+				vec2 worn=textureGrad(ashlar_n,bed,mdx*bed_rate,mdy*bed_rate).rg-.5;
+				float moss=smoothstep(.27,.54,trail+.64*grit+.24*leak)*splash;
+				vec3 granite=blocks*vec3(.283,.355,.464)*(.52+.43*soot+grit);
+				granite*=mix(vec3(1.),vec3(.48,.71,.38),moss)*(1.-.47*flow*strands);
+				ink=mix(ink,granite,plinth);
+				rough=mix(rough,.67-.31*water+.17*moss,plinth);
+				relief=mix(relief,worn*1.12,plinth);
+				h-=plinth*bond.height*exposed_bed;
+				occlusion-=plinth*bond.cavity*exposed_bed*.31;
+				h+=.014*smoothstep(-.005-px,.026+px,lip)*near;
+			}
+		}
 		ink = mix(ink,vec3(.017,.029,.037)+vec3(.1,.09,.062)*silk,pane);
 		float exposed = smoothstep(.2,.37,grit+.17*wash)*near;
 		ink = mix(ink,mix(dark,vec3(.133,.079,.041),exposed),pane*sash);
@@ -557,7 +670,7 @@ void fragment() {
 		ink = mix(ink,vec3(.043,.044,.037),dust*glass);
 		// The projecting bays use the same room treatment as the flat
 		// elevation. Keep reflected street light when the lamps are off.
-		vec3 transmission=on*interior;
+		vec3 transmission=on*interior*(1.+.56*on);
 		if(!shop)transmission=mix(on*lamp*.284,interior,near);
 		vec3 reflection=brume_street(metres,ray,px,dust);
 		light=(transmission*shade*(.7+.54*room.y)*(1.-dust)+reflection)*glass;
@@ -596,6 +709,9 @@ void fragment() {
 			rough = mix(rough,.782-.29*opening_area,distant);
 		}
 	}
+	float glaze = rain_on_wall(mat3(INV_VIEW_MATRIX)*NORMAL);
+	ink *= 1.-.161*glaze;
+	rough = mix(rough,min(rough,.28),.63*glaze*rain_gloss);
 	NORMAL = bump_dd(VERTEX,NORMAL,h,.82);
 	NORMAL = normalize(NORMAL+right*relief.x+up*relief.y);
 	ALBEDO = ink;

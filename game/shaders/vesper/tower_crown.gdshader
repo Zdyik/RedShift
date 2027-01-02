@@ -14,12 +14,15 @@ uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_enable;
 varying flat vec3 finish;
 varying flat vec3 pigment;
 varying flat int surface;
+varying flat float building;
 varying vec3 local;
 
 void vertex() {
 	finish = CUSTOM0.xyz;
 	surface = int(round(CUSTOM0.w*32.));
 	pigment = pow(COLOR.rgb,vec3(2.2));
+	// Cell rebasing moves the model by a multiple of 192 metres.
+	building = hash13(round(mod(MODEL_MATRIX[3].xyz, vec3(192.,1024.,192.))*4.));
 	local = VERTEX;
 }
 
@@ -33,9 +36,17 @@ void fragment() {
 	float groove = fluting*(1.-smoothstep(.09,.46,px));
 	vec3 trim = pigment*(.87+.21*rim-.39*groove);
 	// Metal ribs receive the sky. Glazed decks have a separate inner layer.
-	vec3 glow=surface==1 ? pigment*min(finish.z*12.,.82) : vec3(0.);
+	vec3 glow=vec3(.0);
 	float rough = finish.x-.12*rim+.17*groove;
-	if(surface == 6){
+	if(surface==1){
+		// The lens is a real sphere here. Keep a steady ruby fringe
+		// around the emitter while its inner reflector pulses.
+		float axis=clamp(dot(NORMAL,VIEW),.0,1.);
+		float phase=fract(TIME*.63+building);
+		float pulse=1.-smoothstep(.034,.158,abs(phase-.42));
+		glow=pigment*(finish.z*12.)*(1.35+4.8*axis*axis)*(1.+1.28*pulse);
+		trim*=.13;
+	}else if(surface == 6){
 		// Segment the rotating restaurant, the hanging lens and the
 		// greenhouse into individually backed, braced glass panels.
 		// The cylindrical decks run bottom-up. The domes are parameterised
@@ -48,7 +59,9 @@ void fragment() {
 		float definition=1.-smoothstep(.116,.445,max(aa.x,aa.y));
 		float mullion=pane.x*pane.y;
 		vec2 suite=g*vec2(.2,1.);
-		vec2 tenant=hash22(floor(suite)+13.);
+		// Repeated observation decks share the drawing, not the fit-out.
+		float storey=round((local.y-UV.y)*.25);
+		vec2 tenant=hash22(floor(suite)+vec2(78.*building,dome?.0:storey));
 		float facing=clamp(dot(VIEW,NORMAL),.0,1.);
 		vec3 local_eye=normalize(((INV_VIEW_MATRIX*vec4(VIEW,0.))*MODEL_MATRIX).xyz);
 		vec2 lateral=local.xz/max(.01,length(local.xz));
@@ -57,14 +70,19 @@ void fragment() {
 		vec2 uv=clamp(q*.81+.095,vec2(.015),vec2(.985));
 		vec3 photo=textureGrad(suites,vec3(uv,4.+floor(tenant.y*4.)),dFdx(suite),dFdy(suite)).rgb;
 		photo=mix(vec3(dot(photo,vec3(.213,.715,.072))),photo,.24);
-		vec3 warmth=mix(vec3(1.27,.88,.56),vec3(.94,.99,1.),tenant.y*.77);
-		float pool=1.-smoothstep(.03,.64,abs(q.x-.5)*.77+abs(q.y-.27));
-		float occupancy=.16+.84*smoothstep(.14,.44,tenant.x);
-		vec3 room=(photo*(1.24+1.8*pool)+.017+.089*pool)*warmth*occupancy;
-		room*=.33+.71*facing;
-		glow=mix(vec3(.16,.13,.099),room,definition)*mullion;
+		float laboratory=smoothstep(.75,.91,.72*building+.28*tenant.y);
+		vec3 warmth=mix(vec3(1.71,.816,.342),vec3(.64,1.13,1.39),laboratory);
+		float pool=1.-smoothstep(.03,.64,abs(q.x-.22-.56*tenant.y)*.77+abs(q.y-.27));
+		float occupancy=.048+.952*smoothstep(.19,.58,tenant.x);
+		vec3 room=(photo*(1.32+2.43*pool)+.004+.125*pool)*warmth*occupancy;
+		room*=.21+.82*facing;
+		// Short curtains sit just behind the gasket, in front of the
+		// distant wall. Their line moves more slowly than the furniture.
+		float blind=1.-smoothstep(.25-aa.y,.31+aa.y,fract(suite.y)+.24*(q.y-fract(suite.y)));
+		room*=1.-.8*blind*smoothstep(.6,.82,tenant.y);
+		glow=mix(.105*warmth,room,definition)*mullion;
 		rough = mix(.41,.119,mullion);
-		trim = mix(vec3(.033,.042,.054),pigment,.095)*(.65+.3*mullion);
+		trim = mix(vec3(.016,.022,.028),pigment,.072)*(.62+.3*mullion);
 	}else if(finish.z < .07 && fine > .001){
 		vec2 chart = UV*vec2(.23,-.23);
 		vec2 grain = texture(metal_n,chart).rg;
@@ -84,7 +102,7 @@ void fragment() {
 	// Broken reflections of the skyline across the curved metal. Blend
 	// two projections to avoid the wrap seam at the back of a cylinder.
 	float coarse = smoothstep(.13,.74,px);
-	if(surface==1)glow*=1.-.42*coarse;
+	if(surface==1)glow*=1.-.19*coarse;
 	rough = max(rough,.13+.22*coarse);
 	float cloud = smoothstep(-.64,.45,r.y);
 	vec2 screen=vec2(.0,-r.y*.61);
@@ -92,8 +110,15 @@ void fragment() {
 	vec3 city_z=texture(skyline,screen+vec2(r.z*.8,.37)).rgb;
 	vec3 streets=mix(city_x,city_z,smoothstep(.34,.88,abs(r.x)));
 	float horizon=1.-smoothstep(.014,.34,abs(r.y+.113));
-	vec3 fill=vec3(.039,.062,.091)*cloud+streets*horizon*.86;
+	vec3 fill=vec3(.029,.047,.065)*cloud+streets*horizon*.78;
+	if(surface==6){
+		// Curved glazing compresses the brightest shop and media colours
+		// into a narrow reflection against a dark low-E film.
+		float return_light=dot(streets,vec3(.213,.715,.072))*horizon;
+		fill+=vec3(.84,.07,.21)*return_light*smoothstep(.3,.83,building);
+	}
 	glow+=fill*(.32+finish.y+grazing)*(1.-rough)+trim*vec3(.14,.17,.21)*(.35+grazing);
+	RADIANCE=vec4(.006,.009,.014,surface==6?.69:.0);
 	ALBEDO = trim;
 	METALLIC = finish.y;
 	horizon_surface(VERTEX,(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz,3.,NORMAL,rough);

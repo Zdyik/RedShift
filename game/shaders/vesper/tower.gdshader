@@ -7,6 +7,7 @@ shader_type spatial;
 #include "res://shaders/relay_enamel.gdshaderinc"
 #include "res://shaders/vesper/plinth.gdshaderinc"
 #include "res://shaders/patina.gdshaderinc"
+#include "res://shaders/vesper/night_palette.gdshaderinc"
 uniform sampler2D compressors : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D workshops : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D distant_bays : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -18,6 +19,8 @@ varying flat int frontage;
 varying flat int kit;
 varying flat int ward;
 varying flat float floor_origin;
+varying flat float lease_side;
+varying flat vec2 schedule;
 // Centre offset, street width, roof height and alignment of the opposing mass.
 varying flat vec4 across;
 varying flat vec3 ink;
@@ -66,6 +69,8 @@ void vertex(){
 	meters = (vec2(xface ? -VERTEX.z*NORMAL.x : VERTEX.x*(NORMAL.z+NORMAL.y),
 	                side > .5 ? VERTEX.y : VERTEX.z) + .5) * span;
 	ink = COLOR.rgb;
+	lease_side=.0;
+	schedule=vec2(.0);
 	across=vec4(.0,34.,.0,.0);
 	if((kind>=1 && kind<=6) || kind==22){
 		ink=vec3(.39,.52,.62);
@@ -75,6 +80,10 @@ void vertex(){
 			int lot=int(round(COLOR.b*4.))-1;
 			vec2 centre=vec2((lot&1)==0?52.5:139.5,(lot&2)==0?52.5:139.5);
 			vec2 normal=normalize((mat3(MODEL_MATRIX)*NORMAL).xz);
+			lease_side=lease_offset(normal);
+			// Finish age and building programme stay fixed across the
+			// setbacks. Keep the same plant floors and cladding batch.
+			schedule=service_plan(round(exposure_age*511.)+float(ward)*519.+float(kit)*13.);
 			bool east_west=abs(normal.x)>abs(normal.y);
 			float facing=east_west?normal.x:normal.y;
 			float coordinate=east_west?centre.x:centre.y;
@@ -109,12 +118,11 @@ void vertex(){
 	}
 	tangent = xface ? -normalize(MODELVIEW_MATRIX[2].xyz)*NORMAL.x : normalize(MODELVIEW_MATRIX[0].xyz)*NORMAL.z;
 	up = normalize(MODELVIEW_MATRIX[1].xyz);
-	// Keep the steady red aircraft marker visible with a bounded footprint.
+	// Keep the aircraft marker visible with a bounded footprint.
 	if(kind==9 && !IN_SHADOW_PASS){
 		float pixel_m=max(.0001,2.*abs(MODELVIEW_MATRIX[3].z*INV_PROJECTION_MATRIX[1][1])/VIEWPORT_SIZE.y);
-		vec3 gain=clamp(vec3(1.32*pixel_m)/max(size,vec3(.02)),vec3(1.),vec3(3.));
+		vec3 gain=clamp(vec3(2.28*pixel_m)/max(size,vec3(.02)),vec3(1.),vec3(3.));
 		VERTEX*=gain;
-		meters=(meters-.5*span)*vec2(xface?gain.z:gain.x,side>.5?gain.y:gain.z)+.5*span;
 	}
 	if(kind == 22 && NORMAL.y > .5){
 		NORMAL = normalize(vec3(32./size.y,1.,0.));
@@ -165,8 +173,16 @@ void fragment(){
 		vec2 width=max(px,vec2(.001));
 		vec2 overlap=min(meters+.5*width,span)-max(meters-.5*width,vec2(0.));
 		vec2 area=clamp(overlap/width,vec2(0.),vec2(1.));
-		glow=ink*.78*area.x*area.y;
-		c=ink*.11;
+		// A continuously lit red lens with a soft pulse through its
+		// prismatic cover. Units on one roof share the same controller.
+		float phase=fract(TIME*.63+exposure_age*8.);
+		float pulse=1.-smoothstep(.034,.158,abs(phase-.42));
+		vec2 lens=2.*uv-1.;
+		float cap=1.-smoothstep(.22,.96,abs(lens.y));
+		float core=exp2(-4.*dot(lens,lens));
+		float gain=(.83+1.24*cap+3.14*core)*(1.+1.28*pulse);
+		glow=ink*gain*area.x*area.y;
+		c=ink*(.033+.11*cap);
 		metal=.18;
 		rough=.32;
 	} else if(kind >= 10 && kind < 22){
@@ -386,12 +402,26 @@ void fragment(){
 			rough = mix(rough,.23,1.-ribs);
 		}
 		glow = c*vec3(.09,.14,.22);
+		if(kind==8 && side>.5 && span.x>6. && span.y>1.16 && span.y<4.21 && footprint<1.18){
+			// Short task lamps under selected plant-room hoods. A narrow
+			// lens sits above a broader pool broken up by the actual slats.
+			float bay=span.x/max(1.,round(span.x/10.7));
+			float ticket=hash12(vec2(floor(meters.x/bay),part*71.));
+			if(ticket>.57){
+				float dx=abs((fract(meters.x/bay)-.5)*bay);
+				float drop=span.y-.28-meters.y;
+				float lens=line_aa(dx,.33,px.x)*line_aa(abs(drop),.066,px.y);
+				float pool=exp2(-1.9*dx*dx-1.74*abs(drop))*smoothstep(-.085,.16,drop);
+				float dim=(.52+.48*ticket)*(1.-smoothstep(.46,1.18,footprint));
+				glow+=vec3(1.46,.57,.152)*dim*(1.56*lens+pool*(.025+.63*c.r));
+			}
+		}
 		if((roof || kind==23 || kind==24) && span.x>4.){
 			// Wet roof pans and sloped zinc catch nearby offices. The
 			// standing seams stay dull. Keep broad runoff at skyline LOD.
 			vec2 run=meters*vec2(.078,.027)+part;
 			float moisture=textureGrad(scuffs,run,metre_dx*vec2(.078,.027),metre_dy*vec2(.078,.027)).r;
-			float wet=smoothstep(.32,.68,moisture)*(1.-.72*seam);
+			float wet=smoothstep(.32,.68,moisture)*(1.-.72*seam)*planet_weather.y;
 			vec3 reflected=(INV_VIEW_MATRIX*vec4(reflect(-VIEW,NORMAL),0.)).xyz;
 			vec2 skyline=reflected.xz*.41+meters*vec2(.014,-.018)+part;
 			vec3 light=textureLod(distant_bays,skyline,clamp(3.+footprint*1.46,3.,7.)).rgb;
@@ -411,7 +441,11 @@ void fragment(){
 	// Glass already integrates neighbouring rooms in the distance and
 	// receives aerial extinction. Only reduce the other detail passes.
 	bool glazed=side>.5 && ((kind>=1 && kind<=6) || kind==22);
-	EMISSION = glow*(1.-(glazed?.09:.35)*range_fade);
+	// Glass already has a resolved reflected facade. Suppress the second
+	// unoccluded sky lobe, most strongly in the narrow lower canyons.
+	float opening=smoothstep(-18.,54.,meters.y+floor_origin*4.+9.-across.z);
+	RADIANCE=vec4(.006,.009,.014,glazed?(.93-.35*opening):.0);
+	EMISSION = glow*(1.-(glazed || kind==9?.09:.35)*range_fade);
 	METALLIC = metal;
 	horizon_surface(VERTEX,(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz,metal>.22?3.:0.,NORMAL,rough);
 	ROUGHNESS = rough;

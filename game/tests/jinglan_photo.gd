@@ -2,6 +2,7 @@ extends SceneTree
 ## Controlled captures. Use -- photo tour for the additional viewpoints.
 ## Historical comparisons keep the same camera, weather and streaming centre.
 const Atlas = preload("res://worlds/jing/atlas.gd")
+const SKY_DECK := preload("res://worlds/jing/taixu_heights.gd").DECK.y
 const DIR := "res://../qa/evidence/jing_photo/"
 const SHOTS := [
 	["quay",1,Vector3(92,1.1,650),Vector3(126,3,609),60.,0],
@@ -9,10 +10,10 @@ const SHOTS := [
 	["river",1,Vector3(30,1.5,694),Vector3(-13,5.8,640),54.,0],
 	["gate",0,Vector3(0,1.65,512),Vector3(0,10,468),56.,0],
 	["street",0,Vector3(-5,1.75,409),Vector3(-12,4.3,382),57.,0],
-	["tower",0,Vector3(-173,123,411),Vector3(-105,98,294),55.,0],
+	["tower",0,Vector3(-173,SKY_DECK+32,411),Vector3(-105,SKY_DECK+27,294),55.,0],
 	["dusk",0,Vector3(51,30,566),Vector3(-68,43,348),60.,1],
 	["night",0,Vector3(1,2.25,405),Vector3(-6,4.3,378),64.,2],
-	["mist",0,Vector3(-133,116,415),Vector3(-100,100,294),57.,3],
+	["mist",0,Vector3(-133,SKY_DECK+25,415),Vector3(-100,SKY_DECK+28,294),57.,3],
 	["cliff",2,Vector3(592,150,493),Vector3(724,115,226),56.,0],
 	["hills",3,Vector3(-310,154,334),Vector3(0,0,-60),63.,0],
 	["rice",4,Vector3(259,93,265),Vector3(46,0,58),58.,0],
@@ -42,8 +43,8 @@ const TOUR := [
 	["entrance",1,Vector3(80.5,1.81,614.60),Vector3(79.55,2.06,607.1),63.,0],
 	["teahall",1,Vector3(79.68,1.76,607.7),Vector3(77.38,1.57,603.81),62.,0],
 	["tea_inside",1,Vector3(78.70,1.76,606.34),Vector3(76.36,1.36,603.93),59.,2],
-	["spring",0,Vector3(-115,94.15,323),Vector3(-124.4,91.2,325.46),54.,0],
-	["brook",0,Vector3(-133,96,337),Vector3(-125,91,326),48.,0],
+	["spring",0,Vector3(-115,SKY_DECK+3.15,323),Vector3(-124.4,SKY_DECK+0.2,325.46),54.,0],
+	["brook",0,Vector3(-133,SKY_DECK+5,337),Vector3(-125,SKY_DECK,326),48.,0],
 	["harvest",4,Vector3(155,26,184),Vector3(133,20.5,159),59.,0],
 	["grove",0,Vector3(12.9,1.46,527.3),Vector3(16.8,2.0,531.6),58.,0],
 	["fern",0,Vector3(13.4,.67,535.2),Vector3(14.2,.35,537.3),49.,0],
@@ -229,7 +230,7 @@ func run() -> void:
 				["sundown",1,Vector3(27,-1.86,667),Vector3(-3,-1.01,641),58.,1],
 				["moon",1,Vector3(107.,-2.23,653.),Vector3(119.,-2.,634.),54.,2],
 				["wake",1,Vector3(42.,-.35,667),Vector3(34.,-3.37,656),43.,0],
-				["brook",0,Vector3(-133,96,337),Vector3(-125,91,326),48.,0],
+				["brook",0,Vector3(-133,SKY_DECK+5,337),Vector3(-125,SKY_DECK,326),48.,0],
 			]
 		if "liquids" in args:
 			contact_folder = "res://../qa/liquids/"+("before/" if "before" in args else "after/")

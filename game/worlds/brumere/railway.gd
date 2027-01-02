@@ -182,12 +182,11 @@ func _bridge(b: Batch, p: Vector3, ax: Basis, w: float, h: float, lod: int, j: i
 				var mid := (a+d)*.5
 				b.part("rook_side",mid+ax.z*s*.192,gauge*Vector3(1.,1.67,1.),BEAM.darkened(tint),"iron",frame)
 				if fenced:
-					b.part("rook_post",a,gauge,IRON.lightened(.034-tint),"iron",ax)
-					b.part("rook_cap",a,gauge,Trestle.CAST.darkened(tint*1.5),"iron",ax,Batch.Wear.RAIL)
+					Trestle.post(b,a,ax,gauge,tint)
 					var bed:=Color("4d4d45").darkened(tint*2.)
 					b.part("rook_kerb",mid,gauge,bed,"stone",ax if n%2==0 else Basis(-ax.x,ax.y,-ax.z))
 			elif fenced:
-				b.part("box",a+ax.y*.53,Vector3(.089,1.16,.089),IRON,"iron",ax)
+				b.part("box",a+ax.y*.578,Vector3(.089,1.32,.089),IRON,"iron",ax)
 				if lod<3: b.beam(a+ax.y*.18,d+ax.y*.96,.041,.041,IRON,"iron")
 			if h<2. or gorge: continue
 			# Twin bowed steel chords, with radial lattice spandrels.

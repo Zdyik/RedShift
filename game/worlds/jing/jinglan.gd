@@ -4,7 +4,9 @@ const Atlas = preload("atlas.gd")
 const Bridge = preload("bridge.gd")
 const Realm = preload("realm.gd")
 const Rainforest = preload("rainforest.gd")
-const VIEWS := {6:"太虚宫",7:"青窑埠",8:"问剑崖",9:"金穗梯田",10:"千愿古树"}
+const Peaks = preload("peak_sites.gd")
+const VIEWS := {6:"太虚宫",7:"青窑埠",8:"问剑崖",9:"金穗梯田",10:"千愿古树",
+	11:Peaks.NAMES[0],12:Peaks.NAMES[1],13:Peaks.NAMES[2]}
 const KEYS := {"f": KEY_W, "b": KEY_S, "l": KEY_A, "r": KEY_D,
 	"sprint": KEY_SHIFT, "down": KEY_CTRL, "jump": KEY_SPACE}
 
@@ -19,6 +21,8 @@ var realm := Realm.new()
 var folk := preload("folk.gd").new()
 var mounts := preload("mounts.gd").new()
 var skylife := preload("skylife.gd").new()
+var auspices := preload("mountain_flight.gd").new()
+var orders := preload("peak_orders.gd").new()
 var hero
 var sfx := Sfx.new()
 var walker: PlayerTP
@@ -66,6 +70,7 @@ func _ready() -> void:
 	bounce.watch(self,daylight.environment,daylight.sun,photo,false)
 	add_child(mist)
 	ground.setup(atlas,bounce.enabled())
+	district.settlements._street.pools.bind(ground,daylight,bounce.enabled() and photo)
 	add_child(ground)
 	add_child(entry)
 	entry.setup(ground.current.waves,.125,Vector2.INF,photo)
@@ -84,7 +89,7 @@ func _ready() -> void:
 	overlay.close_requested.connect(_toggle_map)
 	process_priority = 5
 	process_physics_priority = 1
-	for module in [realm,folk,mounts,skylife]:
+	for module in [realm,folk,mounts,skylife,auspices,orders]:
 		add_child(module)
 		module.setup(self)
 	if bounce.enabled():
@@ -118,6 +123,7 @@ func _rebase(anchor: Vector2) -> void:
 	ground.rebase(offset)
 	district.rebase(offset)
 	realm.rebase()
+	orders.rebase()
 	mist.plan(anchor,self)
 
 # Waypoints stay in atlas metres, independent of the player's local render origin.
@@ -126,6 +132,7 @@ func _target(key: Vector2i, bridge: bool, precinct: bool, view: int) -> Vector2:
 	if view in [6,7,8]:
 		var point: Vector3 = Realm.LANDINGS[view-6]
 		return site.pos + Vector2(point.x,point.z)
+	if view in [11,12,13]: return Peaks.mark(atlas,view-11)
 	if view == 10: return site.pos + Atlas.TREE
 	if view == 9: return site.pos + Vector2(155,184)
 	if precinct and site.city >= 0: return site.pos + Vector2(118,201)
@@ -147,6 +154,8 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 	var y := atlas.site_y(site)
 	if view in [6,7,8]:
 		y += Realm.LANDINGS[view-6].y
+	elif view in [11,12,13]:
+		y += Peaks.foot(view-11).y
 	elif view == 10:
 		target.y += 36.
 	elif view == 9:
@@ -189,6 +198,7 @@ func visit(key: Vector2i, bridge := false, precinct := false, view := 0) -> void
 		7: walker.pitch = 3.
 		8: walker.pitch = 9.
 		10: walker.pitch = 17.
+		11,12,13: walker.pitch = 10.
 		9:
 			walker.pitch = -9.
 			walker.rotation_degrees.y = 40.
@@ -220,6 +230,7 @@ func _plan(p: Vector2, resume := Signal()) -> void:
 	district.plan(p)
 	if not resume.is_null(): await resume
 	await realm.refresh(p,resume)
+	orders.plan(p)
 	mist.plan(p,self)
 
 func _advance(budget: int) -> void:
@@ -269,7 +280,8 @@ func _physics_process(dt: float) -> void:
 		ground.current.sail(dt,p,Vector2.ZERO,0.,0.)
 	elif not paused_play() and mounts.mode!="boat":
 		var river := walker.position.y<.01
-		var field := photo and (walker.is_on_floor() or mounts.mode=="horse") and atlas.flooded(p)
+		var field := (walker.is_on_floor() or mounts.mode=="horse") and (
+				(photo and atlas.flooded(p)) or district.in_basin(p,walker.position.y))
 		var grounded := mounts.mode in ["foot","horse"]
 		if river: ground.centre_water(p)
 		var flow := ground.current.velocity(p) if river else Vector2.ZERO
@@ -300,10 +312,17 @@ func _update_region() -> void:
 func _landmark() -> String:
 	var site: Dictionary = atlas.sites[overlay.here]
 	var q: Vector2 = at() - site.pos
+	for i:int in orders.active:
+		var origin:Vector3=orders.active[i].position
+		if walker.position.distance_squared_to(origin+Peaks.VALES[i])<85.*85.:
+			return Peaks.VALE_NAMES[i]
+		if walker.position.y>origin.y-54. and walker.position.distance_squared_to(origin)<180.*180.:
+			return Peaks.NAMES[i]
 	if Rainforest.humidity(at(),site)>.42 and walker.position.y<72.: return "听雨榕谷"
 	match site.city:
 		0:
-			if walker.position.y > 59. and q.distance_to(Vector2(Realm.SHRINE.x,Realm.SHRINE.z-54)) < 133.: return "太虚宫"
+			var height:float=walker.position.y-atlas.site_y(site)-Realm.SHRINE.y
+			if height>-34. and height<179. and q.distance_to(Vector2(Realm.SHRINE.x,Realm.SHRINE.z-65))<186.: return "太虚宫"
 		1:
 			if Rect2(43,530,170,125).has_point(q): return "青窑埠"
 		2:
@@ -369,6 +388,10 @@ func _input(e: InputEvent) -> void:
 			if not overlay.show_map: _toggle_map()
 			overlay.add_child(preload("res://scripts/planet_routes.gd").new())
 			return
+		if e.keycode in Peaks.VALE_KEYS:
+			overlay.mark_vale(Peaks.VALE_KEYS.find(e.keycode))
+			if overlay.show_map: _toggle_map()
+			return
 		match e.keycode:
 			KEY_ESCAPE, KEY_M:
 				_toggle_map()
@@ -384,6 +407,10 @@ func _input(e: InputEvent) -> void:
 				return
 			KEY_6,KEY_7,KEY_8:
 				_mark(Atlas.CITIES[e.keycode-KEY_6],false,false,6+e.keycode-KEY_6)
+				return
+			KEY_U,KEY_I,KEY_O:
+				var site_index:=Peaks.KEYS.find(e.keycode)
+				_mark(Atlas.CITIES[site_index],false,false,11+site_index)
 				return
 			KEY_9:
 				_mark(Atlas.PADDY,false,false,9)

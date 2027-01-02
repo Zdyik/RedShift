@@ -2,7 +2,7 @@ extends "res://tests/jing_breakup.gd"
 ## --resolution 1600x900 --disable-vsync --fixed-fps 60 -s res://tests/jing_volume.gd
 ## -- before | after  rock wake  [bench | scout]
 const VOLUME_VIEWS := [
-	["rock", Vector3(-130.3,93.8,333.9), Vector3(-1.31,1.14,-5.97), 43.],
+	["rock", Vector3(-130.3,SKY_DECK+2.8,333.9), Vector3(-1.31,1.14,-5.97), 43.],
 	["wake", Vector3(85,-4,656), Vector3.ZERO, 44.]]
 
 func _closed(bands:int,sides:int,bead:bool) -> bool:

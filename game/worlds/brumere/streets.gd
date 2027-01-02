@@ -5,7 +5,17 @@ const Batch = preload("batch.gd")
 const BayRelief := preload("bay_relief.gd")
 const Elevations := preload("street_elevations.gd")
 const Gothic := preload("gothic_fronts.gd")
+const ShopArcade := preload("shop_arcade.gd")
+const Gas := preload("gas_pool.gd")
 const RoofWorks := preload("roof_works.gd")
+const TallRoofs := preload("tall_roofs.gd")
+const Terraces := preload("terraces.gd")
+const StreetBays := preload("street_bays.gd")
+const Foundation := preload("foundation.gd")
+const Register := preload("street_register.gd")
+const FrontRoom := preload("front_room.gd")
+var atlas:Register.Atlas
+var register:=Register.new()
 # The reserve extends to the inside kerb. Keep the public frontage on
 # the opposite, street-facing edge of the block in every streaming tier.
 const RESERVE := 18.
@@ -57,6 +67,7 @@ func _init() -> void:
 	_fronts.set_shader_parameter("freestone",preload("res://assets/finishes/brume_1.png"))
 	_fumes.shader = preload("chimney.gdshader")
 	_fronts.set_shader_parameter("grime",preload("res://assets/surfaces/concrete_diff_1k.jpg"))
+	_fronts.set_shader_parameter("glass_deposits",preload("wear/SurfaceImperfections001_1K-JPG_Opacity.jpg"))
 	_fronts.set_shader_parameter("brick",preload("res://assets/botanical/red_brick_03_diff_1k.jpg"))
 	_fronts.set_shader_parameter("brick_n",preload("res://assets/surfaces/red_brick_03_nor_gl_1k.jpg"))
 	_fronts.set_shader_parameter("brick_r",preload("res://assets/surfaces/red_brick_03_rough_1k.jpg"))
@@ -85,31 +96,41 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 	b.palette.meshes["plume"] = _card
 	b.palette["signwriting"] = _signwriting
 	b.palette.meshes["fascia"] = _card
+	if cell==Vector2i(0,2):
+		preload("minster.gd").new().build(b,city,lod,self)
+		return
 	var key := hash(Vector3i(cell.x,city+361,cell.y))
 	var rail := cell.y == 0
 	var fringe := cell.length() > 12.
-	var quarter := hash(Vector3i(floori(cell.x/4.),city,floori(cell.y/4.)))%5
-	var style: int = city if cell.length() < 4. or key%5 < 3 else quarter
-	var yard := not rail and cell.length() > 2. and key%11 < (4 if city == 2 else 2)
-	var shed := cell.length() > 2. and (key%7 == 0 or (style == 1 and key%3 == 0))
+	var style:=Register.style_at(city,cell,key)
+	var layout:=Register.rows(cell,key,style)
+	var yard:=layout.y==0
 	var lane := 1.5 + float((key>>4)%6)*.46
+	var terrace:=Terraces.new()
+	var rows:=not rail and layout.y==2
+	# Widths here are half-spans. Keep access for walkers and the
+	# existing rail and works yards at their original clearances.
+	if rows:lane=1.82+float((key>>4)%6)*.119
 	var shift := float((key>>8)%9) - 4.
 	var lots := PackedVector4Array()
+	var outlets := PackedVector4Array()
 	for row in 2:
 		var south := 1. if row else -1.
-		var wide := shed or (row == 0 and (key>>16)%5 == 0)
-		var count := 1 if wide else 2
-		if row == 1 and yard: count = 0
+		var count:=layout[row]
+		var wide:=count==1
 		for col in count:
 			var east := 1. if col else -1.
 			var lot := hash(Vector2i(key,row*2+col+1))
 			var edge := 30.6-float(lot%5)*.39
 			var inner := (RAIL_FRONT+float(lot%3)*.61) if rail else (lane+float((lot>>4)%7))
 			var back := 30.7 - float((lot>>7)%6)*.32
+			if rows:
+				inner=1.85+float((lot>>4)%7)*.134
+				edge=29.01+float((key>>7)%5)*.108+float(lot%5)*.246
+				back=29.17+float((key>>5)%5)*.108+float((lot>>7)%5)*.218
 			var w := edge - lane - shift*east if not wide else edge*2.
 			var depth := back-inner
 			var at := Vector3((edge-w*.5)*east,0,south*(back-depth*.5))
-			if lod==0: lots.append(Vector4(at.x,at.z,w*.5,depth*.5))
 			var floors := 3 + (lot>>13)%4 + (2 if cell.length() < 4. else 0)
 			if fringe: floors -= 1
 			if wide: floors = 3 + (lot>>17)%3
@@ -133,17 +154,45 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 					rank=Gothic.CORNER
 				elif not fringe and style in [0,3] and accent<0 and (lot>>10)%79==0:
 					rank=Gothic.CORNER
-			_house(b,at,w,depth,east,south,floors*4.,style,city,lot,accent,wide,lod,rank)
+			var plot:=Terraces.Plot.new()
+			plot.at=at
+			plot.w=w
+			plot.d=depth
+			plot.east=east
+			plot.south=south
+			plot.h=floors*4.
+			plot.seed=lot
+			plot.accent=accent
+			plot.wide=wide
+			plot.rank=rank
+			plot.tint=FACADES[style][(lot>>17)%4]
+			plot.pitch=PITCHES[style][(lot>>9)%4]
+			terrace.plots[row*2+col]=plot
+	if rows:terrace.build(self,b,city,cell,key,style,lod)
+	var open_lot:=Vector2i(-1,0)
+	if lod==0:
+		if not atlas:atlas=Register.Atlas.new()
+		register.survey(city,atlas)
+		open_lot=register.address(city,cell)
+	for index in terrace.plots.size():
+		var plot:=terrace.plots[index]
+		if not plot:continue
+		var corners:=_house(b,plot,style,city,lod,open_lot.y if index==open_lot.x else 0)
+		if lod==0:
+			var foot:=plot.at-plot.recess*.5
+			lots.append(Vector4(foot.x,foot.z,(plot.w-absf(plot.recess.x))*.5,(plot.d-absf(plot.recess.z))*.5))
+			outlets.append(Vector4(plot.recess.x,plot.recess.z,corners,0.))
 	if lod == 0: BayRelief.new().install(b,BAY)
 	if lod<2: Elevations.windows(b,BAY)
-	if lod < 2: _pavement(b,rail,lod,lots)
+	if lod < 2: _pavement(b,rail,lod,lots,false,terrace.lamps,outlets)
 	if yard: _court(b,style,lod)
 	if cell.y != 0 and cell.length()<8.:
-		_crossing(b,city,cell,key,lod)
-		if lod==0 and hash(cell)%2 and cell not in [Vector2i(-1,1),Vector2i(0,1)]:
+		if cell!=Vector2i(-1,2): _crossing(b,city,cell,key,lod)
+		if lod==0 and hash(cell)%2 and cell not in [Vector2i(-1,1),Vector2i(0,1),Vector2i(-1,2)]:
 			_insulators(b)
 	if lod >= 2: return
-	if not yard and not rail and (style == 1 or key%7 == 3): _mains(b,lod)
+	if not rail: _street_walls(b,cell,key,lod,yard)
+	if not yard and not rail and (style == 1 or key%7 == 3): _mains(b,lod,terrace)
 	if lod == 0:
 		shops.kerb(b,key,cell)
 		_wagon(b,Vector3(8.+float(key%15),.12,32.62),PAINT[city])
@@ -152,10 +201,32 @@ func build(b: Batch, city: int, cell: Vector2i, lod: int) -> void:
 	for x: float in [-32.85,32.85]:
 		for z: float in [-32.85,32.85]:
 			_lamp(b,Vector3(x,0,z),lod)
-		if not rail: _lamp(b,Vector3(x,0,0),lod)
-		_lamp(b,Vector3(0,0,x),lod)
+		var side:=0 if x<0. else 1
+		if not rail: _lamp(b,Vector3(x,0,terrace.lamps[side+2]),lod)
+		_lamp(b,Vector3(terrace.lamps[side],0,x),lod)
 
-func _pavement(b: Batch, rail: bool, lod: int, lots: PackedVector4Array) -> void:
+func _street_walls(b:Batch,cell:Vector2i,key:int,lod:int,yard:bool) -> void:
+	# The western kerb can carry a noticeboard, the northern ends
+	# have letter boxes and the southern ends have benches and drays.
+	# Keep open passages into the service lane and around the posts.
+	var central:=absi(cell.x)==1 and cell.y in [1,2]
+	if not central and not yard and key%7>1:return
+	var side:=float(-cell.x) if central else (-1. if key&32 else 1.)
+	var start:=Vector3(side*33.069,.12,-21.66)
+	var end:=start+Z*(16.7+float((key>>4)%3))
+	preload("road_iron.gd").run(b,start,end,lod,key)
+	# The central pier carries a small outward-facing cantilever. A light
+	# in the plane of the fence cannot cast its scrolls onto the walk.
+	if central or (not yard and (key>>8)%3==0):
+		var spans:=preload("road_iron.gd").span_count(end.distance_to(start),key)
+		if spans==2:StreetBays.pier_lamp(self,b,(start+end)*.5,X*side,lod)
+	if yard:
+		# Extend along the opposite, unoccupied north kerb. Keep the
+		# long side of the garden open between the stone beds and carts.
+		var base:=Vector3(-side*33.069,.12,-21.66)
+		preload("road_iron.gd").run(b,base,base+Z*17.94,lod,key+1)
+
+func _pavement(b: Batch, rail: bool, lod: int, lots: PackedVector4Array, close_plan:=false,lamps:=Vector4.ZERO,outlets:=PackedVector4Array()) -> void:
 	# The two possible slab layouts share their buffers across all blocks.
 	# Per-block shader parameters use the actual lots, including long sheds,
 	# empty yards and the service lanes. No screen-projected dark overlays.
@@ -178,7 +249,10 @@ func _pavement(b: Batch, rail: bool, lod: int, lots: PackedVector4Array) -> void
 		slab.multimesh = _slabs[rail]
 		slab.position = b.shift
 		slab.material_override = b.palette.flags
+		if lamps!=Vector4.ZERO:slab.set_instance_shader_parameter("lamp_offsets",lamps)
 		for i in lots.size(): slab.set_instance_shader_parameter("lot_%d"%i,lots[i])
+		for i in outlets.size(): slab.set_instance_shader_parameter("outlets_%d"%i,outlets[i])
+		if close_plan:slab.set_instance_shader_parameter("close_plan",true)
 		b.root.add_child(slab)
 	for lane in (2 if rail else 1):
 		var at := Vector3(0,-.04,(2.*lane-1.)*SLAB_AXIS if rail else 0.)
@@ -208,28 +282,70 @@ func _pavement(b: Batch, rail: bool, lod: int, lots: PackedVector4Array) -> void
 func _mason(b: Batch, at: Vector3, size: Vector3, tint: Color, yaw := 0.) -> void:
 	b.part("formed",at,size,Color(tint,at.y),"masonry",Basis(Y,yaw))
 
-func _house(b: Batch, at: Vector3, w: float, d: float, east: float, south: float,
-		h: float, style: int, city: int, seed: int, accent: int, wide: bool, lod: int, rank:=0) -> void:
-	var tint: Color = FACADES[style][(seed>>17)%4]
+# Return only the corners that received a real rainwater shoe. The
+# pavement uses the same mask, including all party-wall exceptions.
+func _house(b:Batch,plot:Terraces.Plot,style:int,city:int,lod:int,tenant:=0)->int:
+	var at:=plot.at
+	var w:=plot.w
+	var d:=plot.d
+	var h:=plot.h
+	var east:=plot.east
+	var south:=plot.south
+	var seed:=plot.seed
+	var rank:=plot.rank
+	var wide:=plot.wide
+	var accent:=plot.accent
+	var tint:=plot.tint
 	var roof: Color = ROOF[city if seed%2 else style]
 	var dye: Color = PAINT[city if seed%3 else (seed>>6)%5]
-	var pitch: int = PITCHES[style][(seed>>9)%4]
+	var pitch:=plot.pitch
 	var form: int = ROOFLINES[style][(seed>>5)%5]
 	if wide: form = 13 if style==1 else (14 if style==2 else 11)
 	var ridge := 2.9+float((seed>>11)%7)*.76
 	if form==13: ridge = 2.45+float((seed>>16)%4)*.3
 	elif form>=11: ridge = minf(ridge,5.)+(1.7 if style==3 else 0.)
+	ridge=TallRoofs.pitch(w,d,form,style,seed,rank,ridge)
 	var peak := at+Vector3.UP*h
 	var size := Vector3(w,h,d)
-	b.box(at+Vector3.UP*h*.5,size,Color(tint,(style*16+pitch)/256.),"facade")
-	b.solid(at+Vector3.UP*h*.5,size)
-	_roof(b,peak,w,d,south,ridge,form,roof,seed,lod)
+	var recessed:=plot.recess!=Vector3.ZERO
+	var lower:=at-plot.recess*.5
+	var footprint:=size-plot.recess.abs()
+	var alley:=0 if wide or d<12. or plot.linked!=Vector3.ZERO else ((8 if east>0. else 2)|(4 if south>0. else 1))
+	var mask:=Batch.OVERHANG if recessed else plot.mask
+	# Use the unobstructed frontage. Never aim the entrance into a
+	# portico column, even where the shop wall has a large setback.
+	var entrance:=X*east if not plot.recess.x else Z*south
+	b.elevation(at+Y*h*.5,size,Color(tint,(style*16+pitch)/256.),plot.address,mask,alley)
+	if recessed:
+		# Registered upper walls retain their complete window grid. Below
+		# them the shops and their collision follow a separate building line.
+		var base_size:=Vector3(footprint.x,4.,footprint.z)
+		b.elevation(lower+Y*2.,base_size,Color(tint,(style*16+pitch+8)/256.),plot.address,Batch.STOREFRONT,alley)
+		if tenant:FrontRoom.carve(b,lower,base_size,entrance,CAP)
+		else:b.solid(lower+Y*2.,base_size)
+		b.solid(at+Y*(h+4.)*.5,size-Y*4.)
+	elif tenant:
+		FrontRoom.carve(b,lower,size,entrance,CAP)
+	else:
+		b.solid(at+Y*h*.5,size)
+	var top:=plot.top
+	var roof_centre:=peak
+	var roof_span:=size
+	if plot.party!=Vector3.ZERO:
+		roof_centre=plot.roof_centre
+		roof_span=plot.roof_span
+		ridge=plot.rise
+		form=plot.form
+	else:
+		top=_roof(b,peak,w,d,south,ridge,form,roof,seed,lod,rank)
 	if rank==Gothic.CORNER:
 		var socket:=at+Vector3((w*.5-1.17)*east,0.,(d*.5-1.17)*south)
 		Gothic.turret(b,socket,Vector3(east,0.,south).normalized(),h,lod,seed)
 	elif not wide and (seed>>7)%5<2:
-		_corner(b,peak+Vector3((w*.5-2.24)*east,0,(d*.5-2.24)*south),style,seed,ridge,lod,d>12.)
-	if accent >= 0: _skyline(b,peak,accent,seed,lod)
+		_corner(b,peak+Vector3((w*.5-2.24)*east,0,(d*.5-2.24)*south),style,seed,lerpf(ridge,top,.482),lod,d>12.)
+	if accent >= 0: _skyline(b,peak,accent,seed,lod,top if d>12. else 0.)
+	if accent==6 and form<11 and d>12. and lod==0:
+		TallRoofs.stays(b,peak,w,d,form,ridge,top,seed)
 	# Chimneys, cornices and flues break the skyline even when the street
 	# itself is too small for its shop windows. Keep the same footprints.
 	if lod==0:
@@ -240,15 +356,34 @@ func _house(b: Batch, at: Vector3, w: float, d: float, east: float, south: float
 		b.box(at+Y*4.,Vector3(w+.45,.41,d+.45),CAP,"stone")
 	for side: float in [-1.,1.]:
 		var stack := peak+Vector3(w*.36*side,0,-d*.26*south)
-		var ht := ridge+(5.2 if style == 1 else 1.35)+float((seed>>12)%5)*.66
+		var ht := lerpf(ridge,top,.39)+(5.2 if style == 1 else 1.35)+float((seed>>12)%5)*.66
+		if d>12. and side<0.: ht+=.356*((seed>>8)%5)
+		if lod==0 and not b.palette.meshes.has("flue"):
+			b.palette.meshes.flue = _clay_pot()
+		if d>12. and form<11 and (side==east or rank>0 or form==9 or (seed>>6)%3==1):
+			var bank_height:=maxf(ht,top+1.16+float((seed>>17)%4)*.547)+(.427 if side==east else 0.)
+			if plot.mask:
+				# Keep outer stacks seated further up the slope. The inner
+				# ones break the ridge while the outer ones clear the eaves.
+				if plot.party==Z:stack-=X*side*1.26
+				var near_eave:=absf((stack-roof_centre).dot(plot.party.cross(Y)))
+				var allowance:=maxf(0.,near_eave-4.)*.52
+				bank_height=maxf(top+.26,bank_height-allowance) if near_eave<6. else maxf(ridge+2.63,bank_height-allowance)
+			var pots:=7 if rank>0 and side==east else (5 if side==east else 4)
+			var axis:=Z if side==east and form!=9 else X
+			var span:=TallRoofs.bank(b,stack,bank_height,axis,pots,tint,seed,lod)
+			if lod==0:TallRoofs.seal(b,roof_centre,stack,roof_span.x,roof_span.z,form,ridge,top,axis,span)
+			if lod<2 and seed%4==0 and side>0.:
+				_smoke(b,stack+Y*(bank_height+1.97),seed,10.)
+			continue
 		b.box(stack+Vector3.UP*ht*.5,Vector3(1.52,ht,1.34),tint,"roof_skin" if lod==0 else "brick")
 		if lod<2 and (form in [13,14] or (form>=11 and lod==0)):
-			_roof_apron(b,peak,stack,(d if form==12 else w)+.44,ridge,form,seed)
+			_roof_apron(b,peak,stack,(d if form==12 else w)+.44,ridge,form,seed,d>12. and form in [11,12])
+		elif lod==0 and d>12. and form<11:
+			TallRoofs.seal(b,roof_centre,stack,roof_span.x,roof_span.z,form,ridge,top,X,1.52)
 		b.box(stack+Vector3.UP*ht,Vector3(1.76,.35,1.53),CAP,"stone")
 		if lod <= 2:
 			if lod<2 and seed%4 == 0 and side > 0.: _smoke(b,stack+Vector3.UP*(ht+1.),seed,10.)
-			if lod==0 and not b.palette.meshes.has("flue"):
-				b.palette.meshes.flue = _clay_pot()
 			# Adjacent flues were relined at different dates. A new pot
 			# stands proud of the older pair, with a short common crown.
 			var flange := stack+Y*ht
@@ -270,7 +405,7 @@ func _house(b: Batch, at: Vector3, w: float, d: float, east: float, south: float
 	# after its thickness has become sub-pixel.
 	b.box(peak-Vector3.UP*.41,Vector3(w+.34,.18,d+.34),CAP,"stone")
 	b.box(peak+Vector3.UP*.18,Vector3(w+.8,.11,d+.8),IRON,"iron")
-	if lod<2: _mason(b,at+Vector3.UP*.27,Vector3(w+.26,.46,d+.26),CAP)
+	if lod<2 and not tenant:_mason(b,lower+Y*.27,Vector3(footprint.x+.26,.46,footprint.z+.26),CAP)
 	if lod==0:
 		# Run the rolled gutter under the eaves and carry the rainwater
 		# to the hoppers on both corners. Keep the street footprint clear.
@@ -279,41 +414,59 @@ func _house(b: Batch, at: Vector3, w: float, d: float, east: float, south: float
 			b.rod(lip-X*(w*.5+.41),lip+X*(w*.5+.41),.108,IRON,"iron")
 			lip = peak+X*(.41+w*.5)*s+Y*.063
 			b.rod(lip-Z*(d*.5+.41),lip+Z*(d*.5+.41),.108,IRON,"iron")
-	var edition := BayRelief.edition_for(style,float(hash(at+Y*h*.5)&65535)/65536.)
+	var address:=plot.address if plot.address>=0. else float(hash(at+Y*h*.5)&65535)/65536.
+	var edition:=BayRelief.edition_for(style,address)
 	for side: float in [-1.,1.]:
 		var f := Vector3.BACK*south if side > 0. else Vector3.RIGHT*east
 		var length := w if side > 0. else d
 		var run := d if side > 0. else w
 		var focus:=rank if rank==Gothic.CORNER or side<0. or (seed>>9)%3==0 else 0
 		var corner_sign:=east*south*side
-		_front(b,at+f*run*.5,f,length,h,dye,seed+(0 if side > 0. else 7),lod,pitch,form,edition,focus,corner_sign)
+		_front(b,at+f*run*.5,f,length,h,dye,seed+(0 if side > 0. else 7),lod,pitch,form,edition,focus,corner_sign,d>12.,plot.recess,tenant if f==entrance else 0)
+		if plot.party==f.abs():continue
+		if d>12. and form<13:
+			TallRoofs.row(b,peak-f*run*.5,-f,length,form,seed,lod)
+			if form>=11:
+				TallRoofs.row(b,peak+f*run*.5,f,length,form,seed,lod,focus>0)
 		if wide:
 			_front(b,at-f*run*.5,-f,length,h,dye,seed+(4 if side > 0. else 9),lod,pitch,form,edition)
 		elif lod<2:
 			Elevations.service(b,at-f*run*.5,-f,length,h,BAY[pitch],seed,lod)
-	if lod>=2: return
+			if alley and lod==0:
+				var axis:=Y.cross(-f)
+				var wall:=lower-f*footprint.dot(f.abs())*.5
+				StreetBays.service(self,b,wall,Basis(axis,Y,-f),footprint.dot(axis.abs()),seed,corner_sign)
+	if lod>=2: return 0
+	var outlets:=0
 	for sx: float in [-1.,1.]:
 		for sz: float in [-1.,1.]:
 			var post := at+Vector3((w*.5-.11)*sx,0,(d*.5-.11)*sz)
-			_mason(b,post+Vector3.UP*2.05,Vector3(.56,3.88,.56),STONE)
+			if (sx==east and plot.recess.x) or (sz==south and plot.recess.z):
+				StreetBays.quoin(b,post,lod)
+			else:
+				_mason(b,post+Y*2.05,Vector3(.56,3.88,.56),STONE)
+				if lod==0:StreetBays.shoe(b,"corner_shoe",post,Basis.IDENTITY,Vector2(.646,.646),.369)
+			if (sx!=east and sz==south and plot.linked.z) or (sz!=south and sx==east and plot.linked.x):continue
 			if rank==Gothic.CORNER and sx==east and sz==south: continue
 			if lod == 0:
 				var out := Vector3(sx,0,sz)
 				var pipe := post+out*.354
 				var hopper := peak+Vector3((w*.5+.41)*sx,0,(d*.5+.41)*sz)
 				var knee := pipe+Y*(h-.68)
-				b.rod(pipe+Y*.337,knee,.089,IRON,"iron")
+				b.rod(pipe+Y*.423,knee,.089,IRON,"iron")
 				b.rod(knee-Y*.043,hopper-Y*.219,.093,IRON,"iron")
 				b.part("cone",hopper-Y*.199,Vector3(.452,.56,.452),WARM,"brass",Basis(X,PI))
 				b.part("shaft",hopper+Y*.058,Vector3(.492,.081,.492),IRON,"iron")
-				b.rod(pipe+Y*.376,pipe+Y*.211+out*.139,.096,IRON,"iron")
+				Foundation.shoe(b,pipe,out.normalized())
+				outlets|=1<<((1 if sx>0. else 0)+(2 if sz>0. else 0))
 				for y in range(1,int(h),4):
 					b.part("shaft",pipe+Y*y,Vector3(.231,.13,.231),WARM,"brass")
 					b.beam(pipe+Y*y,pipe+Y*y-out*.32,.066,.112,IRON,"iron")
+	return outlets
 
 # Fold flashing at both ridge and valley. A stack can straddle two
 # unequal glass bays. Match the 2.6% wide ridge left by facade.gdshader.
-func _roof_apron(b:Batch,peak:Vector3,stack:Vector3,width:float,rise:float,form:int,seed:int) -> void:
+func _roof_apron(b:Batch,peak:Vector3,stack:Vector3,width:float,rise:float,form:int,seed:int,civic:=false) -> void:
 	var bays:=maxi(2,roundi(width/float(7+(seed>>11)%5)))
 	var bay:=width/bays
 	var lead:=Color("585958")
@@ -323,10 +476,11 @@ func _roof_apron(b:Batch,peak:Vector3,stack:Vector3,width:float,rise:float,form:
 	var half:=.726 if form==12 else .815
 	var span:=.82 if form==12 else .725
 	for i in bays:
-		var left:=i*bay-width*.5
+		var cut:=TallRoofs.section(width,rise,bays,i,seed,civic,form)
+		var left:=cut.x
+		bay=cut.y
 		if left>centre+1.08 or left+bay<centre-1.08:continue
-		var high:=rise
-		if form!=13 and bays>2 and i==(seed>>8)%bays:high*=1.29
+		var high:=cut.z
 		var apex:=left+bay*(.82 if form==13 else .5)
 		var xs:=[left,apex-bay*.013,apex+bay*.013,left+bay]
 		for k in 3:
@@ -356,31 +510,38 @@ func _roof_apron(b:Batch,peak:Vector3,stack:Vector3,width:float,rise:float,form:
 # The roof bays are part of the same multimesh as the walls. A steep roof
 # therefore survives the street LOD transitions without a mesh per gable.
 func _roof(b: Batch,p: Vector3,w: float,d: float,south: float,rise: float,
-		form: int,roof: Color,seed: int,lod: int) -> void:
+		form: int,roof: Color,seed: int,lod: int,rank:=0,step:=Vector2.ZERO) -> float:
 	if form<11:
 		b.box(p+Y*rise*.5,Vector3(w+.44,rise,d+.44),Color(roof,form/16.),"facade")
+		var slope := 1.14 if form==9 else .63
+		var dx := .14 if form==10 else minf((w+.44)*.42,rise*slope)
+		var dz := (d+.44)*.48 if form==10 else minf((d+.44)*.42,rise*slope)
+		var span:=w+.44-2.*dx
+		var depth:=d+.44-2.*dz
+		var upper:=0.
+		if d>12. and form!=10:
+			upper=TallRoofs.crown(b,p+Y*rise,span,depth,roof,seed,lod,south,form==9 or rank>0,step)
+		elif d>12. and form==10 and lod<2:
+			for side:float in [-1.,1.]:
+				TallRoofs.pinnacle(b,p+Y*rise+X*side*(span*.5-.117),1.16,lod)
+			if lod==0: RoofWorks.crest(b,p+Y*rise,X,span-.92,seed)
 		# Fold lead over each hip where the two cut slate fields meet.
 		# Use the exact ridge inset from the facade vertex shader.
 		if lod==0:
-			var slope := 1.14 if form==9 else .63
-			var dx := .14 if form==10 else minf((w+.44)*.42,rise*slope)
-			var dz := (d+.44)*.48 if form==10 else minf((d+.44)*.42,rise*slope)
-			var span:=w+.44-2.*dx
-			var depth:=d+.44-2.*dz
 			for sx: float in [-1.,1.]:
 				for sz: float in [-1.,1.]:
 					var eave := p+Vector3((w*.5+.22)*sx,0.,(d*.5+.22)*sz)
 					b.beam(eave,eave+Vector3(-sx*dx,rise,-sz*dz),.173,.119,Color("515456"),"iron")
 				var lip:=p+Y*rise+Z*(depth*.5)*sx
 				b.box(lip,Vector3(span+.078,.138,.16),RoofWorks.LEAD,"iron")
-				if form==9 or (seed>>6)%3==0:
+				if (d<=12. and (form==9 or (seed>>6)%3==0)) or (d>12. and rank==0 and (seed>>6)%4==0):
 					RoofWorks.pans(b,p+Z*(d*.5+.22)*sx,lip,span,seed,dx)
 				if form!=10:
 					b.box(p+Y*rise+X*(span*.5)*sx,Vector3(.167,.127,depth),IRON,"iron")
-			if form!=10 and (seed>>9)%4!=1:
+			if upper==0. and form!=10 and (seed>>9)%4!=1:
 				var front:=p+Y*(rise+.062)+Z*(depth*.5)*south
 				RoofWorks.crest(b,front,X,span-.53,seed)
-		return
+		return rise+upper
 	var turned := form==12
 	var width := (d if turned else w)+.44
 	var depth := (w if turned else d)+.44
@@ -389,22 +550,37 @@ func _roof(b: Batch,p: Vector3,w: float,d: float,south: float,rise: float,
 	var yaw := PI*.5 if turned else 0.
 	var bays := maxi(2,roundi(width/float(7+(seed>>11)%5)))
 	var bay := width/bays
+	var civic:=d>12. and form in [11,12]
 	for i in bays:
-		var base := p+x*(i-(bays-1)*.5)*bay
-		var height := rise
-		if form!=13 and bays>2 and i==(seed>>8)%bays: height *= 1.29
+		var cut:=TallRoofs.section(width,rise,bays,i,seed,civic,form)
+		bay=cut.y
+		var base := p+x*(cut.x+bay*.5)
+		var height := cut.z
 		var ridge := base+Y*height
 		var cap := ridge+x*(bay*.32 if form==13 else 0.)
 		b.box(base+Y*height*.5,Vector3(bay,height,depth),Color(roof,form/16.),"facade",yaw)
 		b.box(cap,Vector3(.28,.16,depth+.28),IRON,"iron",yaw)
+		var primary:=i==(seed>>8)%bays
+		# Leave room for the tall, two-window projecting gable on
+		# principal facades. The reverse gables finish the service lane.
+		var clear:=rank==0 or absf(cut.x+bay*.5)>bay*.5+3.31
+		var ventilated:=civic and bays>=3 and i==(1+(seed>>14)%(bays-2))
+		if ventilated:TallRoofs.monitor(b,cap,x,f,depth,south,lod)
+		var dressed:=civic and clear and (primary or (i+(seed>>6))%2==0)
+		if dressed:
+			var stepped:=primary and (seed>>13)%3!=1
+			for s:float in [-1.,1.]:
+				TallRoofs.gable_end(b,base+f*s*(depth*.5+.026),f*s,bay,height,stepped,lod)
+			if lod<2 and primary and depth>9.:
+				TallRoofs.pinnacle(b,cap-f*(depth*.5-1.261)*south,.863,lod)
 		if lod>1: continue
 		if lod==0 and form in [11,12]:
 			# One re-covered bay among the older slate roofs. Match the
 			# narrow shoulder on either side of the weathering roll.
-			if i==(seed>>12)%bays:
+			if i==(seed>>12)%bays and (not civic or (seed>>9)%3==1):
 				for s:float in [-1.,1.]:
 					RoofWorks.pans(b,base+x*bay*.5*s,cap+x*bay*.013*s,depth-.226,seed)
-			if i==(seed>>17)%bays or ((seed+i)%4==0):
+			if not ventilated and (i==(seed>>17)%bays or ((seed+i)%4==0)):
 				var length:=minf(depth*.319,7.6)
 				var pos:=cap+f*(depth*.5-length*.5-.318)*south
 				RoofWorks.crest(b,pos+Y*.08,f,length,seed+i)
@@ -416,12 +592,14 @@ func _roof(b: Batch,p: Vector3,w: float,d: float,south: float,rise: float,
 				if form==13 and s<0.:continue
 				var eave:=base+x*bay*.5*s
 				var shoulder:=cap+x*bay*.013*s
+				if lod==0:TallRoofs.glazing(b,eave,shoulder,depth)
 				for line:float in [.25,.75]:
 					var rib:=eave.lerp(shoulder,line)+Y*.036
 					b.box(rib,Vector3(.092,.113,depth+.06),IRON,"iron",yaw)
 		for s: float in [-1.,1.]:
 			var edge := f*s*(depth*.5+.048)
 			var apex := cap+edge
+			if dressed: continue
 			# Lead bargeboards, the valley gutter and roof ventilation.
 			b.beam(base+edge-x*bay*.5,apex,.19,.26,CAP,"stone")
 			b.beam(base+edge+x*bay*.5,apex,.19,.26,CAP,"stone")
@@ -437,11 +615,12 @@ func _roof(b: Batch,p: Vector3,w: float,d: float,south: float,rise: float,
 				var line := f*(j-2)*depth*.19
 				for s: float in [-1.,1.]:
 					b.beam(base+line+x*(bay*.5*s),cap+line,.091,.117,BRASS,"brass")
-		if form==11 and (seed+i)%3==0:
+		if form==11 and (seed+i)%3==0 and not civic:
 			var spar := cap+f*south*depth*.48
 			b.rod(spar,spar+Y*2.4,.042,BRASS,"brass")
 			b.rod(spar+Y*1.72-x*.53,spar+Y*1.72+x*.53,.041,BRASS,"brass")
 			b.part("stud",spar+Y*2.31,Vector3.ONE*.177,AMBER,"brass")
+	return rise*1.29 if civic and bays>2 else rise
 
 # Recessed corner pavilions; their consoles are above the shops. The crowning
 # structures are local to a lot, never free-standing obstacles in the lane.
@@ -462,15 +641,19 @@ func _corner(b: Batch,p: Vector3,style: int,seed: int,ridge: float,lod: int,full
 				b.box(girder+X*3.14*s-Y*2.,Vector3(.35,.22,6.2),IRON,"iron")
 		return
 	if style==3: rise *= 2.54
-	if style==2:
+	var glazed:=full_lot and style==0 and seed%3==2
+	if glazed:
+		TallRoofs.lookout(b,top,lod)
+	elif style==2:
 		b.part("sphere",top,Vector3(6.2,rise*2.,6.2),ROOF[style],"brass")
 	elif lod<2 and full_lot:
 		Gothic.pavilion(b,top,rise,lod)
 	else:
 		b.part("cone",top+Y*rise*.5,Vector3(8.15,rise,8.15),ROOF[style],"slate")
 	var finial := top+Y*rise
-	b.rod(finial,finial+Y*2.52,.059,BRASS,"brass")
-	if lod<=2:b.part("stud",finial+Y*.52,Vector3.ONE*.53,BRASS,"brass")
+	if not glazed:
+		b.rod(finial,finial+Y*2.52,.059,BRASS,"brass")
+		if lod<=2:b.part("stud",finial+Y*.52,Vector3.ONE*.53,BRASS,"brass")
 	if lod>1:
 		if style==3:
 			for j in 4:
@@ -483,7 +666,7 @@ func _corner(b: Batch,p: Vector3,style: int,seed: int,ridge: float,lod: int,full
 		b.box(top+v-Y*(high*.5+1.9),Vector3(.36,high+3.84,.36),STONE,"stone")
 		if style==3:
 			b.part("cone",top+v+Y*1.76,Vector3(.92,3.52,.92),ROOF[style],"slate")
-		elif style==0:
+		elif style==0 and not glazed:
 			b.rod(top+v*.962,finial,.062,BRASS,"brass")
 
 # Mount the north-side pair from notices.gd on the two adjoining walls.
@@ -587,16 +770,12 @@ func _oriel_trim(b: Batch, core: Vector3, x: Vector3, f: Vector3, span: float, h
 				trim.box(o+x*s*(r-.018)+Y*1.69+f*.026,Vector3(.065,1.8,.079),IRON,"iron",yaw)
 
 func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
-		paint: Color, seed: int, lod: int, pitch: int, form: int, edition:int, rank:=0, corner_sign:=0.) -> void:
+		paint: Color, seed: int, lod: int, pitch: int, form: int, edition:int, rank:=0, corner_sign:=0.,full_lot:=false,
+		recess:=Vector3.ZERO,tenant:=0) -> void:
 	var x := Vector3(f.z,0,-f.x)
 	var yaw := atan2(f.x,f.z)
-	var n := roundi(length/3.25)
-	var bay := length/n
 	var count := maxi(2,roundi(length/BAY[pitch]))
 	var module := length/count
-	var entry := floori(n*.5)
-	var door := p+x*((entry+.5)*bay-length*.5)
-	var canopy := seed%3 == 0
 	var oriel := count >= 5 and seed%5 < 2 and h > 9.
 	var centre := floori(count*.5)
 	var oriel_offset := centre*module-length*.5
@@ -627,10 +806,18 @@ func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
 	# Oriel boxes and projecting dormers change the silhouette by 1–2 m.
 	# Reuse their existing facade/surface batches in every stream ring.
 	# Their order, pitch and openings remain tied to the street address.
-	for i in range((seed>>8)%2,count,2+(seed>>14)%2):
+	var paired:=full_lot and rank>0 and count>=7
+	var spacing:=1 if paired else (2 if full_lot else 2+(seed>>14)%2)
+	for i in range(1 if paired else (seed>>8)%2,count,spacing):
 		if form>=11 or ((oriel or gable) and i in [centre-1,centre]): continue
 		if rank==Gothic.CORNER and i==(count-1 if corner_sign>0. else 0): continue
 		var pos := p+x*((i+.5)*module-length*.5)
+		if full_lot and (form!=10 or absf(f.z)>.5):
+			# Drop the projecting window at the return of a pavilion.
+			if i==(count-1 if corner_sign>0. else 0) or (paired and i==count-1): continue
+			var clear:=minf(i+.5,count-i-.5)*module>5.8
+			TallRoofs.lucarne(b,pos+Y*h,Basis(x,Y,f),seed,lod,minf(1.,module/3.119),form if clear else 0)
+			continue
 		b.box(pos+Vector3.UP*(h+.88),Vector3(1.96,1.62,1.87),CAP,"stone",yaw)
 		b.box(pos+Vector3.UP*(h+.94)+f*.96,Vector3(1.37,1.25,.09),IRON,"glass",yaw)
 		b.box(pos+Vector3.UP*(h+1.76),Vector3(2.21,.22,2.2),IRON,"slate",yaw)
@@ -639,54 +826,95 @@ func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
 				RoofWorks.dormer(b,pos+Y*(h+1.771),f,yaw)
 			b.box(pos+Vector3.UP*(h+.94)+f*1.02,Vector3(.091,1.26,.066),STONE,"stone",yaw)
 			b.box(pos+Vector3.UP*(h+.95)+f*1.02,Vector3(1.37,.08,.067),STONE,"stone",yaw)
+	var inset:=recess.dot(f)
+	if inset>0.:StreetBays.portico(b,p,Basis(x,Y,f),length,inset,lod,seed)
 	if lod>=2: return
 	Elevations.frontage(b,p,Basis(x,Y,f),count,module,h,seed,lod,oriel,edition)
+	var hook_origin:=p+x*(length*.5)+Y*5.67
+	p-=f*inset+x*x.dot(recess)*.5
+	length-=absf(x.dot(recess))
+	var n:=roundi(length/3.25)
+	var bay:=length/n
+	var entry:=floori(n*.5)
+	var door:=p+x*((entry+.5)*bay-length*.5)
+	# A pair of high gas lamps marks each open entrance. Leave the
+	# transom and their mounting brackets clear of the shop blinds.
+	var canopy:=seed%3==0 and inset==0. and not tenant
+	var arcade:=n>=5 and inset==0. and (rank>0 or ((seed>>13)%4==0 and form<13))
+	var display_ends:=full_lot and n>=5 and inset==0.
+	if display_ends:
+		for end:int in [0,n-1]:
+			var seat:=p+x*((end+.5)*bay-length*.5)
+			StreetBays.display(b,seat,Basis(x,Y,f),bay,seed,end,lod)
 	b.box(p+Vector3.UP*3.53+f*.14,Vector3(length-.46,.76,.32),paint,"sash",yaw)
 	b.box(p+Vector3.UP*3.96+f*.28,Vector3(length,.15,.68),IRON,"iron",yaw)
-	b.box(door+Vector3.UP*1.64+f*.12,Vector3(bay*.81,3.15,.25),paint,"sash",yaw)
-	if canopy:
-		_awning(b,p,x,f,length,paint,seed,n,lod,yaw)
+	if not tenant:b.box(door+Vector3.UP*1.64+f*.12,Vector3(bay*.81,3.15,.25),paint,"sash",yaw)
+	if arcade:
+		ShopArcade.trim(b,p,Basis(x,Y,f),n,bay,seed,lod,display_ends)
+		if canopy:
+			# The shorter blind shelters the entrance and the fitted
+			# displays, leaving the side arches open to the street.
+			_awning(b,door,x,f,3.*bay+.9,paint,seed,3,lod,yaw)
+	elif canopy:
+		var open_bays:=n-2 if display_ends else n
+		_awning(b,p,x,f,bay*open_bays,paint,seed,open_bays,lod,yaw)
 	if lod != 0: return
-	shops.install(b,door,x,f,bay,seed,n-entry>1)
 	var board := Basis(x,Y,f)
+	if tenant:
+		FrontRoom.install(b,door,board,seed,tenant==Register.SHOP)
+		for side:float in [-1.,1.]:
+			_lantern(b,FrontRoom.sconce(b,door,board,side),.618)
+	# Keep the clockmaker's canopy and glass cabinets consistent with
+	# the instruments inside. A private parlour has no shop lettering.
+	if tenant==Register.SHOP:seed=(seed&~15)+[0,1,7,9][(seed>>8)%4]
+	if tenant!=Register.HOME:shops.install(b,door,x,f,bay,seed,n-entry>1,tenant!=0)
 	for s: float in [-1.,1.]:
 		b.box(p+Vector3.UP*(3.53+.307*s)+f*.31,Vector3(length-.59,.048,.053),BRASS,"brass",yaw)
-		_mason(b,door+x*(s*bay*.43)+Y*1.65+f*.16,Vector3(.24,3.08,.36),STONE,yaw)
+		if tenant:continue
+		var jamb:=door+x*(s*bay*.43)+f*.16
+		_mason(b,jamb+Y*1.65,Vector3(.24,3.08,.36),STONE,yaw)
+		StreetBays.shoe(b,"shop_jamb",jamb,board,Vector2(.306,.416),.342)
 		var leaf := door+x*(s*bay*.183)
 		b.box(leaf+Vector3.UP*2.08+f*.25,Vector3(bay*.314,1.64,.067),Color("473834"),"glass",yaw)
 		b.box(leaf+Vector3.UP*2.08+f*.29,Vector3(.052,1.65,.045),BRASS,"brass",yaw)
 		b.box(leaf+Vector3.UP*2.08+f*.294,Vector3(bay*.316,.052,.043),BRASS,"brass",yaw)
 		for y: float in [.42,1.03]:
 			b.part("formed",leaf+Y*y+f*.28,Vector3(bay*.316,.061,.061),CAP,"wood",board)
-	# A shallow timber fascia with an illustrated face, fitted between the
-	# brass rails. Keep the same tenant as the stock and projecting sign.
-	var fascia := (p+x*oriel_offset if oriel else door)+Y*3.53
-	var width := minf(4.48,module*1.96-.42) if oriel else 4.48
-	var height := width*.125
-	var design := (seed%SHOPS.size()+.5)/16.
-	var offset := float((seed>>5)&255)/255.
-	b.box(fascia+f*.327,Vector3(width+.018,height+.012,.066),paint,"sash",yaw)
-	b.part("fascia",fascia+f*.364,Vector3(width,height,1.),Color(offset,1.,1.,design),"signwriting",board)
-	for sx: float in [-1.,1.]:
-		for sy: float in [-1.,1.]:
-			var bolt := fascia+x*sx*(width*.5-.049)+Y*sy*(height*.5-.048)+f*.364
-			b.part("stud",bolt,Vector3(.036,.036,.014),BRASS,"brass",board)
-	if (seed>>7)%4 != 0:
-		# Enamel double-sided trade sign suspended from the first floor.
-		var hook := p+Vector3.UP*5.67+x*(length*.5-.71)
-		b.rod(hook,hook+f*2.42,.06,IRON,"iron")
-		b.rod(hook+Vector3.UP*.87,hook+f*1.86,.045,IRON,"iron")
-		for off: float in [1.,2.]:
-			b.rod(hook+f*off,hook+f*off-Vector3.UP*.81,.027,BRASS,"brass")
-		_hanging_sign(b,hook+f*1.5-Y*1.05,x,f,seed,paint,yaw)
+	if tenant!=Register.HOME:
+		# A shallow timber fascia with an illustrated face, fitted between the
+		# brass rails. Keep the same tenant as the stock and projecting sign.
+		var fascia := (p+x*oriel_offset if oriel else door)+Y*3.53
+		var width := minf(4.48,module*1.96-.42) if oriel else 4.48
+		var height := width*.125
+		var design := (seed%SHOPS.size()+.5)/16.
+		var offset := float((seed>>5)&255)/255.
+		b.box(fascia+f*.327,Vector3(width+.018,height+.012,.066),paint,"sash",yaw)
+		b.part("fascia",fascia+f*.364,Vector3(width,height,1.),Color(offset,1.,1.,design),"signwriting",board)
+		for sx: float in [-1.,1.]:
+			for sy: float in [-1.,1.]:
+				var bolt := fascia+x*sx*(width*.5-.049)+Y*sy*(height*.5-.048)+f*.364
+				b.part("stud",bolt,Vector3(.036,.036,.014),BRASS,"brass",board)
+		if (seed>>7)%4 != 0:
+			# Enamel double-sided trade sign suspended from the first floor.
+			var clearance := module+.32 if rank==Gothic.CORNER and corner_sign>0. else .71
+			var hook := hook_origin-x*clearance
+			b.rod(hook,hook+f*2.42,.06,IRON,"iron")
+			b.rod(hook+Vector3.UP*.87,hook+f*1.86,.045,IRON,"iron")
+			for off: float in [1.,2.]:
+				b.rod(hook+f*off,hook+f*off-Vector3.UP*.81,.027,BRASS,"brass")
+			_hanging_sign(b,hook+f*1.5-Y*1.05,x,f,seed,paint,yaw)
 	for i in n:
 		var pos := p+x*((i+.5)*bay-length*.5)
 		var post := pos-x*bay*.5
+		if display_ends and (i==0 or i==n-1):
+			StreetBays.stock(b,shops,pos,board,bay,seed,i)
+			continue
 		# Raised sash, sill and staff beads, measured from the same datum as
 		# the window shader. The entrance and fitted trade display are solid.
-		if i != entry and i != entry-1:
+		if i!=entry and (i!=entry-1 or tenant==Register.HOME):
 			var r := bay*.382
-			if i!=entry+1:
+			var closed := arcade and ShopArcade.gated(i,n,seed) and ShopArcade.boarded(i,seed)
+			if i!=entry+1 and not closed and tenant!=Register.HOME:
 				shops.reserve_bay(b,pos,board,bay,seed,i)
 			b.part("formed",pos+Y*.47+f*.1,Vector3(2.*r+.23,.126,.31),paint,"sash",board)
 			b.box(pos+Vector3.UP*.538+f*.118,Vector3(2.*r+.276,.029,.29),BRASS,"brass",yaw)
@@ -699,12 +927,30 @@ func _front(b: Batch, p: Vector3, f: Vector3, length: float, h: float,
 			b.part("formed",post+Y*1.75+f*.09,Vector3(.23,3.,.32),paint,"sash",board)
 			# A stone shoe fills the gap under the timber, including the
 			# portion of each post that projects beyond the plinth.
-			_mason(b,post+Y*.226+f*.157,Vector3(.306,.23,.265),CAP,yaw)
+			StreetBays.shoe(b,"sash_shoe",post+f*.157,board,Vector2(.306,.265),.341)
 			for y: float in [.54,2.99]:
 				b.box(post+Vector3.UP*y+f*.15,Vector3(.41,.17,.45),BRASS,"brass",yaw)
-			if i%2 == 1 and not canopy:
-				b.rod(post+Vector3.UP*2.91,post+Vector3.UP*2.91+f*.73,.047,IRON,"iron")
-				_lantern(b,post+Vector3.UP*2.55+f*.67,.66)
+			if tenant and i in [entry,entry+1]:continue
+			if canopy and i==entry:
+				# A shallow, wall-mounted bell below the rolled blind.
+				# Leave the outer pavement and the door swing clear.
+				var cap := post+Y*2.735
+				var drop := post+Y*2.382+f*.739
+				b.part("formed",cap+f*.244,Vector3(.206,.223,.079),BRASS,"brass",board)
+				b.rod(cap+f*.27,cap+f*.752,.034,IRON,"iron")
+				b.rod(cap-Y*.085+f*.26,cap+f*.51,.016,BRASS,"brass")
+				b.rod(drop+Y*.243,cap+f*.739,.023,IRON,"iron")
+				_lantern(b,drop,.424)
+				Gas.sconce(b,drop,seed)
+			elif i%2 == 1 and not canopy:
+				var top := post+Y*3.06
+				var lamp := post+Y*2.55+f*.809
+				b.part("formed",top+f*.259,Vector3(.173,.29,.086),IRON,"iron",board)
+				b.rod(top+f*.26,top+f*.87,.036,IRON,"iron")
+				b.rod(top+f*.29-Y*.128,top+f*.526,.021,BRASS,"brass")
+				b.part("stud",top+f*.879,Vector3.ONE*.079,BRASS,"brass")
+				_lantern(b,lamp,.66)
+				Gas.sconce(b,lamp,hash(Vector2i(seed,i)))
 
 func _hanging_sign(b: Batch,p: Vector3,x: Vector3,f: Vector3,seed: int,paint: Color,yaw: float) -> void:
 	var trade: int = shops.TRADES[seed%SHOPS.size()]
@@ -856,7 +1102,7 @@ func _awning(b: Batch,p: Vector3,x: Vector3,f: Vector3,length: float,paint: Colo
 		b.part("stud",at+y*2.506+f*2.04,Vector3.ONE*.112,BRASS,"brass")
 
 func _lantern(b: Batch, p: Vector3, s: float) -> void:
-	b.part("sphere",p,Vector3(.55,.85,.55)*s,AMBER,"glow")
+	b.globe(p,Vector3(.55,.85,.55)*s,AMBER,b.gas_line(p))
 	# A folded lower lip retains the shade. The upper vent lets the
 	# products of combustion out below the rain cap.
 	b.part("lamp_hood",p+Y*.48*s,Vector3(.82,.38,.82)*s,IRON,"iron")
@@ -882,34 +1128,33 @@ func _lamp(b: Batch, at: Vector3, lod: int) -> void:
 	b.solid(at+Vector3.UP*2.,Vector3(.34,4.,.34))
 	if lod == 0:
 		shops.lamp(b,at)
-		# Four bosses cast into the sloping foot ring. Locate the nuts
-		# halfway between its twelve radial ribs and sink the washers into
-		# the skirt so they sit flush at both sides of the taper.
-		for index in 4:
-			var yaw := PI/12.+index*PI*.5
-			var bolt := at+Z.rotated(Y,yaw)*.249
-			b.part("rolled",bolt+Y*.201,Vector3(.059,.05,.059),IRON,"iron")
-			b.part("shaft",bolt+Y*.237,Vector3(.041,.024,.041),Color("62503d"),"iron",Basis(Y,yaw+index*.37))
-			b.part("cylinder",bolt+Y*.252,Vector3(.022,.008,.022),IRON,"iron")
-		for y: float in [.23,1.36,1.56,4.38,4.62]:
+		preload("lamp_seat.gd").mount(b,at+Y*.12)
+		for y: float in [1.36,1.56,4.38,4.62]:
 			var d := .44 if y < 1.6 else .28
 			b.part("cylinder",at+Vector3.UP*y,Vector3(d,.125,d),BRASS,"brass")
 		_lantern(b,at+Vector3.UP*5.14,1.12)
-		var glow := OmniLight3D.new()
+		var glow := Gas.Burner.new()
 		glow.position = b.shift+at+Vector3.UP*5.08
-		glow.omni_range = 9.6
+		glow.omni_range = 22.
+		glow.omni_attenuation = 1.27
 		glow.light_size = .167
-		glow.light_specular = .27
+		glow.light_specular = .88
 		var tone := float(hash(at+b.shift)%71)/71.
 		glow.light_color = Color("ffb265").lerp(Color("ffcf95"),tone)
-		glow.light_energy = 6.32+tone*1.94
-		glow.light_volumetric_fog_energy = .73
+		glow.light_energy = (5.96+tone*2.16)*(.69 if b.palette.get("gas_shadows",false) else 1.)
+		glow.light_volumetric_fog_energy = .35
 		glow.distance_fade_enabled = true
 		glow.distance_fade_begin = 62.
 		glow.distance_fade_length = 39.
-		b.root.add_child(glow)
+		# The lower brass ring is opaque. Put the source just past
+		# its rim, clear of the shaft and on the pavement side.
+		var out := Vector3(signf(at.x) if absf(at.x)>20. else 0.,0.,signf(at.z) if absf(at.z)>20. else 0.).normalized()
+		var shade:=Gas.downlight(b,at+Y*4.614+out*.383,glow.light_color,13.44+tone*2.61)
+		Gas.install(b,glow,b.gas_line(at+Y*5.14),shade)
 	else:
-		b.part("sphere",at+Vector3.UP*5.14,Vector3(.61,.96,.61),AMBER,"glow")
+		b.globe(at+Y*5.14,Vector3(.61,.96,.61),AMBER,b.gas_line(at+Y*5.14))
+		b.part("lamp_hood",at+Y*5.68,Vector3(.91,.43,.91),IRON,"iron")
+		b.part("shaft",at+Y*4.7,Vector3(.65,.174,.65),BRASS,"brass")
 
 # Rooftop silhouettes specific to the different trades and institutions.
 func _smoke(b: Batch, stack: Vector3, seed: int, height: float) -> void:
@@ -917,8 +1162,9 @@ func _smoke(b: Batch, stack: Vector3, seed: int, height: float) -> void:
 	b.part("plume",stack+Vector3.UP*height*.48,Vector3(height*.81,height,1.),
 		Color("637179",opacity+float(seed%27)*.004),"smoke")
 
-func _skyline(b: Batch, p: Vector3, style: int, seed: int, lod: int) -> void:
+func _skyline(b: Batch, p: Vector3, style: int, seed: int, lod: int,roof_top:=0.) -> void:
 	var h := 9.+float((seed>>9)%6)*1.85
+	if style in [0,2,3,4]: h=maxf(h,roof_top+3.7)
 	if style == 5:
 		_cistern(b,p,h+10.,lod)
 		return
@@ -953,11 +1199,14 @@ func _skyline(b: Batch, p: Vector3, style: int, seed: int, lod: int) -> void:
 	var rise := 15.+float((seed>>16)%4)*4. if gothic else r*1.19
 	var verdant := style == 2
 	b.box(p+Vector3.UP*h*.5,Vector3(r*2.04,h,r*2.04),Color(STONE,style/16.),"facade")
+	b.box(top,Vector3(r*2.23,.82,r*2.23),CAP,"stone")
+	if gothic and roof_top>0.:
+		TallRoofs.hall(b,top,r,rise,lod)
+		return
 	if gothic:
 		b.part("cone",top+Vector3.UP*rise*.5,Vector3(r*2.6,rise,r*2.6),ROOF[style],"slate")
 	else:
 		b.part("sphere",top,Vector3(r*2.,rise*2.,r*2.),ROOF[style] if verdant else Color("745035"),"brass")
-	b.box(top,Vector3(r*2.23,.82,r*2.23),CAP,"stone")
 	var tip := top+Vector3.UP*rise
 	b.part("cylinder",tip+Vector3.UP*1.7,Vector3(.22,4.,.22),BRASS,"brass")
 	b.part("sphere",tip+Vector3.UP*2.5,Vector3.ONE*1.12,BRASS,"brass")
@@ -966,13 +1215,13 @@ func _skyline(b: Batch, p: Vector3, style: int, seed: int, lod: int) -> void:
 		var f := Vector3.BACK.rotated(Vector3.UP,j*PI/6.)
 		if gothic:
 			b.rod(top+f*r*1.3,tip,.076,BRASS,"brass")
-		else:
-			var prev := top+f*r
-			for k in range(1,7):
-				var phi := k*PI/12.
-				var next := top+f*r*cos(phi)+Vector3.UP*rise*sin(phi)
-				b.rod(prev,next,.098,BRASS,"brass")
-				prev = next
+			continue
+		var prev := top+f*r
+		for k in range(1,7):
+			var phi := k*PI/12.
+			var next := top+f*r*cos(phi)+Vector3.UP*rise*sin(phi)
+			b.rod(prev,next,.098,BRASS,"brass")
+			prev = next
 
 func _cistern(b: Batch, base: Vector3, height: float, lod: int) -> void:
 	# Elevated hot-water reservoir. Two inspection walks and a row of
@@ -1020,11 +1269,14 @@ func _court(b: Batch, style: int, lod: int) -> void:
 	b.palette.meshes[bed_key] = gardens.mesh("shrub",1,lod)
 	b.palette.garden = gardens.materials
 	for s: float in [-1.,1.]:
+		# The entrance lights stand just clear of the two inner piers.
+		_lamp(b,p+Vector3(7.67*s,0,8.38),lod)
 		for k: float in [-1.,1.]:
 			var bed := p+Vector3(17.*s,0,k*6.4)
 			b.box(bed+Y*.48,Vector3(16.,.8,3.7),CAP,"stone")
 			b.box(bed+Y*.879,Vector3(15.72,.071,3.51),Color("3d3428"),"base")
 			b.solid(bed+Y*.57,Vector3(16.,1.,3.7))
+			if lod==0: preload("wrought.gd").bed(b,bed,k)
 			for i in 3:
 				var root := bed+X*(i-1)*6.
 				var a := i*2.93+s*4.125+k*2.
@@ -1037,6 +1289,14 @@ func _court(b: Batch, style: int, lod: int) -> void:
 
 func _wagon(b: Batch, p: Vector3, tint: Color) -> void:
 	# Station dray with iron wheels, open rails and coopered cargo.
+	# Park along the kerb outside the full entrance bay, leaving both
+	# leaves approachable on even the shallowest pavement. Move the
+	# entire load and its collision together before fitting the wheels.
+	var doors:=b.root.get_node_or_null("StreetDoors") as Node3D
+	if doors and absf(doors.basis.z.z)>.5:
+		var entrance:=doors.position-b.shift
+		if p.z*entrance.z>0. and absf(entrance.x-p.x)<3.85:
+			p.x=entrance.x+signf(entrance.x)*3.85
 	shops.dray(b,p)
 	b.box(p+Vector3.UP*.86,Vector3(3.74,.24,1.42),Color("633c26"),"wood")
 	b.solid(p+Vector3.UP*.95,Vector3(3.74,1.9,1.82))
@@ -1045,6 +1305,7 @@ func _wagon(b: Batch, p: Vector3, tint: Color) -> void:
 		b.rod(end-Vector3.BACK*.98,end+Vector3.BACK*.98,.12,IRON,"iron")
 		for z: float in [-1.,1.]:
 			var hub := end+Vector3.BACK*z*.83
+			b.footprint(hub-Y*.66,.92,.52,.98,.79,0.,Vector2(.168,.134))
 			b.part("torus",hub,Vector3(1.32,1.65,1.32),IRON,"iron",Basis(Vector3.RIGHT,PI*.5))
 			b.rod(hub,hub+Vector3.BACK*z*.18,.16,BRASS,"brass")
 			for i in 6:
@@ -1061,10 +1322,12 @@ func _wagon(b: Batch, p: Vector3, tint: Color) -> void:
 		for y: float in [.0,-.48,.48]:
 			b.part("cylinder",barrel+Vector3.UP*y,Vector3(.99,.1,.99),IRON,"iron")
 
-func _mains(b: Batch, lod: int) -> void:
+func _mains(b: Batch, lod: int, terrace:Terraces) -> void:
 	# Paired steam supply and return mains across the service alley, with
 	# flanged joints and a relief valve next to a scaffolded crossover.
 	for side: float in [-1.,1.]:
+		var plot:=terrace.plots[0 if side<0. else 1]
+		if plot and plot.party==Z:continue
 		var p := Vector3(side*16.,6.9,0)
 		for j in 2:
 			var pipe := p+Vector3.UP*j*1.26

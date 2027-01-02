@@ -1,9 +1,9 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#include "res://shaders/vesper/tide_print.gdshaderinc"
 uniform sampler2D residue : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D scratches : filter_linear_mipmap_anisotropic, repeat_enable;
-const vec2 GRID = vec2(6.,4.);
 varying flat float front;
 varying flat float page;
 varying flat float driver;
@@ -21,17 +21,6 @@ void vertex(){
 	// Use the socket in the block, not the draw index or camera position.
 	vec2 socket = mod(floor(MODEL_MATRIX[3].xz*4.+.5),vec2(768.));
 	driver = hash12(socket+page*7.31);
-}
-
-// The 24 photographs have no baked atlas gutters. Keep a complete filter
-// footprint inside this picture even at oblique angles and in coarse mips.
-vec3 display_print(vec2 uv,vec2 dx,vec2 dy){
-	vec2 limit = vec2(.042,.021);
-	vec2 px = GRID/vec2(textureSize(atlas,0));
-	vec2 margin = min(limit*1.75,px*1.5+1.42*(abs(dx)+abs(dy)));
-	vec2 origin = vec2(mod(page,GRID.x),floor(page/GRID.x));
-	vec2 sample_at = (origin+clamp(uv,margin,1.-margin))/GRID;
-	return textureGrad(atlas,sample_at,clamp(dx,-limit,limit)/GRID,clamp(dy,-limit,limit)/GRID).rgb;
 }
 
 void fragment(){
@@ -55,7 +44,7 @@ void fragment(){
 		float frame = 1.-smoothstep(.014,.074+footprint*.53,inset);
 		float gasket = frame*min(1.,.064/footprint);
 		float shade = 1.-smoothstep(.0,.34+footprint,inset);
-		vec3 ink = display_print(UV,dx,dy);
+		vec3 ink = display_print(atlas,page,UV,dx,dy);
 
 		// Service bays are far larger than individual emitters. Filter the
 		// joint, driver variation and diode pitch on independent scales.
@@ -93,7 +82,7 @@ void fragment(){
 		if(near>.01){
 			float scatter=near*clamp(.23*run+.39*dirt+.09*angle,0.,.34);
 			float radius=.09/max(.006,footprint)+1.;
-			vec3 wash=display_print(UV,dx*radius,dy*radius);
+			vec3 wash=display_print(atlas,page,UV,dx*radius,dy*radius);
 			ink=mix(ink,wash,scatter);
 		}
 		vec2 ripple = st*.026*cabinets+vec2(streak-.62,deposit-.62)*.075*near;

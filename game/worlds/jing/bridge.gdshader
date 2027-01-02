@@ -3,6 +3,8 @@ render_mode cull_disabled;
 #include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/surface_rain.gdshaderinc"
+#include "res://shaders/pavement_flow.gdshaderinc"
 #include "res://worlds/jing/lantern_light.gdshaderinc"
 #include "res://worlds/jing/workshop.gdshaderinc"
 #include "res://worlds/jing/quarry.gdshaderinc"
@@ -35,6 +37,7 @@ float band(float d, float span, float pixel) {
 }
 
 void fragment() {
+	vec3 deck_normal = NORMAL;
 	vec3 c = paint;
 	float relief = 0.;
 	float rough = .76;
@@ -45,6 +48,7 @@ void fragment() {
 	float fine = 1.-smoothstep(.018,.082,pixel);
 	float grain = vnoise2(p*32.);
 	float cloud = fbm2(p*1.73,3);
+	float joint_depth = 0.;
 	if (finish <= 4) {
 		c *= .69 + .34*cloud + .25*grain;
 		relief = .006*grain + .013*cloud;
@@ -67,6 +71,7 @@ void fragment() {
 				quarry_cut(bed,cut,pixel*.93,.82*fine,c,rough,relief);
 			}
 			if (finish == 0) {
+				joint_depth = seam;
 				// Twin stone borders with a repeating incised thunder pattern.
 				float x = abs(local.x);
 				float lane = abs(x-4.64);
@@ -233,6 +238,26 @@ void fragment() {
 			tooling(VERTEX,st,layer,hand,rub,wet,NORMAL,rough);
 			rough=filtered_roughness(rough,NORMAL);
 		}
+	}
+	if (finish<=4 && axis.y>.04 && local.y>-3.91) {
+		float exposure = smoothstep(.04,.83,axis.y);
+		float soaked = planet_weather.y*exposure;
+		// The bridge drains down both sides of its arch. Narrow joints
+		// and worn footways retain water after the crown clears.
+		float worn = 1.-smoothstep(.29,1.61,abs(abs(local.x)-1.86));
+		float score = .88*cloud+.09*(grain-.5)+.18*joint_depth+.079*worn-.078*abs(local.z)/64.;
+		float pool = finish==0 ? paving_water(score,pixel)*exposure : 0.;
+		c *= 1.-.3*soaked-.125*pool;
+		rough *= 1.-.41*soaked;
+		rough = mix(rough,.092+rain_blur(pixel),pool);
+		float dust = smoothstep(.15,.82,planet_wind.z)*exposure*smoothstep(.22,.72,cloud)*(1.-pool);
+		c = mix(c,vec3(.53,.59,.63)*(.59+.48*grain),dust);
+		rough = mix(rough,.84,dust);
+		vec2 pos = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xz+mod(river_grid.xy,vec2(192.));
+		vec2 fall = normalize(MODEL_MATRIX[2].xz)*sign(local.z);
+		vec2 wave = rain_slope(pos,pixel,pool,runoff_velocity(fall,worn,pool));
+		wave += runoff_slope(vec2(abs(local.z),local.x),fall,cloud,worn,pixel,pool);
+		NORMAL = normalize(mix(NORMAL,deck_normal,pool*.937)+mat3(VIEW_MATRIX)*vec3(wave.x,0.,wave.y));
 	}
 	AO = 1.-cavity;
 	AO_LIGHT_AFFECT = .34;

@@ -16,11 +16,15 @@ func _run()->void:
 	var failures:=0
 	var args:=OS.get_cmdline_user_args()
 	for item in [
+		["gutter",Vector3(6.9,.43,68.2),Vector3(7.63,.07,70.4),47.,false],
+		["kerb",Vector3(6.65,.71,66.7),Vector3(7.7,.11,71.68),54.,false],
 		["lamp",Vector3(3,1.68,63),Vector3(7.6,4.45,72),62.,true],
 		["street",Vector3(4,1.76,62),Vector3(11,3,87),60.,true],
 		["alley",Vector3(11,1.82,92),Vector3(19,2.9,79),57.,true],
 		["roses",Vector3(269.,24.32,186.16),Vector3(271.,23.76,186.92),43.,true],
 		["verge",Vector3(265.2,24.17,188.02),Vector3(265.,23.87,186.95),42.,true]]:
+		if item[0]=="gutter" and not "impacts" in args:continue
+		if item[0]=="kerb" and not "downpour" in args:continue
 		if "pick" in args and not item[0] in args:continue
 		p.position=item[1]-Vector3.UP*1.65
 		if item[1].z>170.:

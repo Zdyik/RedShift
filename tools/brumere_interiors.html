@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>REDSHIFT · 布吕梅尔教堂与街屋室内实机对照</title>
+<style>
+*{box-sizing:border-box}body{background:#131718;color:#f1eee6;margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(100%,1780px);margin:auto;padding:2vh 3.6% 28px}header,nav,footer,.left{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{border-bottom:1px solid #454a47;padding-bottom:16px;justify-content:space-between}
+h1{font:500 24px/1.4 Georgia,serif;letter-spacing:1px;margin:0 20px 0 0}small,b,output{font:13px/1.3 monospace;letter-spacing:1.2px;color:#deb68a}
+h1 small{display:block;letter-spacing:4px;font-size:12px;margin-bottom:4px}
+nav,footer{margin:15px 0}button,select,a{font:inherit;padding:7px 13px;border-radius:4px;border:1px solid #434c4b;background:#1c2324;color:inherit;cursor:pointer;text-decoration:none}
+button[aria-pressed="true"]{background:#efcf9e;color:#1d2424;border-color:transparent}button:hover,select:hover,a:hover{border-color:#e7c899}
+select{width:min(520px,64vw);text-overflow:ellipsis}output{margin-left:auto}a{color:#d1dbd3}
+figure{position:relative;margin:auto;width:min(100%,120vh);aspect-ratio:16/9;overflow:hidden;background:#090e10;box-shadow:0 0 0 1px #414a47;touch-action:none;cursor:ew-resize;user-select:none;--p:50%}
+img,#prior{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}#prior{clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+.zoom img{transform:scale(2.65);transform-origin:var(--aim,50% 50%)}.solo{cursor:zoom-in}.solo.zoom{cursor:zoom-out}
+#divide{position:absolute;pointer-events:none;left:var(--p);top:0;bottom:0;width:1px;background:#fff4de;box-shadow:0 0 3px #0009}
+#divide:before{content:"↔";position:absolute;top:50%;left:0;transform:translate(-50%,-50%);background:#161c1fe6;border:1px solid #ebd4ae;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#ffe5b8}
+#compare{display:flex;align-items:center;gap:10px;flex:1;max-width:730px}input{accent-color:#eac294;flex:1;min-width:40px}#hint{margin-left:auto;font-size:13px;color:#afb9b6}
+[hidden]{display:none!important}#err{position:absolute;top:1em;left:1em;background:#171a1ced;color:#fedaa3;padding:12px}p{color:#a9b6b1;font-size:13px;line-height:1.7;margin:0}
+@media(max-width:820px){main{padding:18px 12px}header,nav,footer,.left{gap:6px}h1{width:100%;margin-bottom:10px;font-size:21px}button,select,a{padding:7px 9px;font-size:14px}select{width:100%}#hint{width:100%}#compare{min-width:97%}figure{width:100%}}
+</style>
+<main>
+<header><h1><small>REDSHIFT　/　BRUMERE</small>布吕梅尔 · 教堂与街屋室内</h1><div id="groups" class="left"></div></header>
+<nav><select id="scene" aria-label="检查位置"></select><button id="back" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><output id="count"></output><button id="artwork" aria-pressed="false">参考对照</button><button id="quality" aria-pressed="false">画质对照</button><button id="zoom" aria-pressed="false">放大检查</button><a id="art" target="_blank" rel="noopener">参考图 ↗</a><a id="source" target="_blank" rel="noopener">原图 ↗</a><a href="../qa/evidence/brumere/interiors/InteriorWalk.mp4" target="_blank" rel="noopener">45 秒实机走镜　↗</a></nav>
+<figure id="stage">
+<img id="current" alt="实机"><div id="prior"><img id="old" alt="对照"></div>
+<div id="divide"></div><div id="err" hidden>没有找到实机截图。请将本页与项目的 qa/evidence 目录一起使用。</div>
+</figure>
+<footer><div id="compare"><button id="before">左 · 对照</button><input type="range" id="mix" min="0" max="100" value="50" aria-label="显示对照画面的比例"><button id="after">右 · 实机</button></div><span id="hint">拖动画面比较　·　单击放大　·　空格切换　·　方向键翻页</span></footer>
+<p id="note"></p><p>37 个实机机位　·　点「参考对照」查看生成的设计图，点「画质对照」比较高低两档。视频使用游戏内相机录制，门锁、门轴与落闩音效按动作时间另行同步。</p>
+</main>
+<script>
+const catalog={
+  "nave": "nave 中殿望向圣坛\nentry 门内的第一排长椅\nchoir 中轴与悬灯\nvault 仰望拱顶\npews 橡木排椅与侧窗\ndetail 长椅端柱与铜饰\ngold 近看木纹与铜灯",
+  "doors": "steps 石阶与门廊\ngate 教堂正门\nlatch 黄铜门环与铁箍\najar 刚推开的双扇门\nopen 透过门扇看向中殿\nreturning 从教堂回望广场\nclosed_in 关门后的内侧",
+  "choir": "crossing 通往圣坛的台阶\norgan 两侧风琴管与悬灯\naltar 从唱诗席看向祭坛\nshrine 烛台与背屏\nrose 玫瑰窗和拱肋",
+  "aisle": "aisleview 从侧廊望向中殿\naisle 侧廊柱列\nvotives 祈愿蜡烛\nchapel 侧礼拜堂",
+  "parlour": "parlour 起居室全景\nparlourfront 街边住宅入口\nhomeopen 门内的壁炉光\nhomereverse 从起居室看向街道\nwindow 窗帘与书架\nclockwall 墙钟与护墙板\nhearth 壁炉与装框油画",
+  "shop": "shop 仪器店全景\nshopfront 橱窗与门灯\nshopopen 穿过店门\nshopreverse 从柜台回望街道\nclockshop 钟表与铜器\nclock 窗边的仪器与抽柜\ndrawer 黄铜天平和砝码"
+};
+const names={
+  "nave": "中殿",
+  "doors": "双扇门",
+  "choir": "圣坛",
+  "aisle": "侧廊",
+  "parlour": "住宅",
+  "shop": "仪器店"
+};
+const descriptions={
+  "nave": "从正门望向玫瑰窗。沿石材镶边向前走，能看到窗外的冷光落在拱顶和束柱上，长椅两侧则由小灯照亮。",
+  "doors": "靠近并看向门扇，按 E 开关。留意两扇门起步的时间差、门环晃动和投在石阶上的暖光。视频开头和第 20 秒分别演示开启与合拢。",
+  "choir": "走上五级台阶，检查管风琴与玫瑰窗之间的层次，以及烛光落在金属边框上的反光。",
+  "aisle": "沿两侧柱列可以从长椅旁边绕行，走到祈愿烛台和侧礼拜堂。",
+  "parlour": "从住宅门口看向壁炉，再回头看街景。门外是真实街道，侧窗使用雾化远景。",
+  "shop": "从门口沿黑白地砖走到柜台，可以近看天平、钟表、浑仪和成排抽柜。"
+};
+const reference={
+  "nave": "nave",
+  "doors": "doors",
+  "choir": "nave",
+  "aisle": "nave",
+  "parlour": "parlour",
+  "shop": "shop"
+};
+const subjects={
+  "open": "nave",
+  "parlourfront": "doors",
+  "shopfront": "doors"
+};
+const $=id=>document.getElementById(id);
+const lists=Object.fromEntries(Object.entries(catalog).map(([k,v])=>[k,v.split('\n').map(line=>[line.split(' ')[0],line.slice(line.indexOf(' ')+1)])]));
+function file(id,side){
+ return '../qa/evidence/brumere/interiors/'+side+'/'+id+'.png'}
+const buttons={};let artwork=false,quality=false,active='',idx=0,drag=null,zoom=false;
+for(const [key,text] of Object.entries(names)){
+ let b=document.createElement('button');b.textContent=text+'  ·  '+lists[key].length;
+ b.onclick=()=>select(key,0);$('groups').append(b);buttons[key]=b;
+}
+function mix(n){
+ const v=Math.max(0,Math.min(100,Math.round(n)));
+ $('mix').value=v;$('stage').style.setProperty('--p',v+'%');$('divide').hidden=(!quality&&!artwork)||v===0||v===100;
+}
+function magnify(on){
+ zoom=on;$('stage').classList.toggle('zoom',zoom);$('zoom').setAttribute('aria-pressed',zoom);$('zoom').textContent=on?'还原倍率':'放大检查'
+}
+function select(group,i){
+ quality=false;artwork=false;$('artwork').setAttribute('aria-pressed','false');
+ if(!Object.hasOwn(lists,group))group='nave';
+ const list=lists[group];idx=(i+list.length)%list.length;
+ if(active!==group){
+   active=group;for(const [k,b] of Object.entries(buttons))b.setAttribute('aria-pressed',k===active);
+   $('scene').replaceChildren(...list.map(([id,t])=>new Option(t,id)));
+ }
+ const [id,title]=list[idx];
+ $('scene').selectedIndex=idx;$('count').textContent=String(idx+1).padStart(2,'0')+' / '+list.length;
+ $('note').textContent=descriptions[active];$('err').hidden=true;
+ $('art').href='../qa/evidence/brumere/interiors/reference/'+(subjects[id]||reference[active])+'.png';
+ $('source').href=$('current').src=file(id,'high');$('current').alt=title;
+ $('stage').classList.toggle('solo',true);$('prior').hidden=$('compare').hidden=true;
+ $('quality').setAttribute('aria-pressed','false');
+ $('hint').textContent='单击放大　·　方向键翻页';
+ mix(50);magnify(false);$('stage').style.setProperty('--aim','50% 50%');
+ const hash='#'+active+'/'+id;if(location.hash!==hash)location.replace(hash);
+}
+function aim(e){
+ const r=$('stage').getBoundingClientRect(),x=100*(e.clientX-r.left)/r.width,y=100*(e.clientY-r.top)/r.height;
+ $('stage').style.setProperty('--aim',x+'% '+y+'%')
+}
+$('stage').onpointerdown=e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,moved:false};$('stage').setPointerCapture(e.pointerId)};
+$('stage').onpointermove=e=>{
+ if(!drag){if(zoom)aim(e);return}
+ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;
+ if(drag.moved){
+  if((!quality&&!artwork)){aim(e);return}
+  const r=$('stage').getBoundingClientRect();mix(100*(e.clientX-r.left)/r.width);
+ }
+};
+$('stage').onpointerup=e=>{if(drag&&!drag.moved){aim(e);magnify(!zoom)}drag=null};
+$('stage').onpointercancel=()=>drag=null;
+$('mix').oninput=e=>mix(+e.target.value);
+$('before').onclick=()=>mix(100);$('after').onclick=()=>mix(0);
+$('artwork').onclick=()=>{
+ if(artwork){select(active,idx);return}
+ quality=false;$('quality').setAttribute('aria-pressed','false');artwork=true;
+ $('artwork').setAttribute('aria-pressed','true');
+ $('old').src=$('art').href;$('old').alt='美术参考';
+ $('prior').hidden=$('compare').hidden=false;$('stage').classList.toggle('solo',false);
+ $('before').textContent='左 · 参考图';$('after').textContent='右 · 实机';
+ $('hint').textContent='拖动分隔线　·　点击两端查看完整图片';
+ $('note').textContent='左侧为生成的美术参考，右侧为游戏实机。两者视角不同，可以对照材质、采光和陈设。';
+ mix(50)
+};
+$('quality').onclick=()=>{
+ if(quality){select(active,idx);return}
+ artwork=false;$('artwork').setAttribute('aria-pressed','false');quality=true;
+ $('quality').setAttribute('aria-pressed','true');
+ $('old').src=file(lists[active][idx][0],'low');
+ $('old').alt='低画质';$('prior').hidden=$('compare').hidden=false;
+ $('stage').classList.toggle('solo',false);
+ $('before').textContent='左 · 低画质';$('after').textContent='右 · 高画质';
+ $('hint').textContent='拖动比较画质　·　再次点击画质对照返回';
+ $('note').textContent='同一版本、同一机位的两档实拍。烛火与天气的时刻可能不同。';
+ mix(50)
+};
+$('zoom').onclick=()=>magnify(!zoom);
+$('scene').onchange=()=>select(active,$('scene').selectedIndex);
+$('back').onclick=()=>select(active,idx-1);$('next').onclick=()=>select(active,idx+1);
+$('current').onerror=$('old').onerror=()=>{$('err').hidden=false};
+window.onkeydown=e=>{
+ if(e.key==='Escape')magnify(false);
+ if(e.key===' '&&!(!quality&&!artwork)&&[document.body,$('mix')].includes(e.target)){e.preventDefault();mix(+$('mix').value>50?0:100)}
+ if(['SELECT','INPUT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')$('back').onclick();if(e.key==='ArrowRight')$('next').onclick();
+}
+window.onhashchange=()=>{if(location.hash==='#'+active+'/'+lists[active][idx][0])return;const [g,id]=location.hash.slice(1).split('/');if(Object.hasOwn(lists,g))select(g,Math.max(0,lists[g].findIndex(([n])=>n===id)))};
+const [key,...rest]=location.hash.slice(1).split('/');
+const start=Object.hasOwn(lists,key)?key:'nave';
+select(start,Math.max(0,lists[start].findIndex(([n])=>n===rest.join('/'))));
+</script></html>

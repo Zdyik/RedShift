@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REDSHIFT · 雨中的街道</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1013;color:#eaf0f0;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1680px;margin:auto;padding:18px clamp(12px,3vw,42px) 26px}
+header,section,footer,nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,section,footer{justify-content:space-between}header{border-bottom:1px solid #334046;padding-bottom:11px;margin-bottom:14px}
+b{letter-spacing:.18em;font-size:13px;color:#c9dcdb}small,footer,p{font-size:14px;color:#a6bbbe}
+h1{font-size:clamp(19px,2.1vw,28px);font-weight:520;margin:10px 0 0}p{margin:.2em 0 .75em}
+button,a{color:inherit;cursor:pointer;font:inherit;text-decoration:none;border:1px solid #374348;background:#192226;border-radius:5px;padding:5px 12px}
+button:hover,a:hover{border-color:#d3e5df}button[aria-pressed=true]{color:#0d1818;background:#c6e6db;border-color:#c6e6db}
+[hidden]{display:none}figure,video{display:block;margin:0;width:100%;aspect-ratio:16/9;background:#131c21;position:relative;overflow:hidden}
+figure{--split:42%;user-select:none}figure img,figure input{height:100%;width:100%;position:absolute;inset:0;margin:0}
+#old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+i{position:absolute;left:var(--split);height:100%;width:1px;box-shadow:0 0 3px black;background:white}
+i:after{content:'↔';position:absolute;top:50%;left:0;transform:translate(-50%,-50%);text-align:center;width:35px;line-height:35px;border-radius:50%;border:1px solid white;background:#0e1419bc;font:20px/35px system-ui}
+figure:focus-within{outline:1px solid #c6e6db}span{position:absolute;top:12px;padding:3px 11px;border-radius:4px;background:#0d151bd1}#before{left:12px}#after{right:12px}
+footer{padding-top:11px}footer a{font-size:13px;padding:3px 9px}
+@media(max-width:800px){body,small,footer,p{font-size:13px}button,a{padding:4px 9px}nav{gap:5px}}
+</style>
+<main>
+<header><b>REDSHIFT &nbsp; / &nbsp; 雨中的街道</b><small>Godot 4.8 &nbsp; · &nbsp; 1600 × 900 &nbsp; · &nbsp; 游戏视口采集</small><a href="雨滴落地实机对照.html">新版落雨与回弹 ↗</a></header>
+<section><nav id="places" aria-label="拍摄位置"></nav><nav id="states" aria-label="雨量与视频"></nav></section>
+<h1 id="title"></h1><p id="note"></p>
+<video id="video" autoplay muted loop playsinline controls aria-label="暴雨连续画面"></video>
+<figure id="still" hidden><img id="now" alt="本轮实机"><img id="old" alt="改动前实机"><i></i><span id="before">改动前</span><span id="after">本轮</span><input type="range" min="0" max="100" value="42" aria-label="左右拖动比较本轮与上轮截图"></figure>
+<footer><div id="hint"></div><nav><a href="行星天气实机对照.html">各地气候</a><a id="file" target="_blank" rel="noopener">查看原片 ↗</a></nav></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id),dir='qa/evidence/downpour/'
+const places=[
+ ['vesper_street','维斯珀','夜市街口','留意招牌和车灯前的斜雨、远处街道的能见度，以及路面反光的变化。'],
+ ['vesper_kerb','维斯珀 · 路沿','贴近湿路面','观察水花落下、回弹和消散，细波如何打散反光。这个机位是本轮新增的。'],
+ ['jing_street','镜岚','绛京长街','同一场雨掠过天空、暗墙和檐下，雨丝的可见程度不同。'],
+ ['brumere_arrival','布吕梅尔','车站广场','看逆光里的细雨、广场上的阵风，以及煤气灯倒影随水面变化。'],
+ ['vesper_lamp','路灯下','维斯珀 · 灯下','拖动分界线，看同一盏灯前的雨滴亮度和粗细。'],
+ ['jing_arch','城门内','镜岚 · 城门','看城门内的遮雨区与外面的雨幕。'],
+ ['brumere_shed','站台内','布吕梅尔 · 拱棚','看屋顶遮挡与棚外的降雨。']
+]
+const states={movie:'暴雨视频',drizzle:'小雨',heavy:'大雨',storm:'暴雨'}
+let camera=0,mode='movie'
+function nav(id,items,current,choose){
+ el(id).replaceChildren(...items.map(([value,label])=>{
+ const b=document.createElement('button')
+ b.textContent=label
+ b.setAttribute('aria-pressed',String(current===value))
+ b.onclick=()=>{choose(value);show()}
+ return b}))
+}
+function show(){
+ const [key,place,title,note]=places[camera],modes=Object.entries(states).slice(camera<4?0:camera===4?1:3)
+ if(!modes.some(([id])=>id===mode))mode='storm'
+ nav('places',places.map((p,i)=>[i,p[1]]),camera,i=>{if(camera>=4&&i<4)mode='movie';camera=i})
+ nav('states',modes,mode,m=>mode=m)
+ el('title').textContent=title
+ el('note').textContent=note
+ const video=el('video'),movie=mode==='movie',compare=camera!==1
+ video.hidden=!movie;el('still').hidden=movie
+ if(movie){
+ video.poster=dir+key+'_storm.jpg'
+ video.src=dir+key+'.mp4'
+ video.play().catch(()=>{})
+ el('file').href=video.src
+ el('hint').textContent='连续 120 帧 · 每秒 30 帧 · 4 秒静音循环。可暂停或全屏查看。'
+ }else{
+ video.pause()
+ const jpg=key+'_'+mode+'.jpg'
+ el('file').href=el('now').src=dir+jpg
+ for(const item of el('still').querySelectorAll(':not(#now)'))item.hidden=!compare
+ if(compare)el('old').src=dir+'before/'+jpg
+ el('hint').textContent=compare?'左右拖动查看同机位截图。两次采集的风向、时刻和街上车辆会有差异。':'本轮新增机位，展示新版原图。'
+ }
+ el('file').textContent=movie?'查看原片 ↗':'查看本轮原图 ↗'
+}
+el('still').querySelector('input').oninput=e=>el('still').style.setProperty('--split',e.target.value+'%')
+show()
+</script>
+</html>

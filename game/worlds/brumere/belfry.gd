@@ -3,6 +3,7 @@ extends RefCounted
 const Forge = preload("res://scripts/relay_forge.gd")
 const Slate = preload("rook_slate.gd")
 const Copper = preload("belfry_copper.gd")
+const Lantern = preload("belfry_lantern.gd")
 const Batch = preload("batch.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
@@ -111,7 +112,8 @@ static func tower(b:Batch,p:Vector3,dia:float,h:float,colour:Color)->void:
 			Vector3(.467,rise-.107,.244),Vector3(.486,rise+.027,.095)]:
 		b.box(p+Y*trim.y,Vector3(size.x*trim.x,trim.z,size.z*trim.x),Copper.LIP if trim.x>1.05 else Copper.INK,"iron")
 	var cap := p+Y*(rise+.056)
-	var finial := 4.41 if clock else (2.13 if corner else 2.69)
+	var finial := 5.27 if clock else 2.69
+	if corner: finial=3.24 if h>8. else 2.36
 	for i in 4:
 		var face := Basis(Y,i*PI*.5)
 		var depth := size.z if i%2==0 else size.x
@@ -122,11 +124,21 @@ static func tower(b:Batch,p:Vector3,dia:float,h:float,colour:Color)->void:
 		_crest(b,cap+face.z*depth*.209,face,span*.418,minf(1.31,dia*.121))
 		var post := cap+face.z*depth*.209+face.x*span*.209
 		var mast := finial*(1. if i%2==0 else .817)
-		b.part("crown_pin",post,Vector3(.756,mast,.756),Color.WHITE,"iron")
+		var gauge := 1.612 if clock else 1.088
+		b.part("crown_pin",post,Vector3(gauge,mast,gauge),Color.WHITE,"iron")
 		if clock:
+			# The four outboard pins sit on an angle shoe above the coping.
+			b.part("cylinder",post+Y*.274,Vector3(.417,.731,.417),Copper.LIP,"iron")
+			for axis:Vector3 in [face.x,face.z]:
+				b.rod(post+Y*2.092,post-axis*1.236+Y*.016,.056,Copper.LIP,"iron")
 			for s:float in BOTH:
 				_hood(b,centre+face.x*s*3.719-Y*.97+face.z*.271,face,.784,false)
-	var boss := Vector3(1.,finial*1.014,1.)
+	if clock:
+		if not b.palette.meshes.has("iron_vent"):
+			b.palette.meshes.iron_vent=Lantern.new().vent()
+		b.part("iron_vent",cap,Vector3.ONE,Color.WHITE,"iron")
+		cap+=Y*Lantern.VENT
+	var boss := Vector3(1.923 if clock else 1.15,finial*1.014,1.923 if clock else 1.15)
 	b.part("crown_pin",cap,boss,Color.WHITE,"iron")
 	b.part("weather_tip",cap+Y*boss.y*.841,Vector3.ONE*(1.43 if clock else .843),Copper.LIP,"brass")
 
@@ -176,6 +188,20 @@ static func buttress(b:Batch,corner:Vector3,out:Vector3)->void:
 			b.rod(axis+Y*h,axis+Y*(h+.26),.319,Copper.LIP,"iron")
 	b.box(corner+Y*9.968,Vector3(1.777,1.287,1.777),Copper.STONE,"stone")
 	b.box(corner+Y*10.415,Vector3(2.129,.191,2.129),Copper.LIP,"iron")
+
+static func lookout(b:Batch,corner:Vector3,out:Vector3,lod:int)->void:
+	var head := "belford_spur" if lod<=1 else "belford_spur_far"
+	if not b.palette.meshes.has(head):
+		b.palette.meshes[head] = Lantern.new().spur(lod<=1)
+	var ray := out.normalized()
+	b.part(head,corner,Vector3.ONE,Color.WHITE,"stone",Basis(Y.cross(ray),Y,ray))
+	pinnacle(b,corner+ray*Lantern.SETOUT+Y*Lantern.SEAT,1.844,7.69 if out.z>0. else 6.18)
+
+static func reveal(b:Batch,sill:Vector3,face:Basis,lod:int)->void:
+	var label := "belford_reveal" if lod<=1 else "belford_reveal_far"
+	if not b.palette.meshes.has(label):
+		b.palette.meshes[label]=Lantern.new().reveal(lod<=1)
+	b.part(label,sill,Vector3.ONE,Color.WHITE,"stone",face)
 
 static func gallery(b:Batch,p:Vector3,face:Basis)->void:
 	var foot:=p+face.z*6.034+Y*9.537

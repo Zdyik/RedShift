@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜岚铜鼎 · REDSHIFT 实机对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#100f0e;color:#f4ede5;font:14px/1.6 "Microsoft YaHei",sans-serif;--amber:#ffb464;--dim:#b7afa4;color-scheme:dark}
+main{width:min(96%,1620px);margin:0 auto;padding:18px 0}header,.bar,.transport,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #38322e;padding-bottom:14px}header b{letter-spacing:.22em;color:var(--amber);font:700 14px monospace;letter-spacing:.23em}h1{font:600 24px/1.5 "SimSun",serif;margin:0;letter-spacing:.07em}
+a{color:var(--amber);text-decoration:none}a:hover{text-decoration:underline}.fill{flex:1}
+.layout{display:grid;grid-template-columns:202px minmax(0,1fr);gap:24px;margin:16px auto}
+nav{border-right:1px solid #38322e;padding-right:14px;max-height:calc(100vh - 112px);overflow:auto;scrollbar-width:thin}
+small,.note,footer{color:var(--dim)}button,select{background:#252220;border:1px solid #3d3732;border-radius:5px;font:inherit;color:inherit;padding:5px 12px;cursor:pointer}
+button:hover{background:#39312a}button[aria-pressed=true]{color:#171109;background:var(--amber);border-color:var(--amber)}
+nav button{border:0;background:transparent;width:100%;text-align:left;display:flex;align-items:center;gap:9px;padding:5px 7px;color:#dcd5ca;font-size:13px}
+nav small{color:var(--amber);display:block;letter-spacing:.12em;margin:13px 0 5px}nav small:first-child{margin-top:0}
+nav img{width:54px;aspect-ratio:16/9;object-fit:cover;border-radius:3px}.bar{margin:0 0 12px;gap:7px}section{min-width:0}
+h2{font-size:19px;line-height:1.3;margin:0;font-weight:500}
+#frame{position:relative;width:100%;max-width:min(1280px,calc((100vh - 276px)*1.778));aspect-ratio:16/9;background:#080808;overflow:hidden;user-select:none;touch-action:pan-y;cursor:ew-resize;margin:auto;--split:31%}
+.layer{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+#left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#handle{position:absolute;left:var(--split);width:1px;top:0;bottom:0;background:#ffefd6;box-shadow:0 0 9px #000}
+#handle:after{content:"‹  ›";white-space:pre;font:bold 18px/31px sans-serif;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fef4df;background:#15100ec9;border:1px solid #fff8;border-radius:30px;text-align:center;width:38px}
+.tag{position:absolute;top:13px;background:#100c08cc;padding:3px 9px;border-radius:3px;font-size:12px;letter-spacing:.09em}
+#lt{left:13px}#rt{right:13px;color:var(--amber)}input{accent-color:var(--amber);min-width:0;cursor:pointer}
+.transport{margin-top:12px}.transport input{flex:1}#time{min-width:6ch;font:13px monospace}.note{margin:12px 0 0}footer{padding-top:12px;border-top:1px solid #38322e;font-size:12px}
+[hidden]{display:none!important}
+@media(max-width:900px),(max-height:650px){.layout{display:flex;flex-direction:column;gap:14px}nav{display:flex;gap:6px;overflow-x:auto;border:0;padding:0 0 5px}nav small{display:none}nav button{flex-shrink:0;width:auto}#frame{max-width:100%}h2{font-size:16px}.transport{gap:7px}.bar button,button,select{padding:4px 7px}.tag{top:6px}header small{display:none}}
+</style>
+<main>
+<header><b>REDSHIFT</b><h1>镜岚铜鼎</h1><small>实机对照　/　Godot 4.8 · Forward+</small><div class="fill"></div><a href="热空气折射实机对照.html#oven">热空气折射对照 ↗</a></header>
+<div class="layout">
+<nav aria-label="选择机位" id="list"></nav>
+<section>
+<div class="bar"><h2 id="title"></h2><div class="fill"></div>
+<a id="baseShot" target="_blank" rel="noopener" hidden>普通画质原图 ↗</a>
+<button id="still">原图对照</button><button id="motion">新版炉火动态</button></div>
+<div id="frame" tabindex="0" role="slider" aria-label="旧版占比" aria-valuemin="0" aria-valuemax="100">
+<div class="layer" id="right"></div><div class="layer" id="left"></div><div id="handle"></div><span class="tag" id="lt"></span><span class="tag" id="rt"></span></div>
+<div class="transport" id="video" hidden>
+<button id="play">暂停</button><input type="range" min="0" max="47" value="0" id="scrub" aria-label="逐帧查看"><span id="time"></span>
+<select id="speed" aria-label="播放速度"><option value="1">原速</option><option value=".5">半速</option><option value=".25">四分之一速</option></select></div>
+<div class="transport" id="compare"><button id="old">旧版</button><input type="range" id="range" aria-label="对照分界线" min="0" max="100" value="31"><button id="full">新版</button><a target="_blank" id="prior" rel="noopener">旧版原图 ↗</a><a target="_blank" id="raw" rel="noopener">新版原图 ↗</a></div>
+<p class="note" id="tip"></p>
+</section></div>
+<footer><span>拖动画面比较左右两侧。方向键微调分界，空格暂停或播放。</span><span class="fill"></span><span>静帧 1280 × 720　·　连续帧 768 × 432</span></footer>
+<p class="note">器形参考故宫博物院的 <a href="https://www.dpm.org.cn/collection/bronze/234348.html">兽面纹鼎</a> 和 <a href="https://www.dpm.org.cn/collection/bronze/229529.html">父乙鼎</a>。两套铸纹为镜岚重新设计。静帧取自相同机位与时段，树影、行人和火焰会有差别。</p>
+</main>
+<script>
+const cases=[
+['路边火鼎','cast','日光下的器形','拖动分界线看口沿厚度、双立耳和外撇的三足。石座承托鼎足，鼎腹下方留空。'],
+['路边火鼎','mask','兽面纹近看','沿两眼之间的扉棱往两边看，较高的铸纹露出磨亮的铜，细回纹和低洼处留有铜绿。'],
+['路边火鼎','ear','立耳与烟熏','耳根和铜口相接，烧灼最重的内沿呈暗褐色。外肩还能看见氧化斑痕。'],
+['路边火鼎','legs','兽足与石座','从低处看足肩、筋线与趾端的承托关系。'],
+['路边火鼎','dusk','夜间全貌','看火光沿着鼎腹一侧渐暗，铸纹的高点仍能接到暖光。'],
+['炉火与热流','day','日间热流','选择「新版炉火动态」，看火舌上方香鼎的轮廓与城墙砖缝局部扭动。',1],
+['炉火与热流','gate','暮色热流','看火星和热空气从木炭间升起。切换到动态，半速观察后方的石墙。',1],
+['炉火与热流','above','炉膛俯视','从上方看木炭和开裂的劈柴如何遮住火根。'],
+['炉火与热流','close','夜间近景','靠近炉口看金属反光、暗色的内壁与烧红的木炭。'],
+['城门大香鼎','urn','城门全貌','沿三足向上看，较高的鼎身、收紧的颈部和宽口内的线香区别于路边火鼎。'],
+['城门大香鼎','urn_side','卷纹与雷纹','从侧面看卷纹凸起的弧度、雷纹地和积在沟槽里的铜锈。'],
+['街景与林地','square','城门夜景','站回街上，比较灯下两座铜鼎的大小和外轮廓。'],
+['街景与林地','grove','神树旁','同一器形放在林下，检查逆光时的鼎耳和炭床。']
+];
+const $=id=>document.getElementById(id),base='qa/evidence/bronze/',path=(k,v)=>base+v+'/'+k+'.png';
+let scene,mode='still',idx=0,timer=0,playing=false,stamp=0,clip=0,solo=false;
+const max=64,rate=30;
+let group='';
+cases.forEach(([g,k,n])=>{
+ if(group!==g){const h=document.createElement('small');h.textContent=g;$('list').append(h);group=g}
+ let b=document.createElement('button');b.id='nav_'+k;b.innerHTML='<img alt="" src="'+path(k,'after')+'">'+n;b.onclick=()=>{location.hash=k;choose(k)};$('list').append(b);
+});
+function split(p){
+ p=Math.min(100,Math.max(0,Math.round(p)));$('frame').style.setProperty('--split',p+'%');$('frame').setAttribute('aria-valuenow',p);$('range').value=p;
+ $('lt').hidden=p<13;$('rt').hidden=p>87;$('handle').hidden=!p||p===100;
+}
+function choose(k){
+ scene=cases.find(x=>x[1]===k)||cases[0];$('title').textContent=scene[0]+' · '+scene[2];
+ cases.forEach(x=>$('nav_'+x[1]).setAttribute('aria-pressed',x===scene));
+ $('nav_'+scene[1]).scrollIntoView({block:'nearest',inline:'nearest'});show('still');
+}
+function show(m){
+ const [,k,,desc,moves]=scene;
+ const token=++clip,anim=m==='motion';
+ mode=m;solo=anim;play(false);idx=0;
+ $('motion').hidden=!moves;$('video').hidden=!anim;$('compare').hidden=anim;$('scrub').max=max-1;
+ $('frame').style.cursor=anim?'default':'ew-resize';
+ $('frame').setAttribute('role',anim?'img':'slider');
+ $('frame').setAttribute('aria-label',anim?'新版炉火动态':'旧版占比');
+ for(const id of ['still','motion'])$(id).setAttribute('aria-pressed',m===id);
+ $('lt').textContent='旧版';$('rt').textContent=anim?'新版 · 局部':'新版';
+ $('tip').textContent=anim?'新版实机局部 · 每秒 30 帧 · 64 帧循环。观察火焰上方的砖缝和边缘在热流中弯曲、回正。':desc;
+ const file=v=>anim?base+'after/'+k+'.webp':path(k,v);
+ $('prior').href=path(k,'before');$('raw').href=path(k,'after');
+ $('baseShot').hidden=!['urn','urn_side','cast','mask'].includes(k);
+ $('baseShot').href=path(k,'after_base');
+ split(anim?0:19);
+ const jobs=['right','left'].map((name,i)=>{
+ const el=$(name);el.style.backgroundSize=anim?'800% 800%':'100% 100%';el.style.backgroundPosition='0% 0%';el.style.backgroundImage='none';
+ if(i&&solo)return Promise.resolve();
+ const im=new Image();im.src=file(i?'before':'after');return im.decode().then(()=>{if(clip===token)el.style.backgroundImage='url("'+im.src+'")'});
+ });
+ Promise.all(jobs).then(()=>{if(clip===token&&anim){paint();play(true)}}).catch(()=>{if(clip===token)$('tip').textContent='图片未能载入。请保留页面旁的 qa/evidence/bronze 目录。'});
+}
+function paint(){
+ const pos=idx%8*100/7+'% '+(Math.floor(idx/8)*100/7)+'%';
+ $('left').style.backgroundPosition=$('right').style.backgroundPosition=pos;
+ $('time').textContent=(idx+1)+' / '+max;$('scrub').value=idx;
+}
+function play(on){
+ playing=on;$('play').textContent=on?'暂停':'播放';cancelAnimationFrame(timer);
+ if(on){stamp=0;timer=requestAnimationFrame(tick)}
+}
+function tick(now){
+ if(!playing)return;if(!stamp)stamp=now;
+ const step=1000/(rate*Number($('speed').value));const n=Math.floor((now-stamp)/step);
+ if(n){idx=(idx+n)%max;stamp+=step*n;paint()}timer=requestAnimationFrame(tick);
+}
+function drag(e){if(solo)return;const r=$('frame').getBoundingClientRect();split((e.clientX-r.left)*100/r.width)}
+$('frame').onpointerdown=e=>{$('frame').setPointerCapture(e.pointerId);drag(e)};
+$('frame').onpointermove=e=>{if($('frame').hasPointerCapture(e.pointerId))drag(e)};
+$('range').oninput=e=>split(+e.target.value);$('old').onclick=()=>split(100);$('full').onclick=()=>split(0);
+$('play').onclick=()=>play(!playing);$('scrub').oninput=e=>{play(false);idx=+e.target.value;paint()};
+for(const id of ['motion','still'])$(id).onclick=()=>show(id);
+window.onkeydown=e=>{
+ if(['INPUT','SELECT'].includes(e.target.tagName))return;
+ if(!solo&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();split(+$('range').value+(e.key==='ArrowLeft'?-3:3))}
+ if(e.target.tagName!=='BUTTON'&&e.code==='Space'&&mode==='motion'){e.preventDefault();play(!playing)}
+};
+window.onhashchange=()=>{if(scene[1]!==location.hash.slice(1))choose(location.hash.slice(1))};choose(location.hash.slice(1));
+</script></html>

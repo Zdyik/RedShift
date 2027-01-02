@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 #include "res://worlds/jing/silk_motion.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/surface_rain.gdshaderinc"
+#include "res://shaders/pavement_flow.gdshaderinc"
+#include "res://worlds/jing/avenue_contact.gdshaderinc"
 #include "res://worlds/jing/lantern_light.gdshaderinc"
 #include "res://worlds/jing/wear.gdshaderinc"
 #include "res://worlds/jing/workshop.gdshaderinc"
@@ -12,6 +15,8 @@ uniform sampler2D wrapper_sheet : source_color, filter_linear_mipmap, repeat_dis
 uniform sampler2D loom_sheet : source_color, filter_linear_mipmap, repeat_disable;
 
 uniform bool harbour = false;
+uniform vec2 rain_origin;
+#include "res://shaders/rain_shelter.gdshaderinc"
 uniform float lamplight : hint_range(0.,1.) = 0.;
 uniform sampler2D boards_diff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D boards_nor_gl : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -44,6 +49,7 @@ varying flat vec4 finish;
 varying flat float edition;
 varying flat vec2 span;
 varying flat vec4 bearings;
+varying flat vec2 across_road;
 varying flat float seed;
 varying vec3 local;
 varying vec3 place;
@@ -54,10 +60,16 @@ void vertex() {
 	local = VERTEX;
 	span = vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz))*.5;
 	bearings = INSTANCE_CUSTOM;
+	across_road = MODEL_MATRIX[0].xz/max(.001,2.*span.x);
 	if (!harbour && finish.w == 10. && abs(VERTEX.x)<.49) {
 		// Match the drain centre on both the 17 m gate apron and 29 m avenues.
 		VERTEX.x *= 14.5/span.x;
 		NORMAL.x *= 2.*span.x;
+		if (UV2.x>2.) {
+			// The invert is 12 mm and the underside of the grate is 22.5 mm.
+			// Sink the separate meniscus below the invert once the drain empties.
+			VERTEX.y = avenue_level(abs(UV.x));
+		}
 	}
 	place = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	face = VERTEX.xz*span*2.;
@@ -129,6 +141,7 @@ vec3 plate_color(sampler2D sheet, vec2 count, float tile, vec2 st, bool cylindri
 	return textureGrad(sheet,coord/count,dx*limit/count,dy*limit/count).rgb;
 }
 
+#include "res://worlds/jing/ritual_urn.gdshaderinc"
 void fragment() {
 	vec3 tint = pow(COLOR.rgb,vec3(2.2));
 	float luma = dot(tint,vec3(.21,.72,.07));
@@ -140,6 +153,11 @@ void fragment() {
 	float hand = 1.-smoothstep(8.,24.,-VERTEX.z);
 	float h = 0.;
 	float shelter = 0.;
+	float pool = 0.;
+	float rain_skin = 0.;
+	vec2 current = vec2(0.);
+	vec2 stream_slope = vec2(0.);
+	float pixel_m = length(fwidth(place.xz));
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	if (!harbour && finish.w==10.) {
 		// The same road section is stretched to 17 or 29 m. Recover the
@@ -158,12 +176,19 @@ void fragment() {
 		vec2 along = vec2(UV.x,place.x+place.z);
 		float wash = texture(grit,along*vec2(1.52,.75)).g;
 		float grit_band = smoothstep(.21,.37,wash+.138*toe);
-		vec2 roll = along*vec2(1.23,.52)+vec2(0.,TIME*.024);
-		vec2 ripple = texture(paving_nor_gl,roll).xy*2.-1.;
 		float rim_wet = smoothstep(.12,.27,wash);
+		float station = bearings.x+face.y;
+		float to_drain = bearings.z>.5 ? avenue_drain(station,bearings.y,sign(face.x),bearings.w) : face.y+span.y;
+		vec2 fall = -sign(to_drain)*vec2(-across_road.y,across_road.x);
+		vec3 survey = place+vec3(rain_origin.x,0.,rain_origin.y);
+		float exposed = rain_exposure(survey,length(VERTEX));
 		base = mix(vec3(.023,.032,.026),vec3(.076,.055,.024),grit_band)*(.53+2.34*wash);
-		rough = .108+.27*grit_band+.09*toe;
-		h = (.00056*ripple.y+.0014*toe+.0009*rim_wet*toe)*near;
+		pool = (1.-grit_band*.53*(1.-planet_runoff.x))*exposed;
+		rough = mix(.56,.084+.041*grit_band+.069*toe,pool);
+		current = runoff_velocity(fall,1.,pool);
+		stream_slope = runoff_slope(vec2(-abs(to_drain),UV.x),fall,wash,1.,pixel_m*.64,pool);
+		glow+=vec3(.156,.188,.19)*inlet_bubbles(vec2(-abs(to_drain),UV.x),pool,pixel_m*.64);
+		h = (.0014*toe+.0009*rim_wet*toe)*near;
 		shelter = .36*toe*near;
 	} else if (finish.w >= 14.) {
 		// Hand-scale profiles use their own metric coordinates. Raised bamboo
@@ -377,58 +402,9 @@ void fragment() {
 			hewn(st,.87,0.,hand,base,rough,h);
 			NORMAL = mapped(VERTEX,NORMAL,st,texture(paving_nor_gl,st).rg*2.-1.,near*.75);
 		} else if (finish.w==25. || finish.w==26.) {
-			bool lip = finish.w==26.;
-			vec2 casting = vec2(atan(local.z,local.x+.0001)*(.5/PI)*4.,local.y*1.13);
-			vec2 metal_uv = (lip ? UV*.93 : casting)+seed;
-			float ring = abs(local.y-1.405);
-			float smoke = smoothstep(1.24,1.56,local.y)*(.54+.45*texture(pits,metal_uv*.49).r);
-			float channel = 1.-smoothstep(.012,.061,min(ring,abs(local.y-1.014)));
-			float contact = lip ? .43+.33*abs((INV_VIEW_MATRIX*vec4(NORMAL,0.)).y) : .04;
-			cast_metal(metal_uv,contact,smoke*.88+channel*.32,near,base,rough,metal,h);
-			bronze_skin(metal_uv,contact,near,base,rough,metal,h);
-			vec2 mottling = metal_uv*vec2(1.75,2.12);
-			float bloom = texture(grit,mottling).g;
-			float salt = smoothstep(.14,.38,bloom+.23*texture(paving_diff,metal_uv*3.).r);
-			float pit = 1.-texture(spall_arm,mottling+vec2(.5,.23)).r;
-			base = mix(base,vec3(.043,.126,.093)*(.57+1.86*bloom),(.34*salt+.47*pit)*near);
-			base *= .63+.89*bloom+.13*salt;
-			rough = clamp(rough+.23*pit+.12*salt-.063,.19,.93);
-			h += (.002*bloom-.003*pit)*near;
-			if (!lip && local.y>.712 && local.y<.963 && length(local.xz)>.51) {
-				// A second, downward-facing register. Rounded lobes return
-				// highlights to the shaded belly between the three leg sockets.
-				float angle = 9.*atan(local.z,local.x+.0001);
-				float y = local.y+.012*(bloom-.14);
-				float arch = abs(sin(angle));
-				float line = abs(y-.835+.064*arch);
-				float groove = min(abs(y-.912),min(line,abs(line-.014)));
-				float cut = 1.-smoothstep(.0009,.0047+.7*fwidth(y),groove);
-				float tip = (1.-smoothstep(.002,.009,abs(line-.023)))*smoothstep(.758,.799,y);
-				float readable = 1.-smoothstep(.008,.032,fwidth(y));
-				base *= 1.-.49*cut*readable;
-				base += vec3(.049,.027,.007)*tip*readable;
-				h += (.0028*tip-.0039*cut)*readable;
-				rough = mix(rough,.37,.61*tip*readable);
-			}
-			if (!lip && local.y>1.1 && local.y<1.38) {
-				// Chased, staggered lotus leaves on the cast shoulder.
-				float a = 15.*atan(local.z,local.x+.0001)+.058*(bloom-.19);
-				float height = (local.y-1.143)*5.4;
-				float arch = 1.-abs(sin(a*.5));
-				float petal = abs(height-.062-.79*arch);
-				float nick = abs(height-.068-.52*arch);
-				float carved = min(min(nick,petal),abs(abs(height-.46)-.459));
-				float recess = 1.-smoothstep(.011,.043+fwidth(height)*.65,carved);
-				float ridge = 1.-smoothstep(.025,.072+fwidth(height),abs(petal-.077));
-				float read = 1.-smoothstep(.16,.73,fwidth(height));
-				base *= 1.-.61*recess*read;
-				base += vec3(.072,.045,.011)*ridge*read;
-				h += (.0023*ridge-.0038*recess)*read;
-			}
-			base *= 1.-.46*smoke-.2*channel;
-			vec2 hammer = texture(pits_n,metal_uv*1.37).xy*2.-1.
-				+(texture(paving_nor_gl,mottling).xy*2.-1.)*.48;
-			NORMAL = mapped(VERTEX,NORMAL,metal_uv,hammer,.56*near);
+			vec2 st=urn_bronze(local,UV2.y,UV,seed,near,hand,base,rough,metal,h,shelter);
+			vec2 hammer=texture(pits_n,st*1.37).xy*2.-1.;
+			NORMAL=mapped(VERTEX,NORMAL,st,hammer,.43*near);
 		} else if (finish.w == 24.) {
 			vec2 uv = place.xz*.5;
 			base = texture(leaf_litter,uv).rgb*vec3(.8,.83,.74);
@@ -545,6 +521,7 @@ void fragment() {
 		vec2 uv = p*.5;
 		float grain = texture(paving_diff,uv).g;
 		float moisture = texture(grit,p*.03125).g;
+		float rill = 0.;
 		vec2 bump = texture(paving_nor_gl,uv).xy*2.-1.;
 		float abrasion = texture(paving_rough,uv).r;
 		if (finish.w==11. && UV2.x>8. && UV2.x<10.) {
@@ -604,6 +581,9 @@ void fragment() {
 			base *= .9+.41*aggregate.g-rut*.34;
 			rough = .89-.22*rut;
 			h = (.005*grain-.017*rut)*near;
+			float bed = .364+.86*(moisture-.148)+.74*(aggregate.g-.152)+.252*rut;
+			pool = paving_water(bed,pixel_m*.64)*(1.-.86*grass);
+			rill = rut;
 		} else if (finish.w == 11. && span.x<14. && UV2.x<8. && !riser) {
 			// Irregular paving is confined to alleys, keeping the cut stone
 			// of the altar steps and the main processional roads legible.
@@ -611,12 +591,16 @@ void fragment() {
 			vec3 scan = texture(path_diff,stone_uv).rgb;
 			vec3 arm = texture(path_arm,stone_uv).rgb;
 			float damp = smoothstep(.145,.34,moisture+.07*grain-.025*arm.r);
+			damp*=.18+.82*pore_wetness(damp);
 			base = mix(scan,vec3(dot(scan,vec3(.21,.72,.07))),.63);
 			base *= vec3(.85,.91,.94)*(.65+.41*arm.r)*(1.-.29*damp);
 			base *= .77+.23*smoothstep(0.,.95,margin);
 			rough = clamp(arm.g-.18*damp,.36,.89);
 			bump = mix(bump,texture(path_nor_gl,stone_uv).xy*2.-1.,.91);
 			uv = stone_uv;
+			float bed = .367+.97*(moisture-.148)+.64*(aggregate.g-.152)+.91*(1.-arm.r);
+			pool = paving_water(bed,pixel_m*.64);
+			rill = smoothstep(.055,.24,1.-arm.r);
 		} else {
 			// Vary the length, joint width and stone tone along staggered courses.
 			// Non-periodic hash inputs are reduced modulo the rebase period.
@@ -665,9 +649,9 @@ void fragment() {
 				bool recess=plot==0. || plot==13. || plot==25.;
 				float run=1.-smoothstep(5.1,7.48,abs(z));
 				float detail_mix=run*smoothstep(1.7,4.4,x)*(.84+.16*valid);
-				float rill=clamp((x-5.76)*.186,.0,1.);
+				float grade=clamp((x-5.76)*.186,.0,1.);
 				float noise=.31*(chalk-.32)+.16*(slab-.5);
-				float footway=exp(-abs(z+.74*rill+noise)*.52);
+				float footway=exp(-abs(z+.74*grade+noise)*.52);
 				float flow=0.;
 				if (transfer) {
 					float lane=z-4.+1.9*pow(clamp((10.7-x)*.146,0.,1.),2.);
@@ -678,8 +662,8 @@ void fragment() {
 					footway=.28+.36*exp(-abs(lane)*.68);
 					flow=.36*smoothstep(8.2,10.6,x);
 				} else if (!recess && (trade==1. || trade==5.)) {
-					footway=.57*exp(-abs(z-2.28*rill+noise)*.57)+.74*exp(-abs(z+1.42+noise)*.73);
-					float trail=abs(z-1.95*rill+noise+.21*sin(2.3*x));
+					footway=.57*exp(-abs(z-2.28*grade+noise)*.57)+.74*exp(-abs(z+1.42+noise)*.73);
+					float trail=abs(z-1.95*grade+noise+.21*sin(2.3*x));
 					flow=(1.-smoothstep(.076,.74+.24*grain,trail))*smoothstep(5.42,5.94,x)*(1.-smoothstep(10.1,11.38,x));
 				} else if (recess) {
 					footway*=1.5;
@@ -745,12 +729,16 @@ void fragment() {
 				float runoff = float(finish.w == 10.)*(1.-smoothstep(.1,1.36,abs(abs(face.x)-5.76)));
 				float stain_band = texture(grit,p*.0625+vec2(.154,.8)).g;
 				depression += .072*runoff+.17*(stain_band-.13)+.013*wet;
-				float damp = smoothstep(.171,.287,depression);
-				float puddle = smoothstep(.235,.26,depression);
+				// The scan's median linear green is .147. Retain its small
+				// height differences while the water climbs out of the seams.
+				float bed_score = .105+2.01*depression-.046*grain;
+				pool = paving_water(bed_score,width);
+				rill = max(runoff,.67*track);
+				float damp = smoothstep(.171,.287,depression+.045*planet_weather.y);
+				damp*=.14+.86*pore_wetness(smoothstep(.35,.73,bed_score));
 				base *= 1.-.34*damp-.08*track;
-				rough = mix(max(.27,rough-.125*damp),.116,puddle);
-				bump *= 1.-.9*puddle;
-				h = (h-.0034*track-.0021*damp)*(1.-.88*puddle);
+				rough = max(.27,rough-.125*damp);
+				h -= .0034*track+.0021*damp;
 				if (finish.w == 10.) {
 					float u = abs(abs(face.x)-5.76);
 					float channel = 1.-smoothstep(.109,.134+width,u);
@@ -758,7 +746,8 @@ void fragment() {
 					float silt = texture(earth,p*.5).g;
 					float silt_map = texture(grit,p*vec2(.75,.5)).g;
 					float bed = smoothstep(.13,.25,silt_map+.24*moisture);
-					float film = (1.-smoothstep(.084,.102+width,u))*smoothstep(.1,.29,moisture+.23*stain_band-.12*bed);
+					float film = (1.-smoothstep(.084,.102+width,u))*paving_water(bed_score+.219-.085*bed,width);
+					pool = max(pool,film);
 					// Keep the coping sunlit. The recess is below the curb,
 					// so water and sediment follow the two inside arrises.
 					float toe = 1.-smoothstep(.003,.036+width,abs(u-.096));
@@ -772,12 +761,37 @@ void fragment() {
 					base *= 1.-.29*cut;
 					shelter = max(shelter,max(toe*.42*near,.39*cut));
 					h *= 1.-.95*channel;
-					bump *= 1.-.96*film;
 					h += (.0046*channel*bed-.0029*toe+.0019*bead)*hand-.0051*cut;
-					rough = mix(mix(rough,.36+.28*abrasion,channel),.12,film);
+					rough = mix(rough,.36+.28*abrasion,channel);
 				}
 			}
 		}
+		vec3 survey=place+vec3(rain_origin.x,0.,rain_origin.y);
+		float exposed=rain_exposure(survey,length(VERTEX));
+		pool*=exposed*smoothstep(.68,.95,axis.y);
+		float film_left=pore_wetness(smoothstep(.17,.48,moisture+.79*aggregate.g+.13*rill));
+		rain_skin=film_left*exposed*smoothstep(.68,.95,axis.y);
+		float soaked = film_left*(1.-pool)*(.25+.75*axis.y)*mix(.37,1.,exposed);
+		base *= 1.-.21*soaked-.346*pool;
+		rough = mix(rough*(1.-.38*soaked),.074+.042*abrasion,pool);
+		bump *= (1.-.34*soaked)*(1.-.97*pool);
+		if (pool>.001 && pixel_m<.14) {
+			// Crossfall points away from the crown, then reverses on the
+			// shop side. Never pan a texture across both sides of a gutter.
+			float target = finish.w==10. ? 5.76 : (finish.w==13. ? .86 : span.x);
+			float dx = abs(face.x)-target;
+			vec2 fall = -sign(dx)*sign(face.x)*across_road;
+			float along = (finish.w==10. ? bearings.x : .0)+face.y;
+			vec2 course = vec2(-abs(dx),along);
+			stream_slope = runoff_slope(course,fall,moisture+aggregate.g,rill,pixel_m*.64,pool);
+			current = runoff_velocity(fall,rill,pool);
+		}
+		// Thin snow is slow to settle on the more travelled lane.
+		float verge = smoothstep(1.4,5.5,abs(face.x));
+		float dust = smoothstep(.12,.74,planet_wind.z)*smoothstep(.61,.92,axis.y);
+		dust *= smoothstep(.18,.43,moisture+.53*grain+.079*verge)*(1.-pool)*exposed;
+		base = mix(base,vec3(.53,.59,.63)*(.58+.82*grain),dust*.79);
+		rough = mix(rough,.88,dust);
 		NORMAL = mapped(VERTEX,NORMAL,uv,bump,.57*near);
 	} else if (finish.w == 1. && finish.z < .01) {
 		// Each physical timber is mapped inside one strip of the plank scan.
@@ -953,13 +967,6 @@ void fragment() {
 			h = (.018*fold_h+.0013*seam)*hand;
 			rough = clamp(rough-.11*seam+.16*fade,.47,.94);
 		}
-	} else if (!harbour && finish.w == 4.) {
-		vec2 uv = local.xz*.14+TIME*vec2(.011,.018);
-		vec2 waves = texture(paving_nor_gl,uv).xy*2.-1.;
-		NORMAL = mapped(VERTEX,NORMAL,uv,waves,.34);
-		base = mix(vec3(.012,.048,.033),vec3(.043,.074,.078),pow(1.-clamp(dot(VIEW,NORMAL),0.,1.),3.));
-		metal = 0.;
-		rough = .135;
 	} else {
 		vec2 uv = UV*.86+seed;
 		float grit_amt = texture(paving_diff,uv).g;
@@ -992,7 +999,20 @@ void fragment() {
 		}
 		NORMAL = mapped(VERTEX,NORMAL,uv,bump,.43*near);
 	}
-	NORMAL = bump_dd(VERTEX,NORMAL,h,1.);
+	NORMAL = bump_dd(VERTEX,NORMAL,h,1.-.964*pool);
+	if (pool>.001) NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(stream_slope.x,0.,stream_slope.y));
+	if (!harbour && max(pool,rain_skin)>.01 && planet_weather.x>.005) {
+		// The dark cup precedes the glancing reflection on its lip.
+		// Stones outside the gutter show a shorter, shallower splash.
+		float footprint=.64*pixel_m;
+		vec4 strike=struck_surface(place.xz+rain_origin,TIME,footprint,pool,current,(mat3(INV_VIEW_MATRIX)*VIEW).xz);
+		strike*=max(pool,.69*rain_skin);
+		NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(strike.x,0.,strike.y));
+		base*=1.-.51*strike.z;
+		base+=strike.w*(vec3(.094,.108,.119)+.38*base);
+		rough=mix(rough,.116,.72*strike.w);
+		rough += pool*rain_blur(pixel_m);
+	}
 	AO = 1.-shelter;
 	AO_LIGHT_AFFECT = .36;
 	ALBEDO = base;

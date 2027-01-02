@@ -192,12 +192,12 @@ void fragment(){
 			float lane=abs(z-2.46);
 			float lamp=step(2.,abs(mod(p.x,16.)-(p.z<0.?6.:14.)));
 			float axial=max(.0,along-.83);
-			float pool=lamp*exp2(-2.67*axial*axial-1.24*lane*lane);
+			float pool=lamp*exp2(-1.47*axial*axial-.89*lane*lane);
 			float face=clamp(.66-(z-2.46)*axis.z*sign(p.z)*.56,.08,1.);
 			float outside=exp2(-3.1*abs(z-7.726)-1.38*abs(mod(p.x+1.11,8.)-4.));
 			outside*=smoothstep(.13,3.73,abs(mod(p.x,24.)-18.89))*(1.-smoothstep(42.,46.,p.x));
-			vec3 colour=mod(p.x,12.)<4.?vec3(.67,.874,1.):vec3(1.,.667,.329);
-			vec3 bounce=colour*pool*face*1.42+vec3(.71,.382,.147)*outside;
+			vec3 colour=mod(p.x,12.)<4.?vec3(.58,.81,1.):vec3(1.,.487,.143);
+			vec3 bounce=colour*pool*face*3.35+vec3(1.49,.659,.181)*outside;
 			energy+=(base+.014)*bounce*underside*shoe;
 			occ*=.79+.21*smoothstep(4.7,7.74,z);
 		}

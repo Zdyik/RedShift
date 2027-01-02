@@ -8,7 +8,6 @@ render_mode cull_disabled, diffuse_lambert_wrap;
 // The controller stops the clock for the travel atlas and other menus.
 instance uniform float phase = 0.;
 instance uniform float pattern_id = 0.;
-instance uniform bool flight_batch = false;
 varying vec3 dye;
 varying flat int finish;
 varying vec3 p;
@@ -19,27 +18,7 @@ void vertex() {
 	finish = int(COLOR.a*255. + .5);
 	int motion = int(UV2.x+.5);
 	float t = UV2.y;
-	float wing_time = flight_batch ? INSTANCE_CUSTOM.x : phase;
-	if (motion == 1 || motion == 2) {
-		// A shoulder stroke followed by wrist flex and a delayed downstroke
-		// of the outer primaries. The rays undulate from head to trailing edge.
-		float side = sign(VERTEX.x);
-		float span = abs(VERTEX.x);
-		float beat = wing_time - t*t*1.41;
-		float lift = .20 + sin(beat)*(.48+.19*t) - sin(beat*2.)*.072;
-		if (motion == 2) lift = .08 + sin(wing_time - p.z*1.64 - 2.8*t)*.33;
-		float angle = lift*side;
-		float c = cos(angle);
-		float s = sin(angle);
-		mat2 bend = mat2(vec2(c,s),vec2(-s,c));
-		VERTEX.xy = bend*vec2(VERTEX.x-side*.11,VERTEX.y)+vec2(side*.11,0.);
-		VERTEX.z += .073*span*cos(beat)*t;
-		NORMAL.xy = bend*NORMAL.xy;
-	} else if (motion == 3) {
-		float wave = wing_time - p.z*2.12;
-		VERTEX.x += .16*t*sin(wave*.72);
-		VERTEX.y += .19*t*cos(wave);
-	} else if (motion == 4) {
+	if (motion == 4) {
 		float wave = phase*1.78-8.*t+sign(p.x);
 		VERTEX.x += t*.22*sin(wave);
 		VERTEX.z += t*.29*cos(phase*1.53-6.*t);
@@ -47,13 +26,7 @@ void vertex() {
 		float wave = phase*1.2-7.5*t;
 		VERTEX.x += t*.7*sin(wave);
 		VERTEX.z += t*.85*cos(.78*wave);
-	} else if (motion == 6) {
-		float drift = fract(wing_time*.083+t);
-		VERTEX.z += 4.74*drift;
-		VERTEX.y += sin(wing_time+12.*t)*.26 - drift*.6;
-		dye *= 2.*sin(drift*3.14159);
 	}
-	if (flight_batch && INSTANCE_CUSTOM.a<.5) VERTEX = vec3(0.);
 }
 
 // Keep both contributing mip levels within the same painted swatch,
@@ -74,14 +47,7 @@ void fragment() {
 	float sheen = .66;
 	float metal = 0.;
 	float zoom = 1.-smoothstep(12.,65.,length(VERTEX));
-	if (finish==1 || finish==2) {
-		// A fine vane on either side of each rachis, with a dark wet edge.
-		float rib = smoothstep(.87,.99,abs(UV.x));
-		float barb = sin((UV.y-.12*abs(UV.x))*277.);
-		c *= 1.13-.20*abs(UV.x)+zoom*(.14*barb-.18*rib);
-		sheen = .41;
-		if (finish==2) glow = .73*c;
-	} else if (finish==3) {
+	if (finish==3) {
 		metal = .47;
 		sheen = .24;
 		glow = .53*c;

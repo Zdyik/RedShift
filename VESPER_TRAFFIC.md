@@ -1,5 +1,7 @@
 # 维斯珀 · 地面交通第一版记录
 
+[车辆实体、碰撞与行人受伤](VESPER_COLLISIONS.md) · [实机碰撞录像](qa/vesper/roads/vesper_impacts.mp4)
+
 以下保留第一版数据供对照。当前四车道、多层互通和车队的说明见[立体路网](VESPER_INTERCHANGES.md)。
 
 [27.6 秒车流录像](qa/vesper/roads/drive.mp4) · [七款车型](维斯珀地面交通.html#fleet-LANCET) · [十组街景对照](维斯珀地面交通.html#compare-bay) · [立交实拍](维斯珀地面交通.html#bridge-over)

@@ -89,7 +89,7 @@ func street(b: Batch, city: int, cell: Vector2i) -> void:
 		# Neighbouring blocks, including diagonals, choose disjoint sets.
 		var group := posmod(cell.x+2*cell.y+city,6)
 		stand(b,Vector3(-32.92,.12,25.2),PI*.5,city,group,false)
-	if cell.y==0: return
+	if cell.y==0 or cell==Vector2i(-1,2): return
 	# Two drooping, suspended telegraph lines with porcelain strain insulators.
 	var z := -24. if seed_id%2 else 22.
 	for side: float in [-1.,1.]:

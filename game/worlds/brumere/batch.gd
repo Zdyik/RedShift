@@ -11,12 +11,17 @@ var root := Node3D.new()
 var palette: Dictionary
 var buffers := {}
 var shift := Vector3.ZERO
+var district_key := 0
 var collision := true
 var light_shell := false
 var body: StaticBody3D
 var details := []
 var limit := 0.
 var substitute: MultiMeshInstance3D
+# Open houses keep the same surveyed wall transforms at every tier.
+# One ordinary envelope can have a real opening in the near batch.
+var open_facade: ArrayMesh
+var facade_offset: int
 
 static func make_palette() -> Dictionary:
 	var surface := ShaderMaterial.new()
@@ -143,7 +148,14 @@ func task(source: Vector3, target: Vector3, colour: Color, power: float, reach: 
 func box(center: Vector3, size: Vector3, color: Color, mat: String = "base", yaw: float = 0.) -> void:
 	part("box",center,size,color,mat,Basis(Vector3.UP,yaw) if yaw else Basis.IDENTITY)
 
-func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: String = "base", basis: Basis = Basis.IDENTITY, wear := Wear.GENERAL) -> void:
+# Stable even when streaming order, render tier or floating origin changes.
+func gas_line(p:Vector3)->int:
+	return hash(Vector2i(district_key,hash((p*100.).round()))) & 255
+
+func globe(center:Vector3,size:Vector3,color:Color,line:int,tube:=false)->void:
+	part("cylinder" if tube else "sphere",center,size,color,"glow",Basis.IDENTITY,Wear.GENERAL,line)
+
+func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: String = "base", basis: Basis = Basis.IDENTITY, wear := Wear.GENERAL, line:=-1) -> void:
 	var form := 0.
 	var close_work := (limit>0. or wear!=Wear.GENERAL) and mat in ["iron","brass","wood","leather","enamel"]
 	if kind=="box":
@@ -169,7 +181,7 @@ func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: Strin
 	if mat=="glow":
 		if kind in ["sphere","stud"]:
 			form = -1.
-			if collision and size.x>.238: kind = "lamp_glass"
+			if collision and (size.x>.238 or line>=0): kind = "lamp_glass"
 		elif kind in ["cylinder","shaft","turned","pipe"]:
 			form = -2.
 			if kind=="cylinder" and size.x>.1: kind = "turned"
@@ -182,7 +194,7 @@ func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: Strin
 		var thickness:=1.4 if mat=="wood" else .18
 		if size[size.max_axis_index()]>=2. and size[size.min_axis_index()]>=thickness:
 			key="box/surface"
-	if form<0. and size.y>1.16*size.x and is_equal_approx(size.x,size.z) and size.x>.238 and size.x<.95:
+	if line>=0 or (form<0. and size.y>1.16*size.x and is_equal_approx(size.x,size.z) and size.x>.238 and size.x<.95):
 		key = kind+"/chimney"
 	if not buffers.has(key): buffers[key] = PackedFloat32Array()
 	var data: PackedFloat32Array = buffers[key]
@@ -193,8 +205,22 @@ func part(kind: String, center: Vector3, size: Vector3, color: Color, mat: Strin
 	var p := center + shift
 	# Independent of stream order, LOD, train motion and floating origin shifts.
 	var cut := float(hash(center) & 65535)/65536.
+	var extra:float=c.a if mat=="abbey" else wear
+	if line>=0:extra=-1.-line
 	data.append_array(PackedFloat32Array([x.x,y.x,z.x,p.x, x.y,y.y,z.y,p.y, x.z,y.z,z.z,p.z,
-		c.r,c.g,c.b,c.a, FINISH.get(mat,0),form,cut,wear]))
+		c.r,c.g,c.b,c.a, FINISH.get(mat,0),form,cut,extra]))
+
+# Row houses may share a masonry edition while retaining individual window
+# grids. Low bits suppress fittings buried inside party walls (+Z,+X,-Z,-X).
+const VAULT:=16
+const OVERHANG:=32
+const STOREFRONT:=64
+func elevation(center:Vector3,size:Vector3,color:Color,address:float,mask:=0,service:=0)->void:
+	part("box",center,size,color,"facade")
+	var walls:PackedFloat32Array=buffers["box/facade"]
+	walls[-4]=service
+	if address>=0.:walls[-2]=address
+	walls[-1]=mask
 
 func beam(a: Vector3, end: Vector3, width: float, depth: float, color: Color, mat: String = "base") -> void:
 	var v := end-a
@@ -216,11 +242,15 @@ func footprint(base: Vector3, width: float, length: float, opacity: float, round
 		palette.meshes.foot = floor_mesh
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("occlusion.gdshader")
+		mat.set_shader_parameter("grit",palette.surface.get_shader_parameter("grit"))
 		palette.occlusion = mat
 	# MultiMesh colour is converted from sRGB by part(). These components
 	# are linear dimensions and must arrive at the shader unchanged.
 	var data := Color(roundness,support.x/width,support.y/length,opacity).linear_to_srgb()
-	part("foot",base+Vector3.UP*.0015,Vector3(width,1.,length),data,"occlusion",Basis(Vector3.UP,yaw))
+	# Only stone street receivers at the raised footway datum collect
+	# weather deposits. Workshop benches and carriage floors stay clean.
+	var street:=is_equal_approx(base.y,.12) and minf(support.x,support.y)>.115
+	part("foot",base+Vector3.UP*.0015,Vector3(width,1.,length),data,"occlusion",Basis(Vector3.UP,yaw),int(street))
 
 func solid(center: Vector3, size: Vector3, yaw: float = 0.) -> void:
 	solid_basis(center,size,Basis(Vector3.UP,yaw))
@@ -250,20 +280,42 @@ func finish(shadows: bool = true) -> Node3D:
 		mm.use_colors = true
 		mm.use_custom_data = true
 		mm.mesh = palette.meshes[kind]
-		mm.instance_count = int(buffers[key].size()/20.0)
-		mm.buffer = buffers[key]
-		var inst := MultiMeshInstance3D.new()
-		inst.multimesh = mm
-		inst.material_override = palette[mat]
-		if light_shell and (key=="box/surface" or mat in ["facade","masonry","stock"]):
-			inst.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
-		if substitute:
-			inst.visibility_parent = ^"../Distant"
-		elif limit>0.:
-			inst.visibility_range_end = limit
-			inst.visibility_range_end_margin = minf(2.,limit*.1)
-		if mat=="occlusion": inst.visibility_range_end = 53.
-		if mat=="watchglass": inst.visibility_range_end = 76.
-		if not shadows or mat in ["occlusion","contact","watchglass","chimney"]: inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(inst)
+		var data:PackedFloat32Array=buffers[key]
+		if key=="box/facade" and open_facade:
+			# Submit the cut shell separately. Its shadows and depth follow
+			# the jambs without fragment discard on every other facade.
+			var single:=MultiMesh.new()
+			single.transform_format=MultiMesh.TRANSFORM_3D
+			single.use_colors=true
+			single.use_custom_data=true
+			single.mesh=open_facade
+			single.instance_count=1
+			single.buffer=data.slice(facade_offset,facade_offset+20)
+			_draw(single,key,mat,shadows)
+			var rest:=data.slice(0,facade_offset)
+			rest.append_array(data.slice(facade_offset+20))
+			if rest.is_empty():continue
+			data=rest
+		mm.instance_count = int(data.size()/20.0)
+		mm.buffer = data
+		_draw(mm,key,mat,shadows)
 	return root
+
+func _draw(mm:MultiMesh,key:String,mat:String,shadows:bool)->void:
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = palette[mat]
+	if light_shell and (key=="box/surface" or mat in ["facade","masonry","abbey","stock"]):
+		inst.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
+	if substitute:
+		inst.visibility_parent = ^"../Distant"
+	elif limit>0.:
+		inst.visibility_range_end = limit
+		inst.visibility_range_end_margin = minf(2.,limit*.1)
+	# The culling distance uses the centre of the whole batch. At
+	# corners its nearest foot can be almost a full block closer.
+	# Each individual footprint still fades out at 43 m in the shader.
+	if mat=="occlusion": inst.visibility_range_end = 43.+57.
+	if mat=="watchglass": inst.visibility_range_end = 76.
+	if not shadows or mat in ["occlusion","contact","watchglass","chimney"]: inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(inst)

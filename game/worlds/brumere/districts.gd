@@ -31,6 +31,7 @@ var _focal:=0.
 
 func _ready() -> void:
 	line.atlas = atlas
+	streets.atlas = atlas
 
 func rebase(to: Vector2) -> void:
 	var delta := Vector3(origin.x-to.x,0,origin.y-to.y)
@@ -181,12 +182,51 @@ func warm_shop() -> void:
 	await streets.shops.warm_next(next_slice)
 	_warming = false
 
+# Fabric awnings are decorative, so the physics roof query cannot see
+# them. Stamp the actual sewn strips into a sparse, metre-spaced chart
+# once, before the batch is uploaded. The chart lives with its block.
+func _awning_cover(node: Node3D, strips: PackedFloat32Array) -> void:
+	var cover := {}
+	var cloth: AABB = palette.meshes.canvas.get_aabb()
+	for at in range(0,strips.size(),20):
+		# MultiMesh transform rows, in block coordinates. Facades align
+		# with the street grid, with the roller along the local X axis.
+		var half := .5*Vector2(strips[at],strips[at+8]).abs()
+		var outwards := Vector2(strips[at+2],strips[at+10])
+		var anchor := Vector2(strips[at+3],strips[at+11])
+		var outer := anchor+outwards*cloth.end.z
+		var lo := Vector2i((anchor.min(outer)-half+Vector2(.5,.5)).floor())
+		var hi := Vector2i((anchor.max(outer)+half+Vector2(.5,.5)).floor())
+		for z in range(lo.y,hi.y):
+			for x in range(lo.x,hi.x):
+				var run := outwards.dot(Vector2(x+.5,z+.5)-anchor)
+				var arc := clampf(1.-run/cloth.end.z,0.,1.)
+				cover[Vector2i(x,z)] = node.position.y+strips[at+7]+2.55+.61*arc*arc
+	node.set_meta(&"awning_cover",cover)
+
+func awning_height(city: int, local: Vector2) -> float:
+	var cell := Vector2i((local/BLOCK).round())
+	var block: Node3D = active.get(Vector4i(CITY,city,cell.x,cell.y))
+	if not block:return 0.
+	var plan:=local-Vector2(cell*BLOCK)
+	if block.has_meta(&"room_cover"):
+		# The same roof test drives the rain particles and the dry mask.
+		# Use block-local coordinates so travelling between cities and
+		# shifting the floating origin cannot displace an occupied room.
+		for box:AABB in block.get_meta(&"room_cover"):
+			if box.has_point(Vector3(plan.x,box.get_center().y,plan.y)):
+				return block.position.y+box.end.y
+	if not block.has_meta(&"awning_cover"): return 0.
+	var cover: Dictionary = block.get_meta(&"awning_cover")
+	return cover.get(Vector2i(plan.floor()),0.)
+
 func advance(sliced := false) -> void:
 	var key: Vector4i = pending.pop_back()
 	var data: Array = wanted[key]
 	var lod: int = data[0]
 	var base: Vector2 = data[1]
 	var b := Batch.new(palette)
+	b.district_key=hash(key)
 	b.collision = lod==0
 	b.light_shell=palette.get("surface_bounce",false) and lod<2 and key.x in [STATION,CITY,SWITCH,COAST]
 	match key.x:
@@ -209,7 +249,7 @@ func advance(sliced := false) -> void:
 		CITY:
 			var cell := Vector2i(key.z,key.w)
 			streets.build(b,key.y,cell,lod)
-			if lod==0:
+			if lod==0 and cell!=Vector2i(0,2):
 				notices.street(b,key.y,cell)
 				if hash(cell)%4==1:
 					cab.build(b,Vector3(-35.4,0.,-23. if cell.y==0 else -15.),0.,hash(cell)%3==1)
@@ -223,6 +263,8 @@ func advance(sliced := false) -> void:
 		SWITCH: box.build(b,lod)
 	var node := b.finish(lod<2)
 	node.position = Vector3(base.x-origin.x,0 if key.x in [RAIL,COAST] else atlas.grade(base.y),base.y-origin.y)
+	if key.x==CITY and b.buffers.has("canvas/oilcloth"):
+		_awning_cover(node,b.buffers["canvas/oilcloth"])
 	node.set_meta("lod",lod)
 	if active.has(key): active[key].queue_free()
 	add_child(node)

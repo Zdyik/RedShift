@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/planet_weather.gdshaderinc"
 // Local metres, including on folded edges. No illumination is baked
 // into the artwork itself; the spill only reaches neighbouring steel.
 uniform sampler2D sheet : source_color, filter_linear_mipmap, repeat_enable;
@@ -33,7 +34,7 @@ void fragment(){
 	float soil=texture(oxide,plane*vec2(.49,.097)+vec2(.3,.17)).r;
 	float water=clamp(.55*soil+.59*stripe-.11,.0,.85);
 	float mask=clamp(.6*medium+.35*close,.0,1.);
-	float wet=max(.0,axis.y)*water;
+	float wet=max(.0,axis.y)*water*planet_weather.y;
 	float polish=edge*close;
 	vec3 colour=pow(COLOR.rgb,vec3(2.2));
 	vec3 dye=colour*(.65+.76*steel+.3*stripe);

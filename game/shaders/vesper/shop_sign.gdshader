@@ -1,6 +1,8 @@
 shader_type spatial;
 #include "res://shaders/emitter.gdshaderinc"
 #include "res://shaders/vesper/neon_drive.gdshaderinc"
+#include "res://shaders/vesper/shop_case.gdshaderinc"
+#include "res://shaders/vesper/tide_print.gdshaderinc"
 // A shop owns a landscape fascia and a separate upright product photograph.
 // The same two-sided fitting is also used for the city's paper and LCD inserts.
 uniform sampler2D fascia : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -74,6 +76,7 @@ void fragment() {
 	vec2 dx = dFdx(face), dy = dFdy(face);
 	bool print_face = page < 88. || page >= 96.;
 	bool paper = page >= 76. && page < 88.;
+	bool tray=shop_case(page);
 	bool enamel = page==91. || (page>=93. && page<=95.);
 	float print_mask = .0;
 	vec3 mark_light = vec3(.0);
@@ -82,20 +85,41 @@ void fragment() {
 	float abrasion_gain = 0.;
 	float wet = 0.;
 	float enamel_return = 1.;
+	float cover=.0;
 	if (print_face && panel > .5) {
 		if (page < 32.) {
-			lamp = shop_print(print_at(fascia,page,vec2(4.,8.),face,dx,dy)*1.87,COLOR.rgb);
+			if(tray){
+				// A dark service cabinet surrounds the lit transparency.
+				// The film lies behind its front glass, so at grazing angles
+				// the outer and inner reveals occlude different edges.
+				vec2 aperture=case_aperture(page);
+				vec2 q=(face-vec2(aperture.x,.5))/vec2(aperture.y,.439);
+				vec2 shift=vec2(-dot(tangent,VIEW),dot(vertical,VIEW))/max(.18,dot(NORMAL,VIEW));
+				vec2 film=face+shift*min(.058,.061*dimensions.y)/dimensions;
+				float pitch=max(length(dx),length(dy));
+				float lod=log2(max(1.,max(length(dx*vec2(1024.,256.)),length(dy*vec2(1024.,256.)))));
+				lamp=shop_print(case_image(fascia,page,film,lod)*1.84,COLOR.rgb);
+				float rim=max(abs(q.x),abs(q.y));
+				cover=smoothstep(.955-pitch,.994+pitch,rim);
+				lamp*=1.-.89*cover;
+			}else{
+				lamp = shop_print(print_at(fascia,page,vec2(4.,8.),face,dx,dy)*1.39,COLOR.rgb);
+			}
 		} else if (page < 64.) {
 			// Municipal pylons are wider. Take a central crop from the
 			// text-free product shot rather than stretching the subject.
 			vec2 crop = vec2(1.,min(1.,dimensions.y/(4.*dimensions.x)));
 			lamp = shop_print(print_at(fins,page-32.,vec2(8.,4.),(face-.5)*crop+.5,dx*crop,dy*crop)*1.68,COLOR.rgb);
+			if(dimensions.y<1.5){
+				float peak=max(lamp.r,max(lamp.g,lamp.b));
+				lamp*=.817/(1.+peak*.45);
+			}
 		} else if (page < 76.) {
 			lamp = print_at(posters,page-64.,vec2(3.,4.),face,dx,dy)*1.94;
 		} else if (paper) {
 			lamp = print_at(paper_prints,page-76.,vec2(3.,4.),face,dx,dy);
 		} else {
-			lamp = print_at(wall,page-96.,vec2(6.,4.),face,dx,dy)*2.07;
+			lamp = display_print(wall,page-96.,face,dx,dy)*2.07;
 		}
 		if (!paper) {
 			// A slightly yellowed diffuser with fluorescent tubes behind
@@ -302,4 +326,27 @@ void fragment() {
 	ROUGHNESS = paper ? .86-.19*wet : (housing ? .51 : (enamel ? .313 : .238)+.43*haze-.074*wet+.1*abrasion_gain);
 	METALLIC = housing ? .52 : (enamel ? .28*(1.-print_mask) : .0);
 	SPECULAR = paper ? .19 : ((print_face || enamel) ? .37 : .18);
+	if(tray && cover>.0){
+		// Punched return-air grille, a raised seal around the portrait,
+		// and a faint coloured return from its source on the folded lip.
+		vec2 slot=case_aperture(page);
+		vec2 pos=vec2(abs(face.x-slot.x)-slot.y,abs(face.y-.5)-.439)*dimensions;
+		float lip=max(pos.x,pos.y);
+		float px=max(length(dx*dimensions),length(dy*dimensions));
+		vec2 metre=face*dimensions;
+		float oxidation=textureLod(weathering,metre*vec2(1.8,.52)+driver,log2(1.+px*850.)).r;
+		float rim=1.-smoothstep(.003,.012+px,abs(lip-.021));
+		float edge=min(face.x,1.-face.x)*dimensions.x;
+		float vent=smoothstep(.065,.116+px,min(edge,pos.x))*(1.-smoothstep(.31,.37+px,abs(face.y-.5)));
+		float y=metre.y*18.;
+		float holes=mix(.43,smoothstep(.1,.24,abs(fract(y)-.5)),1.-smoothstep(.01,.038,px));
+		vec3 housing_color=mix(vec3(.064,.078,.086),vec3(.137,.078,.047),smoothstep(.42,.88,1.-oxidation+wet*.3));
+		housing_color*=.41+1.06*oxidation;
+		housing_color*=mix(1.,holes,vent);
+		ALBEDO=mix(ALBEDO,housing_color+rim*vec3(.12,.106,.083),cover);
+		EMISSION=mix(EMISSION,(.06*rim+.026)*shop_spill(COLOR.rgb)*exp2(-max(.0,lip)*12.),cover);
+		METALLIC=mix(METALLIC,.63,cover);
+		ROUGHNESS=mix(ROUGHNESS,.48-.22*rim-.12*wet,cover);
+		NORMAL=normalize(NORMAL+vertical*vent*(holes-.49)*.36*cover);
+	}
 }

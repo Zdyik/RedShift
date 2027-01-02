@@ -1,5 +1,5 @@
 #include "res://shaders/common.gdshaderinc"
-#include "res://shaders/drop_timing.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
 #include "res://shaders/shallows.gdshaderinc"
 #include "res://worlds/jing/psrdnoise2.gdshaderinc"
 #include "estuary_level.gdshaderinc"
@@ -181,7 +181,9 @@ void fragment() {
 	}
 	vec4 sea = sin(phase);
 	float swell = dot(sea,vec4(.32,.33,.21,.14));
-	float wind = fleck_noise(p*.064);
+	// The tidal swell persists through a lull. Wind changes short waves
+	// and reflected detail without moving the collision waterline.
+	float wind = clamp(fleck_noise(p*.064)*(.53+.82*planet_wind.w)+.26*planet_wind.w,0.,1.);
 	float long_wave = long_chop(p*vec2(.49,1.41)+swell*.35);
 	float cross_wave = long_chop((field+tide*t*.34).yx*vec2(1.5,.62)+long_wave*.43);
 	float unresolved=.0;
@@ -460,6 +462,15 @@ void fragment() {
 		vec3 ripple_slope=cos(phase_w)*coverage*vec3(.0037,.00172,.00071);
 		gradient-=vec2(dot(ripple_slope,kx),dot(ripple_slope,kz))*breeze*(1.-.47*front);
 	}
+	vec2 rain_return=vec2(0.);
+	if(planet_weather.x>.001 && pixel<.036 && local>.001 && rapid<.98) {
+		// Keep the origin of the wave under the drop. Advect its packet
+		// downstream after impact and fade out in the whitewater.
+		vec2 drift = mix(tide*.084,vec2(bend,1.)*.135,current);
+		vec4 strike=struck_surface(bed,t,pixel,1.,drift,eye.xz)*local*(1.-rapid)*(1.-foam);
+		gradient+=strike.xy*.92;
+		rain_return=strike.zw;
+	}
 	float seam=contact*rim.z;
 	float lip=seam*(1.-smoothstep(.008,.055,path));
 	gradient*=1.-.43*seam;
@@ -558,7 +569,10 @@ void fragment() {
 	// Cloudy sky is brightest at its low rim. Break that belt into
 	// moving silver flecks on lake slopes. No constant overall uplift.
 	float silver=exp(-abs(ray.y-.102)*11.4);
-	float day=.23+.77*dive_day();
+	float deck=smoothstep(.50,.98,planet_weather.z);
+	float day=(.23+.77*dive_day())*(1.-.31*deck-.24*planet_weather.x);
+	sky*=1.-.19*deck-.19*planet_weather.x;
+	sky+=vec3(.21,.254,.30)*planet_weather.w*smoothstep(-.05,.28,ray.y);
 	sky+=day*vec3(.27,.315,.348)*silver*(.34+.66*(1.-salt));
 	// Near the wooded bank retain the broad solar halo from the sky
 	// between the direct glints. Occlusion and foam attenuate it below.
@@ -589,6 +603,7 @@ void fragment() {
 	// light the submerged surface twice. Keep the engine's HDR environment
 	// for directions outside the visible reflection buffer.
 	float occlusion=(1.-.32*seam-.13*contact)*(1.-.38*obstacle.y);
+	occlusion*=1.-.46*rain_return.x;
 	vec3 through=bottom.rgb*transmit*(1.-fresnel)*occlusion;
 	through*=1.-.39*tilt;
 	water*=1.-.44*tilt;
@@ -598,6 +613,7 @@ void fragment() {
 	float rim_light=lip*clamp(length(rim.xy),.0,1.)*smoothstep(.0,.018,path)
 		*smoothstep(.09,.7,ray.y)*(.47+.53*long_wave);
 	through+=sky*rim_light*(.12+.40*(1.-facing));
+	through+=min(vec3(.5),sky*.49)*rain_return.y*occlusion;
 	through+=vec3(.008,.024,.025)*transmit*(1.-fresnel)*smoothstep(.045,.59,bottom.w)*occlusion*(1.-.83*clear)
 		*smoothstep(.22,.76,eye.y)*(1.-.86*salt);
 	// The last few millimetres at the bank are a film, taper the skylight
@@ -612,7 +628,8 @@ void fragment() {
 	BACKLIGHT=vec3(.022,.072,.068)*thin*(1.-foam);
 	float calm=lake_fade(salt,length(VERTEX))*(1.-current*.68);
 	ROUGHNESS = max(.052,.061+.058*cross_wave+.052*wind+.36*foam+horizon*.147-.039*calm+.66*unresolved-.019*front);
-	ROUGHNESS=sqrt(ROUGHNESS*ROUGHNESS+variance);
+	float drops=rain_blur(pixel);
+	ROUGHNESS=sqrt(ROUGHNESS*ROUGHNESS+variance+.0036*planet_weather.x+drops*drops);
 	SPECULAR = (.42-.18*foam)*occlusion*film;
 #ifdef WATER_OWN_ENV
 	vec2 cover = vec2(0.);

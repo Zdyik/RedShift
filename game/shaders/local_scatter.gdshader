@@ -37,7 +37,7 @@ void fog(){
 		float flow=region<.5?.36:(region<1.5?.59:(region<2.5?.16:.48));
 		// Advect two scales through a fixed envelope. A passing gust
 		// warps the wisps rather than translating the entire volume.
-		p.xz-=air_current(region)*(t*flow)+.59*velocity.xy;
+		p.xz-=prevailing_wind(region)*(t*flow)+.59*velocity.xy;
 		p.y+=.23*velocity.z;
 		p+=vec3(.39,1.2,-.87)*mod(seed_value,173.);
 		float broad=mist_field(p*vec3(.23,.42,.23));

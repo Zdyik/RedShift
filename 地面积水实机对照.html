@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REDSHIFT · 雨落街面</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1115;color:#f2f3ed;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:min(1632px,calc((100svh - 244px)*16/9 + 64px));min-width:min(860px,100%);margin:auto;padding:18px clamp(12px,2.2vw,32px)}
+nav,header,footer,section{display:flex;flex-wrap:wrap;align-items:center;gap:6px}header,footer,section{justify-content:space-between}
+header{padding-bottom:12px;border-bottom:1px solid #344048;margin-bottom:12px}b{letter-spacing:.19em;color:#c3d5d8;font-size:13px}
+small,p,footer{font-size:14px;color:#a3b8c0}h1{font-size:clamp(19px,2vw,26px);font-weight:550;margin:10px 0 3px}p{margin:0 0 11px}
+button{font:inherit;color:inherit;border:1px solid #37444a;border-radius:5px;background:#152127;padding:5px 10px;cursor:pointer}
+button:hover,button:focus-visible{border-color:#b3d9d7}button[aria-pressed=true]{color:#0c2021;background:#b8dbd8;border-color:#b8dbd8}
+a{color:#b8dbd8;text-underline-offset:3px}video,figure{display:block;margin:0;width:100%;position:relative;aspect-ratio:16/9;background:#141f22}
+figure{--s:50%;user-select:none;overflow:hidden}figure img,input{width:100%;height:100%;position:absolute;inset:0;margin:0}
+#left{clip-path:inset(0 calc(100% - var(--s)) 0 0)}i{position:absolute;left:var(--s);width:1px;height:100%;background:#fff}
+i:after{content:'↔';position:absolute;top:50%;background:#0e151ac4;border-radius:50%;font:22px/36px system-ui;width:36px;text-align:center;transform:translate(-50%,-50%)}
+input{opacity:0;cursor:ew-resize;touch-action:pan-y}figure:focus-within{outline:1px solid #b8dbd8}
+span{position:absolute;top:12px;background:#101b20d9;padding:3px 9px;border-radius:4px}#first{left:12px}#second{right:12px}
+#stages{margin-top:9px}#stages button{flex:1;white-space:nowrap;font-size:14px}footer{margin-top:10px}
+[hidden]{display:none}@media(max-width:830px){body,small,p,footer,#stages button{font-size:13px}button{padding:4px 7px}main{margin:0 auto;padding-top:10px}nav{gap:4px}header{margin-bottom:8px;padding-bottom:8px}}
+</style>
+<main>
+<header><b>REDSHIFT　/　雨落街面</b><small>Godot 实机录制　1600 × 900　30 帧 / 秒　无声</small></header>
+<section><nav id="scenes" aria-label="机位"></nav><nav id="modes" aria-label="查看方式"></nav></section>
+<h1 id="title"></h1>
+<p id="caption"></p>
+<video id="film" controls muted autoplay loop playsinline preload="metadata"></video>
+<figure id="pair" hidden>
+<img id="right" alt="当前阶段"><img id="left" alt="对照阶段"><i></i>
+<span id="first"></span><span id="second"></span>
+<input id="range" type="range" value="50" aria-label="拖动比较左右雨景">
+</figure>
+<nav id="stages" hidden aria-label="右侧雨势"></nav>
+<footer><div id="note"></div><a id="original" target="_blank" rel="noopener">打开原片</a></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const dir='qa/evidence/downpour/runoff/'
+const scenes=[
+ ['vesper_gutter','维斯珀','路缘先积水，灯影随水面铺开','观察排水口与白线之间的路面，雨变小后，水线从车道向路缘退回。'],
+ ['jing_setts','镜岚','石板之间的水渐渐连成片','看左侧长沟旁的石板接缝，以及落叶、铁篦子周围的水面。'],
+ ['brumere_drain','布吕梅尔 · 雨水口','水漫过砖缝，汇向铁篦子','看左边路灯倒影被水纹打散，再看雨停后哪些凹处仍在反光。'],
+ ['brumere_stone','布吕梅尔 · 广场','石头高处先露出，低处留水','观察前景的石块，积水从缝隙向外扩展，雨停后天空的反光逐渐缩小。']]
+const stages=[['dry','雨前'],['drizzle','小雨'],['rain','中雨'],['heavy','大雨'],['storm','暴雨'],['stop','刚停雨'],['later','停雨约半分钟'],['damp','停雨约两分钟']]
+const modes=['积水过程','原速落雨','雨势对照','改动前后']
+let scene=0,mode=0,stage=4
+function controls(id,items,onSelect){
+ items.forEach((name,index)=>{
+  const b=document.createElement('button')
+  b.textContent=name
+  b.onclick=()=>{onSelect(index);render()}
+  $(id).append(b)
+ })
+}
+function mark(id,k){Array.from($(id).children).forEach((b,i)=>b.setAttribute('aria-pressed',String(k===i)))}
+function render(){
+ const [key,place,title,tip]=scenes[scene]
+ const video=mode<2, old=mode===3
+ const same=key==='brumere_drain'
+ $('modes').lastChild.hidden=same
+ mark('scenes',scene);mark('modes',mode);mark('stages',stage)
+ $('film').hidden=!video;$('pair').hidden=video;$('stages').hidden=mode!==2
+ $('title').textContent=title
+ $('caption').textContent=tip
+ if(video){
+  const url=dir+key+(mode===0?'_cycle.mp4':'_impact.mp4')
+  $('film').poster=dir+key+(mode===0?'_dry.jpg':'_storm.jpg')
+  $('film').src=url;$('film').play().catch(()=>{})
+  $('original').href=url;$('original').textContent='打开原片'
+  $('note').textContent=mode===0?'10 秒展示 5 分钟的测试天气。仅加速天气时钟，行人和落滴保持原速。':'连续 4 秒暴雨，天气和落滴均为原速。'
+ }else{
+  $('film').pause()
+  const ref=old?'qa/evidence/downpour/impacts/after/'+key+'_storm.jpg':dir+key+(stage===0?'_storm.jpg':'_dry.jpg')
+  $('left').src=ref
+  $('right').src=dir+key+'_'+(old?'storm':stages[stage][0])+'.jpg'
+  $('first').textContent=old?'上一版暴雨':stage===0?'暴雨':'雨前'
+  $('second').textContent=old?'本轮暴雨':stages[stage][1]
+  $('original').href=$('right').src;$('original').textContent='打开右图'
+  $('note').textContent=old?'拖动对照同机位暴雨。两次实拍的风向、行人和车流有差异。':'拖动分界线对照不同雨势，点击下方按钮更换右图。'
+ }
+}
+controls('scenes',scenes.map(x=>x[1]),i=>{scene=i;if(i===2&&mode===3)mode=2})
+controls('modes',modes,i=>mode=i)
+controls('stages',stages.map(x=>x[1]),i=>stage=i)
+$('range').oninput=()=>{ $('pair').style.setProperty('--s',$('range').value+'%') }
+render()
+</script>
+</html>

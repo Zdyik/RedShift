@@ -24,6 +24,11 @@ var gutter_image := Image.create(CELLS,STREAMS,false,Image.FORMAT_RGBA8)
 var gutter: ImageTexture
 var clock := .0
 var accumulator := .0
+var _feed := 1.
+var _flux := 1.
+var _pond := 1.
+var _trapped := 1.
+var _wetness := 1.
 var soles := Vector2.ZERO
 var directions := PackedVector4Array()
 var splashes: MultiMeshInstance3D
@@ -31,7 +36,7 @@ var droplets: ShaderMaterial
 var spray_points := PackedVector4Array()
 var spray_velocity := PackedVector4Array()
 
-func setup(city,quality:int) -> void:
+func setup(city,quality:int,runoff:Vector4=Vector4.ONE) -> void:
 	directions.resize(PRINTS)
 	if quality==0: return
 	front.resize(STREAMS*CELLS)
@@ -42,15 +47,20 @@ func setup(city,quality:int) -> void:
 	sediment.resize(STREAMS*CELLS)
 	travel.resize(STREAMS)
 	speed.resize(STREAMS)
-	# A shower is already under way when the street streams into view.
+	# A landing can be in a dry spell or part way through a storm.
+	# Seed the existing inventory from the same clock as the asphalt.
+	_pond=runoff.x
+	_flux=runoff.y
+	_trapped=maxf(_pond,runoff.w)
+	_feed=_flux
 	for i in front.size():
-		front[i]=.14
-		retained[i]=.41
+		front[i]=.14*_flux
+		retained[i]=.41*_trapped
 		solids[i]=.65
 		# 125 mm per station. Each side of the 12 m spacing between
 		# grates drains independently into the nearest metre of slots.
 		gutter_lip[i]=.065+.038*sin(i*.38)+.019*cos(i*.73)
-		gutter_depth[i]=gutter_lip[i]+.28*sqrt(float(i%CELLS)/CELLS)
+		gutter_depth[i]=gutter_lip[i]*_trapped+.28*sqrt(float(i%CELLS)/CELLS*_flux)
 		sediment[i]=.28*gutter_depth[i]
 	_advect()
 	sheet=ImageTexture.create_from_image(image)
@@ -86,8 +96,18 @@ func release() -> void:
 	if sheet and finish and finish.get_shader_parameter("flow_field") == sheet:
 		finish.set_shader_parameter("flow_field", null)
 
-func update(dt:float) -> void:
+func update(dt:float,rainfall:float=1.,wetness:float=1.,runoff:Vector4=Vector4(-1.,0.,0.,0.)) -> void:
 	if not sheet: return
+	# Stop feeding the gutters, not the simulation. Water already on
+	# the paving can keep draining after the sky clears.
+	# The visual drop density scales with sqrt(mm/hour), while a
+	# collector receives actual rain volume and delayed surface runoff.
+	var supply:=rainfall*rainfall
+	_flux=runoff.y if runoff.x>=0. else supply
+	_pond=runoff.x if runoff.x>=0. else supply
+	_trapped=maxf(_pond,runoff.w)
+	_feed=.44*supply+.56*_flux
+	_wetness=wetness
 	accumulator+=minf(dt,TICK*3.)
 	if accumulator>=TICK:
 		while accumulator>=TICK:
@@ -107,7 +127,7 @@ func _advect() -> void:
 		# Intermittent overflow from a collector, followed by slower seepage.
 		var time := clock*(.79+.039*row)+2.16*row
 		var pulse := sin(time*2.61)+.64*sin(time*5.73+.79*row)
-		var input := .017+.59*smoothstep(.27,1.47,pulse)
+		var input := _feed*(.017+.59*smoothstep(.27,1.47,pulse))
 		for i in CELLS:
 			var k := row*CELLS+i
 			var water := front[k]
@@ -140,7 +160,7 @@ func _collect(row:int,overflow:float) -> void:
 		# sqrt(depth) speeds the crests. Limit travel to one cell per tick.
 		var discharge := mobile*minf(.88,.32*sqrt(mobile))
 		var drain := .0025+.36*smoothstep(39.,46.,i)
-		var runoff := .00077+.00162*front[k]
+		var runoff := .00077*_flux+.00162*front[k]
 		var next := (water-discharge)*(1.-drain)+runoff+input
 		# Route suspended grains with the same donor flux as the film.
 		# Deposit in slack water, resuspend material during a surge.
@@ -170,7 +190,9 @@ func stamp(at:Vector3,direction:Vector2,index:int,shelter:float) -> void:
 	var margin := minf(lane.x,lane.y)
 	var drain := 1.-smoothstep(.14,.78,absf(margin-7.79))
 	var film := .62+.38*drain if at.y<.075 else .45+.41*(1.-smoothstep(8.27,9.37,margin))
-	film*=1.-shelter
+	# Damp shoes still print. A splash needs appreciable free water.
+	film*=lerpf(.38,1.,smoothstep(.0,.52,lerpf(_pond,_trapped,drain)))
+	film*=(1.-shelter)*_wetness
 	var foot := index&1
 	soles[foot]=maxf(film,soles[foot]*.47)
 	directions[index]=Vector4(direction.x,direction.y,soles[foot],.12 if at.y>.075 else 0.)

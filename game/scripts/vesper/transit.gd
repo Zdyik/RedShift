@@ -20,7 +20,7 @@ const Terminal=preload("res://scripts/vesper/motor_terminal.gd")
 const Flow=preload("res://scripts/vesper/motor_flow.gd")
 const Signals=preload("res://scripts/vesper/motor_signals.gd")
 var _signals:Signals
-const PARK_TYPES:=[0,1,4,5]
+const PARK_TYPES:=[0,1,4,5,7,8,9,10,11,12,15,16,17]
 const BLOCK := float(Plan.BLOCK)
 const TRACK := BLOCK * 4.0
 const COACH := 14.4
@@ -48,6 +48,7 @@ var _park_types:=PackedInt32Array()
 var _bays:Array[MultiMesh]=[]
 var _counts:=PackedInt32Array()
 var flow:=Flow.new(Fleet.Models)
+var physics_driven:=false
 var rapid:=preload("res://scripts/vesper/motor_express.gd").new()
 var _frustum:Array[Plane]=[]
 
@@ -142,9 +143,9 @@ var _model_index := 0
 
 func warm_next() -> void:
 	if _parked: return
-	if _model_index < Fleet.TYPES.size()*2:
+	if _model_index < Fleet.Models.NAMES.size()*2:
 		if not _cars: _cars=Fleet.Models.new()
-		_cars.build(Fleet.TYPES[_model_index/2],0,_model_index%2==1)
+		_cars.build(_model_index/2,0,_model_index%2==1)
 		_model_index+=1
 	elif not _fleet:
 		_fleet=Fleet.new(_group,_cars)
@@ -165,6 +166,7 @@ func warm_next() -> void:
 func update_view(local_player: Vector3, origin_cell: Vector2i, delta: float) -> void:
 	while not _parked: warm_next()
 	var camera:=get_viewport().get_camera_3d() if is_inside_tree() else null
+	var eye:=camera.global_position if camera else local_player
 	if camera:_frustum=camera.get_frustum()
 	else:_frustum.clear()
 	var at := Plan.cell_at(local_player, origin_cell)
@@ -187,14 +189,15 @@ func update_view(local_player: Vector3, origin_cell: Vector2i, delta: float) -> 
 		pose.origin.y-=AT_REST
 		var d2:=pose.origin.distance_squared_to(local_player)
 		if d2<Flow.VIEW*Flow.VIEW and _in_frame(pose.origin):
-			_fleet.submit(_park_types[i],pose,d2,_liveries[i],0.)
+			var address:=pose.origin+Plan.offset(origin_cell)
+			_fleet.submit(_park_types[i],pose,pose.origin.distance_squared_to(eye),_liveries[i],0.,0.,hash(Vector3i(address.round())))
 	_elapsed += delta
 	var origin := Plan.offset(origin_cell)
 	var observer := origin + local_player
 	_trains(observer, origin)
 	high_line.update(observer,origin,_elapsed,_frustum)
-	_streets(observer,origin,delta)
-	rapid.render(flow,origin,observer,_fleet,_in_frame,camera.global_position if camera else local_player)
+	_streets(observer,origin,delta,eye)
+	rapid.render(flow,origin,observer,_fleet,_in_frame,eye)
 	_fleet.finish()
 
 
@@ -254,8 +257,8 @@ func _in_frame(at:Vector3)->bool:
 		if plane.distance_to(at)>6.6:return false
 	return true
 
-func _streets(observer:Vector3,origin:Vector3,delta:float):
-	flow.update(observer,delta,rapid)
+func _streets(observer:Vector3,origin:Vector3,delta:float,eye:Vector3):
+	if not physics_driven:flow.update(observer,delta,rapid)
 	_signals.update(flow,origin)
 	var reach:=Flow.VIEW*Flow.VIEW
 	for lane:Flow.Lane in flow.lanes.values():
@@ -272,6 +275,7 @@ func _streets(observer:Vector3,origin:Vector3,delta:float):
 			if not _in_frame(pose.origin):continue
 			var travel:=driver.distance-driver.last_move*(1.-flow.accumulator/Flow.STEP)
 			var paint:=_fleet.colours[driver.kind*6+driver.paint]
+			paint.b+=2.*driver.dent
 			var turn:=driver.turn if driver.s>BLOCK-41. else (driver.prior_turn if driver.s<Flow.CORNER+2. else 0)
 			if turn!=0:
 				# Preserve RGB, plate and wheel travel while sending the turn
@@ -282,7 +286,9 @@ func _streets(observer:Vector3,origin:Vector3,delta:float):
 				var start:=s-(BLOCK-Flow.CORNER) if s>BLOCK*.5 else arc+s-Flow.CORNER
 				var lock:=smoothstep(-1.75,1.3,minf(start,arc-start))
 				paint.g+=2.*roundf(16.*lock)
-			_fleet.submit(driver.kind,pose,d2,paint,-travel if driver.brake else travel,driver.speed)
+			# Keep simulation distance relative to the player, but select
+			# detail from the eye just as the elevated roads do.
+			_fleet.submit(driver.kind,pose,pose.origin.distance_squared_to(eye),paint,-travel if driver.brake else travel,driver.speed,driver.serial)
 
 # One shared list of placements drives the streamed collision shapes and
 # a single MultiMesh for the nearby kerbs. The local +X side is the kerb.
@@ -301,13 +307,15 @@ func _parking_bays(cell: Vector2i, batch, origin: Vector2i, count: int) -> int:
 			along = BLOCK-37.
 		var axes := Basis(Y, side * PI * 0.5)
 		var at := Plan.CENTRE + axes * Vector3(6.7-Plan.MID, 0, along - Plan.MID)
-		var bay:=0 if opposite or (key&7)<4 else 1+posmod(key>>10,3)
+		# Preserve the taxi stand at arrival. Ordinary kerbs favour short
+		# passenger cars, while the enclosed court also takes freight.
+		var bay:=posmod(key>>10,PARK_TYPES.size())
+		if opposite:bay=0
+		elif (key&3)==0:bay=[3,4,5,8,12][posmod(key>>15,5)]
 		var kind:int=PARK_TYPES[bay]
 		if batch:
 			berths[side]=along
-			var span:=Fleet.Models.size(kind)
-			batch.solid(at+Y*.44,(axes*Vector3(span.x-.13,.88,span.z-.078)).abs())
-			batch.solid(at+Y*(span.y*.5+.44)+axes.z*.1,(axes*Vector3(span.x-.52,span.y-.88,span.z*.49)).abs())
+			Fleet.Models.parked_body(batch,Transform3D(axes,at),kind)
 			batch.solid(at+axes*Vector3(.82,.82,3.12),(axes*Vector3(.47,1.64,.43)).abs())
 		else:
 			var pose:=Transform3D(axes,at+Y*AT_REST+Plan.offset(cell-origin))

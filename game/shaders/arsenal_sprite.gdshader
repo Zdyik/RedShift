@@ -5,12 +5,21 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 #include "res://shaders/arsenal_fx.gdshaderinc"
 uniform sampler2D jet : filter_linear_mipmap, repeat_disable;
 uniform sampler2D branches : filter_linear_mipmap, repeat_disable;
+uniform sampler2D receiver_depth : hint_depth_texture, filter_nearest, repeat_disable;
 uniform float optic = 0.;
 varying flat vec4 info;
 varying flat vec3 body;
 varying flat vec3 deep;
 varying float age;
 vec3 unhue(float h) { vec3 k = abs(fract(vec3(h) + vec3(0., .6667, .3333)) * 6. - 3.) - 1.; return clamp(k, 0., 1.); }
+// Relative radiant intensity, in linear space. Keep the round's own amber
+// between dark oxidised fuel and the very short, near-white flash.
+vec3 combustion(float heat, vec3 dye) {
+	vec3 colour = mix(vec3(.044,.022,.009), vec3(.76,.073,.008), smoothstep(.02,.38,heat));
+	colour = mix(colour, mix(vec3(1.86,.37,.042),dye,.23), smoothstep(.30,.69,heat));
+	colour = mix(colour, vec3(3.03,1.14,.18), smoothstep(.61,.92,heat));
+	return mix(colour, vec3(4.85,3.34,1.18), smoothstep(.89,1.18,heat));
+}
 void vertex() {
 	info = INSTANCE_CUSTOM;
 	age = (now - info.x) / max(abs(info.y), .001);
@@ -25,9 +34,27 @@ void vertex() {
 		vec3 side = cross(bore, o - INV_VIEW_MATRIX[3].xyz);
 		side = length(side) > .00001 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
 		p = (VIEW_MATRIX * vec4(o + bore * UV.x * step(.0001, size.x) + side * VERTEX.y * size.y, 1.)).xyz;
+	} else if (info.z == 9. || info.z == 17.) {
+		// Basis Y carries the local buoyancy direction. Project it once per
+		// vertex so rolling the camera never changes which way the fire rises.
+		vec3 rise = mat3(VIEW_MATRIX) * MODEL_MATRIX[1].xyz;
+		vec2 axis = length(rise.xy) > .00001 ? normalize(rise.xy) : vec2(0.,1.);
+		vec2 side = vec2(axis.y,-axis.x);
+		p = (VIEW_MATRIX * vec4(o,1.)).xyz;
+		if (info.z == 9.) {
+			float height = mix(.35 * size.y, length(rise.xy), .85) * step(.0001,size.y);
+			p.xy += side * VERTEX.x * size.x + axis * ((VERTEX.y + .89) * height);
+			p.z += max(rise.z,0.) * (VERTEX.y + 1.) * .57 * step(.0001,size.y);
+		} else {
+			float life = clamp(age,0.,1.);
+			float expand = .26 + .74 * ease_out(min(1.,life * 2.64));
+			p += rise * life * (.41 + .26 * info.w);
+			p.xy += (side * VERTEX.x * size.x + axis * VERTEX.y * size.y) * expand;
+			p.z += size.x * .16;
+		}
 	} else if (info.y > 0.) {                         // faces the camera
 		float a = info.w * 6.2832;
-		if (info.z == 6. || info.z == 9. || info.z == 17.) a = 0.;
+		if (info.z == 6.) a = 0.;
 		if (info.z == 10.) a = info.w;
 		vec2 q = VERTEX.xy * size;
 		q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
@@ -140,11 +167,31 @@ void fragment() {
 		float wob = (vnoise2(vec2(th * 3., t * 9. + s * 20.)) - .5) * .16;
 		k = clamp(1. - abs(r - R - wob) / w, 0., 1.) * .85;
 		dark = t < .32 ? 0. : cut(r, R + wob) * (1. - smoothstep(.45, 1., t)) * .9;
-	} else if (kind == 9) {                    // flame that stands up from the surface
-		vec2 q = vec2(p.x, p.y * .5 + .5);
-		float n = vnoise2(vec2(q.x * 4. + s * 30., q.y * 3.4 - t * 6.)) * .65 + vnoise2(vec2(q.x * 10. + s * 11., q.y * 8. - t * 11.)) * .35;
-		float shape = (1. - q.y) * (1. - abs(q.x) * (1.25 + q.y)) + n * .55 - .28 - t * 1.05;
-		k = clamp(shape * 2.6, 0., 1.);
+	} else if (kind == 9) {                    // attached flame, torn sheets and lifted wisps
+		float y = .5 + .5*p.y;
+		float travel = t*(1.47+.53*s);
+		float bend = vnoise2(vec2(2.4*p.x+23.*s,3.7*(y-travel))) - .5;
+		float x = p.x + bend*(.18+.89*y) + .14*y*sin(9.*y-12.*travel+s*31.);
+		vec2 drift = vec2(x,y-travel);
+		float roll = vnoise2(drift*vec2(4.1,3.8) + vec2(32.*s,bend*1.4)) - .5;
+		vec2 fold = drift + vec2(roll*.21,bend*.15);
+		float split = vnoise2(fold*vec2(9.3,6.2) + s*51.) - .5;
+		float grain = vnoise2(fold*vec2(22.,16.) - vec2(1.6*split,travel)) - .5;
+		float fine = vnoise2(drift*vec2(43.,24.)+vec2(3.*grain,-travel))-.5;
+		float fuel = .655 - abs(x)*(.87+.21*y) - .81*y - .56*t*t;
+		fuel += (roll*.58 + split*.48 + grain*.26 + fine*.093)*(.67+.82*y);
+		// A finite pulse travels away from the fuel. Break the attachment
+		// before the tip fades so it cannot retract into the impact point.
+		float root = y - (.52-.43*roll-.28*split)*pow(t,4.) + .045*grain;
+		fuel -= max(0.,y-.13-travel*1.6)*2.9 + max(0.,.117-root)*2.8;
+		float aa = clamp(fwidth(fuel)*.6,.014,.11);
+		float alive = smoothstep(-.014,.07,root) * (1.-smoothstep(.73,1.,t));
+		alive *= 1.-smoothstep(.82,.995,max(abs(p.x),y));
+		float opacity = smoothstep(-.055-aa,.092+aa,fuel) * alive;
+		float heat = .28+fuel*.93+split*.42+grain*.30+fine*.18+.21*(1.-smoothstep(.04,.3,t))-.29*t;
+		ALBEDO = combustion(heat,body)*opacity;
+		ALPHA = opacity * .89;
+		k = -1.;
 	} else if (kind == 10) {                   // The cut opens along the swing, splits and cools.
 		float u = p.x / (.40 + .60 * ease_out(min(1., t * 3.)));
 		float w = max(0., 1. - u * u) * (1. - t);
@@ -266,21 +313,35 @@ void fragment() {
 		float heat = texture(jet, vec2(jet_x * .5 + .5, 1. - y)).a;
 		k = max(heat, spot(abs(jet_x), (1. - y) * .65) * (1. - y)) * smoothstep(.04,.18,y);
 		gain = s;
-	} else {                                   // A rising fireball cools from the outside in.
-		float extent = .31 + .60 * ease_out(min(1., 2.3 * t));
-		vec2 q = (p - vec2(.0, .20 * t)) / extent;
-		float lift = t * 2.65;
-		float billow = vnoise2(q * 2.6 + vec2(s * 36., -lift));
-		float fold = vnoise2(q * 5.9 - vec2(billow * 2.7, lift * 1.27));
-		float grain = vnoise2(q * 14. + vec2(s * 15., fold * 3.9 - lift));
-		float cloud = .52 * billow + .34 * fold + .14 * grain;
-		float depth = 1. - length(q) + (cloud - .6) * .85;
-		float alpha = smoothstep(.02, .26, depth) * (1. - smoothstep(.67, 1., t)) * (1. - smoothstep(.80, .998, r));
-		float heat = clamp(depth * .89 + (cloud - .4) * 1.8 + .36 - t * 1.95, 0., 1.);
-		vec3 coal = vec3(.027, .021, .018) * (1. + fold);
-		vec3 flame = mix(coal, vec3(.94, .095, .012), smoothstep(.06, .5, heat));
-		flame = mix(flame, body, smoothstep(.52, .84, heat));
-		ALBEDO = (flame + vec3(1.6, .95, .41) * smoothstep(.8, .99, heat)) * alpha;
+	} else {                                   // expanding fronts roll over cooler, sooty pockets
+		float lift = t*(.84+s*.37);
+		vec2 q = p + vec2(36.*s,-lift);
+		float roll = vnoise2(q*2.34)-.5;
+		float bend = vnoise2(q*2.93+vec2(roll*1.7,12.2))-.5;
+		q += vec2(bend,-roll)*.23;
+		float fold = vnoise2(q*5.3 + p*t*.91)-.5;
+		q += vec2(fold,bend)*.089;
+		float grain = vnoise2(q*13.4 - lift*2.7)-.5;
+		float tendril = vnoise2((q+p*.36)*27.+grain*1.38)-.5;
+		float density = .73 - r + roll*.47 + fold*.35 + grain*.21 + tendril*.12;
+		float front = 1.-smoothstep(.012,.18,abs(fold + .38*grain + .16*tendril));
+		float heat = .47 + density*.74 + bend*.85 + grain*.56 + tendril*.42;
+		heat += .29*front - t*1.05 - .33*smoothstep(.42,.78,t);
+		// Overlapping delayed lobes must not each re-ignite the white core.
+		// Compress just their hottest knots, keeping detail below the knee.
+		float excess = max(0.,heat-.68);
+		heat = min(.68,heat)+excess/(1.+2.43*excess);
+		heat += .17*(1.-smoothstep(.012,.13,t));
+		float smoke = smoothstep(-.025,.14,density)*(1.-smoothstep(.54,1.,t));
+		smoke *= 1.-smoothstep(.84,.998,max(abs(p.x),abs(p.y)));
+		float z = textureLod(receiver_depth,SCREEN_UV,0.).r;
+		vec4 hit = INV_PROJECTION_MATRIX * vec4(SCREEN_UV*2.-1.,z,1.);
+		float gap = -hit.z/max(.00001,hit.w)+VERTEX.z;
+		smoke *= smoothstep(0.,.31+.19*roll,gap);
+		vec3 soot = vec3(.063,.053,.048)*(.84+fold*.69+grain*.47);
+		float burning = smoothstep(-.08,.27,heat);
+		float alpha = smoke*mix(.53,.94,burning);
+		ALBEDO = mix(soot,combustion(heat,body),burning)*alpha;
 		ALPHA = alpha;
 		k = -1.;
 	}

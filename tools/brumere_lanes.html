@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>REDSHIFT · 布吕梅尔街巷与大教堂实机对照</title>
+<style>
+*{box-sizing:border-box}body{background:#131718;color:#f1eee6;margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(100%,1780px);margin:auto;padding:2vh 3.6% 28px}header,nav,footer,.left{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{border-bottom:1px solid #454a47;padding-bottom:16px;justify-content:space-between}
+h1{font:500 24px/1.4 Georgia,serif;letter-spacing:1px;margin:0 20px 0 0}small,b,output{font:13px/1.3 monospace;letter-spacing:1.2px;color:#deb68a}
+h1 small{display:block;letter-spacing:4px;font-size:12px;margin-bottom:4px}
+nav,footer{margin:15px 0}button,select,a{font:inherit;padding:7px 13px;border-radius:4px;border:1px solid #434c4b;background:#1c2324;color:inherit;cursor:pointer;text-decoration:none}
+button[aria-pressed="true"]{background:#efcf9e;color:#1d2424;border-color:transparent}button:hover,select:hover,a:hover{border-color:#e7c899}
+select{width:min(520px,64vw);text-overflow:ellipsis}output{margin-left:auto}a{color:#d1dbd3}
+figure{position:relative;margin:auto;width:min(100%,120vh);aspect-ratio:16/9;overflow:hidden;background:#090e10;box-shadow:0 0 0 1px #414a47;touch-action:none;cursor:ew-resize;user-select:none;--p:50%}
+img,#prior{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}#prior{clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+.zoom img{transform:scale(2.65);transform-origin:var(--aim,50% 50%)}.solo{cursor:zoom-in}.solo.zoom{cursor:zoom-out}
+#divide{position:absolute;pointer-events:none;left:var(--p);top:0;bottom:0;width:1px;background:#fff4de;box-shadow:0 0 3px #0009}
+#divide:before{content:"↔";position:absolute;top:50%;left:0;transform:translate(-50%,-50%);background:#161c1fe6;border:1px solid #ebd4ae;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#ffe5b8}
+#compare{display:flex;align-items:center;gap:10px;flex:1;max-width:730px}input{accent-color:#eac294;flex:1;min-width:40px}#hint{margin-left:auto;font-size:13px;color:#afb9b6}
+[hidden]{display:none!important}#err{position:absolute;top:1em;left:1em;background:#171a1ced;color:#fedaa3;padding:12px}p{color:#a9b6b1;font-size:13px;line-height:1.7;margin:0}
+@media(max-width:820px){main{padding:18px 12px}header,nav,footer,.left{gap:6px}h1{width:100%;margin-bottom:10px;font-size:21px}button,select,a{padding:7px 9px;font-size:14px}select{width:100%}#hint{width:100%}#compare{min-width:97%}figure{width:100%}}
+</style>
+<main>
+<header><h1><small>REDSHIFT　/　BRUMERE</small>布吕梅尔 · 街巷与大教堂</h1><div id="groups" class="left"></div></header>
+<nav><select id="scene" aria-label="检查位置"></select><button id="back" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><output id="count"></output><button id="artwork" aria-pressed="false">参考对照</button><button id="quality" aria-pressed="false">画质对照</button><button id="zoom" aria-pressed="false">放大检查</button><a id="art" target="_blank" rel="noopener">参考图 ↗</a><a id="source" target="_blank" rel="noopener">原图 ↗</a><a href="../qa/evidence/brumere/lanes/Lanes.mp4" target="_blank" rel="noopener">30 秒实机走镜　↗</a></nav>
+<figure id="stage">
+<img id="current" alt="改后"><div id="prior"><img id="old" alt="改前"></div>
+<div id="divide"></div><div id="err" hidden>没有找到实机截图。请将本页与项目的 qa/evidence 目录一起使用。</div>
+</figure>
+<footer><div id="compare"><button id="before">左 · 上轮</button><input type="range" id="mix" min="0" max="100" value="50" aria-label="显示改前画面的比例"><button id="after">右 · 本轮</button></div><span id="hint">拖动画面比较　·　单击放大　·　空格切换　·　方向键翻页</span></footer>
+<p id="note"></p><p>28 组上轮对照，20 组较早版本对照，另有 28 个单独机位，4 张本轮生成的参考图。游戏截图均来自实时渲染，天气、列车和飞艇会随时间变化。</p>
+<nav aria-label="本轮美术参考"><span>本轮美术参考</span>
+<a href="../qa/evidence/brumere/lanes/reference/shops.png" target="_blank" rel="noopener">巷口橱窗 ↗</a>
+<a href="../qa/evidence/brumere/lanes/reference/minster.png" target="_blank" rel="noopener">教堂全景 ↗</a>
+<a href="../qa/evidence/brumere/lanes/reference/arcade.png" target="_blank" rel="noopener">石雕门拱 ↗</a>
+<a href="../qa/evidence/brumere/lanes/reference/rain.png" target="_blank" rel="noopener">雨中长街 ↗</a></nav>
+</main>
+<script>
+const catalog={
+  "quays": "exchange 广场东侧的独立楼体\nshops 药房与新巷口\ngallery 沿街柱廊\narch 从马车旁看回廊\ncarriage 对街的巷口\nstreet 转角尖塔与长街\ncorner 从楼上看街角\nlane 西侧街巷\nback 后街的独立楼体\nwharf 俯看站前街区\ngable 分开的屋脊\nrow 窗台与巷道\nattic 檐口的转折\ntiles 屋面与烟囱",
+  "bases": "lamp 东巷入口\nwest_lamp 西巷入口\ngate 路灯旁的橱窗\nvault 通向内院的巷道\nyard 后院与巷口\nstore 转角三面店铺\nstation 车站一侧\nwalk 广场人行道\nkiosk 转角灯下\nflank 西侧橱窗与柱廊\nbow 凸窗与店招\nreturn_lane 背街的小窗",
+  "church": "procession 从广场望向教堂\ncrossing 临街的钟楼与侧墙\ntwin 双塔正面\nwest 西街的屋脊\nelevation 从侧上方看双塔\nclose 三道门廊\nrose 玫瑰窗与铅条\nportal 入口雕像与门扇\nstep 石阶下的主门\nflying 拱扶壁与侧窗\napse 绕到后殿\ncarillon 钟室细部\nspire 塔尖与小尖塔\nchoir 唱诗席外墙",
+  "road": "distance 教堂西侧长街\nvanishing 向南望去的路面\ndrain 路边排水带\nlow 低视角看横街\nsouth 路口的灯影\nrun 街角沿线\npavement 石板人行道\nlantern 雨中灯列\nrain 商铺外的积水\nground 近处石料与车辙\ndistrict 俯瞰路面纹理\npavement_far 远处的人行道",
+  "study": "display 隔着铁栏看橱窗\nbay 瓷器铺的弧形凸窗\narc 廊下的石柱\nport 铸铁柱与店铺退界\nrear 后巷与蒸汽管\ndrip 砖墙下的后门\narchivolt 尖拱下的石雕\nstatues 玫瑰窗下的雕像廊\nmantle 店铺间的街灯\ncorner_bay 转角橱窗与落水管\nwestward 双塔与西侧门廊\ndrizzle 细雨里的钟楼",
+  "cities": "cinderwick Cinderwick · 街区\ncinderwick_minster Cinderwick · 大教堂\ncinderwick_walk Cinderwick · 雨中长街\nverdant Verdant · 街区\nverdant_minster Verdant · 大教堂\nverdant_walk Verdant · 雨中长街\nstarminster Starminster · 街区\nstarminster_minster Starminster · 大教堂\nstarminster_walk Starminster · 雨中长街\ncapehaven Capehaven · 街区\ncapehaven_minster Capehaven · 大教堂\ncapehaven_walk Capehaven · 雨中长街"
+};
+const names={
+  "quays": "分栋与屋顶",
+  "bases": "巷道与店面",
+  "church": "大教堂",
+  "road": "雨后路面",
+  "study": "细部实拍",
+  "cities": "其他四城"
+};
+const descriptions={
+  "quays": "沿广场看各栋楼的檐口、屋脊和墙体如何在巷口断开。各栋保留相近的砖石色调和窗台高度。",
+  "bases": "巷口上方重新露出天空。靠街一侧有退进的门廊和凸出的玻璃橱窗，走进小巷能看见后门、高窗和管线。",
+  "church": "先看两座钟楼和尖塔的外轮廓，再放大检查玫瑰窗周围的石圈、下方雕像廊和入口的多层尖拱。",
+  "road": "从近处沿车辙看向街道尽头，比较潮湿铺石、路缘和煤气灯倒影在雾里还能辨认多远。",
+  "study": "本轮新增机位。可以放大检查，也可以切换到参考图或低画质对照。",
+  "cities": "四座城市各有街区、教堂与长街三个机位。观察地势与地方建筑的变化。"
+};
+const reference={
+  "quays": "shops",
+  "bases": "shops",
+  "church": "minster",
+  "road": "rain",
+  "study": "shops",
+  "cities": "shops"
+};
+const subjects={
+  "close": "arcade",
+  "rose": "arcade",
+  "portal": "arcade",
+  "step": "arcade",
+  "archivolt": "arcade",
+  "statues": "arcade",
+  "westward": "minster",
+  "cinderwick_minster": "minster",
+  "verdant_minster": "minster",
+  "starminster_minster": "minster",
+  "capehaven_minster": "minster",
+  "walk": "rain",
+  "drizzle": "rain",
+  "cinderwick_walk": "rain",
+  "verdant_walk": "rain",
+  "starminster_walk": "rain",
+  "capehaven_walk": "rain"
+};
+const previous=new Set(["walk","procession","crossing","twin","elevation","close","rose","portal","step","flying","apse","carillon","spire","choir","pavement","lantern","cinderwick_minster","starminster_minster","capehaven_minster","verdant_minster"]);
+const soloShots=new Set(["distance","vanishing","drain","low","rain","ground","district","pavement_far","kiosk","flank","bow","return_lane","cinderwick","starminster","capehaven","verdant"]);
+const single=group=>group==='study'||soloShots.has(lists[group][idx][0]);
+const $=id=>document.getElementById(id);
+const lists=Object.fromEntries(Object.entries(catalog).map(([k,v])=>[k,v.split('\n').map(line=>[line.split(' ')[0],line.slice(line.indexOf(' ')+1)])]));
+function file(group,id,side){
+ return '../qa/evidence/brumere/lanes/'+side+'/'+id+'.png'}
+const buttons={};let artwork=false,quality=false,active='',idx=0,drag=null,zoom=false;
+for(const [key,text] of Object.entries(names)){
+ let b=document.createElement('button');b.textContent=text+'  ·  '+lists[key].length;
+ b.onclick=()=>select(key,0);$('groups').append(b);buttons[key]=b;
+}
+function mix(n){
+ const v=Math.max(0,Math.min(100,Math.round(n)));
+ $('mix').value=v;$('stage').style.setProperty('--p',v+'%');$('divide').hidden=(single(active)&&!quality&&!artwork)||v===0||v===100;
+}
+function magnify(on){
+ zoom=on;$('stage').classList.toggle('zoom',zoom);$('zoom').setAttribute('aria-pressed',zoom);$('zoom').textContent=on?'还原倍率':'放大检查'
+}
+function select(group,i){
+ quality=false;artwork=false;$('artwork').setAttribute('aria-pressed','false');
+ if(!Object.hasOwn(lists,group))group='quays';
+ const list=lists[group];idx=(i+list.length)%list.length;
+ if(active!==group){
+   active=group;for(const [k,b] of Object.entries(buttons))b.setAttribute('aria-pressed',k===active);
+   $('scene').replaceChildren(...list.map(([id,t])=>new Option(t,id)));
+ }
+ const [id,title]=list[idx],solo=(single(active)&&!quality&&!artwork);
+ $('scene').selectedIndex=idx;$('count').textContent=String(idx+1).padStart(2,'0')+' / '+list.length;
+ $('note').textContent=(previous.has(id)?'左侧来自更早的教堂版本。':soloShots.has(id)?'缺少原始改前图，仅提供画质和参考对照。':'')+descriptions[active];$('err').hidden=true;
+ $('art').href='../qa/evidence/brumere/lanes/reference/'+(subjects[id]||reference[active])+'.png';
+ $('source').href=$('current').src=file(active,id,'after');$('current').alt=title;
+ $('stage').classList.toggle('solo',solo);$('prior').hidden=$('compare').hidden=solo;
+ $('quality').setAttribute('aria-pressed','false');
+ if(!solo)$('old').src=file(active,id,'before');
+ $('old').alt='改前';$('before').textContent=previous.has(id)?'左 · 较早版本':'左 · 上轮';$('after').textContent='右 · 本轮';
+ $('hint').textContent=solo?'单击放大　·　方向键翻页':'拖动画面比较　·　单击放大　·　空格切换　·　方向键翻页';
+ mix(50);magnify(false);$('stage').style.setProperty('--aim','50% 50%');
+ const hash='#'+active+'/'+id;if(location.hash!==hash)location.replace(hash);
+}
+function aim(e){
+ const r=$('stage').getBoundingClientRect(),x=100*(e.clientX-r.left)/r.width,y=100*(e.clientY-r.top)/r.height;
+ $('stage').style.setProperty('--aim',x+'% '+y+'%')
+}
+$('stage').onpointerdown=e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,moved:false};$('stage').setPointerCapture(e.pointerId)};
+$('stage').onpointermove=e=>{
+ if(!drag){if(zoom)aim(e);return}
+ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;
+ if(drag.moved){
+  if((single(active)&&!quality&&!artwork)){aim(e);return}
+  const r=$('stage').getBoundingClientRect();mix(100*(e.clientX-r.left)/r.width);
+ }
+};
+$('stage').onpointerup=e=>{if(drag&&!drag.moved){aim(e);magnify(!zoom)}drag=null};
+$('stage').onpointercancel=()=>drag=null;
+$('mix').oninput=e=>mix(+e.target.value);
+$('before').onclick=()=>mix(100);$('after').onclick=()=>mix(0);
+$('artwork').onclick=()=>{
+ if(artwork){select(active,idx);return}
+ quality=false;$('quality').setAttribute('aria-pressed','false');artwork=true;
+ $('artwork').setAttribute('aria-pressed','true');
+ $('old').src=$('art').href;$('old').alt='美术参考';
+ $('prior').hidden=$('compare').hidden=false;$('stage').classList.toggle('solo',false);
+ $('before').textContent='左 · 参考图';$('after').textContent='右 · 实机';
+ $('hint').textContent='拖动分隔线　·　点击两端查看完整图片';
+ $('note').textContent='参考图与游戏机位不同。拖动比较形体、材质和光线，点击两端查看整张。';
+ mix(50)
+};
+$('quality').onclick=()=>{
+ if(quality){select(active,idx);return}
+ artwork=false;$('artwork').setAttribute('aria-pressed','false');quality=true;
+ $('quality').setAttribute('aria-pressed','true');
+ $('old').src=file(active,lists[active][idx][0],'low');
+ $('old').alt='低画质';$('prior').hidden=$('compare').hidden=false;
+ $('stage').classList.toggle('solo',false);
+ $('before').textContent='左 · 低画质';$('after').textContent='右 · 高画质';
+ $('hint').textContent='拖动比较画质　·　再次点击画质对照返回';
+ $('note').textContent='同一版本、同一机位的两档实拍。动态列车与环境的时刻可能不同。';
+ mix(50)
+};
+$('zoom').onclick=()=>magnify(!zoom);
+$('scene').onchange=()=>select(active,$('scene').selectedIndex);
+$('back').onclick=()=>select(active,idx-1);$('next').onclick=()=>select(active,idx+1);
+$('current').onerror=$('old').onerror=()=>{$('err').hidden=false};
+window.onkeydown=e=>{
+ if(e.key==='Escape')magnify(false);
+ if(e.key===' '&&!(single(active)&&!quality&&!artwork)&&[document.body,$('mix')].includes(e.target)){e.preventDefault();mix(+$('mix').value>50?0:100)}
+ if(['SELECT','INPUT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')$('back').onclick();if(e.key==='ArrowRight')$('next').onclick();
+}
+window.onhashchange=()=>{const [g,id]=location.hash.slice(1).split('/');if(Object.hasOwn(lists,g))select(g,Math.max(0,lists[g].findIndex(([n])=>n===id)))};
+const [key,...rest]=location.hash.slice(1).split('/');
+const start=Object.hasOwn(lists,key)?key:'quays';
+select(start,Math.max(0,lists[start].findIndex(([n])=>n===(key?rest.join('/'):'shops'))));
+</script></html>

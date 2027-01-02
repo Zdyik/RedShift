@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://shaders/common.gdshaderinc"
+#include "street_weather.gdshaderinc"
 uniform sampler2D weather : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 #include "res://shaders/surface_response.gdshaderinc"
 uniform sampler2D brick_scan : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -49,11 +50,12 @@ void fragment(){
 	float crust=smoothstep(.2,.52,grain+soak*.32)*cornice;
 	float streak=texture(weather,p*vec2(.59,.034)+phase).r;
 	float smoke=smoothstep(.08,.42,streak+.23*corner_drain+.28*crust);
-	ALBEDO = tint*vec3(.87,.93,.98)*(1.-.36*smoke)+vec3(.062,.061,.052)*salts;
+	float film = rain_on_wall(mat3(INV_VIEW_MATRIX)*NORMAL)*(.52+.42*soak+.19*leak);
+	ALBEDO = tint*vec3(.87,.93,.98)*(1.-.36*smoke-.15*film)+vec3(.062,.061,.052)*salts;
 	AO = 1.-.29*cornice-.19*corner_drain-.15*spray;
 	vec3 n = relief_normal(VERTEX,NORMAL,uv,texture(brick_n,uv).rg,fade*.89);
 	float wear = 1.-smoothstep(.0,.013+.081*grain,corner);
 	NORMAL = normalize(n+tangent*wear*wall*fade*sign(p.x)*.65);
 	float rough = clamp(.37+.48*texture(brick_r,uv).r-.14*track-.28*damp,.29,.96);
-	ROUGHNESS = filtered_roughness(rough,NORMAL);
+	ROUGHNESS = filtered_roughness(mix(rough,.245,film),NORMAL);
 }

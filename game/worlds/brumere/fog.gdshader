@@ -21,12 +21,13 @@ void fog(){
 	float h = WORLD_POSITION.y - level;
 	float t=air_seconds(TIME);
 	vec3 wind=air_wind(p,t,1.);
-	vec2 q = (p - t*air_current(1.)*.78-1.08*wind.xy)*.024;
+	// A changing wind direction must not rotate the whole elapsed path.
+	vec2 q = (p - t*prevailing_wind(1.)*.78-1.08*wind.xy)*.024;
 	float n = layer(q)+.44*layer(q*2.8+h*.065)+.19*layer(q*6.9-h*.16);
 	float ground = exp(-.087*abs(h-1.3));
 	float banks = smoothstep(.34,.85,layer(q*.41-19.+h*.038));
 	float skirt = exp(-.43*abs(h-.74))*smoothstep(.36,.86,banks);
-	float humidity=passing_mist(bank_phase(p,1.)+.036);
+	float humidity=mix(passing_mist(bank_phase(p,1.)+.036),1.,.38*planet_weather.x);
 	float hollow=smoothstep(.69-.20*humidity,1.17,n)*ground;
 	DENSITY = (.0042+.006*banks)*hollow*humidity+.0058*skirt*mix(humidity,air_weather.w,.44);
 	// Keep the spandrels clear while drifting ribbons cross the footings.
@@ -46,12 +47,17 @@ void fog(){
 		float under=exp(-abs(h-5.6+4.3*(n-.7))*.145);
 		float coal=exp(-abs(h-22.+12.*(banks-.5))*.129)*smoothstep(.49,1.13,n);
 		float wisp=smoothstep(.57,1.03,filaments);
-		float street=sill*(.0014+.018*wisp)+under*(.0015+.0047*banks);
+		// Narrow, torn skirts creep across the paving. Offset their
+		// height by the wind field to break the line between lit piers.
+		float strand=exp(-abs(h-.93-.61*(n-.71)-.45*(banks-.5))*1.32);
+		strand*=smoothstep(.42,.91,filaments+.24*(n-.72));
+		float street=sill*(.0014+.016*wisp)+under*(.0015+.0047*banks)+.019*strand;
 		float thickness=city_air*mix(.13,1.,exposed)*(.76+.34*humidity);
 		float extra=thickness*(street+.0043*coal);
 		DENSITY+=extra;
-		ALBEDO=mix(ALBEDO,vec3(.42,.5,.49),city_air*.79);
+		ALBEDO=mix(ALBEDO,vec3(.417,.502,.529),city_air*.79);
 		// Skylight scattered a second time into the bottom of the canyon.
-		EMISSION=vec3(.037,.052,.054)*extra;
+		EMISSION=vec3(.035,.051,.062)*extra+vec3(.00062,.00091,.00107)*strand*thickness;
 	}
+	EMISSION+=vec3(.047,.058,.079)*DENSITY*planet_weather.w;
 }

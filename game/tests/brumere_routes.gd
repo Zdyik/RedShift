@@ -13,7 +13,7 @@ const WIDTH := 1.2
 # collision shape using the production Batch.solid and Batch.solid_basis.
 class PhysicsBatch extends Batch:
 	func part(_kind: String, _center: Vector3, _size: Vector3, _color: Color,
-			_mat: String = "base", _basis: Basis = Basis.IDENTITY, _wear := Wear.GENERAL) -> void:
+			_mat: String = "base", _basis: Basis = Basis.IDENTITY, _wear := Wear.GENERAL, _line:=-1) -> void:
 		pass
 
 var a := Atlas.new()

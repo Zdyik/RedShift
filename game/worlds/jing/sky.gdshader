@@ -1,6 +1,10 @@
 shader_type sky;
+render_mode use_half_res_pass;
+#include "res://worlds/jing/nimbus.gdshaderinc"
+#include "high_clouds.gdshaderinc"
 uniform int hour = 0;
 uniform vec3 sunward;
+#include "res://worlds/jing/heaven_river.gdshaderinc"
 
 // A thin veil of high clouds and the ring of the neighbouring world.
 float rand2(vec2 cell) {
@@ -26,8 +30,7 @@ float clouds(vec2 p) {
 	return result;
 }
 
-void sky() {
-	vec3 dir = EYEDIR;
+vec3 clear_firmament(vec3 dir) {
 	vec3 sunlight = sunward;
 	float facing = clamp(dot(dir,sunlight),0.,1.);
 	float high = max(dir.y,0.);
@@ -79,13 +82,19 @@ void sky() {
 		ring *= .58+.22*sin(r*47.)+.12*sin(r*115.);
 		if (uv.y<0. || radius>1.) { c += vec3(.85,.74,.55)*ring*.65; }
 	}
-	vec2 p = dir.xz/(high+.052)*vec2(1.8,2.8);
-	float mist = clouds(p*.57);
-	float wisp = clouds(p*.96+mist);
-	float cover = smoothstep(.49,.86,wisp*.73+mist*.37) * smoothstep(.01,.25,high);
-	vec3 silk = mix(vec3(.52,.63,.69),vec3(1.38,1.31,1.18),smoothstep(.35,.8,mist));
-	if (hour==1) silk *= mix(vec3(.53,.28,.32),vec3(1.1,.47,.18),facing);
-	if (hour==2) silk *= vec3(.022,.044,.076)*(.41+pow(facing,3.));
-	c = mix(c,silk,cover*.87);
-	COLOR = c;
+	vec2 p = dir.xz/(high+.052)*vec2(1.8,2.8)-air_seconds(0.)*vec2(.014,.009);
+	float wisp=clouds(p*.46);
+	c=jing_heavens(c,dir,hour,facing,AT_CUBEMAP_PASS);
+	c=far_convection(c,dir,sunward,hour,AT_CUBEMAP_PASS);
+	return nimbus_light(c,dir,hour,facing,smoothstep(.26,.76,wisp),AT_CUBEMAP_PASS);
+}
+void sky(){
+	if(AT_HALF_RES_PASS){
+		vec4 bank=sky_column(EYEDIR,sunward,hour,AT_CUBEMAP_PASS?7:14,true,AT_CUBEMAP_PASS);
+		COLOR=bank.rgb;
+		ALPHA=bank.a;
+	}else{
+		float facing=clamp(dot(EYEDIR,sunward),0.,1.);
+		COLOR=sky_merge(clear_firmament(EYEDIR),HALF_RES_COLOR,facing,hour);
+	}
 }

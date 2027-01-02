@@ -5,6 +5,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2D reel : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D grime : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float broadcast = 0.;
+uniform int framing = 0;
 instance uniform vec4 cabinet = vec4(24.,36.,0.,0.);
 instance uniform float radius = 0.;
 

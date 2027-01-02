@@ -1,10 +1,9 @@
 extends RefCounted
 ## An address books one exhibit. Geometry, wordmarks and emitters are shared
 ## by district, with their phase coming from the block rather than load order.
-const Plan=preload("res://scripts/vesper/plan.gd")
 const Type=preload("res://scripts/sign_fonts.gd")
-const Forge=preload("res://scripts/relay_forge.gd")
-const Batch=preload("res://scripts/vesper/batch.gd")
+const Scatter=preload("res://scripts/vesper/expo_scatter.gd")
+const Lantern=preload("res://scripts/vesper/expo_lantern.gd")
 const Mech=preload("res://scripts/vesper/expo_mechanics.gd")
 const Optics=preload("res://scripts/vesper/expo_optics.gd")
 const Scent=preload("res://scripts/vesper/expo_flora.gd")
@@ -17,8 +16,8 @@ const INKS:=[Color("62e5ff"),Color("ff9854"),Color("6bcfff"),Color("ff5599"),Col
 const SHOWS:=[Vector4(95.,134.,95.,86.),Vector4(96.,142.,96.,61.),Vector4(48.,135.,131.,48.),
 	Vector4(89.,136.,111.,62.),Vector4(96.,129.,96.,62.),Vector4(96.,119.,96.,68.)]
 # Seats on the orrery, furnace cap, west halo, stage rim, collector and gate.
-const MOUNTS:=[Vector3(96,42.92,96),Vector3(96,82.20,96),Vector3(78,96.2,96),
-	Vector3(89,66.4,96),Vector3(96,65.,96),Vector3(96,49.88,96)]
+const MOUNTS:=[Vector3(96,42.99,96),Vector3(96,82.20,96),Vector3(78,96.2,96),
+	Vector3(89,66.4,96),Vector3(96,65.87,96),Vector3(96,49.88,96)]
 # Initial bearing, oscillation, downward pitch and roll, relative to the gate.
 const POSES:=[Vector4(2.08,.56,.61,-.36),Vector4(.41,.41,.49,.04),
 	Vector4(-.22,.5,.53,-.12),Vector4(.37,.71,.47,.17),
@@ -29,57 +28,19 @@ var marks:Dictionary[int,TextMesh]={}
 var films:Dictionary[int,ShaderMaterial]={}
 var beams:Dictionary[int,ShaderMaterial]={}
 var titles:Dictionary[int,ShaderMaterial]={}
-var emitter:ArrayMesh
-var cone:CylinderMesh
-
-func _kit() -> void:
-	var f:=Forge.new()
-	f.paint(Color("384758"),.31,.8)
-	f.bevel(Y*.07,Vector3(1.68,.19,1.68),Basis.IDENTITY,.044)
-	f.rod(Y*.155,Y*.54,.77,.56,24)
-	for i in 8:
-		var axis:=Vector3.RIGHT.rotated(Y,TAU*i/8.)
-		f.paint(Color("bcc5c2"),.29,.78)
-		f.rod(axis*.718+Y*.15,axis*.724+Y*.211,.054,.051,6)
-	f.paint(Color("161f2a"),.29,.67)
-	f.rod(Y*.47,Y*.914,.65,.71,32)
-	f.ring(Y*.95,Y,.682,.063,36,8)
-	for i in 4:
-		f.paint(Color("697e87"),.32,.71)
-		f.ring(Y*(.536+.082*i),Y,.67,.029,32,6)
-	f.paint(Color("adf3ff"),.13,.35,3.65)
-	f.ball(Y*.92,Vector3(.602,.122,.602),32,7)
-	emitter=Batch.near_mesh(f)
-	emitter.surface_set_material(0,Mats.sm("relay_prop"))
-	cone=CylinderMesh.new()
-	cone.height=1.
-	cone.bottom_radius=.014
-	cone.top_radius=.5
-	cone.radial_segments=48
-	cone.cap_top=false
-	cone.cap_bottom=false
+var clouds:Dictionary[int,ArrayMesh]={}
+var bloom:Dictionary[int,ShaderMaterial]={}
+var lantern:=Lantern.new()
+var beam_volume:=BoxMesh.new()
 
 func _glow(i:int, word:bool)->ShaderMaterial:
 	var mat:=ShaderMaterial.new()
-	mat.shader=preload("res://shaders/vesper/exhibit_light.gdshader")
+	mat.shader=preload("res://shaders/vesper/exhibit_light.gdshader") if word else preload("res://shaders/vesper/projector_mist.gdshader")
 	mat.set_shader_parameter("ink",INKS[i])
-	mat.set_shader_parameter("lettering",word)
 	mat.render_priority=2 if word else -1
 	return mat
 
-func _prepare(i:int) -> void:
-	if products.has(i):return
-	if not emitter:_kit()
-	match i:
-		0:products[i]=COURIER
-		1,5:products[i]=Mech.new().build(int(i==1))
-		2,3:products[i]=Optics.new().build(int(i==2))
-		4:products[i]=Scent.new().build()
-	var mat:=ShaderMaterial.new()
-	mat.shader=preload("res://shaders/vesper/volume_exhibit.gdshader")
-	mat.set_shader_parameter("panorama",preload("res://assets/vesper/modern_buildings_night_2k.hdr"))
-	mat.set_shader_parameter("brushed",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
-	if i==0:mat.set_shader_parameter("courier",preload("res://assets/models/courier_masks.png"))
+func _pose(mat:ShaderMaterial,i:int)->void:
 	mat.set_shader_parameter("ink",INKS[i])
 	var pose:Vector4=POSES[i]
 	mat.set_shader_parameter("bearing",pose.x)
@@ -87,7 +48,26 @@ func _prepare(i:int) -> void:
 	mat.set_shader_parameter("tilt",pose.z)
 	mat.set_shader_parameter("roll",pose.w)
 	mat.set_shader_parameter("channel",i)
+
+func _prepare(i:int) -> void:
+	if products.has(i):return
+	match i:
+		0:products[i]=COURIER
+		1,5:products[i]=Mech.new().build(int(i==1))
+		2,3:products[i]=Optics.new().build(int(i==2))
+		4:products[i]=Scent.new().build()
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://shaders/vesper/volume_exhibit.gdshader")
+	mat.set_shader_parameter("brushed",preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
+	if i==0:mat.set_shader_parameter("courier",preload("res://assets/models/courier_masks.png"))
+	_pose(mat,i)
 	films[i]=mat
+	clouds[i]=Scatter.build(products[i],i)
+	var halo:=ShaderMaterial.new()
+	halo.shader=preload("res://shaders/vesper/exhibit_bloom.gdshader")
+	_pose(halo,i)
+	halo.render_priority=1
+	bloom[i]=halo
 	beams[i]=_glow(i,false)
 	titles[i]=_glow(i,true)
 	var die:=TextMesh.new()
@@ -134,15 +114,19 @@ func place(parent:Node3D,i:int,cell:Vector2i,main:bool) -> void:
 	var axis:=Basis(Y,yaw)
 	var hero:=_draw(group,"Hologram",products[i],films[i],axis.scaled(Vector3.ONE*length_m),at,phase)
 	hero.custom_aabb=AABB(-Vector3.ONE*.94,Vector3.ONE*1.88)
-	var drop:=.42 if i==0 else (.78 if i in [1,2] else .70)
+	var mist:=_draw(group,"Afterglow",clouds[i],bloom[i],hero.basis,at,phase)
+	mist.custom_aabb=hero.custom_aabb.grow(.16)
+	mist.visibility_range_end=547.
+	var drop:=.41 if i==0 else (.69 if i in [1,2] else .64)
 	var rect:=marks[i].get_aabb()
-	var s:=minf(.73/rect.size.x,.103/rect.size.y)*length_m
+	# A small maker's mark for nearby balconies. At street distance
+	# the product silhouette should be the only legible shape.
+	var s:=minf(.23/rect.size.x,.034/rect.size.y)*length_m
 	var letters:=(axis*Basis(Vector3.RIGHT,.31)).scaled(Vector3.ONE*s)
 	var foot:=at-Y*drop*length_m
 	_draw(group,"Signature",marks[i],titles[i],letters,foot-letters*rect.get_center(),phase)
-	_draw(group,"Lantern",emitter,null,Basis.IDENTITY,seat,phase)
-	var start:=seat+Y*.995
+	var start:=lantern.place(group,seat,at,INKS[i],phase)
 	var ray:=at-start
-	var width:=length_m*.67
+	var width:=length_m*.80
 	var lamp:=Basis(Quaternion(Y,ray.normalized())).scaled_local(Vector3(width,ray.length(),width))
-	_draw(group,"Scatter",cone,beams[i],lamp,start+.5*ray,phase)
+	_draw(group,"Scatter",beam_volume,beams[i],lamp,start+.5*ray,phase)

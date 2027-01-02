@@ -15,6 +15,17 @@ varying float interior;
 void vertex(){
 	crown_open=sky_visibility(VERTEX_ID,INSTANCE_CUSTOM);
 	grove_anchor = MODEL_MATRIX[3].xyz;
+	bool distant=INSTANCE_CUSTOM.w<-.5;
+	float fade=1.;
+	if(distant){
+		float dist=length(MAIN_CAM_INV_VIEW_MATRIX[3].xz-MODEL_MATRIX[3].xz);
+		float shift=INSTANCE_CUSTOM.x*60.-30.;
+		fade=smoothstep(723.,865.,dist+shift)*(1.-smoothstep(2310.,2860.,dist+shift*1.6));
+		// Fold smaller lateral sprays continuously before the index
+		// change. A narrower viewing angle postpones this transition.
+		float lens=max(1.,abs(PROJECTION_MATRIX[1][1])*.61);
+		VERTEX+=CUSTOM0.xyz*smoothstep(1260.,1720.,dist/lens);
+	}
 	float hue=fract(sin(dot(MODEL_MATRIX[0].xz,vec2(97.3,61.1)))*1073.);
 	vec2 scatter=fract(MODEL_MATRIX[0].xz*17.14);
 	float tall=smoothstep(1.45,8.5,VERTEX.y);
@@ -24,14 +35,8 @@ void vertex(){
 	dye=pow(COLOR.rgb,vec3(2.2))*mix(vec3(.66,.79,.94),vec3(1.12,1.03,.74),hue);
 	vec3 rest=VERTEX;
 	VERTEX.xz+=(scatter-.5)*tall*1.36;
-	vec2 to_cam=MAIN_CAM_INV_VIEW_MATRIX[3].xz-MODEL_MATRIX[3].xz;
-	float dist=length(to_cam);
-	if(INSTANCE_CUSTOM.w<-.5){
-		float shift=INSTANCE_CUSTOM.x*60.-30.;
-		float fade=smoothstep(731.,876.,dist+shift)*(1.-smoothstep(1220.,1870.,dist+shift*2.));
-		VERTEX*=fade;
-	}
-	branch_wind(VERTEX,NORMAL,rest,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
+	if(distant) VERTEX*=fade;
+	else branch_wind(VERTEX,NORMAL,rest,MODEL_MATRIX,transpose(MODEL_NORMAL_MATRIX),
 			MAIN_CAM_INV_VIEW_MATRIX[3].xyz,TIME,0.,UV2.y,0.);
 	leaf_normal=MODELVIEW_NORMAL_MATRIX*NORMAL;
 	if(IN_SHADOW_PASS && UV2.x>2.5)
@@ -75,9 +80,11 @@ void fragment(){
 		col*=.49+.5*interior;
 	}
 	NORMAL=n;
+	float gloss=.83;
+	crown_moisture(crown_open,shade,col,gloss);
 	ALBEDO=col;
 	SPECULAR=.115;
-	ROUGHNESS=.83;
+	ROUGHNESS=gloss;
 	BACKLIGHT=col*scatter*vec3(1.09,1.,.74);
 	vec2 ambient_terms=vec2(canopy_ambient(shade,crown_open),.42);
 	if (crown_open>=0. && grove_light) {

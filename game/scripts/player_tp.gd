@@ -28,6 +28,8 @@ var jog := 4.6              # default pace
 var run := 7.8              # Shift: sprint
 var control := true
 var passenger: Node
+# Optional on-foot impulse controller. Only the city installs one.
+var impact_response: Node
 # Render-only support. A chair must never trap the physical capsule.
 var rest_target:Node3D
 var _seat_anchor:Node3D
@@ -157,6 +159,7 @@ func enable_water_view(level: float) -> void:
 		InputMap.action_add_event(&"look_underwater", key)
 
 func _reset_after_warp() -> void:
+	if impact_response and impact_response.active: impact_response.cancel_motion()
 	_dip=0.
 	rest_target=null
 	_seat_anchor=null
@@ -204,7 +207,9 @@ func _physics_process(delta: float) -> void:
 		_reset_after_warp()
 	_look()
 	_previous_feet = global_position
-	if mantle_t >= 0.0:
+	if impact_response and impact_response.active:
+		impact_response.advance_motion(delta)
+	elif mantle_t >= 0.0:
 		_mantle_step(delta)
 	else:
 		_move(delta)
@@ -499,7 +504,8 @@ func _process(delta: float) -> void:
 	var sp := velocity.slide(up_direction).length()
 	var sprint := clampf((sp - jog) / (run - jog), 0.0, 1.0) if run > jog else 0.0
 	cam.fov = lerpf(cam.fov, lerpf(fov0+sprint*9.,zoom_fov,optic)+fov_kick, 1.0 - exp(-(16. if armed else 5.) * delta))
-	_eye_y = lerpf(_eye_y, feet.y + 1.60-.47*seated, 1.0 - exp(-18.0 * delta))
+	var eye_drop:float=impact_response.eye_drop if impact_response else 0.
+	_eye_y = lerpf(_eye_y, feet.y + 1.60-.47*seated-eye_drop, 1.0 - exp(-18.0 * delta))
 	if is_finite(_water_level):
 		# Move the lens, never the capsule. The ordinary swept camera still
 		# prevents looking through rocks, bridge supports or a steep bank.
@@ -549,7 +555,7 @@ func _place_camera(feet: Vector3, view: Basis, delta: float) -> void:
 	var distance := cam.global_position.distance_to(feet + up_direction * 1.5)
 	# Gone altogether at arm's length: the last few hundredths would hang in the picture as a tinted film.
 	var fade := 1.0 - smoothstep(0.62 if armed else 0.48, 0.95, distance)
-	if _dip>0. and first_person>.99: fade=1.
+	if first_person>.99 and (_dip>0. or (impact_response and impact_response.active)): fade=1.
 	if not is_equal_approx(_fade, fade):
 		_fade = fade
 		actor.visible = fade < 1.0

@@ -28,10 +28,8 @@ static func path(kind: String,age: int) -> String:
 static func _dir(angle: float) -> Vector3:
 	return Vector3(cos(angle),0.,sin(angle))
 
-func build(builder,kind: String,age: int,level: int) -> void:
-	host = builder
+func profile(kind: String,age: int) -> int:
 	style = age
-	lod = level
 	pine = kind=="pine"
 	blossom = kind=="blossom"
 	willow = kind=="willow"
@@ -55,9 +53,14 @@ func build(builder,kind: String,age: int,level: int) -> void:
 		buds = ([Color("b08c80"),Color("beac9d"),Color("a47c78")] if blossom
 				else [Color("915134"),Color("a16c2c"),Color("85402b")])[style]
 		wood = Color("574239") if blossom else Color("665141")
+	return 13 if pine else (9 if willow else 11)
+
+func build(builder,kind: String,age: int,level: int) -> void:
+	host = builder
+	lod = level
+	var count := profile(kind,age)
 	_leader()
 	if lod==0: _base()
-	var count := 13 if pine else (9 if willow else 11)
 	for j in count:
 		_limb(j,count)
 	# The projected-size index stream reuses every structural fork and
@@ -67,19 +70,23 @@ func build(builder,kind: String,age: int,level: int) -> void:
 func _keep(first: int) -> void:
 	if lod==0: simplified.append_array(host._indices.slice(first))
 
-func _leader() -> void:
+func spine() -> void:
+	trunk.clear()
 	var axis := _dir(seed)
 	var side := UP.cross(axis)
 	var stretch: float = ([.51,1.48,1.25] if pine else [.48,.78,1.09])[style]
 	for j in 21:
 		var f := j*.05
 		var sway := f*(stretch+.21*sin(seed+f*9.2))
-		# The lowest, straight part remains inside the original collider.
+		# The first few rings rise vertically out of the root plate.
 		var base := smoothstep(.03,.42,f)
 		var curl := side*(.29*sin(7.*f+seed)+.09*sin(16.1*f+seed))*f
 		var bias := axis*(sway+.35*sin(5.6*f+seed)*f)
 		if style==2: curl += side*.43*sin(7.3*f)*f
 		trunk.append(UP*(f*(height+.55)-.55)+base*(bias+curl))
+
+func _leader() -> void:
+	spine()
 	if lod>0:
 		if lod==2: host._stem([trunk[0],trunk[7],trunk[14],trunk[20]],width,.03,3,wood)
 		else: host._stem([trunk[0],trunk[5],trunk[10],trunk[15],trunk[20]],width,.028,4,wood)

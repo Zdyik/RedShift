@@ -179,6 +179,8 @@ func populate(key: Vector2i,start: Vector2,lod: int,parent: Node3D,atlas,ground,
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = _plants.mesh(item,lod)
+		if item==Plants.SHINGLE and lod==0:
+			preload("rock_contacts.gd").shore(parent,mm.mesh,transforms,colours,atlas.photo)
 		mm.instance_count = transforms.size()
 		for i in transforms.size():
 			mm.set_instance_transform(i,transforms[i])
@@ -330,6 +332,7 @@ func _understory(batches: Dictionary,start: Vector2,site: Dictionary,seed0: int,
 			if garden:
 				var point: Vector2 = at-site.pos
 				if atlas.road_distance(at)<8. or minf(absf(point.x),absf(point.y))<7.: continue
+				if atlas.gate_basin(site.city,point,.65):continue
 				if site.city==1 and WHARF.has_point(point): continue
 				if site.city==2 and SANCTUARY.has_point(point): continue
 			var y: float = ground.height(at)
@@ -403,6 +406,7 @@ func _thickets(batches: Dictionary,start: Vector2,site: Dictionary,atlas,ground,
 				if garden:
 					var street := local.abs()
 					if road<10. or minf(street.x,street.y)<8.5 or maxf(street.x,street.y)<503.: continue
+					if atlas.gate_basin(site.city,local,.93):continue
 					if site.city==1 and WHARF.grow(3.).has_point(local): continue
 					if site.city==2 and SANCTUARY.grow(3.).has_point(local): continue
 				elif road<5.64 or not _clear(site,at,road,atlas): continue

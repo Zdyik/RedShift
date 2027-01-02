@@ -2,6 +2,8 @@ extends RefCounted
 ## Saltwater Bay. Pier chainage runs south from the end of the coast road.
 ## Deck heights are independent of the triangulated beach and moving surf.
 const Batch = preload("batch.gd")
+const Forgings = preload("quay_forgings.gd")
+const Burner = preload("burner_light.gd")
 const Type = preload("rail_type.gd")
 const Instruments = preload("instruments.gd")
 const X := Vector3.RIGHT
@@ -33,6 +35,7 @@ func build(b: Batch, lod: int) -> void:
 	batch = b
 	detail = lod
 	_deck()
+	if detail<2: Forgings.bind(batch,detail==0)
 	_tower()
 	if lod < 2:
 		for s: float in BOTH:
@@ -263,25 +266,25 @@ func _rail(p: Vector3, axis: Vector3, length: float) -> void:
 	var step := axis*pitch
 	if detail == 0:
 		batch.solid((p+q)*.5+Y*.607,axis.abs()*length+Vector3(.147,1.215,.147))
-	for h: float in [.172,.739,1.155]:
-		batch.rod(p+Y*h,q+Y*h,.052 if h>1. else .035,GILT if h>1. else IRON,"brass" if h>1. else "iron")
+	var fittings: Batch
 	for i in bays+1:
 		var a := p+step*i
-		batch.rod(a,a+Y*1.24,.061,IRON,"iron")
-		if detail > 0: continue
-		_drum(a+Y*.076,.24,.16,INK)
-		_drum(a+Y*1.12,.19,.072,GILT,"brass")
-		batch.part("sphere",a+Y*1.279,Vector3.ONE*.18,GILT,"brass")
+		if detail==0 and i<bays and i%5==0:
+			fittings=batch.detail(a+step*(.5*mini(5,bays-i))+Y*.68,24.)
+		# The end returns share the uprights of the two lengthwise
+		# rails. Take up the extra 210 mm only at the landing.
+		var neck := p.z<0. and i==bays
+		if neck: a+=axis*.21
+		if axis.z>.5 or (i>0 and i<bays):
+			Forgings.post(batch,fittings,a,axis)
 		if i == bays: continue
-		for j in range(1,8):
-			var foot := a+step*j*.125
-			batch.rod(foot+Y*.17,foot+Y*(1.16 if j%2==0 else .74),.024,IRON,"iron")
+		var span:=step+axis*.21 if p.z<0. and i==bays-1 else step
+		Forgings.span(batch,fittings,a,span)
+		if detail>0: continue
 		if axis.z > .5 and i%6 == 3:
 			var ring := a+step*.5+Y*.828-X*signf(p.x)*.142
-			batch.part("torus",ring,Vector3(1.07,1.71,1.07),RED,"base",Basis(Z,PI*.5))
-			for j in 4:
-				var dir := Y.rotated(X,j*PI*.5+.71)
-				batch.part("box",ring+dir*.479,Vector3(.178,.128,.15),PALE,"base",Basis(X,j*PI*.5+.71))
+			var face:=-X*signf(p.x)
+			batch.part("quay_throw_ring",ring,Vector3.ONE,Color.WHITE,"salt_iron",Basis(Y.cross(face),Y,face))
 
 func _lantern(p: Vector3, s: float) -> void:
 	if detail==0: batch.footprint(p,.99,.99,.64,1.,0.,Vector2(.42,.42))
@@ -477,14 +480,14 @@ func _manifest(b: Batch, p: Vector3, toward: Vector3) -> void:
 	for y: float in [.041,.116,.389,.431]:
 		b.part("cylinder",foot+Y*y,Vector3(.275,.064,.275),GILT if y<.41 else IRON,"brass")
 	var centre := foot+Y*.252
-	b.part("sphere",centre,Vector3(.21,.308,.21),Color("ffb761"),"glow")
+	b.part("sphere",centre,Vector3(.21,.308,.21),Color.WHITE,Burner.glass(b.palette))
 	for j in 6:
 		var dir := X.rotated(Y,PI*j/3.)*.127
 		b.rod(centre+dir-Y*.139,centre+dir+Y*.139,.012,INK,"iron")
 	b.part("cone",foot+Y*.49,Vector3(.315,.105,.315),VERDIGRIS,"brass")
 	b.part("torus",foot+Y*.618,Vector3(.22,.173,.21),GILT,"brass",Basis(Y,1.09)*Basis(X,PI*.5))
 	var book := p+toward*.209-Z*.084
-	b.task(centre+toward*.145+Z*.045,book,Color("ffd497"),.96,1.87,64.,.065,WOOD,.648)
+	Burner.sync_spill(b.task(centre+toward*.145+Z*.045,book,Color("ffd497"),.96,1.87,64.,.065,WOOD,.648),centre)
 	b.box(book+Y*.013,Vector3(.515,.026,.737),RED,"leather")
 	b.rod(book-X*.246+Y*.031,book+X*.246+Y*.031,.031,RED,"leather")
 	for s: float in BOTH:
@@ -627,6 +630,8 @@ func _tower() -> void:
 		glass.roughness = .15
 		glass.metallic = .42
 		batch.palette.lantern_pane = glass
+	var balcony: Batch
+	if detail==0: balcony=batch.detail(platform+Y*1.23,27.)
 	for i in 16:
 		var t := i*PI*.125
 		var f := Z.rotated(Y,t)
@@ -636,15 +641,17 @@ func _tower() -> void:
 		batch.box(lens+m*3.479,Vector3(1.382,4.869,.04),Color.WHITE,"lantern_pane",t+PI/16.)
 		batch.beam(platform+f*3.87-Y*2.54,platform+f*5.81-Y*.261,.46,.38,IRON,"iron")
 		var rail := platform+f*5.731
-		batch.rod(rail+Y*.247,rail+Y*1.891,.072,INK,"iron")
-		for h: float in [.971,1.777]:
-			batch.rod(rail+Y*h,platform+q*5.731+Y*h,.071,GILT)
-		if detail == 2: continue
+		if detail==2:
+			batch.rod(rail+Y*.247,rail+Y*1.891,.072,INK,"iron")
+			for h:float in [1.27,1.777]:
+				batch.rod(rail+Y*h,platform+q*5.731+Y*h,.071,GILT)
+			continue
+		var shoe:=rail+Y*.365
+		Forgings.post(batch,balcony,shoe,Y.cross(f),1.222)
+		Forgings.span(batch,balcony,shoe,(q-f)*5.731,1.222)
 		batch.rod(lens+Y*2.571+f*4.317,lens+Y*6.266,.071,GILT)
 		batch.rod(lens+f*3.563-Y*2.15,lens+q*3.563+Y*2.15,.041,OXIDE)
 		batch.rod(lens+f*3.563,lens+q*3.563,.05,GILT)
-		batch.rod(rail+Y*.47,platform+q*5.731+Y*1.7,.037,IRON,"iron")
-		batch.part("sphere",rail+Y*1.914,Vector3.ONE*.214,GILT,"brass")
 	for j in range(-7,8):
 		_drum(lens+Y*j*.298,3.572-absf(j)*.062,.216,Color("ffe7b8"),"glow")
 	_sweep(lens)

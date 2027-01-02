@@ -38,7 +38,7 @@ func run() -> void:
 	world.set_process(false)
 	world.active_site = SITES[0]
 	var site: Dictionary = world.atlas.sites[world.active_site]
-	var eye := Vector3(-130.3,93.8,333.9)
+	var eye := Vector3(-130.3,SKY_DECK+2.8,333.9)
 	var p: Vector2 = site.pos+Vector2(eye.x,eye.z)
 	world.arriving = true
 	world._rebase(p)
@@ -56,7 +56,7 @@ func run() -> void:
 	var near := 6.
 	var mouth: Node3D
 	for obj: Node3D in world.find_children("MountainSpring*","Node3D",true,false):
-		var d := obj.global_position.distance_to(anchor+Vector3(-125.6,91.4,327.8))
+		var d := obj.global_position.distance_to(anchor+Vector3(-125.6,SKY_DECK+0.4,327.8))
 		if d>=near: continue
 		mouth=obj
 		near=d

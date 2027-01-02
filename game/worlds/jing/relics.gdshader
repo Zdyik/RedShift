@@ -7,6 +7,10 @@ uniform sampler2D glyphs : filter_linear_mipmap_anisotropic, repeat_disable;
 instance uniform vec4 title_code = vec4(0.);
 uniform sampler2D rock : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rock_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D mould : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D crust_map : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D cast_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+instance uniform float cast_seed=0.;
 varying vec4 stuff;
 uniform bool photo = false;
 uniform float court_night = 0.;
@@ -30,11 +34,6 @@ void vertex(){
 		float seed = photo ? wick_seed : MODEL_MATRIX[3].x*.28+MODEL_MATRIX[3].z*.46;
 		VERTEX.x += 3.*sin(TIME*.21+seed);
 		VERTEX.y += 4.7*sin(TIME*.17+seed);
-	} else if (photo && CUSTOM0.w > .56 && CUSTOM0.w < .58) {
-		float phase = wick_seed+UV2.x*2.31;
-		float lift = UV.y*UV.y;
-		VERTEX.xz += lift*vec2(.035*sin(TIME*5.9+phase-UV.y*3.),.028*cos(TIME*7.31-phase));
-		VERTEX.y += lift*(.029*sin(TIME*8.3+phase)+.017*cos(TIME*14.26-phase));
 	}
 }
 void fragment(){
@@ -42,7 +41,86 @@ void fragment(){
 	float metallic = stuff.y;
 	float rough = stuff.x;
 	int court=int(round(stuff.w*32.));
-	if(court==24){
+	if(court==18 || court==19){
+		vec2 st=local_chart(loc,facing)*3.77;
+		float fine=1.-smoothstep(.002,.018,length(fwidth(loc)));
+		float veins=texture(rock,st).g;
+		float dust=texture(rock,st*3.6).r;
+		float flake=vnoise3(loc*61.+veins*2.6);
+		float red=vnoise3(vec3(loc.xz*8.5,TIME*.87+wick_seed));
+		float crust=smoothstep(.37,.74,flake+veins*.83);
+		float cracks=1.-smoothstep(.012,.116,abs(flake-.54));
+		float heat=clamp(stuff.z*12.*(.52+.73*red)*(1.-.58*crust)+fine*.29*cracks*red,.0,1.);
+		if(court==19)heat=.49+.46*red;
+		heat*=1.-.69*smoothstep(.38,.55,length(loc.xz));
+		vec3 ash=mix(vec3(.013,.008,.007),vec3(.092,.074,.06),crust*smoothstep(.03,.28,dust));
+		ALBEDO=ash*(1.-heat);
+		ROUGHNESS=.86+.12*crust;
+		NORMAL=relief_normal(VERTEX,NORMAL,st,texture(rock_n,st).rg,.74*fine);
+		EMISSION=vec3(2.87,.177,.009)*heat*heat+vec3(1.93,.91,.052)*pow(heat,6.);
+	} else if(court==26 || court==27){
+		// The weathering maps are sampled in the casting's own coordinates.
+		// A broken patina grows in the cut lines and survives on the belly.
+		vec3 pos=loc+vec3(cast_seed*.73,.39*cast_seed,-.23*cast_seed);
+		vec3 w=pow(abs(facing),vec3(4.));
+		w/=max(.001,w.x+w.y+w.z);
+		vec3 st=pos*1.69;
+		float pits=texture(crust_map,st.zy).g*w.x+
+				texture(crust_map,st.xz).g*w.y+texture(crust_map,st.xy).g*w.z;
+		vec2 chart=local_chart(pos,facing);
+		float grain=texture(crust_map,chart*3.74).r;
+		float grain2=texture(rock,chart*2.84).g;
+		float damage=fbm3(pos*9.6,3);
+		float run=vnoise3(pos*vec3(53.,3.7,53.));
+		float ridge=0.,raise=0.;
+		float fine=1.-smoothstep(.002,.016,length(fwidth(loc)));
+		if(court==27){
+			vec4 seal=texture(mould,UV2+vec2(pits-.33,grain-.53)*vec2(.0042,.006));
+			ridge=seal.b*2.-1.;
+			raise=seal.a;
+			NORMAL=relief_normal(VERTEX,NORMAL,UV2,seal.rg,.87);
+		}
+		float cavity=clamp(.93-COLOR.g-.44*ridge+.08*(1.-raise),0.,1.);
+		float edge=clamp(COLOR.r+.62*raise+.43*ridge-.16*damage,.0,1.);
+		float rub=smoothstep(.15,.82,edge);
+		float stain=.55*damage+.56*pits+.25*grain+.18*run+.125*cavity-.281*rub-.35*grain2;
+		float scale=smoothstep(.483,.727,stain);
+		float salt=smoothstep(.644,.933,stain);
+		float ash=smoothstep(1.018,1.17,loc.y+.12*(grain-.49)+.082*(run-.42))
+			*(1.-smoothstep(.526,.645,length(loc.xz)+.036*(run-.45)));
+		float toe=1.-smoothstep(.105,.224,loc.y-.041*damage);
+		vec3 metal=mix(vec3(.119,.078,.045),vec3(.331,.203,.106),rub);
+		metal*=clamp(.13+.87*pits+.72*grain+.93*grain2,.37,1.26);
+		vec3 oxide=mix(vec3(.029,.042,.032),vec3(.043,.113,.085),salt);
+		oxide*=clamp(.21+.64*grain+.74*grain2+.24*run,.36,1.18);
+		vec3 base=mix(metal,oxide,scale);
+		float residue=smoothstep(.18,.465,grain2)*(.55+.45*cavity);
+		base=mix(base,vec3(.122,.151,.098),residue*.76);
+		base=mix(base,vec3(.014,.011,.008),ash*.91);
+		ALBEDO=base*(1.-.48*cavity)*(1.-.43*toe);
+		METALLIC=mix(.716+.18*rub,.131,scale)*(1.-.83*ash);
+		vec2 pin=texture(cast_n,chart*1.06).rg;
+		vec2 scratch=texture(cast_n,chart*vec2(2.27,5.17)).rg;
+		NORMAL=relief_normal(VERTEX,NORMAL,chart,mix(pin,scratch,.27),(.36+.52*scale-.165*rub)*fine);
+		ROUGHNESS=filtered_roughness(clamp(.427+.21*grain+.18*scale-.164*rub+.102*ash,.257,.92),NORMAL);
+		AO=clamp(.98-.64*cavity-.37*toe,.19,1.);
+		// Only the inward roll of the lip catches radiation from the bed.
+		float heat=smoothstep(1.06,1.14,loc.y)*(1.-smoothstep(.517,.592,length(loc.xz)));
+		EMISSION=vec3(.28,.059,.009)*heat*(.77+.23*sin(TIME*6.7+loc.z*11.));
+	} else if(court==28){
+		vec2 st=local_chart(loc,facing)*1.59;
+		vec3 slate=texture(rock,st).rgb;
+		float stain=0.;
+		for(int j=0;j<3;j++){
+			float a=float(j)*TAU/3.;
+			float radius=length(loc.xz-.506*vec2(sin(a),cos(a)));
+			stain+=1.-smoothstep(.103,.246,radius+.16*slate.g);
+		}
+		ALBEDO=mix(vec3(.049,.046,.041)+slate*.46,vec3(.021,.026,.018),stain)*(.38+.62*smoothstep(.0,.061,loc.y));
+		NORMAL=relief_normal(VERTEX,NORMAL,st,texture(rock_n,st).rg,.8);
+		ROUGHNESS=.84;
+		AO=.53+.44*smoothstep(.0,.08,loc.y);
+	} else if(court==24){
 		// Each of the eight frosted screens projects the same concealed
 		// wick. Trace the view to its axis instead of moving the source
 		// with the camera or painting a bright spot on every facet.
@@ -59,9 +137,9 @@ void fragment(){
 		float phase=dot(centre,vec3(2.61,.0,3.73));
 		vec4 body=jing_paper(vec2(UV.x/.231+.5,UV.y/.428+.5),phase/TAU,6.,2.);
 		float transmittance=(.38+.62*facing_eye)*window*exp2(-body.w*.86)*(1.-.28*body.x-.14*body.y);
-		vec3 shaded=vec3(.073,.515,.412)*(.26+.81*exp(-37.*offset.y*offset.y));
-		EMISSION=(shaded+flame*vec3(1.76,1.68,.97))*transmittance*jing_wick(phase)*(1.38-.49*court_night);
-		ALBEDO=mix(vec3(.041,.148,.112),vec3(.143,.294,.208),window)*(.86+.34*body.w);
+		vec3 shaded=vec3(.933,.396,.103)*(.33+.85*exp(-37.*offset.y*offset.y));
+		EMISSION=(shaded+flame*vec3(2.03,1.44,.62))*transmittance*jing_wick(phase)*(1.32-.4*court_night);
+		ALBEDO=mix(vec3(.21,.093,.028),vec3(.54,.325,.117),window)*(.86+.34*body.w);
 		SPECULAR=.31;
 		ROUGHNESS=.51;
 		METALLIC=.0;
@@ -78,7 +156,7 @@ void fragment(){
 		float aged=mix(.17,.61,oxide);
 		vec3 paint=tint*clamp(.55+grain*2.67+.31*shade,.51,1.39);
 		if (court==23) {
-			paint=mix(paint,vec3(.032,.113,.09),aged*.57);
+			paint=mix(paint,vec3(.037,.09,.063),aged*.39);
 			metallic*=.99-.37*oxide;
 			rough=.328+.23*aged;
 			// Dark patinated inner faces spread the reflected screen
@@ -90,6 +168,13 @@ void fragment(){
 			paint*=1.-.29*lining;
 		} else {
 			paint*=1.-.35*damp;
+			if(court==25){
+				vec3 silt=texture(rock,loc.xz*.178).rgb;
+				float margin=smoothstep(1.76,3.34,abs(loc.x)+silt.r*1.8);
+				float seam=1.-smoothstep(.006,.069,min(.59-abs(UV.x),.49-abs(UV.y)));
+				paint*=clamp(.51+2.7*silt,vec3(.45),vec3(1.35))*(1.-.24*seam);
+				paint=mix(paint,vec3(.035,.049,.018),margin*smoothstep(.109,.32,grain)*.78);
+			}
 			rough=.79-.18*damp+.09*grain;
 		}
 		NORMAL=relief_normal(VERTEX,NORMAL,st,texture(rock_n,st).rg,mix(.18,.68,stone)*detail);
@@ -97,7 +182,7 @@ void fragment(){
 		ALBEDO=paint;
 		ROUGHNESS=filtered_roughness(rough,NORMAL);
 		METALLIC=metallic;
-		EMISSION=paint*vec3(.08,.56,.44)*shelter*(.66+.43*court_night);
+		EMISSION=paint*vec3(.68,.32,.071)*shelter*(.42+.26*court_night);
 		AO=.71+.29*smoothstep(.0,.144,loc.y);
 	} else {
 	if(stuff.w>.398 && stuff.w<.448) {
@@ -233,20 +318,7 @@ void fragment(){
 	ROUGHNESS = rough;
 	EMISSION = tint * stuff.z * 12. * (.82+.18*sin(TIME*3.6+loc.y*4.));
 	if(photo) EMISSION *= stuff.w>.46 ? .92 : .51;
-	if (photo && stuff.w>.56 && stuff.w<.58) {
-		float core = abs(dot(VIEW,NORMAL));
-		float tip = smoothstep(.02,1.,UV.y+.17*(1.-core));
-		EMISSION = mix(vec3(5.7,2.28,.39),vec3(1.56,.135,.005),tip)
-			*(.52+.54*core)*jing_wick(wick_seed+UV2.x);
-		ALBEDO = tint*.09;
-	} else if (photo && stuff.w>=.58 && stuff.w<.60) {
-		float heat = vnoise2(loc.xz*15.)+.35*vnoise2(loc.xz*34.);
-		float detail = 1.-smoothstep(.022,.086,length(fwidth(loc.xz)));
-		float hot = mix(.45,smoothstep(.39,.99,heat),detail);
-		EMISSION = mix(vec3(.29,.021,.006),vec3(3.61,.76,.09),hot)*jing_wick(wick_seed);
-		ALBEDO = vec3(.064,.028,.016);
-		METALLIC = 0.;
-	} else if (photo && stuff.w>.46 && stuff.w<.56 && stuff.z>.0) {
+	if (photo && stuff.w>.46 && stuff.w<.56 && stuff.z>.0) {
 		vec2 st = vec2(atan(loc.z,loc.x+.00001)/TAU+.5,clamp(loc.y/.89,.0,1.));
 		EMISSION = stuff.z>.28 ? vec3(5.4,1.91,.37)*jing_wick(wick_seed)
 			: jing_shade(st,tint,abs(dot(VIEW,NORMAL)),1.,wick_seed/TAU,jing_paper(st,wick_seed/TAU,6.,8.));

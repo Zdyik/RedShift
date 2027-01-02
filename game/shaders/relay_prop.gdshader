@@ -40,6 +40,14 @@ void vertex(){
 	if(service_kit>0)seed=hash11(float(INSTANCE_ID)+.317);
 	if(train_lot>=0. && train_lot<100.)seed=hash11(train_lot+.712);
 	prop_motion(kind,CUSTOM0.z,VERTEX,NORMAL,UV2,seed);
+	// Vesper market curtain. Pin the top, carry the wave along the
+	// lower hem, then use the ordinary linen response for both sides.
+	if(kind==0 && UV2.x==-14.){
+		float phase=dot(mod(MODEL_MATRIX[3].xz,vec2(192.)),vec2(.51,.74))+VERTEX.x*2.2;
+		float gust=.015*sin(TIME*1.66+phase)+.007*sin(TIME*2.51-phase*.42+VERTEX.y*5.);
+		VERTEX.zy+=UV2.y*UV2.y*vec2(gust,.34*gust);
+		UV2=vec2(999.,996.);
+	}
 	local=VERTEX;
 	facing=NORMAL;
 }
@@ -129,15 +137,17 @@ void fragment(){
 		vessel_surface(UV,UV2,seed,VERTEX,VIEW,NORMAL,f.albedo,f.rough);
 		f.ao=1.;
 		f.metal=0.;
-	}else if(kind==0 && abs(UV2.x-999.)<.1 && UV2.y>987.9 && UV2.y<996.1){
+	}else if(kind==0 && abs(UV2.x-999.)<.1 && UV2.y>986.9 && UV2.y<996.1){
 		surface_detail(int(UV2.y+.5),UV,px,at,f,chart,sample_n,strength,pressing);
 	}else if(kind==0 && abs(UV2.x+13.)<.01){
-		if(UV2.y>2.5){
-			wood_coal(UV,at,px,TIME,f,pressing);
+		if(UV2.y>4.5){
+			grill_return(at,normalize(facing),TIME,f);
+		}else if(UV2.y>3.5){
+			charcoal(UV,at,px,TIME,f,pressing);
+		}else if(UV2.y>2.5){
+			wood_coal(UV,UV2.y>3.1,at,px,TIME,f,pressing);
 		}else if(UV2.y>1.5){
-			f.albedo=vec3(.006,.002,.001);
-			f.glow=firebox(at.xy-vec2(4.6,1.334),TIME);
-			f.rough=.92;
+			kiln_lining(at,px,TIME,f,pressing);
 		}else{
 			f.albedo=rosetta(UV,px);
 			f.rough=.228;

@@ -53,8 +53,10 @@ void fragment(){
 	// Damp seams catch a narrow band of overcast sky. Break it where
 	// salt blooms and grime interrupt the film rather than outlining panels.
 	vec3 ray=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL);
-	float skylight=smoothstep(-.09,.23,ray.y)*(1.-smoothstep(.46,.81,ray.y));
+	float skylight=smoothstep(-.12,.19,ray.y)*(1.-smoothstep(.51,.97,ray.y));
 	float wet=clamp(.27+.77*rain-.35*salts,.0,1.);
 	float grazing=pow(1.-clamp(dot(VIEW,NORMAL),.0,1.),4.);
-	EMISSION=vec3(.024,.031,.033)*skylight*wet*(.29+1.23*folded+.58*grazing);
+	float drip_lip=brume_strip(fract(course.y+.456)-.5,.026,footprint.y);
+	float wet_hem=drip_lip*resolved*(.36+.64*rain);
+	EMISSION=vec3(.034,.044,.046)*skylight*wet*(.41+1.39*folded+.84*grazing+.97*wet_hem);
 }

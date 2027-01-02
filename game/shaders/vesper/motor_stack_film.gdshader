@@ -3,6 +3,7 @@
 // towers and gantry lights. Draw before vehicle glass and rain particles.
 shader_type spatial;
 render_mode unshaded, depth_draw_never, blend_mix, shadows_disabled;
+#include "res://shaders/planet_weather.gdshaderinc"
 uniform sampler2D street : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D surface : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D grit : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -27,12 +28,12 @@ void fragment(){
 	float fade=1.-smoothstep(76.,132.,span);
 	vec2 sub=UV*vec2(.247,.236);
 	float grain=texture(binder,sub).r;
-	float wet=smoothstep(.28,.75,texture(binder,sub*.192).r+.23*(grain-.56));
+	float wet=smoothstep(.28,.75,texture(binder,sub*.192).r+.23*(grain-.56))*planet_weather.y;
 	vec2 ripple=texture(grit,sub).rg-.5;
 	float shoulder=1.-smoothstep(.0,.34,UV2.x-abs(UV.x));
 	float angle=clamp(dot(VIEW,NORMAL),.0,1.);
 	float facing=pow(1.-angle,2.6);
-	float strength=(.102+.453*facing)*(.28+.87*wet)*fade*(1.-shoulder);
+	float strength=(.102+.453*facing)*(.28+.87*wet)*fade*(1.-shoulder)*planet_weather.y;
 	if(strength<.011){discard;}
 	vec3 ray=reflect(-VIEW,NORMAL);
 	ray.xy+=ripple*(.093-.053*wet);

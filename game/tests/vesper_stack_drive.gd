@@ -56,7 +56,7 @@ func _ride(side:int,n:int):
 	var best:=-INF
 	for car in road.traffic:
 		if car.s<129. or car.s>377.:continue
-		var score:float=[3.,7.,1.,4.,6.,5.,2.][car.kind]-.005*absf(car.s-241.)
+		var score:float=(7. if car.kind in [1,4,9,10,15,16] else 3.)-.005*absf(car.s-241.)
 		if score>best:
 			hero=car
 			best=score

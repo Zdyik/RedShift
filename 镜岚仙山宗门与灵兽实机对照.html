@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜岚 · 仙山与灵兽</title>
+<style>
+:root{color-scheme:dark;--ink:#101618;--paper:#f4ecdb;--rule:#394342;--gold:#e1bd7c;--sub:#b1bcba}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--paper);font:15px/1.6 "Microsoft YaHei UI",system-ui,sans-serif}main{max-width:1760px;padding:0 clamp(14px,4vw,80px) 38px;margin:auto}
+button,a{font:inherit;cursor:pointer;color:inherit}button{background:none;border:0;padding:8px 13px;white-space:nowrap}button:hover,a:hover{color:var(--gold)}a{text-underline-offset:4px}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,nav,.controls,.foot,.opening,.labels{display:flex;align-items:center;justify-content:space-between;gap:10px}header{border-bottom:1px solid var(--rule);padding:18px 0 12px;flex-wrap:wrap}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;letter-spacing:.09em;font-weight:500;line-height:1.4;margin:0}h1{font-size:clamp(21px,2.1vw,30px)}h2{font-size:clamp(23px,2.2vw,34px)}
+h1 small{font:12px system-ui;letter-spacing:.18em;margin-left:20px;color:var(--sub)}h1 b{display:inline-block;font-size:.7em;border:1px solid #d28468;color:#eda587;padding:1px 5px;margin-right:12px}
+nav{gap:3px;overflow:auto}nav button{border-bottom:2px solid transparent;padding:10px 11px}nav button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+#play{border:1px solid #937a54;color:var(--gold);padding:7px 14px;border-radius:3px}#play:hover{background:#413523}
+.opening{margin:21px 0 14px;flex-wrap:wrap}.modes{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:14px}.modes button{background:#1f2a2c;color:var(--sub);border-radius:2px}.modes button[aria-pressed=true]{color:#141816;background:#e4cb9e}
+.frame{position:relative;overflow:hidden;display:flex;background:#090e0f;border-radius:3px}.frame img{width:100%;height:100%;object-fit:contain;display:block}.frame figure{margin:0;position:relative;min-width:0;width:100%;aspect-ratio:16/9}
+.pair{gap:8px;background:transparent}.pair figure{width:calc(50% - 4px)}.pair img{background:#080e10}
+figure span,.labels span{font-size:12px;letter-spacing:.1em;padding:5px 11px;background:#060e11ce;border-radius:2px;color:white}.pair figure span{position:absolute;top:12px;left:12px}.pair figure:first-child span{background:#452c1dda;color:#ffe1a4}
+figure a{display:block;height:100%}#plate{max-width:min(100%,118vh);margin:auto}#plate.pair{max-width:100%}
+#plate .over{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.labels{position:absolute;left:12px;right:12px;top:12px;color:white;pointer-events:none}
+#slider{cursor:ew-resize;position:absolute;margin:0;inset:0;width:100%;height:100%;opacity:0;touch-action:pan-y}
+#rule{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;transform:translateX(-50%);background:#ffe4b1;pointer-events:none;box-shadow:0 0 4px #0008}
+#rule:after{content:"‹  ›";border-radius:50%;font:21px/36px system-ui;display:block;position:absolute;left:-17px;top:48%;width:36px;height:36px;text-align:center;background:#ffe4b1;color:#141816}
+#slider:focus-visible+#rule{box-shadow:0 0 0 3px #fff}
+.controls{font-size:13px;margin:12px 0;color:var(--sub);flex-wrap:wrap}.controls strong{color:var(--paper);font-weight:500}.controls button{color:var(--gold);padding:6px 10px}.controls a{margin-left:12px}.controls em{font:13px system-ui;letter-spacing:.1em;color:var(--gold);margin-right:12px}
+#strip{display:flex;gap:10px;overflow:auto;padding:2px 1px 11px;scrollbar-color:#556261 transparent}#strip button{text-align:left;min-width:120px;flex:1 0 10%;padding:0;font-size:13px;color:var(--sub)}#strip button[aria-pressed=true]{color:var(--gold)}
+#strip img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover;border:2px solid transparent;opacity:.76;margin-bottom:4px}#strip button[aria-pressed=true] img,#strip button:hover img{opacity:1;border-color:var(--gold)}
+p{margin:4px 0 20px;max-width:67em}.foot{border-top:1px solid var(--rule);padding-top:15px;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+dialog{border:1px solid var(--rule);padding:10px;background:#101618;width:min(1500px,95vw)}dialog::backdrop{background:#050807ed}video{display:block;width:100%;max-height:71vh}#chapters{display:flex;overflow:auto;justify-content:safe center;color:var(--sub);font-size:13px}#chapters button:hover,#chapters button[aria-pressed=true]{color:var(--gold)}
+@media(max-width:1050px){nav{order:3;width:100%;justify-content:flex-start}h1 small{display:none}.pair{flex-direction:column}.pair figure{width:100%}.modes button,nav button{font-size:13px;padding:7px 9px}.controls{gap:3px}#strip button{min-width:105px}.foot{display:block}.opening{margin-top:14px}#plate.pair{max-width:min(100%,75vh)}}
+</style></head>
+<body><main>
+<header><h1><b>镜岚</b>仙山与灵兽<small>REDSHIFT</small></h1><nav id="nav" aria-label="地点与灵兽"></nav><button id="play">▷　实机短片　00′45″</button></header>
+<div class="opening"><h2 id="title"></h2><div class="modes" id="modes" aria-label="查看模式"></div></div>
+<section id="plate" class="frame pair" aria-label="场景画面"></section>
+<div class="controls"><div><em id="idx"></em><strong id="shot"></strong>　<span id="hint"></span></div><div><button id="prev">← 上一景</button><button id="next">下一景 →</button><a id="full" target="_blank">查看实机原图 ↗</a></div></div>
+<div id="strip" aria-label="实机机位"></div>
+<p id="copy"></p>
+<div class="foot"><span>8 张生成参考图　·　22 组同机位前后对照　·　64 个双画质机位前后对照　·　8 个补拍机位</span><span>Godot 4.8　/　1600 × 900　/　实机画面保留游戏内光照</span></div>
+<dialog id="cinema"><div class="controls"><strong>仙山与灵兽　·　游戏内跟拍　45 秒　无声</strong><a href="qa/evidence/jing_peaks/Heights.mp4" target="_blank">打开视频 ↗</a><button id="close">关闭 ×</button></div>
+<video controls playsinline preload="none" src="qa/evidence/jing_peaks/Heights.mp4"></video><div id="chapters" aria-label="跳到片段"></div></dialog>
+</main><script>
+const sets=[{"ref":"wilds","name":"晴日山林","title":"松林攀上石脊","info":"在山口拉近镜头，先看天空和石脊交界处，再看坡脚。树木随坡向、高度和岩缝成片生长，陡壁仍露出灰白色岩层。斜光下保留了凹处的冷影，向阳面能看到岩石的层理。","shots":"pine 山口长焦|long 向阳坡|woods 林海|ridge 雁回关外|wild 梯田远山|summits 穿云远眺|slope 侧光|sunward 晴空群峰"},{"ref":"capital","name":"太虚宫","title":"城上三百四十五米","info":"在绛京按 6 标记太虚宫。正殿和两翼从城面上方 91 米升到 345 米，最高的后殿在 459 米处。御剑穿过岛底时，可以分辨桥、朱索、云层与远处的山脊。","shots":"roof 城外屋脊|city 长桥仰望|quay 渡口斜阳|up 岛底|horizon 暮色绛京|river 月下澄江|cliff 六岛全景|moon 夜云|dusk 夕照|spire 殿前|distance 回望"},{"ref":"sword","name":"凌霄剑宗","title":"群峰间的镇山剑","info":"绛京西北方，按 U 标记山门。三柄巨剑立在主殿及两座侧峰后方。拾级过石拱桥，庭院中央的八卦纹与剑柄同用金铜镶边。","shots":"sword 俯看剑宗|sword_sun 照日|sword_light 晚照|sword_mounts 云腰|sword_valley 谷底|gate 城中望山|sword_court 八卦台|sword_view 殿前|sword_side 亭阁|sword_night 亮灯|sword_far 破晓"},{"ref":"path","name":"三座山门","title":"从外门到正殿","info":"三处山门都可以落剑步行。凌霄剑宗用石拱托住长阶，百草丹谷有遮雨的木廊和青瓦，摘星阁以朱桥、垂链和灯盏引路。三桥各有 84 级踏步。","shots":"sword_approach 凌霄门|sword_bridge 石阶|herb_approach 丹谷门|herb_bridge 廊桥|stars_approach 摘星门|stars_bridge 悬桥"},{"ref":"herb","name":"百草丹谷","title":"药圃、古鼎与飞泉","info":"澄江府东北方，按 I 标记山门。两侧四层药圃沿石台抬高，三种花色交错。主殿前立一尊铜鼎，五道飞泉从后方的岩台落入谷中。","shots":"herb 俯看丹谷|herb_sun 云瀑|herb_side 药庐|garden 药圃|herb_court 铜鼎|herb_view 殿前|herb_light 夕照|herb_night 点灯|herb_far 晨岚|herb_mounts 群山|herb_valley 谷底"},{"ref":"stars","name":"摘星阁","title":"双塔下的浑天仪","info":"雁回关西北方，按 O 标记山门。四组铜环围绕日轮，七颗星在仪内连成斗形。黄昏沿着桥上灯火望去，能从不同角度看见环上的刻度与后方的楼阁。","shots":"stars 俯看摘星阁|stars_view 观星台|stars_court 浑天仪|stars_light 双塔|stars_night 夜色|stars_sun 白昼|stars_side 临崖|stars_far 清晨|stars_mounts 远峰|stars_valley 云谷"},{"ref":"drake","name":"苍螭","title":"长尾掠过澄江","info":"一条在城南水面上方环行，另一条绕行宗门前方的山口。躯干的起伏从肩部传向尾端，鬃毛与长须有各自的摆幅。","shots":"drake 游龙|antlers 角与须|cloud 晚霞"},{"ref":"birds","name":"金翎雕与青鸾","title":"猛禽掠城，青鸾过桥","info":"金翎雕用宽翼滑翔，转弯时能看到分开的翼尖。青鸾结队低飞，长尾随身体转向。三座城市和附近山门都可以看到它们。","shots":"eagle 金翎雕|feathers 覆羽|bluebird 青鸾|train 尾羽"}], original=["city","gate","herb_mounts","herb_valley","herb","horizon","long","pine","quay","ridge","river","roof","stars_mounts","stars_valley","stars","summits","sword_mounts","sword_valley","sword","up","wild","woods"]
+const el=id=>document.getElementById(id), picture=(folder,name)=>'qa/evidence/jing_peaks/'+folder+'/'+name+'.png'
+const press=(text,active,action)=>{const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-pressed',String(active));b.onclick=action;return b}
+let site=0, view=0, mode='old', pct=45
+const shotId=location.hash.slice(1)
+sets.forEach((s,i)=>s.shots.split('|').forEach((key,j)=>{if(key.split(' ')[0]===shotId){site=i;view=j}}))
+function jump(i){site=i;view=0;show()}
+function strip(i){view=i;show()}
+function move(n){const rows=sets[site].shots.split('|');strip((view+rows.length+n)%rows.length)}
+function show(){
+ const s=sets[site], list=s.shots.split('|'), [id,name]=list[view].split(' '), existed=original.includes(id)
+ if(!existed && mode==='old')mode='ref'
+ el('nav').replaceChildren(...sets.map((s,i)=>press(s.name,i===site,()=>jump(i))))
+ el('title').textContent=s.title;el('copy').textContent=s.info+(site>=6?'　静帧固定飞行姿态，短片沿游戏内航线跟拍。':'');el('shot').textContent=name
+ el('idx').textContent=String(view+1).padStart(2,'0')+' / '+String(list.length).padStart(2,'0')
+ const after=picture('after',id), modes=[['ref','参考与实机'],['old','改前改后'],['base','两档画质'],['one','仅看实机']]
+ el('full').href=after
+ el('modes').replaceChildren(...modes.filter(([m])=>existed || m!=='old').map(([m,t])=>press(t,m===mode,()=>{mode=m;show()})))
+ const area=el('plate')
+ area.replaceChildren();area.className=mode==='ref'?'frame pair':'frame'
+ function add(path,label,over=false){
+   const pic=document.createElement('figure'),im=new Image(),a=document.createElement('a')
+   a.href=im.src=path;a.target='_blank';im.alt=label+' · '+name
+   if(over)pic.className='over'
+   if(mode==='one'||mode==='ref'){a.append(im);pic.append(a)}else pic.append(im)
+   if(mode==='ref'){const note=document.createElement('span');note.textContent=label;pic.append(note)}
+   area.append(pic)
+ }
+ if(mode==='ref'){
+   add(picture('reference',s.ref),'生成参考 · '+s.name)
+   add(after,site>=6?'实机 · 姿态定格':'高画质实机')
+   el('hint').textContent=(existed?'':'补拍机位 · ')+'点击查看大图'
+ }else if(mode==='one'){
+   add(after,site>=6?'实机 · 姿态定格':'高画质实机')
+   el('hint').textContent=existed?'高画质实机':'高画质实机 · 补拍机位'
+ }else{
+   const left=mode==='old'?'改前实机':'普通画质',right=mode==='old'?'改后实机':'高画质'
+   add(after,right);add(picture(mode==='old'?'before':'base',id),left,true)
+   const captions=document.createElement('div');captions.className='labels'
+   for(const label of [left,right]){const tag=document.createElement('span');tag.textContent=label;captions.append(tag)}
+   const rule=document.createElement('div'),slider=document.createElement('input');rule.id='rule'
+   slider.type='range';slider.id='slider';slider.min=0;slider.max=100;slider.value=pct;slider.setAttribute('aria-label','调整左侧画面占比')
+   slider.oninput=()=>{pct=slider.value;area.style.setProperty('--pos',pct+'%')}
+   area.append(captions,slider,rule);slider.oninput()
+   el('hint').textContent='左右拖动金线，对比同一机位'
+ }
+ el('strip').replaceChildren(...list.map((str,i)=>{
+   const [key,label]=str.split(' '),button=press(label,i===view,()=>strip(i)),thumb=new Image()
+   thumb.loading="lazy";thumb.src=picture('after',key);thumb.alt='';button.prepend(thumb);return button
+ }))
+ const track=el('strip'),active=track.children[view]
+ const tabs=el('nav'),current=tabs.children[site];tabs.scrollLeft+=current.getBoundingClientRect().left-tabs.getBoundingClientRect().left-(tabs.clientWidth-current.offsetWidth)/2
+ track.scrollLeft+=active.getBoundingClientRect().left-track.getBoundingClientRect().left-(track.clientWidth-active.offsetWidth)/2
+}
+el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1)
+const film=document.querySelector('video'),pop=el('cinema')
+const markers=[[0,'绛京'],[4,'六岛'],[8,'苍螭'],[13,'剑宗'],[17,'石阶'],[21,'金翎雕'],[25,'丹谷'],[29,'青鸾'],[33,'山林'],[37,'摘星阁'],[41,'星夜']]
+const cuts=markers.map(([start,name])=>press('00∶'+String(start).padStart(2,'0')+'　'+name,false,()=>{film.currentTime=start;film.play().catch(()=>{})}))
+el('chapters').replaceChildren(...cuts)
+film.ontimeupdate=()=>cuts.forEach((b,i)=>b.setAttribute('aria-pressed',String(film.currentTime>=markers[i][0]&&film.currentTime<(markers[i+1]?.[0]??45))))
+el('play').onclick=()=>{pop.showModal();film.play().catch(()=>{})}
+el('close').onclick=()=>pop.close()
+pop.onclose=()=>film.pause()
+document.addEventListener('keydown',e=>{
+ if(pop.open || e.target.tagName==='INPUT')return
+ if(e.key==='ArrowLeft')move(-1)
+ if(e.key==='ArrowRight')move(1)
+})
+show()
+</script></body></html>

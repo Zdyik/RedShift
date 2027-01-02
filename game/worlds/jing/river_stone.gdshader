@@ -17,7 +17,10 @@ void vertex() {
 	// Bend each cobble about its own contact plane. All vertices in
 	// a closed shell share the same shear, even after an origin shift.
 	vec2 key = vec2(INSTANCE_CUSTOM.a,UV.y);
-	vec2 jitter = hash22(key*48.+vec2(.31,.13));
+	// See rock_contacts.gd::bend. Keep the walkable surface coincident
+	// with the rendered one, even on sheared and sloping cobbles.
+	float slot = mod(floor(key.x*65536.)*53.+round(key.y/.171)*37.,64.);
+	vec2 jitter = fract((slot*vec2(23.,37.)+vec2(11.,5.))/64.);
 	float height = .76+.44*jitter.y;
 	vec2 tilt = (jitter-.5)*.43;
 	VERTEX.xz += VERTEX.y*tilt;

@@ -11,6 +11,11 @@ const LAMP_LEVELS := [0.,.78,1.,.09]
 const FOREST := 830.0
 const SIGHT := 2160.0
 const RELEASE := SIGHT + 112.0
+# A mountain pass can see the entire city basin beyond the village
+# radius. Keep the same projected building meshes right out to the
+# distant terrain. The additional band drops scatter and small props.
+const CITY_SIGHT := 4140.0
+const CITY_RELEASE := CITY_SIGHT + (RELEASE-SIGHT)
 const Native = preload("trees/native_stands.gd")
 const FLORA := ["pine", "maple", "blossom", "willow", "bamboo", "rock", "grass", "reeds", "shrub"]
 const BIG_PROPS := ["s_road", "s_alley", "s_path", "s_pond", "s_plaza", "s_field", "s_flag",
@@ -18,13 +23,12 @@ const BIG_PROPS := ["s_road", "s_alley", "s_path", "s_pond", "s_plaza", "s_field
 const BOXES := {
 	"house": Vector3(9, 6.4, 7), "shop": Vector3(11, 10, 8), "hall": Vector3(22, 14, 14),
 	"pagoda": Vector3(10, 39, 10), "tower": Vector3(10, 16, 10), "wall": Vector3(12, 8.65, 5),
-	"pine": Vector3(.52, 4, .52), "willow": Vector3(.55, 3, .55), "blossom": Vector3(.44, 3, .44),
-	"maple": Vector3(.42, 3, .42), "rock": Vector3(1.57, 1.92, 1.6),
 	"jl_tree": Vector3(.26,2.27,.26)
 }
 var architecture := preload("architecture.gd").new()
 var ferry := preload("sampan.gd").new()
 var garden := preload("flora.gd").new()
+var trunks := preload("trees/trunk_contacts.gd").new()
 var wilds := preload("wilds.gd").new()
 var rice := preload("rice.gd").new()
 var rainforest := preload("rainforest.gd").new()
@@ -38,10 +42,25 @@ var stand_shade: Shade
 const Grove = preload("res://scripts/grove_light.gd")
 var grove: Grove
 var settlements := preload("settlements.gd").new()
+var street_solids := preload("street_solids.gd").new()
 var atlas: Atlas
 var ground: Ground
 var offset := Vector2.ZERO
 var layouts := {}
+var basins:={}
+const Basin=preload("basin.gd")
+
+# One list per streamed site, in atlas coordinates. Heights and mouth
+# bounds are transformed with the same basis as the instanced masonry.
+func in_basin(at:Vector2,y:float)->bool:
+	var key:=atlas.cell(at)
+	if not basins.has(key):return false
+	var foot:=Vector3(at.x,y,at.y)
+	for basin in basins[key]:
+		var p:Vector3=basin[0]*foot
+		var span:Vector2=basin[1]
+		if absf(p.x)<span.x and absf(p.z)<span.y and p.y>=-.04 and p.y<basin[2]:return true
+	return false
 var bridges := {}
 # Bridge nodes stream out. Keep only one wave binding per surveyed crossing.
 var _stone: Dictionary = {}
@@ -95,6 +114,7 @@ func _inscription(parent: Node3D, t: Transform3D, style: int) -> void:
 
 func rebase(new_offset: Vector2) -> void:
 	if ridgeline: ridgeline.rebase(new_offset)
+	settlements.rebase(new_offset)
 	offset = new_offset
 	for k: Vector2i in active: active[k].position = _local(Vector2(k * SIZE))
 	for k: Vector2i in bridges: bridges[k].position = _bridge_position(k)
@@ -110,6 +130,7 @@ func _layout(k: Vector2i) -> void:
 	var pos: Vector2 = site.pos
 	var anchor := Vector3(pos.x, atlas.site_y(site), pos.y)
 	var bins := {}
+	basins[k]=[]
 	var trades := {}
 	var put := func(kind: String, style: int, v: Vector3, yaw: float, scale: Vector3):
 		var centre := v + anchor
@@ -118,6 +139,10 @@ func _layout(k: Vector2i) -> void:
 		if not bins.has(key): bins[key] = []
 		var pose := Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(scale), centre - bucket)
 		var item := [kind, style, pose]
+		if kind=="s_pond" or kind=="s_canal":
+			var canal:=kind=="s_canal"
+			basins[k].append([Transform3D(pose.basis,centre).affine_inverse(),
+					Basin.CANAL if canal else Basin.POND,.303 if canal else .311])
 		if kind=="shop":
 			var old_slot := hash(Vector2i(roundi(pose.origin.x*11.),roundi(pose.origin.z*11.)))
 			item.append(Inscriptions.choose(trades,v,old_slot))
@@ -158,13 +183,14 @@ func plan(at: Vector2) -> void:
 			var site: Dictionary = atlas.sites[k]
 			# The southern crossing is 656 m from the site marker. Plan
 			# its layout before any outer page enters the visible radius.
-			var reach := SIGHT + (802. if site.city >= 0 else 192.)
+			var reach := CITY_SIGHT+802. if site.city >= 0 else SIGHT+192.
 			if at.distance_to(site.pos) <= reach: _layout(k)
 	for k: Vector2i in layouts.keys():
-		var extent := 802. if atlas.sites[k].city >= 0 else 192.
-		if at.distance_to(atlas.sites[k].pos) > RELEASE + extent:
+		var release := CITY_RELEASE+802. if atlas.sites[k].city >= 0 else RELEASE+192.
+		if at.distance_to(atlas.sites[k].pos) > release:
 			for page in layouts[k]: pages.erase(page)
 			layouts.erase(k)
+			basins.erase(k)
 			if bridges.has(k):
 				bridges[k].queue_free()
 				bridges.erase(k)
@@ -179,8 +205,10 @@ func plan(at: Vector2) -> void:
 			var dist := p.distance_to(at)
 			if dist <= FOREST: wanted[cell] = _lod(dist)
 	for k: Vector2i in pages:
-		var d := (Vector2(k * SIZE) + Vector2.ONE * (SIZE * .5)).distance_to(at)
-		if d <= SIGHT or (d <= RELEASE and active.has(k)): wanted[k] = _lod(d)
+		var page_center:=Vector2(k*SIZE)+Vector2.ONE*(SIZE*.5)
+		var d:=page_center.distance_to(at)
+		var radius:=CITY_SIGHT if atlas.cell(page_center) in Atlas.CITIES else SIGHT
+		if d<=radius or (d<=radius+(RELEASE-SIGHT) and active.has(k)): wanted[k]=_lod(d)
 	for k: Vector2i in active.keys():
 		if grove and wanted.get(k,3)>=2: grove.retire(k)
 		if woodland and wanted.get(k,-1)!=0: woodland.retire(k)
@@ -207,6 +235,7 @@ func _lod(d: float) -> int:
 func _project(index: int) -> void:
 	var v := preload("daylight.gd").sun_vector(index)
 	ground.surface.set_shader_parameter("solar",Vector2(v.x,v.z)/maxf(.32,v.y))
+	ground.surface.set_shader_parameter("cloud_light",Vector4(v.x,v.y,v.z,.18 if index==2 else 1.))
 
 func set_period(index: int) -> void:
 	if atlas.photo:
@@ -301,6 +330,12 @@ func advance() -> void:
 					var size := clampf(part[2].basis.y.length(),.89,1.14)
 					var frame := Basis.from_scale(Vector3(size,1.,size))
 					_append(batches,null,"s_treepit",0,Transform3D(frame,c))
+			# The 152 m canal reaches 98 m away from its owning page centre.
+			# Plans refresh every 24 m, so its far bank needs the mid tier too.
+			if lod==1 and kind=="s_canal":
+				var canal:=StaticBody3D.new()
+				street_solids.fit(canal,kind,part[2])
+				node.add_child(canal)
 			_append(batches, body, kind, part[1], part[2])
 	if lod < 3: _scatter(key, start, lod, batches, body)
 	if geology and lod<3: rainforest.populate(key,start,lod,node,atlas,ground,batches,body)
@@ -352,6 +387,7 @@ func advance() -> void:
 		mm.use_custom_data = terrace or scan or rooted or row>0 or avenue
 		mm.mesh = mesh
 		mm.instance_count = transforms.size()
+		var stones: Array[Transform3D] = []
 		for i in transforms.size():
 			var pose: Transform3D = transforms[i]
 			if scan:
@@ -374,7 +410,7 @@ func advance() -> void:
 				var site:Dictionary=atlas.sites[atlas.cell(p)]
 				var axis:=Vector2(pose.basis.z.x,pose.basis.z.z).normalized()
 				var side:=posmod(roundi(atan2(axis.x,axis.y)*2./PI),4)
-				mm.set_instance_custom_data(i,Color(axis.dot(p-site.pos),side,1.,0.))
+				mm.set_instance_custom_data(i,Color(axis.dot(p-site.pos),side,1.,site.style))
 			elif terrace:
 				# Keep the true margin and the topmost landing identifiable
 				# after converting these nine steps to their reference meshes.
@@ -384,7 +420,12 @@ func advance() -> void:
 			elif kind=="jl_tree" and lod>0:
 				# Match the 4.5 m tree with the green canopy in distant tiles.
 				pose = pose.scaled_local(Vector3(.52,.56,.52))
+			if kind=="rock" and lod==0: stones.append(pose)
 			mm.set_instance_transform(i, pose)
+		if not stones.is_empty():
+			# Scan placement includes a non-uniform resize and a local
+			# shift. The layout transform in _append is still uncorrected.
+			preload("rock_contacts.gd").batch(node,mesh,stones,"Boulders%d"%style)
 		var draw := MultiMeshInstance3D.new()
 		draw.multimesh = mm
 		if scan:
@@ -432,6 +473,8 @@ func _append(batches: Dictionary, body: StaticBody3D, kind: String, style: int, 
 	if not batches.has(id): batches[id] = [kind,style,[]]
 	batches[id][2].append(t)
 	if not body: return
+	if trunks.fit(body,kind,style,t,garden._photo): return
+	if kind.begins_with("s_") and street_solids.fit(body,kind,t):return
 	match kind:
 		"s_terrace":
 			# The nine visible treads share a single gently sloping hull.
@@ -513,6 +556,7 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 	rng.seed = hash(key) + 70137
 	# Trees are sampled first so that thinning ground cover never changes the canopy.
 	var style := rng.randi_range(0,2)
+	if geology:_shelf_pines(key,start,site,style,batches,body)
 	var canopy := 49
 	var count := canopy + (270 if lod == 0 else (48 if lod == 1 else 0))
 	for i in count:
@@ -539,11 +583,20 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 		var kind := "grass"
 		var k := rng.randf()
 		var scale := rng.randf_range(.69,1.53)
+		var mountain := smoothstep(53.,112.,mask.x) if geology else 0.
 		if i < canopy:
-			if mask.y < 6.3 or k > .46 + patch * .89: continue
+			# Mix in sheltered ledges without increasing the lowland stem
+			# budget. Use the continuous atlas to keep the same seed stream
+			# when the ground changes resolution beneath a district.
+			if mask.y < 6.3 or k > .46 + patch * .89 + mountain*.237: continue
 			var sel := rng.randf()
-			if sel < .13 or h > 325:
+			var line := 514.+patch*41.+27.*sin(p.x*.024+p.y*.031)
+			var barren := smoothstep(line-112.,line,mask.x) if geology else float(h>325.)
+			if sel < .13 + .87*barren:
 				kind = "rock"
+			elif mountain>.86:
+				kind = "pine"
+				scale *= 1.-.31*barren
 			elif h < 3.1:
 				kind = "willow"
 			elif h > 114 or patch > .34:
@@ -564,7 +617,7 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 		# Consume the yaw first so a rejected cliff plant never reshuffles a stand.
 		if geology and h>6. and kind!="rock":
 			var rise := Vector2(ground.height(p+Vector2.RIGHT)-h,ground.height(p+Vector2.DOWN)-h)
-			if rise.length_squared()>(2.89 if i<canopy else 1.04): continue
+			if rise.length_squared()>(2.89+mountain*18.73 if i<canopy else 1.04): continue
 		var root := Vector3(pt.x, h - (.045 if i >= canopy else .29), pt.y)
 		var variant := (i % 3) if kind == "grass" else style
 		if geology and kind in ["pine","maple","blossom","willow"] and i%4==1:
@@ -585,17 +638,52 @@ func _scatter(key: Vector2i, start: Vector2, lod: int, batches: Dictionary, body
 			var gradient := Vector2(atlas.sample(p+Vector2(4.,0.)).x-mask.x,atlas.sample(p+Vector2(0.,4.)).x-mask.x)*.25
 			var draw := fposmod(.47*i+.63*style+.71*sin(p.x*7.13+p.y*3.04),1.)
 			kind=Native.choose(kind,p,mask.x,gradient,patch,draw)
-			if body and kind!=old: _box(body,pose,BOXES[old],Vector3.ZERO)
-		_append(batches,body,kind,variant,pose)
-		if adult:
-			# Keep the old collision transform. Only lift the rendered root
-			# flare out of the soil and vary the width of the live crown.
+			# Root flare, lean and trunk collisions share the final frame.
 			pose.origin.y = h-.086
 			var spread := 1.+.16*sin(i*8.73+style)
 			pose.basis = pose.basis.scaled_local(Vector3(spread,1.,1.94-spread))
-			batches[kind+str(variant)][2][-1] = pose
+			if mountain>.5:pose.basis=Ridge.rooted(atan2(pose.basis.z.x,pose.basis.z.z),gradient,pose.basis.get_scale())
+		_append(batches,body,kind,variant,pose)
+		if adult:
 			if old=="pine" and h>2. and h<306. and radius>(643. if site.city>=0 else 98.):
 				_seedlings(start,p,h,patch,i,style,site,batches,lod)
+
+# Smaller, wind-pruned colonies occupy ledges within the district ring.
+# Generate the same anchors at all LODs. Sampling actual ground triangles
+# for each foot avoids detached roots on ridges and at geomorph seams.
+func _shelf_pines(key:Vector2i,start:Vector2,site:Dictionary,style:int,batches:Dictionary,body:StaticBody3D)->void:
+	var r:=RandomNumberGenerator.new()
+	r.seed=hash(key)+170297
+	for i in 9:
+		var q:=Vector2(r.randf(),r.randf())*SIZE
+		var turn:=r.randf_range(.0,TAU)
+		var patch:=atlas.woods.get_noise_2d(start.x+q.x,start.y+q.y)
+		var shelter:=.61+.59*patch+.33*atlas.flank.get_noise_2d((start.x+q.x)*4.1,(start.y+q.y)*4.1)
+		for j in 6:
+			var angle:=turn+j*2.399963+r.randf_range(-.41,.41)
+			var at:=q+Vector2.from_angle(angle)*sqrt(float(j))*r.randf_range(3.2,7.68)
+			var chance:=r.randf()
+			var age:=r.randf()
+			if not Rect2(Vector2.ZERO,Vector2.ONE*SIZE).has_point(at):continue
+			var p:=start+at
+			var local:Vector2=p-site.pos
+			if maxf(absf(local.x),absf(local.y))<(585. if site.city>=0 else 98.):continue
+			if site.sacred and local.distance_to(Atlas.TREE)<69.:continue
+			if site.city==2 and Rect2(540,418,204,83).has_point(local):continue
+			var h:=ground.height(p)
+			if h<49. or h>568.:continue
+			var road:=atlas.road_distance(p)
+			if road<11. or (site.rice and atlas.field(site,p,road)>.01):continue
+			var grade:=Vector2(ground.height(p+Vector2.RIGHT)-h,ground.height(p+Vector2.DOWN)-h)
+			var rise:=grade.length()
+			var line:=514.+patch*41.+27.*sin(p.x*.024+p.y*.031)
+			var alpine:=smoothstep(49.,101.,h)*(1.-smoothstep(line-112.,line,h))
+			var rate:=(shelter+.27*smoothstep(.54,2.26,rise))*(1.-smoothstep(2.34,6.8,rise))
+			if chance>=alpine*rate:continue
+			var size:=(.68+.92*age)*(.87+.13*alpine)
+			var shape:=Vector3(1.09+.19*sin(angle),1.-.25*smoothstep(2.,5.,rise),1.15)*size
+			var pose:=Transform3D(Ridge.rooted(angle,grade,shape),Vector3(at.x,h-.086,at.y))
+			_append(batches,body,"juniper" if age<.77 else "pine",style,pose)
 
 # Young conifers grow in broken fans around mature seed trees. No scatter
 # RNG draws here: LOD changes cannot reseed the road, rocks or collisions.

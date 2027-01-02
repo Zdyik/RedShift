@@ -2,6 +2,7 @@ extends "res://scripts/relay_forge.gd"
 ## Rook crossing. Every pair of surveyed 16 m panels shares one springing.
 ## Coarse and riveted patterns use the same end shoes and bearing levels.
 const Batch = preload("batch.gd")
+const Splice = preload("rook_splice.gd")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -239,7 +240,13 @@ static func barrier(b: Batch, centre: Vector3, ax: Basis, w: float, lod: int) ->
 	if lod>0:
 		b.part("box",centre+ax.y*1.07,Vector3(w+.18,.11,.1),CAST,"iron",ax)
 		b.part("box",centre+ax.y*.49,Vector3(w+.16,.06,.077),INK,"iron",ax)
+		if lod==1: b.part("box",centre+ax.y*.273,Vector3(w+.062,.045,.045),INK,"iron",ax)
 	b.solid_basis(centre+ax.y*.53,Vector3(w+.03,1.09,.14),ax)
+
+static func post(b: Batch, a: Vector3, ax: Basis, size: Vector3, tint: float) -> void:
+	b.part("rook_post",a,size,INK.lightened(.034-tint),"iron",ax)
+	b.part("rook_cap",a,size,CAST.darkened(tint*1.5),"iron",ax,Batch.Wear.RAIL)
+	Splice.fit(b,a,size,ax)
 
 static func landing(b: Batch, toe: Vector3, lod: int) -> void:
 	# Two 2 m bays on the first panel east of the Rook arrival mark.
@@ -274,8 +281,7 @@ static func landing(b: Batch, toe: Vector3, lod: int) -> void:
 		barrier(b,centre,ax,length,lod)
 		if lod==0:
 			var size := Vector3(length*.5,1.,1.)
-			b.part("rook_post",start,size,INK,"iron",ax)
-			b.part("rook_cap",start,size,CAST,"iron",ax,Batch.Wear.RAIL)
+			post(b,start,ax,size,.034)
 		else:
-			b.box(start+Y*.53,Vector3(.096,1.16,.096),INK,"iron")
+			b.box(start+Y*.578,Vector3(.096,1.32,.096),INK,"iron")
 		b.part("box",centre+Y*.101,Vector3(length+.062,.128,.139),INK,"iron",ax)

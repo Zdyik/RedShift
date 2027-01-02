@@ -1,6 +1,7 @@
 extends RefCounted
 ## Static, full-size bakery fittings in the garden cafe's coordinate system.
 const F=preload("res://scripts/relay_forge.gd")
+const Coals=preload("res://scripts/relay_coals.gd")
 const Print=preload("res://scripts/prop_print.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
@@ -13,9 +14,11 @@ const DARK:=Color("241f1d")
 const STEEL:=Color("b1b6b3")
 const LINEN:=Vector2(999,996)
 const CLAY:=Vector2(999,989)
+const FIRECLAY:=Vector2(999,987)
 const GLAZE:=Vector2(999,993)
 const CRUST:=Vector2(999,991)
 const TOP:=1.165
+const OVEN_FACE:=Vector3(4.6,1.334,-3.58)
 
 # Two adjacent sections of a swept pastry share the cross-section seam.
 static func _stitch(f:F,k:int,step:int):
@@ -159,6 +162,55 @@ static func _tray(f:F,x:float,kind:int):
 	Print.transfer(f,[2,4,5][kind],card+tilt.z*.007,.212,.11,tilt)
 
 
+# Split lengths of wood. The bark side keeps a curved profile but the two
+# split faces are flatter. The broken end of each fibre finishes separately.
+static func _billet(f:F,centre:Vector3,turn:Basis,half_length:float,radius:float,phase:float):
+	const SIDES:=21
+	const SECTIONS:=10
+	var shell:=PackedVector3Array()
+	var offset:=.51*cos(phase)
+	var split:=Vector3(0,-sin(offset),cos(offset))
+	for j in SIDES:
+		var angle:=PI+TAU*(j+.088*sin(j*7.83+phase))/SIDES
+		var ray:=Vector3(0,-sin(angle),cos(angle))
+		var cut:=maxf(ray.dot(split),-ray.y*.94)
+		var shape:=minf(1.,.66/maxf(.01,cut))
+		var rib:=.95+.073*sin(j*13.1+phase)+.044*cos(j*9.17+phase)
+		for i in SECTIONS:
+			var s:=2.*i/(SECTIONS-1.)-1.
+			var lobe:=sin(i*1.7+phase+3.*j)
+			var end:=s*(half_length-(.01+.009*lobe)*pow(absf(s),9.))
+			var thickness:=radius*shape*(rib+.069*lobe-.038*s-.078*pow(absf(s),7.))
+			shell.append(ray*thickness+X*end+Y*(.004*sin(2.4*s+phase)))
+	var k:=f._pos.size()
+	f.paint(Color("371b08"),.86)
+	f.pivot=Vector2(-13.,3.)
+	for j in SIDES+1:
+		for i in SECTIONS:
+			var id:=(j%SIDES)*SECTIONS+i
+			var p:=shell[id]
+			var u:=shell[(id+SECTIONS)%shell.size()]-shell[posmod(id-SECTIONS,shell.size())]
+			var v:=shell[id+int(i<SECTIONS-1)]-shell[id-int(i>0)]
+			var uv:=Vector2(radius*TAU*j/SIDES,p.x)
+			f._v(centre+turn*p,turn*u.cross(v).normalized(),uv,f.pivot)
+			if i==SECTIONS-1 or j==SIDES:continue
+			var a:=k+id
+			var b:=a+SECTIONS
+			f._idx.append_array(PackedInt32Array([a,a+1,b,b,a+1,b+1]))
+	# Separate end-grain charts keep the saw cut crisp.
+	f.pivot=Vector2(-13.,3.25)
+	for side in 2:
+		var axis:=turn.x*(2.*side-1.)
+		k=f._pos.size()
+		f._v(centre+axis*(half_length-.018),axis,Vector2.ZERO,f.pivot)
+		for j in SIDES:
+			var p:=shell[j*SECTIONS+side*(SECTIONS-1)]
+			f._v(centre+turn*p,axis,Vector2(p.z,p.y),f.pivot)
+			var a:=k+1+j
+			var b:=k+1+(j+1)%SIDES
+			f._idx.append_array(PackedInt32Array([k,b,a] if side else [k,a,b]))
+	f.pivot=Vector2.INF
+
 static func oven(f:F):
 	# The spring line sits above the hearth. Back, jambs and vault are
 	# separate pieces so the mouth is visible in profile from the terrace.
@@ -181,8 +233,8 @@ static func oven(f:F):
 	for y:float in [2.385,2.913,3.45]:
 		f.paint(BRASS,.38,.66)
 		f.rod(c+Y*y,c+Y*(y+.014),.225,-1.,28,false)
-	var front:=c+Vector3(0,1.334,1.12)
-	f.pivot=CLAY
+	var front:=OVEN_FACE
+	f.pivot=FIRECLAY
 	f.paint(Color("75534a"),.87)
 	f.bevel(front+Vector3(0,-.278,.015),Vector3(1.97,.122,.881),Basis.IDENTITY,.026)
 	f.pivot=Vector2.INF
@@ -196,13 +248,25 @@ static func oven(f:F):
 		var axis:=Vector3(cos(j*PI/32.),sin(j*PI/32.),0)
 		f._v(front+Z*.024+axis*.665,Z,Vector2(axis.x,axis.y),CLAY)
 		if j>0:f._idx.append_array(PackedInt32Array([k,k+j+1,k+j]))
+	# Stagger cut bricks up the vault. The dark continuous back is exposed
+	# only through their recessed joints, never through the outside shell.
+	for row in 8:
+		var y:=-.16+.10*row
+		var limit:=sqrt(.578*.578-pow(maxf(y-.05,0.),2.))
+		for i in range(-3,4):
+			var mid:=(i+.5*(row%2))*.224
+			var left:=maxf(-limit,mid-.109)
+			var right:=minf(limit,mid+.109)
+			if right-left<.025:continue
+			var brick:=front+Vector3((left+right)*.5,y,.028+.002*sin(row*19.+i*5.))
+			f.bevel(brick,Vector3(right-left,.095,.027),Basis.IDENTITY,.003)
 	f.pivot=Vector2.INF
 	for i in 19:
 		var a:=(i+.5)*PI/19.
 		var rot:=Basis(Z,a-PI*.5)
-		f.pivot=CLAY
 		# Tapered voussoirs, slightly darker kiln lining inside.
 		for layer in 3:
+			f.pivot=FIRECLAY if layer==0 else CLAY
 			var r:=.624+.079*layer
 			f.paint(Color("bc7846").darkened(.12*absf(sin(7.6*i))+.18*(2-layer)),.79)
 			f.bevel(front+rot.y*r+Z*(.107-.012*layer),Vector3(.158*r,.083,.499),rot,.007)
@@ -213,30 +277,19 @@ static func oven(f:F):
 		f.rod(front+rot.y*.582+Z*.367,front+rot.y*.582+Z*.377,.011,-1.,7)
 	for s:float in [-1.,1.]:
 		f.paint(Color("ad6646"),.77)
-		f.pivot=CLAY
+		f.pivot=FIRECLAY
 		for j in 2:
 			f.bevel(front+Vector3(.693*s,-.054-j*.106,.106),Vector3(.242,.10,.492),Basis.IDENTITY,.009)
 		f.pivot=Vector2.INF
 		f.paint(DARK,.44,.64)
 		f.bevel(front+Vector3(.574*s,-.104,.351),Vector3(.048,.225,.044))
 	# Low ember bed and charred bark split down to the glowing heart.
-	var bed:=front+Vector3(0,-.193,.151)
-	for i in 74:
-		var e:=bed+Vector3(sin(i*8.21)*.48,.011*sin(37.*i),cos(i*2.55)*.136)
-		f.paint(Color("8b2214") if i%3 else Color("ef6306"),.66,0.,1.03+.8*sin(i),F.PULSE)
-		if i%4==0:f.paint(Color("512c22"),.8)
-		f.ball(e,Vector3(.041+.012*cos(i),.023,.035),6,4,Basis(Y,i*.64))
-	for j in 4:
-		var log_c:=bed+Vector3((j%2-.5)*.465,.077+.113*(j/2),.032+sin(j)*.035)
-		var rot:=Basis(Z,sin(j*1.7)*.188)*Basis(Y,cos(j*8.14)*.28)
-		f.paint(Color("371b08"),.86)
-		f.pivot=Vector2(-13.,3.)
-		f.rod(log_c-rot.x*.225,log_c+rot.x*.225,.063,.056+.009*sin(j),11)
-		for m in 6:
-			var axis:=rot*Basis(X,TAU*m/6.)
-			var start:=log_c+axis.z*.053+rot.x*(.087*cos(7.*m+j))
-			f.rod(start-rot.x*.112,start+rot.x*.114,.016,.012,5)
-		f.pivot=Vector2.INF
+	var bed:=front+Vector3(0,-.193,.189)
+	Coals.bed(f,bed-Y*.027,Vector3(1.01,.063,.27),Vector2i(15,5),843)
+	_billet(f,bed+Vector3(-.246,.068,.038),Basis(Z,-.048)*Basis(Y,.195),.253,.065,1.3)
+	_billet(f,bed+Vector3(.249,.064,.026),Basis(Z,.055)*Basis(Y,-.088),.229,.058,4.2)
+	_billet(f,bed+Vector3(-.271,.159,.012),Basis(Z,.034)*Basis(Y,-.194),.181,.056,8.6)
+	_billet(f,bed+Vector3(.195,.156,.023),Basis(Z,-.065)*Basis(Y,.184),.239,.063,2.7)
 	# Cleanout hatch with hinges, latch, and a peel along the side.
 	var door:=c+Vector3(0,.598,1.166)
 	f.paint(Color("312d29"),.56,.54)

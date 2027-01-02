@@ -38,7 +38,7 @@ vec3 brume_reflector(vec2 p, vec2 sight, float axial, float aa, vec3 tint, float
 }
 
 vec3 brume_mantle(vec3 q, vec3 eye, float ratio, float aa, float facing, vec3 tint,
-		float seed, float stain, float runoff, bool tube, out float opacity) {
+		float seed, float stain, float runoff, bool tube, out float opacity, float flow) {
 	// Intersect the sightline with the burner axis once, irrespective
 	// of how many facets of the chimney the observer can see.
 	float horizontal = dot(eye.xz,eye.xz);
@@ -56,7 +56,8 @@ vec3 brume_mantle(vec3 q, vec3 eye, float ratio, float aa, float facing, vec3 ti
 	float x = abs(u);
 	float drift = .013*sin(TIME*4.58+seed*37.)+.008*sin(TIME*13.2+seed*82.);
 	float draft = drift*smoothstep(-.28,.25,v);
-	float y = v+.039-draft;
+	float chill = max(0.,1.-flow);
+	float y = (v+.039-draft+.084*chill)*(1.+.62*chill);
 	// A narrow tied crown over the incandescent sleeve. The hollow
 	// burner collar screens the foot. Keep the jets below the gauze.
 	float width = .159+.034*smoothstep(-.296,-.17,y)-.046*smoothstep(.052,.254,y);
@@ -95,11 +96,14 @@ vec3 brume_mantle(vec3 q, vec3 eye, float ratio, float aa, float facing, vec3 ti
 	vec3 fire = mix(tint,sqrt(tint),.51)*core*heat*(1.+drift);
 	fire += tint*(1.41*mantle+.53*exp(-13.*u*u-19.*y*y));
 	fire = mix(fire,tint*brass,support);
-	vec3 glass = (tint*scatter+fire*transmission+reflected)*(1.-.27*hood);
+	// A starved flame contracts and goes amber. Sky reflected in the
+	// chimney remains steady even when the burner almost dies out.
+	vec3 gas = flow*vec3(1.,1.-.23*chill,1.-.43*chill);
+	vec3 glass = ((tint*scatter+fire*transmission)*gas+reflected)*(1.-.27*hood);
 	float haze = clamp(.32+.22*stain+.51*fresnel+.32*smoke+.41*foot,.31,.91);
 	float dense = max(max(core,support),.94*mantle);
 	opacity = mix(1.,mix(haze,.997,dense),resolve);
-	return mix(tint*.963,glass,resolve);
+	return mix(tint*.963*gas,glass,resolve);
 }
 
 vec3 brume_coach(vec2 p, vec2 extent, vec2 sight, float aa, vec3 tint, vec2 key) {
@@ -129,7 +133,7 @@ vec3 brume_coach(vec2 p, vec2 extent, vec2 sight, float aa, vec3 tint, vec2 key)
 }
 
 vec3 lamp_glass(vec3 p, vec3 half_size, vec3 n, vec3 eye, float facing,
-		float form, vec2 key, vec3 tint, out float rough, out float opacity) {
+		float form, vec2 key, vec3 tint, out float rough, out float opacity, float flow) {
 	opacity = 1.;
 	vec3 q = p/max(half_size,vec3(.0001));
 	float aa = max(.0003,max(length(dFdx(q)),length(dFdy(q))));
@@ -171,7 +175,7 @@ vec3 lamp_glass(vec3 p, vec3 half_size, vec3 n, vec3 eye, float facing,
 	}else if(form==-2. && half_size.y<.69*half_size.x){
 		light = brume_reflector(q.xz,eye.xz,abs(eye.y),aa,tint,stain);
 	}else if(half_size.y>half_size.x*1.16){
-		light = brume_mantle(q,eye,half_size.x/half_size.y,aa,facing,tint,key.x,stain,runoff,form==-2.,opacity);
+		light = brume_mantle(q,eye,half_size.x/half_size.y,aa,facing,tint,key.x,stain,runoff,form==-2.,opacity,flow);
 	}else{
 		// Coloured navigation bulbs and small pilot lights preserve
 		// their original signal hue at all distances.

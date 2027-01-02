@@ -133,7 +133,10 @@ func _crossing():
 		horizontal.append(horizontal[-1]+points[i].distance_to(points[i-1]))
 	for i in points.size():
 		var u:=horizontal[i]
-		var h:=lerpf(HIGH,CROSS_TOP,_rise(u-31.,102.,15.))
+		# Bring the crest forward 6 m so the inside girder clears a
+		# laden chiller on lane 11/14 below. Keep the fork level until
+		# the decks separate and match the descending grade (~9.6%).
+		var h:=lerpf(HIGH,CROSS_TOP,_rise(u-31.,96.,15.))
 		if u>137.:
 			# Leave the rail envelope quickly, then ease into the long descent.
 			var s:=minf(u-137.,102.)

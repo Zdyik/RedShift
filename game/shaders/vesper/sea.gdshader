@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_always;
 #include "res://shaders/planet_water.gdshaderinc"
 #include "res://shaders/vesper/overcast.gdshaderinc"
-#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
 uniform int rain_detail;
 #include "res://shaders/vesper/sea_grid.gdshaderinc"
 #include "res://shaders/dive_surface.gdshaderinc"
@@ -168,6 +168,7 @@ void fragment(){
 		float a=foam_noise(vec2(d-.38*TIME,s+.17*TIME),vec2(.94,1.),pixel);
 		float b=foam_noise(vec2(d+.53*TIME,s-.28*TIME),vec2(1.7,2.),pixel);
 		vec2 slope=-gradient+vec2(.14*(a-.5),.16*(b-.5));
+		vec2 rain_return=vec2(0.);
 		vec2 patch_m=vec2(d,s+dot(origin,tangent));
 		vec4 small=ripple_band(patch_m+vec2(-.24,.077)*TIME,footprint,TIME);
 		float foam=0.;
@@ -245,14 +246,19 @@ void fragment(){
 				lace+=cap*veins*film*(1.-smoothstep(.03,.24,cells));
 				aeration+=(cap+.23*near*mature*drift)*(1.-foam)*(.36+.64*veins);
 			}
-			if(rain_detail>0 && pixel<.036) slope+=.081*rain_wave(p,TIME,pixel,1.).xy*(1.-foam);
+			if(rain_detail>0 && pixel<.026 && planet_weather.x>.001) {
+				vec4 strike=struck_surface(p,TIME,pixel,1.,vec2(.0),(mat3(INV_VIEW_MATRIX)*VIEW).xz)*(1.-foam);
+				slope+=.77*strike.xy;
+				rain_return=strike.zw;
+			}
 		}
-		slope-=(outwards*small.x+tangent*small.y)*(1.-.53*foam);
+		slope-=(outwards*small.x+tangent*small.y)*(1.-.53*foam)*(.74+.78*planet_wind.w);
 		vec3 normal=water_normal(slope);
 		vec3 n=mat3(VIEW_MATRIX)*normal;
 		float horizon=water_fresnel(n,VIEW,5.);
 		float high=smoothstep(-.48,.75,world.y);
-		float rough=.074+.076*b+.34*foam+1.07*small.z+.057*smoothstep(.04,.3,pixel);
+		float rough=.059+.076*b+.34*foam+1.07*small.z+.057*smoothstep(.04,.3,pixel)+.047*planet_wind.w;
+		rough+=.63*rain_blur(pixel)*(1.-foam);
 		vec3 reflected=reflect(-VIEW,n);
 		vec3 ray=mat3(INV_VIEW_MATRIX)*reflected;
 		float toward=-dot(ray.xz,outwards);
@@ -271,7 +277,7 @@ void fragment(){
 		// Use the same photographic layers and clock as the camera.
 		// Rougher facets integrate the cloud field over a wider footprint.
 		float city_side=smoothstep(-.13,.45,toward);
-		vec3 sky=overcast(ray,air_seconds(0.),air_weather.w,min(3.9,rough*15.));
+		vec3 sky=overcast(ray,air_seconds(0.),planet_weather,air_weather.w,min(3.9,rough*15.));
 		vec3 environment=mix(sky,city,city_side*.84*(1.-smoothstep(.25,.83,abs(ray.y))));
 		environment=mix(environment,reflection.rgb,reflection.a);
 		float sunlit=max(.0,dot(normal,moon_direction));
@@ -302,6 +308,8 @@ void fragment(){
 		body+=vec3(.007,.077,.093)*thin*(.48+.52*sunlit)*pockets;
 		body+=vec3(.009,.035,.038)*aeration;
 		vec3 water=body*(1.-fresnel)+reflected_light;
+		water*=1.-.51*rain_return.x;
+		water+=min(vec3(.52),.09*moon_colour+environment*.42)*rain_return.y*sky_visibility;
 		// The narrow reflected sky strip breaks at tiny slope changes,
 		// giving the shaded face a distinct moving edge above the trough.
 		float strip=exp(-abs(ray.y-.19)*12.);

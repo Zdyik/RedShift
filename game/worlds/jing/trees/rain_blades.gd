@@ -6,6 +6,7 @@ const FOLDER := "res://worlds/jing/materials/monsoon/"
 const SOURCES := ["potted_plant_02_leaves_", "anthurium_botany_01_", "calathea_orbifolia_01_"]
 var materials := {}
 var meshes := {}
+var plantain_stems := {}
 var pos := PackedVector3Array()
 var norms := PackedVector3Array()
 var uv := PackedVector2Array()
@@ -257,6 +258,15 @@ func mesh(kind: int,style: int,lod: int) -> ArrayMesh:
 	if kind==PLANTAIN:
 		base=Vector3(.24*cos(angle),3.07+style*.61,.24*sin(angle))
 		_stalk(-Vector3.UP*.32,base,Vector3(-.09,0.,.06),.24,.115,Color(.5,.35,.0,.13),[12,6,3][level],[18,9,5][level])
+		if level==0:
+			# Capture just the curved core, before adding flexible sheaths
+			# and the long overhanging leaf stalks.
+			var shell:=PackedVector3Array()
+			for id in triangles: shell.append(pos[id])
+			var contact:=ConcavePolygonShape3D.new()
+			contact.backface_collision=true
+			contact.set_faces(shell)
+			plantain_stems[style]=contact
 		_sheaths(base,angle)
 	for i in count:
 		var age := i/float(count-1)

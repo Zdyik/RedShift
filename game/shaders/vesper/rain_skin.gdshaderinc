@@ -1,3 +1,10 @@
+#include "res://shaders/planet_weather.gdshaderinc"
+
+// Facades facing the wind collect more water than their leeward sides.
+float driving_rain(vec3 outer_normal){
+	return clamp(.68-.058*dot(outer_normal.xz,planet_wind.xy),.23,1.);
+}
+
 // Water on a solid face, in local metres (+Y uphill). XY holds the
 // tangent-plane components of the unit cap normal, Z antialiased
 // coverage and W the thin, cleared wake left by an earlier drop.
@@ -23,14 +30,19 @@ vec4 capillary_join(vec4 a,vec4 b){
 }
 
 vec4 pinned_rain(vec2 metres,float pixel,float seconds,float pitch,float salt){
-	if(pixel>=pitch*.31)return vec4(0.);
+	if(pixel>=pitch*.31 || planet_weather.x+planet_weather.y<.001)return vec4(0.);
 	vec2 p=metres/pitch;
 	vec2 tile=floor(p);
 	vec3 key=hash33(vec3(tile,salt));
-	float cycle=seconds*(.099+.22*key.y)+key.x;
+	// A minority stay attached while the pane dries. The others renew
+	// only under the shower. Use stable tickets to thin the population.
+	bool clings=key.y<.29;
+	float cycle=clings?.63:seconds*(.099+.22*key.y)+key.x;
 	vec3 rnd=hash33(vec3(tile+73.1,floor(cycle)+salt));
 	float age=fract(cycle);
 	float strength=smoothstep(.12,.56,key.z)*(1.-smoothstep(.083,.31,pixel/pitch));
+	float feed=clings?planet_weather.y:sqrt(planet_weather.x);
+	strength*=smoothstep(.0,.12,feed-.88*key.x);
 	float release=1.-smoothstep(.93,1.,age);
 	// A new hit spreads rapidly, recoils and swells slowly as spray settles.
 	float landing=smoothstep(.0,.009,age)*(1.+.26*(1.-smoothstep(.01,.037,age)));
@@ -44,6 +56,7 @@ vec4 pinned_rain(vec2 metres,float pixel,float seconds,float pitch,float salt){
 // Monotone stick-slip motion: the two sine velocities add to less
 // than the mean speed. Head, wake and satellites follow one curved path.
 vec4 runnel(vec2 p,float pixel,float seconds,float spacing,float salt){
+	if(planet_weather.x<.001)return vec4(0.);
 	vec2 cell=vec2(floor(p.x/spacing),salt);
 	vec3 seed=hash33(vec3(cell,73.2));
 	float phase=seconds*(.12+.31*seed.y)+seed.z*7.;
@@ -55,6 +68,7 @@ vec4 runnel(vec2 p,float pixel,float seconds,float spacing,float salt){
 	x+=.00235*sin(turn)+.00074*sin(2.52*turn+.16*salt);
 	float w=(.003+.0039*seed.x)*(1.+.086*sin(turn*2.3));
 	float fade=smoothstep(.075,.32,seed.y)*(1.-smoothstep(.0022,.009,pixel));
+	fade*=smoothstep(.0,.12,sqrt(planet_weather.x)-.88*fract(seed.x+seed.z));
 	float tail=max(.0,y);
 	float wake=exp(-tail*14.)*smoothstep(-.007,.004,y);
 	float clear=1.-smoothstep(w*.92,w*2.31+pixel,abs(x));

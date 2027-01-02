@@ -2,6 +2,7 @@ extends Node3D
 ## The railway supplies a local frame at each car centre. The railhead is
 ## y = 0, down the line is -Z. The separate drawbars let the consist bend.
 const Batch = preload("batch.gd")
+const Burner = preload("burner_light.gd")
 const Type = preload("rail_type.gd")
 const Instruments = preload("instruments.gd")
 const Forge = preload("res://scripts/relay_forge.gd")
@@ -37,7 +38,6 @@ var _paint: Color
 var _steam := ShaderMaterial.new()
 var _last_mileage := INF
 var _pace := 12.
-var _furnace: Array[OmniLight3D] = []
 
 func setup(palette: Dictionary, variant: int) -> void:
 	_paint = PAINT[posmod(variant, PAINT.size())]
@@ -89,8 +89,6 @@ func pose(sample: Callable, mileage: float) -> void:
 		_rods[side].rotation.x = asin(-pin.y / ROD)
 		_sliders[side].position.z = crank.z - sqrt(ROD * ROD - pin.y * pin.y)
 	var dt := get_process_delta_time()
-	var fire := .61 + .092 * sin(4.37 * mileage) + .054 * sin(1.343 * mileage)
-	for light in _furnace: light.light_energy = fire
 	if is_finite(_last_mileage) and dt > 0.:
 		var speed := absf(mileage - _last_mileage) / dt
 		if speed < 60.:
@@ -266,10 +264,11 @@ func _fittings(b: Batch, serial: int) -> void:
 		b.rod(foot + Y * 1.362, foot + Y * 1.362 - X * s * .38, .04, GOLD, "brass")
 		b.rod(foot, Vector3(s * 1.283, 1.13, -6.442), .054, STEEL, "iron")
 		# Furnace light escapes below the ash pan and catches the polished rods.
-		b.box(Vector3(s * .637, 1.345, 2.819), Vector3(.071, .321, 1.346), Color("d55318"), "glow")
+		var vent := Vector3(s * .637, 1.345, 2.819)
+		b.box(vent,Vector3(.071,.321,1.346),Color.WHITE,Burner.grate(b.palette,true))
 		for j in 9:
 			b.box(Vector3(s * .689, 1.345, 2.179 + j * .16), Vector3(.048, .384, .105), SOOT, "iron")
-		var fire := OmniLight3D.new()
+		var fire := Burner.new(vent,.61,true)
 		fire.position = Vector3(s * 1.38, 1.276, 2.935)
 		fire.light_color = Color("ff813a")
 		fire.light_volumetric_fog_energy = .31
@@ -278,7 +277,6 @@ func _fittings(b: Batch, serial: int) -> void:
 		fire.distance_fade_enabled = true
 		fire.distance_fade_begin = 44.
 		fire.distance_fade_length = 30.
-		_furnace.append(fire)
 		b.root.add_child(fire)
 
 func _inspection(b: Batch) -> void:
@@ -319,17 +317,17 @@ func _inspection(b: Batch) -> void:
 		b.rod(oil-Y*.114,oil-Y*.114-Z*.286,.033,COPPER,"brass")
 		b.rod(oil+Y*.122,oil+Y*.197,.038,STEEL,"iron")
 		var light := Vector3(s*1.331,3.243,-3.83)
-		b.rod(light-Y*.083,light+Y*.095,.066,Color("ffcd72"),"glow")
+		var centre := light+Y*.006
+		b.part("turned",centre,Vector3(.132,.178,.132),Color.WHITE,Burner.glass(b.palette))
 		b.rod(light+Y*.128,light+Y*.128-out*.31,.023,STEEL,"iron")
 		b.rod(light-Y*.089,light-Y*.067,.089,GOLD,"brass")
 		b.part("cone",light+Y*.096,Vector3(.248,.109,.248),_paint,"enamel")
 		for j in 4:
 			var offset := X.rotated(Y,PI*j*.5+.72)*.071
 			b.rod(light+offset-Y*.075,light+offset+Y*.095,.009,GUN,"iron")
-		var lantern := OmniLight3D.new()
+		var lantern := Burner.new(centre,.246)
 		lantern.position = light+b.shift+out*.142-Y*.094
 		lantern.light_color = Color("ffbd7a")
-		lantern.light_energy = .246
 		lantern.light_specular = .29
 		lantern.omni_range = 1.751
 		lantern.light_size = .083

@@ -28,6 +28,10 @@ func box(kind: String) -> Vector3:
 func set_period(index: int) -> void:
 	_street.set_period(index)
 
+func rebase(offset: Vector2) -> void:
+	if _photo:
+		_street._finish.set_shader_parameter(&"rain_origin",offset.posmod(192.))
+
 func set_photo(enabled: bool) -> void:
 	_photo = enabled
 	_street.set_photo(enabled)
@@ -60,8 +64,12 @@ func city(style: int, put: Callable) -> void:
 		_perimeter(side)
 		_avenue(side)
 		_place("s_urn", 12, 12, 0, U * 1.85)
-		_place("pagoda" if style == 0 else ("pavilion" if style == 1 else "tower"),
-				24, 24, -EAST * 1.5, Vector3(1.32, 1.67, 1.32))
+		# The southern avenue looks through a pair of low music pavilions
+		# towards the twin archive towers. Keep the square and its aisles open.
+		var music:=style==0 and side in [0,3]
+		var building:="pavilion" if music or style==1 else ("pagoda" if style==0 else "tower")
+		var mass:=Vector3(1.83,1.62,1.83) if music else Vector3(1.32,1.46 if style==0 else 1.67,1.32)
+		_place(building,24,24,-EAST*1.5,mass)
 		_place("s_pond" if style == 1 else "s_flag", 12, 25, 0, U * (0.6 if style == 1 else 1.3))
 		_tree(GARDEN[style], 28, 12)
 		# Streets frame the five by five wards in this quadrant.
@@ -371,7 +379,11 @@ func _sanctuary(grand: bool) -> void:
 	_place("arch", 0, 27)
 	_place("s_urn", 0, 4, 0, U * 1.82)
 	for s: int in [-1, 1]:
-		_place("pagoda" if grand else "tower", s * 24, -22, 0, Vector3(1, 1.81 if grand else 1, 1))
+		# A tower precinct has a scripture pagoda and a lower bell tower.
+		# Keep both footprints within the same lots, including collision.
+		var scrolls:=grand and (s<0)==(_frame.origin.x>0.)
+		var height:=1.24 if scrolls else (1.16 if grand else 1.)
+		_place("pagoda" if scrolls else "tower",s*24,-22,0,Vector3(1,height,1))
 		_place("hall", s * 23, 2, -s * EAST, U * 0.89)
 		_place("pavilion", s * 23, 23)
 		_tree(TREE[_style], s * 14, 19, 1.37)

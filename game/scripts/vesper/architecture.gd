@@ -834,7 +834,9 @@ func _rotunda(batch, at: Vector3, r: float, base: float, stories: int, lamp: Col
 	_drum(batch, at, r, base, crown, _ink(lamp, 4))
 	_drum(batch, at, r + 2.3, crown, end, _ink(lamp, 3))
 	_drum(batch, at, r * .66, end, end + 7., _ink(ALLOY, GRATE))
-	if lod == 2: return
+	if lod == 2:
+		if not landmark and end >= 140.: _rooftop(batch, at, end + 7., r, lod)
+		return
 	_drum(batch, at, r + 2.77, end - .88, end + .15, _ink(IRON, GRATE))
 	for floor_index in range(8,stories-3,12):
 		var lo := base + floor_index*4.
@@ -855,7 +857,10 @@ func _rotunda(batch, at: Vector3, r: float, base: float, stories: int, lamp: Col
 		_part(batch, foot, .86, base, crown - 1., .86, ALLOY)
 		batch.beam(foot + Vector3.UP * (crown - 5.), foot + radial * 2.2 + Vector3.UP * crown,
 				.9, .9, _ink(ALLOY, SHELL), _surface)
-		_part(batch, foot + radial * 1.75, .34, end, end + 1.3, .34, Color("ff372e"), BEACON)
+		# The warning lights sit on the cornice, clear of the roof walk.
+		var marker := foot + radial * 2.14
+		_part(batch, marker, .26, end + .08, end + .89, .26, ALLOY)
+		_part(batch, marker, .45, end + .86, end + 1.3, .45, Color("ff372e"), BEACON)
 	if not landmark: _rooftop(batch, at, end + 7., r, lod)
 
 func _wedge(batch, at: Vector3, w: float, d: float, base: float, stories: int, lamp: Color, lod: int) -> void:
@@ -895,11 +900,29 @@ func _wedge(batch, at: Vector3, w: float, d: float, base: float, stories: int, l
 func _rooftop(batch, at: Vector3, roof: float, w: float, lod: int) -> void:
 	# Staggered banks of compressors and a tapering radio mast with guy wires.
 	var start := at - Vector3.RIGHT * w * .17
+	var station := roundi(_weathering * 511.)
+	var tip := roof + 23. - float(station % 5) * 1.06
 	_part(batch, start, w * .4, roof, roof + 4., 6.1, IRON, GRATE)
-	if lod == 2: return
+	# Retain the silhouette and its obstruction light on distant towers.
+	if lod == 2 and roof < 140.: return
 	_part(batch, start, 2.7, roof + 4., roof + 13., 2.7, ALLOY, FIN)
-	_part(batch, start, .29, roof + 13., roof + 23., .29, IRON)
-	_part(batch, start, .74, roof + 22.6, roof + 23.4, .74, Color("ff3224"), BEACON)
+	_part(batch, start, .29, roof + 13., tip, .29, IRON)
+	_part(batch, start, .74, tip - .4, tip + .4, .74, Color("ff3224"), BEACON)
+	if lod == 2: return
+	# Crossarms, sector panels and a second receiver stay above the plant
+	# housing. Keep the base, guy anchors and maximum flight clearance fixed.
+	var axis := X if station & 1 else Z
+	var platform := roof + 12.88
+	_part(batch, start, 2.35, platform - .18, platform + .12, 2.35, IRON, GRATE)
+	var arm := start + Y * (platform + 2.35)
+	batch.beam(arm - axis * 1.33, arm + axis * 1.33, .17, .17, _ink(ALLOY, SHELL), _surface)
+	for direction: float in [-1., 1.]:
+		var antenna := arm + axis * (direction * 1.29)
+		batch.box(antenna, axis * .24 + (X + Z - axis) * .56 + Y * 2.25, _ink(CERAMIC, SHELL), _surface)
+	if station % 3 == 0:
+		var receiver := start - axis * .93
+		_part(batch, receiver, .12, platform, tip - 1.56, .12, ALLOY)
+		_part(batch, receiver, .23, tip - 2.8, tip - 1.54, .23, IRON)
 	for i in 3:
 		var unit := at + Vector3(w * .21, 0., (i - 1.) * 3.5)
 		_part(batch, unit, 3.75, roof, roof + 2.1, 2.65, ALLOY, GRATE)

@@ -2,17 +2,18 @@ extends RefCounted
 ## Local -Z is the birds' forward axis. The kite faces are in the XY plane.
 ## Each design shares a single surface, including its moving parts.
 enum { PLAIN, VANE, FIRE, GOLD, LIGHT, PAPER, PRINT, MASK, BIRD_FACE }
-enum { STILL, WING, FIN, TAIL, SILK, DRAGON, SPARK }
+enum { STILL, SILK=4, DRAGON=5 }
+const Birds = preload("auspice_birds.gd")
+const CloudRay = preload("cloud_ray.gd")
+var photo := false
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
 const INK := Color("192039")
 const JADE := Color("159b94")
-const AZURE := Color("1d5d86")
 const WHITE := Color("fff0cd")
 const SUN := Color("ffc357")
 const RED := Color("e13720")
-const LAKE := Color("66fff1")
 const BAMBOO := Color("b58249")
 var _material := ShaderMaterial.new()
 var _cache := {}
@@ -35,9 +36,12 @@ func mesh(kind: String) -> Mesh:
 	_motion = STILL
 	_t = 0.
 	match kind:
-		"crane": _bird(false)
-		"phoenix": _bird(true)
-		"ray": _ray()
+		"crane","phoenix":
+			_cache[kind]=Birds.build(kind,photo)
+			return _cache[kind]
+		"ray":
+			_cache[kind]=CloudRay.build(photo)
+			return _cache[kind]
 		"swallow": _swallow()
 		"dragon": _dragon()
 		"reel": _reel()
@@ -71,7 +75,7 @@ func mesh(kind: String) -> Mesh:
 	return out
 
 func _point(p: Vector3,n: Vector3,c: Color,finish: int,uv := Vector2.ZERO) -> void:
-	var t := clampf(absf(p.x)/1.56,0.,1.) if _motion in [WING,FIN] else _t
+	var t := _t
 	_v.append(p)
 	_n.append(n.normalized())
 	c.a = finish/255.
@@ -102,7 +106,6 @@ func _rod(a: Vector3,b: Vector3,r: float,q: float,shade: Color,finish := PLAIN,n
 		var start := _t
 		# Match both ends of a moving segment to the neighbouring stations.
 		if _motion == DRAGON: _t += .1
-		if _motion == TAIL: _t += 1./26.
 		_point(b+d*q,d,shade,finish)
 		_t = start
 
@@ -118,134 +121,6 @@ func _orb(p: Vector3,size: Vector3,shade: Color,finish := PLAIN,steps := 10) -> 
 
 # A curved feather with a raised keel, a separate vane on either side,
 # and its own light-catching secondary colour near the tip.
-func _plume(a: Vector3,b: Vector3,width: float,c: Color,tip: Color,finish := VANE) -> void:
-	var along := (b-a).normalized()
-	var side := along.cross(Y).normalized()
-	for i in 7:
-		var f := i/6.
-		var bulge := sin(f*2.92+.18)
-		var p := a.lerp(b,f)+Y*width*bulge*.52
-		var shade := c.lerp(tip,smoothstep(.36,.94,f))
-		for j in range(-1,2):
-			if j<1 and i<6: _join(_v.size(),3)
-			var edge := side*j*width*bulge-Y*absf(j)*.19*width
-			_point(p+edge,Y+side*j*.19,shade,finish,Vector2(j,f))
-
-func _bird(fire: bool) -> void:
-	var body := RED if fire else WHITE
-	var crown := SUN if fire else RED
-	_orb(Vector3.ZERO,Vector3(.154,.149,.39),body,PLAIN,16)
-	_orb(Vector3(0,-.066,-.093),Vector3(.126,.099,.256),SUN if fire else WHITE,VANE,12)
-	var head := Vector3(0,.226,-.58) if fire else Vector3(0,.073,-.86)
-	var collar := Vector3(0,.137,-.37) if fire else Vector3(0,.05,-.53)
-	_rod(-Z*.21,collar,.125,.068,body)
-	_rod(collar,head,.062,.05,RED if fire else INK)
-	_orb(head,Vector3(.096,.107,.134),body,PLAIN,12)
-	_orb(head+Y*.081,Vector3(.087,.047,.11),crown,GOLD if fire else PLAIN)
-	_rod(head-Z*.078,head-Z*(.279 if fire else .388)-Y*.036,.06,.003,SUN,GOLD)
-	if fire:
-		for i in range(-2,3):
-			var point := head+Vector3(i*.073,.349-.072*absf(i),.44-.051*absf(i))
-			_plume(head+Y*.041,point,.044,RED,SUN,FIRE)
-			_orb(point,Vector3(.021,.026,.037),SUN,LIGHT,6)
-		for s: float in [-1.,1.]:
-			# The gold streak around each eye narrows into a cheek plume.
-			var cheek := head+Vector3(.078*s,-.003,-.078)
-			_plume(cheek,cheek+Vector3(s*.048,.11,.336),.041,SUN,RED,FIRE)
-			for j in 8:
-				var t := j/7.
-				var n := Vector3(s*sin(t*1.76),-cos(t*1.76),0)
-				_plume(collar+n*.073,n*.153-Z*.16,.024,SUN,RED,FIRE)
-	else:
-		# Trailing legs and three slim toes, separate from the tail fan.
-		for side: float in [-1.,1.]:
-			var foot := Vector3(side*.07,-.074,.915)
-			_rod(Vector3(side*.064,-.072,.17),foot,.018,.011,INK)
-			for i in range(-1,2):
-				_rod(foot,foot+Vector3(i*.027,-.022,.103),.009,.003,INK)
-	for side: float in [-1.,1.]:
-		var eye := head+Vector3(side*.088,.017,-.034)
-		_orb(eye,Vector3.ONE*.021,INK)
-		_orb(eye+X*side*.018,Vector3.ONE*.01,SUN,LIGHT)
-		for j in 5:
-			_plume(Z*.22,Vector3(side*(.034+.049*j),.05,.61-.032*j),.068,body,RED if fire else INK)
-		_motion = WING
-		var elbow := Vector3(side*.67,.075,.03)
-		var wrist := Vector3(side*.97,.018,-.156)
-		_rod(X*.084*side,elbow,.128,.086,body)
-		_rod(elbow,wrist,.084,.048,body)
-		# Fan out the black primaries, then overlap the inner wing with
-		# successively shorter rows of coverts, above and below.
-		for j in 11:
-			var t := j*.1
-			var root := wrist.lerp(elbow,t*.59)
-			var tip := Vector3(side*(1.58-.57*t*t),-.045+.085*t,-.09+.84*t)
-			_plume(root,tip,.087,RED if fire else Color("576070"),SUN if fire else INK,FIRE if fire else VANE)
-		for j in 11:
-			var t := j*.1
-			var root := Vector3(side*(.118+.72*t),.058*sin(t*PI),-.054)
-			var tip := Vector3(side*(.19+.81*t),-.012,.449+.214*t)
-			_plume(root,tip,.088,SUN if fire else WHITE,RED if fire else Color("3c424f"))
-		for row in [-1.,1.]:
-			for j in 14:
-				var t := j/13.
-				var root := Vector3(side*(.12+.83*t),row*.045+.072*sin(t*PI),-.098-.056*t)
-				var tip := root+Vector3(side*.28,row*.047,.42-.19*t)
-				_plume(root,tip,.075,RED if fire else WHITE,SUN if fire else Color("c9d7dc"),FIRE if fire else VANE)
-		_motion = STILL
-	if fire:
-		for i in range(-3,4):
-			_motion = TAIL
-			for j in 27:
-				var f := j/26.
-				_t = f
-				var p := Vector3(.295*i*pow(f,.8),.059*sin(i)+.28*sin(5.*f+.35*i)*f,.28+f*(4.63-.67*absf(i)))
-				var w := .018+.05*sin(f*PI)+.104*exp(-pow((f-.88)*19.,2.))
-				var tone := RED.lerp(SUN,smoothstep(.22,.77,f))
-				if j>=21: tone = JADE if j in [22,23,24] else SUN
-				for k in range(-1,2):
-					if j<26 and k<1: _join(_v.size(),3)
-					_point(p+Vector3(w*k,.042*absf(k),0),Y,tone if k==0 else SUN,FIRE,Vector2(k,f))
-		_motion = SPARK
-		for i in 23:
-			_t = i/23.
-			_orb(Vector3(.82*sin(i*2.4),.41*cos(5.4*i),.42),Vector3(.016,.018,.069),SUN,LIGHT,6)
-
-func _ray() -> void:
-	# A cloud ray with a dark indigo mantle, celadon underside and rows
-	# of paired luminous markings along its fins.
-	_orb(Vector3.ZERO,Vector3(.43,.2,.8),AZURE,PLAIN,16)
-	_orb(-Y*.08,Vector3(.39,.144,.71),LAKE,VANE,14)
-	for s: float in [-1.,1.]:
-		_orb(Vector3(.29*s,.039,-.47),Vector3(.096,.076,.11),JADE)
-		_orb(Vector3(.32*s,.041,-.537),Vector3.ONE*.052,LAKE,LIGHT)
-		_plume(Vector3(s*.274,0,-.45),Vector3(s*.426,.11,-1.03),.108,AZURE,LAKE,FIRE)
-		_motion = FIN
-		for i in 17:
-			var t := i/16.
-			for j in 11:
-				var f := j/10.
-				var x := s*(.15+t*1.56)
-				var y := .077*sin(f*PI)+.14*sin(t*PI)
-				var z := lerpf(-.66+.85*t,.96-.72*t,f)
-				var tone := AZURE.lerp(JADE,t).lerp(INK,f*.56)
-				if i<16 and j<10: _join(_v.size(),11)
-				_point(Vector3(x,y,z),Y,tone if j in range(1,10) else LAKE,FIRE)
-		# Insert the pearls after the entire fin. Its row indices assume a
-		# contiguous grid and must never point into a different ornament.
-		for j in range(1,16,2):
-			var u := j/16.
-			var p := Vector3(s*(.15+u*1.56),.026+.14*sin(u*PI),-.42+.62*u)
-			_orb(p,Vector3(.034,.039,.088)*(1.-.35*u),LAKE,LIGHT,6)
-		_motion = STILL
-	_motion = TAIL
-	for j in 26:
-		_t = j/26.
-		var origin := Vector3(0.,.014,.48+.1*j)
-		_rod(origin,origin+Z*.105,.055-.0018*j,.052-.0018*j,JADE,FIRE)
-		if j in [18,21,24]:
-			_orb(origin,Vector3(.036,.036,.107),LAKE,LIGHT,8)
-
 # A shallow camber on each pasted disc. The face fills its own cell. The
 # train is cut from the patterned paper at a different angle at each joint.
 func _roundel(p: Vector3, radius: float, piece := -1, bird := false) -> void:

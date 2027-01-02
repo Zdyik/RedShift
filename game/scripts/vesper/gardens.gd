@@ -89,7 +89,7 @@ func build(b,cell: Vector2i,district: int,lod: int,plots: Array) -> void:
 			b.solid(seat+Y*.41,Vector3(3.66,.82,3.66))
 			b.solid(seat+Y*3.8,Vector3(.87,7.6,.87))
 			var post := seat+Y*3.78
-			var lamp := Kit.omni(b.root,post,tint.lerp(WARM,.28),9.1,9.7)
+			var lamp := Kit.omni(b.root,post,tint.lerp(WARM,.81 if district==4 else .28),9.1,9.7)
 			lamp.light_volumetric_fog_energy = .26
 			lamp.distance_fade_enabled = true
 			lamp.distance_fade_begin = 47.
@@ -145,9 +145,10 @@ func _curve(phi: float, t: float, id: int) -> Vector3:
 		3: # Helical ribs and a scalloped lip.
 			rise = t*3.8+sin(t*PI)*1.53+2.5*t*cos(phi*3.)
 			phi += t*.99
-		4: # Deeply split rain collector petals.
-			radius = .56+t*(5.62+1.84*cos(4.*phi))
-			rise = t*(6.52+2.*cos(4.*phi))-.7*sin(PI*t)
+		4: # A flared, draining glass bowl with four shallow lobes. Both
+			# the glass and the rain receiver sample these same 24 x 5 cells.
+			radius = .56+t*(6.23+.52*cos(4.*phi))
+			rise = 5.94*t*(1.87-.87*t)+.38*t*t*cos(4.*phi)
 		5: # Round brass parasol with a rising centre.
 			radius = .56+t*6.74
 			rise = 3.2*sin(t*PI*.84)+.64*t*cos(12.*phi)
@@ -157,11 +158,14 @@ func _petal(id: int) -> Array:
 	var f := F.new()
 	var glass := F.new()
 	var tint: Color = Plan.INK[id]
+	var grove := id==4
+	var bronze := Color("886844")
+	var verdigris := Color("3e665b")
 	f.paint(INK,.28,.52)
 	f.rod(Vector3.ZERO,Y*.63,1.65,1.42,40)
 	f.paint(BRASS,.29,.72)
 	f.rod(Y*.59,Y*.74,1.78,1.78,48)
-	f.paint(tint,.23,.12,2.57)
+	f.paint(WARM if grove else tint,.23,.12,1.04 if grove else 2.57)
 	f.ring(Y*.47,Y,1.59,.04,40,6)
 	for i in 32:
 		var turn := Basis(Y,TAU*i/32.)
@@ -174,18 +178,34 @@ func _petal(id: int) -> Array:
 		var side := X*cos(phi)+Z*sin(phi)
 		f.paint(BRASS,.29,.67)
 		f.rod(Y*.72+side*.72,Y*4.3+side*.43,.068,.038,8)
-		f.paint(tint,.23,.28,2.2)
-		f.rod(Y*1.2+side*.66,Y*4.4+side*.415,.036,-1.,6)
+		if grove:
+			f.paint(verdigris,.36,.54)
+			f.rod(Y*4.24+side*.43,Y*5.5+side*.8,.09,.064,8)
+			f.rod(Y*5.5+side*.8,Y*6.14+side*1.42,.064,.076,8)
+			f.paint(WARM,.24,.15,1.27)
+			f.rod(Y*2.64+side*.616,Y*4.18+side*.482,.04,-1.,10)
+		else:
+			f.paint(tint,.23,.28,2.2)
+			f.rod(Y*1.2+side*.66,Y*4.4+side*.415,.036,-1.,6)
 	for j in 3:
-		f.paint(INK.lerp(BLOOM[id],.41),.3,.57)
+		f.paint(bronze if grove else INK.lerp(BLOOM[id],.41),.3,.57)
 		f.ring(Y*(5.5+.32*j),Y,.8+.31*j,.117,28,5)
-	f.paint(WARM,.28,.31,2.22)
-	f.ring(Y*5.18,Y,1.26,.045,28,6)
+	f.paint(WARM,.28,.31,1.08 if grove else 2.22)
+	f.ring(Y*5.18,Y,.71 if grove else 1.26,.045,28,6)
 	# Curved radials with a separate translucent, ribbed glazing mesh.
 	for j in 24:
 		var phi := TAU*j/24.
 		var end := _curve(phi,1.,id)
-		if j%2 == 0:
+		if grove and j%2==0:
+			var side := X*cos(phi)+Z*sin(phi)
+			var joint := Y*6.14+side*1.42
+			var knuckle := Y*8.53+side*2.58
+			f.paint(verdigris,.32,.56)
+			f.rod(joint,knuckle,.121,.087,9)
+			f.rod(knuckle,_curve(phi,.6,id),.087,.047,8)
+			f.paint(bronze,.26,.64)
+			f.rod(knuckle-Y*.107,knuckle+Y*.107,.114,-1.,10)
+		elif j%2 == 0:
 			f.paint(BONE,.32,.42)
 			f.rod(Y*3.91,_curve(phi,.61,id),.13,.06,7)
 		for k in 5:
@@ -193,13 +213,23 @@ func _petal(id: int) -> Array:
 			var b := _curve(phi,k*.2+.2,id)
 			var c := _curve(phi+TAU/24.,k*.2+.2,id)
 			var d := _curve(phi+TAU/24.,k*.2,id)
-			f.paint(BONE,.31,.54)
-			f.rod(a,b,.106,.084,8,false)
-			if j%2 == 0:
+			if grove:
+				f.paint(verdigris if j%2 else bronze,.31,.59)
+				var gauge:=.059 if j%2 else .095
+				f.rod(a,b,gauge,gauge,8,false)
+				if k==2 or k==4:
+					f.paint(verdigris,.37,.57)
+					f.rod(a,d,.042,-1.,6,false)
+			else:
+				f.paint(BONE,.31,.54)
+				f.rod(a,b,.106,.084,8,false)
+			if j%2 == 0 and not grove:
 				f.paint(tint,.21,.28,2.32)
 				f.rod(a-Y*.106,b-Y*.091,.041,-1.,6,false)
 			var normal := (c-a).cross(b-a).normalized()
-			glass.paint(tint.lerp(BLOOM[id],.14 if j%2 else .41))
+			var pane:=tint.lerp(BLOOM[id],.14 if j%2 else .41)
+			if grove: pane=Color("679887").lerp(Color("94bcad"),.51+.35*sin(2.41*j+.73*k))
+			glass.paint(pane)
 			var base := glass._pos.size()
 			for v: Vector3 in [a,b,c,d]:
 				glass._v(v,normal,Vector2(0 if v==a or v==b else 1,k*.2+(.2 if v==b or v==c else 0.)),Vector2.ONE)
@@ -207,6 +237,18 @@ func _petal(id: int) -> Array:
 		var other := _curve(phi+TAU/24.,1.,id)
 		f.paint(BRASS,.24,.64)
 		f.rod(end,other,.13,-1.,8)
+		if grove:
+			f.paint(verdigris,.28,.6)
+			f.rod(end-Y*.12,other-Y*.12,.078,-1.,7)
+			# Small downward-facing pendants fixed to the drainage gutter.
+			if j%4==0:
+				var bulb:=end-Y*(1.12+.22*cos(j))
+				f.rod(end,bulb,.018,-1.,6)
+				f.paint(bronze,.28,.65)
+				f.rod(bulb+Y*.12,bulb,.055,.203,16)
+				f.paint(WARM,.26,.11,1.68)
+				f.rod(bulb,bulb-Y*.052,.157,.115,16)
+			continue
 		f.paint(tint,.25,.18,2.75)
 		f.rod(end-Y*.14,other-Y*.14,.05,-1.,6)
 		if j%4==0:

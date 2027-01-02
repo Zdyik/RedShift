@@ -146,14 +146,6 @@ static func _end_frames(b:Batch) -> void:
 	for s:float in BOTH:
 		var p := Vector3((HALF+.168)*s,12.74,0)
 		b.part("shed_rose",p,Vector3.ONE,Color.WHITE,"iron",Basis(Y,PI if s<0. else 0.))
-		for side:float in BOTH:
-			for j in [2,4,6,8]:
-				var q := _arch(j,.86)
-				q.z *= side
-				q.x = s*(HALF+.058)
-				b.beam(p+p.direction_to(q)*1.31,q,.074,.085,EDGE,"iron")
-			var tie := p+Y*(8.45-p.y)+Z*side*3.75-X*s*.116
-			b.beam(p+p.direction_to(tie)*1.31,tie,.085,.075,BRONZE,"brass")
 
 static func _hangers(b:Batch,lod:int) -> void:
 	# The platform signs finish at y=13.4 between ribs. Carry them on
@@ -170,7 +162,8 @@ static func _hangers(b:Batch,lod:int) -> void:
 		var v := _arch(index+1,.86)
 		var head := lerpf(u.y,v.y,inverse_lerp(u.z,v.z,z))
 		var foot := 8.5+7.4*sin(t)
-		for i in BAYS+1:
+		# The two outer ribs carry the glazed end frames instead.
+		for i in range(1,BAYS):
 			var p := Vector3(i*SPAN-HALF,foot,z)
 			b.part("shaft",p+Y*(head-foot)*.5,Vector3(.114,head-foot+.043,.114),EDGE,"iron")
 			if lod==0:
@@ -205,6 +198,7 @@ static func build(b:Batch,lod:int,roof:Color) -> void:
 	_glazing(b,lod,roof)
 	_ridge(b,lod)
 	_drainage(b,lod)
+	preload("shed_castings.gd").install(b,lod)
 	if lod<=1:
 		_end_frames(b)
 		_hangers(b,lod)

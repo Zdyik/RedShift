@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode blend_mix, cull_disabled, depth_draw_never, shadows_disabled, specular_disabled,
 		diffuse_lambert_wrap, skip_vertex_transform, vertex_lighting;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/planet_weather.gdshaderinc"
 
 uniform float pace = 12.;
 varying flat float seed;
@@ -25,9 +26,12 @@ void vertex() {
 		// Entrained air takes a fraction of a second to reach line speed.
 		// Keeping new exhaust above the lip avoids gaps at cruising speed.
 		float t = age / .26;
-		p.x += age * (2. + sin(spin * 3.) * 2.34);
+		// Crosswind bends the wake in world space, even on a return
+		// journey. Keep the stack mouth pinned and stay inside its cull box.
+		vec3 wind = transpose(mat3(MODEL_MATRIX))*vec3(planet_wind.x,0.,planet_wind.y);
+		p.x += age * (1.91*sin(spin*3.)+.29*wind.x*age);
 		p.y += 6.7 * (1. - exp(-t * .79)) + age * (1.95 + 2.54 * sin(spin * 3.));
-		p.z += (pace + 1.7) * (t - .258 * (1. - exp(-t / .258)));
+		p.z += (pace + 1.7+.093*wind.z) * (t - .258 * (1. - exp(-t / .258)));
 		size = .51 + (4.17 + 2.67 * seed) * a;
 		soot = clamp(.986 - .34 * a + .061 * sin(2. * spin), .34, 1.);
 	} else {

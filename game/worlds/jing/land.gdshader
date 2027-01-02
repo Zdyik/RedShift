@@ -43,6 +43,8 @@ uniform vec4 root_sites[4];
 uniform vec2 wood_center;
 uniform sampler2D distant_shade : repeat_enable, filter_linear;
 uniform vec2 solar;
+#include "res://worlds/jing/cloud_field.gdshaderinc"
+uniform vec4 cloud_light=vec4(.81,.52,.26,1.);
 uniform sampler2D root_shade : repeat_enable, filter_linear_mipmap;
 uniform sampler2D cliff : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D cliff_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -65,6 +67,11 @@ float noise2d(vec2 p) {
 #include "res://worlds/jing/soil_pressure.gdshaderinc"
 #include "res://worlds/jing/psrdnoise2.gdshaderinc"
 #include "res://worlds/jing/river_level.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
+#include "res://worlds/jing/upland.gdshaderinc"
+#include "res://worlds/jing/surface_rain.gdshaderinc"
+#include "res://shaders/pavement_flow.gdshaderinc"
+#include "res://shaders/rain_shelter.gdshaderinc"
 
 uniform ivec2 print_waves = ivec2(0);
 
@@ -106,6 +113,13 @@ void vertex() {
 	place = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
 	place.xz += origin;
 	up = NORMAL;
+	if(UV.x>200.){
+		// The granite formations have a nonuniform scale. Transform their
+		// normals with the reciprocal axes before projecting vertical stone.
+		mat3 frame=mat3(MODEL_MATRIX);
+		vec3 axis2=vec3(dot(frame[0],frame[0]),dot(frame[1],frame[1]),dot(frame[2],frame[2]));
+		up=normalize(frame*(NORMAL/max(vec3(.0001),axis2)));
+	}
 	axle = CUSTOM0.xy;
 }
 
@@ -171,12 +185,20 @@ void fragment() {
 	vec3 relief_pbr = vec3(0.);
 	float rough_pbr = .88;
 	float wet = 0.;
+	float sky_access = rain_exposure(place,length(VERTEX));
+	float rivulet = .0;
 	float occlusion = 1.;
 	// If the riverbed replaces the dry materials completely, skip the
 	// cliff, road, turf and puddle layers (including their texture reads).
 	vec3 bed_normal = NORMAL;
 	float river_cover = (1.-smoothstep(-.42,-.08,place.y))*(1.-smoothstep(37.,64.,length(VERTEX)));
-	if (photo && river_cover<1.) {
+	vec3 atlas_dx=mat3(INV_VIEW_MATRIX)*land_dx;
+	vec3 atlas_dy=mat3(INV_VIEW_MATRIX)*land_dy;
+	// Keep the calibrated ground, banks, footpaths and terraces. Resolve
+	// the skyline with wider, world-scale rock and forest charts instead.
+	float wild_range=smoothstep(76.,187.,length(VERTEX))*smoothstep(3.2,11.7,UV.x);
+	wild_range*=smoothstep(.43,2.68,place.y)*(1.-smoothstep(.03,.38,UV2.x))*(1.-urban);
+	if (photo && river_cover<1. && wild_range<1.) {
 		// Root mats and darker vegetation cling to shallow inclines. Blend two
 		// rock projections by facing to keep both valley walls in metre scale.
 		float face = smoothstep(.17,.83,abs(n.x)/max(.01,abs(n.x)+abs(n.z)));
@@ -204,7 +226,7 @@ void fragment() {
 		float cover = smoothstep(30.,178.,-VERTEX.z)*smoothstep(4.,17.,UV.x);
 		turf *= mix(1.,.73+.42*clump+.14*(breakup-.73),cover);
 		float shelter = clamp(.47+.33*n.z+.59*(COLOR.b-.5)+.29*(swaths-.5),0.,1.);
-		float tree_line = 1.-smoothstep(159.,363.,place.y+125.*(swaths-.5)-85.*shelter);
+		float tree_line = 1.-smoothstep(437.,556.,place.y+105.*(swaths-.5)-36.*shelter);
 		float tree_mask = distance_forest*smoothstep(.22,.61,grove*.49+swaths*.48+.35*shelter)*tree_line;
 		vec3 needles = mix(vec3(.069,.078,.032),vec3(.017,.045,.026),shelter);
 		turf = mix(turf,needles*(.18+crown*crown*.81+.42*clump),tree_mask*.92);
@@ -261,7 +283,7 @@ void fragment() {
 			float ridge_light = smoothstep(.51,.92,striation)*(1.-stain*.56);
 			float shade_side = clamp(.48+.48*n.z-.32*n.x+.34*(swaths-.5),0.,1.);
 			float damp_side = clamp(.31*shade_side+.28*hollow+.38*ravine+.25*runoff+.11*bed,0.,1.);
-			float low_crown = 1.-smoothstep(169.,362.,place.y+124.*(swaths-.5)-75.*shade_side-49.*ravine);
+			float low_crown = 1.-smoothstep(437.,556.,place.y+105.*(swaths-.5)-36.*shade_side-21.*ravine);
 			float saplings = smoothstep(.17,.49,slope+.17*ravine+.09*(crown-.7));
 			float wooded = low_crown*saplings*smoothstep(.36,.68,damp_side+.11*(crown-.68));
 			vec3 fir = mix(vec3(.078,.105,.027),vec3(.012,.042,.022),shade_side);
@@ -361,6 +383,9 @@ void fragment() {
 		// warm sedges on exposed ground and cool moss on sheltered inclines.
 		float bed_cover = .48+.24*sin(dot(p,vec2(39.,13.)*.01227185))
 			+.19*sin(dot(p,vec2(-18.,43.)*.01227185))+.14*sin(dot(p,vec2(81.,-103.)*.01227185));
+		// These three harmonics match the physical tuft roots nearby.
+		// Outside their patch they beat against each other in a regular grid.
+		bed_cover=mix(bed_cover,.19+.33*swaths+.21*breakup,smoothstep(34.,78.,range_m));
 		float grassy = smoothstep(.085,.78,bed_cover+.29*(breakup-.73)+.17*(clump-.5));
 		float verge = smoothstep(3.1,7.,UV.x)*(1.-urban)*(1.-path)*(1.-bare);
 		verge *= (1.-smoothstep(.08,.59,UV2.x))*(1.-smoothstep(225.,360.,place.y));
@@ -499,12 +524,19 @@ void fragment() {
 		vec2 chips = texture(detail,suv).xy*2.-1.;
 		relief_pbr = mix(relief_pbr,vec3(chips.x,0.,chips.y),urban);
 		float depression = noise2d(p*.36)*.53+noise2d(p*1.83)*.09+.38*swaths+.09*breakup;
+		// Permanent springs and irrigation survive a dry spell. As the
+		// soil saturates the waterline rises in depressions and ruts.
 		float rain = depression+.158*rut*(1.-urban)+.13*hollow+.15*bank-raised+cuts;
+		rain -= .121*(1.-bank);
 		float terrain_wet = max(urban,path)*(1.-far);
 		// Sheen extends above the waterline. Specular peaks are reserved
 		// for level basins, never the whole sun-facing hillside.
-		float damp_earth = smoothstep(.49,.83,rain)*terrain_wet*(1.-urban);
-		wet = smoothstep(.734,.795,rain)*smoothstep(.982,.999,slope)*terrain_wet;
+		float damp_earth = smoothstep(.49,.83,rain+.19*planet_weather.y*sky_access)*terrain_wet*(1.-urban);
+		float spring = bank*smoothstep(.734,.795,rain);
+		float puddle_bed = rain-.043*(1.-urban)+.075*packed;
+		float rain_pool = paving_water(puddle_bed,pixel_long)*sky_access*(1.-.73*rain_shadow);
+		wet = max(spring,rain_pool)*smoothstep(.982,.999,slope)*terrain_wet;
+		rivulet = max(bank,packed);
 		base *= 1.-.25*wet-.32*damp_earth;
 		rough_pbr = mix(clamp(ground_arm.g,.56,.99)-.24*damp_earth,.106,wet);
 		relief_pbr *= 1.-.97*wet;
@@ -548,6 +580,27 @@ void fragment() {
 		NORMAL += (VIEW_MATRIX*vec4(slosh.x,0.,slosh.y,0.)).xyz;
 		occlusion *= 1.-.31*max(cuts*2.4,0.)-.12*path*rut*(1.-urban);
 	}
+	if(!photo) wild_range*=smoothstep(41.,105.,place.y);
+	if(wild_range>.0){
+		vec3 hue,relief_hill;
+		float cavity,profile;
+		float mineral=jing_outcrop(place,n,atlas_dx,atlas_dy,COLOR.rgb,pixel_m,hue,relief_hill,cavity,profile);
+		if(UV.x>200.){
+			vec3 facet=normalize(cross(atlas_dx,atlas_dy));
+			if(dot(facet,n)<.0)facet=-facet;
+			n=normalize(mix(n,facet,.43));
+		}
+		vec3 ax=cross(atlas_dy,n),az=cross(n,atlas_dx);
+		float det_hill=dot(atlas_dx,ax);
+		vec3 erosion=sign(det_hill)*(dFdx(profile)*ax+dFdy(profile)*az)/max(abs(det_hill),.00001);
+		vec3 hill_normal=mat3(VIEW_MATRIX)*normalize(n+relief_hill-erosion/max(1.,1.37*length(erosion)));
+		NORMAL=normalize(mix(NORMAL,hill_normal,wild_range));
+		relief_pbr*=1.-wild_range;
+		base=mix(base,hue,wild_range);
+		bare=mix(bare,mineral,wild_range);
+		occlusion=mix(occlusion,cavity,wild_range);
+		rough_pbr=mix(rough_pbr,.904-.113*mineral,wild_range);
+	}
 	if (UV2.x > .38) {
 		float level = UV2.y+.017*(breakup-.92);
 		float rim = smoothstep(.65,.8,fract(level))*(1.-smoothstep(.95,1.,fract(level)));
@@ -573,7 +626,7 @@ void fragment() {
 				vec2 slope_wind;
 				float trough = psrdnoise(p*vec2(2.15,5.6)-TIME*vec2(.43,.85),
 					vec2(0.),TIME*.41,slope_wind);
-				vec2 tilt = -slope_wind*vec2(.003,.006)*(.45+.78*wind)*(1.-far);
+				vec2 tilt = -slope_wind*vec2(.003,.006)*(.45+.78*wind)*(1.-far)*(.85+planet_wind.w);
 				tilt -= wake_slope(p)*.76;
 				vec3 level_n = mat3(VIEW_MATRIX)*normalize(vec3(tilt.x,1.,tilt.y));
 				NORMAL = normalize(mix(NORMAL,level_n,water*.97));
@@ -592,8 +645,49 @@ void fragment() {
 	float snowline = photo ? 615. : 425.;
 	base = mix(base,vec3(.67,.73,.72),smoothstep(snowline,snowline+145.,place.y+swaths*66.)*smoothstep(.33,.82,slope));
 	float sheen = 1.-smoothstep(.0,.86,place.y+.25*breakup);
-	float veil = noise2d(p*.0032 + TIME*vec2(.004,.009))*.74+noise2d(p*.0084 + TIME*.016)*.26;
-	float shadow = 1.-.28*smoothstep(.43,.75,veil)*(1.-urban);
+	float broken = 1.-smoothstep(.62,.94,planet_weather.z);
+	float shadow=1.;
+	if(photo && wild_range>.0 && -VERTEX.z>140.){
+		float range_m=length(VERTEX);
+		float distance_fade=smoothstep(208.,355.,range_m)*wild_range;
+		if(distance_fade>.0 && range_m<4160.){
+			vec2 horizon=jing_horizon(place,cloud_light.xyz,range_m)*distance_fade;
+			float hidden=horizon.x*broken*cloud_light.w;
+			float occluded=horizon.y;
+			// Separate broad sun-struck walls from cool, recessed facets
+			// before adding cloud shadows and the game's own aerial veil.
+			float exposed=smoothstep(-.18,.76,dot(n,cloud_light.xyz));
+			float alpine=distance_fade*smoothstep(37.,152.,place.y)*broken*cloud_light.w*(1.-smoothstep(3650.,4160.,range_m));
+			float foot=1.-smoothstep(.18,.78,n.y);
+			vec3 warm=mix(vec3(1.19,1.261,1.053),vec3(1.37,1.21,1.046),foot);
+			vec3 cool=mix(vec3(.585,.752,1.07),vec3(.53,.68,.91),occluded);
+			base*=mix(vec3(1.),mix(cool,warm,exposed),alpine);
+			base*=mix(vec3(1.),vec3(.271,.422,.695),hidden);
+			occlusion*=1.-.57*occluded;
+			base*=1.-.29*occluded;
+		}
+	}
+	if(photo && urban<.99 && broken>.001){
+		// Intersect the same curved layer as the player's view ray.
+		// Two heights keep the sloping sunward edges broad at dusk.
+		float t=jing_cloud_eye.w;
+		vec2 base_pos=cloud_origin(p,t);
+		float cover=smoothstep(.22,.99,planet_weather.z);
+		float veil=0.;
+		for(int i=0;i<2;i++){
+			float h=i==0?.286:.512;
+			float dy=cloud_light.y;
+			float rise=1280.-place.y+1410.*h;
+			float travel=2.*rise/(sqrt(dy*dy+rise*(4./134000.))+dy);
+			vec2 q=base_pos+travel*cloud_light.xz;
+			float density=cloud_body(vec3(q.x,h*1410.,q.y),h,cover,t);
+			veil+=smoothstep(-.14,.166,density)*.5;
+		}
+		shadow-=.294*veil*(1.-urban)*broken*cloud_light.w;
+	}else if(!photo){
+		float veil=noise2d(p*.0032-jing_cloud_eye.w*vec2(.018,.009));
+		shadow-=.18*smoothstep(.43,.75,veil)*(1.-urban)*broken;
+	}
 	// Extend canopy contact beyond the final 344 m cascade. Three samples
 	// at different heights cast a soft, broken crown and a grounded stem.
 	if (photo) {
@@ -615,7 +709,7 @@ void fragment() {
 			float leaf_mass=clamp(.28+.41*breakup+.31*swaths+.59*litter+.39*islands,0.,1.45);
 			base*=mix(vec3(1.),mix(vec3(.52,.57,.51),vec3(1.37,1.29,1.11),smoothstep(.53,1.03,leaf_mass)),fade*natural);
 			base=mix(base,vec3(.061,.048,.026)*leaf_mass,.37*root*natural*fade);
-			shadow*=1.-clamp(dusk,0.,1.)*(.72+.15*grove);
+			shadow*=1.-clamp(dusk,0.,1.)*(.72+.15*grove)*(.41+.59*broken);
 			base*=mix(vec3(1.),vec3(.69,.91,1.09),dusk);
 		}
 	}
@@ -708,4 +802,35 @@ void fragment() {
 		ALBEDO *= 1.-.21*water.x-.16*water.y-.09*water.z;
 		ROUGHNESS = mix(ROUGHNESS,.18,.32*water.x+.68*water.y);
 	}
+	// Absorbed water darkens the earth well beyond the puddles. Keep
+	// exposed rock glossy, grass diffuse, and protect the submerged bed.
+	float above = smoothstep(.03,.34,place.y);
+	if (!photo) {
+		float yard = max(urban,road)*smoothstep(.981,.998,slope);
+		wet = paving_water(.57*swaths+.43*breakup-.161,pixel_long)*yard*sky_access*above;
+		ALBEDO *= 1.-.31*wet;
+		ROUGHNESS = mix(ROUGHNESS,.123,wet);
+		NORMAL = normalize(mix(NORMAL,mat3(VIEW_MATRIX)*vec3(0.,1.,0.),wet*.951));
+	}
+	float soaked = above*pore_wetness(.48*swaths+.31*breakup+.21*rivulet)*(1.-wet)*(.38+.62*slope)*mix(.35,1.,sky_access);
+	ALBEDO *= 1.-soaked*vec3(.23,.206,.175);
+	ROUGHNESS *= 1.-soaked*(.15+.25*max(bare,urban));
+	if (wet>.01 && above>.001 && sky_access>.001) {
+		// Wave crests follow equal elevations on sloping paths. Slow the
+		// drift on level ground and keep the paddies' own irrigation.
+		vec2 fall = n.xz/max(.022,length(n.xz));
+		float moving = above*wet*sky_access*(1.-step(.38,UV2.x));
+		vec2 course = vec2(-place.y*12.,p.y+.48*p.x);
+		vec2 current = runoff_velocity(fall,rivulet,moving);
+		vec2 packet = rain_slope(p,pixel_long,above*wet*sky_access,current);
+		packet += runoff_slope(course,fall,swaths,rivulet,pixel_long,moving);
+		NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(packet.x,.0,packet.y));
+		ROUGHNESS = min(1.,ROUGHNESS+rain_blur(pixel_long)*above*wet*sky_access);
+	}
+	// Transient snow catches on hummocks and shoulders. Retain the
+	// permanent mountain snowline as well as open water in rice fields.
+	float drift = smoothstep(.61,.97,slope)*above*(1.-wet)*(1.-sheen);
+	float dust = smoothstep(.15,.76,planet_wind.z)*drift*smoothstep(.48,1.3,breakup+.43*swaths)*sky_access;
+	ALBEDO = mix(ALBEDO,vec3(.57,.63,.68)*shadow*(.62+.43*grains),dust);
+	ROUGHNESS = mix(ROUGHNESS,.87,dust);
 }

@@ -213,7 +213,8 @@ void fragment(){
 			vec2 seed=scatter(floor(cell));
 			vec2 q=(fract(cell)-.21-.58*seed)*vec2(1.,.94);
 			float r=.058+.194*seed.x*seed.x;
-			bead=(1.-smoothstep(.68,1.,length(q)/r))*step(.86,seed.y)*near_fade*sky;
+			float dew = smoothstep(.0,.06,seed.y-.93+.29*planet_weather.y);
+			bead=(1.-smoothstep(.68,1.,length(q)/r))*dew*near_fade*sky;
 			relief+=q*(bead*.89/r);
 			pigment*=1.-bead*.26;
 			pigment+=vec3(.29,.33,.36)*bead*smoothstep(.63,1.,dot(q/r,vec2(.92,-.64)));
@@ -229,7 +230,7 @@ void fragment(){
 			vec3 ray=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL);
 			vec2 probe=vec2(atan(ray.x,ray.z)/TAU+.5,acos(clamp(ray.y,-1.,1.))/PI);
 			vec3 radiance=textureLod(forest_light,probe,1.2+6.1*ROUGHNESS).rgb;
-			RADIANCE=vec4(min(radiance,vec3(2.4)),.64*daylight*near_fade);
+			RADIANCE=vec4(min(radiance,vec3(2.4)),.64*daylight*near_fade*(1.-.64*planet_weather.z));
 		}
 		BACKLIGHT=pigment*vec3(1.02,1.,.55)*(.68+.19*sky)*(1.-.6*line);
 		AO=.75+.25*smoothstep(-.35,.64,t);

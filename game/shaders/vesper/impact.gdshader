@@ -1,8 +1,9 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
 #include "res://shaders/vesper/impact_cover.gdshaderinc"
-#include "res://shaders/rain_events.gdshaderinc"
+#include "res://shaders/vesper/street_water.gdshaderinc"
 #include "res://shaders/drop_impact.gdshaderinc"
 uniform vec2 origin_m;
 uniform sampler2D road_level : repeat_enable, filter_linear;
@@ -25,14 +26,22 @@ varying vec3 toward_eye;
 float pooled(vec2 p, float edge){
 	vec2 address=p+origin_m;
 	bool paving=edge>=8.;
-	float cloudy=vnoise2(address*.56)*.63+vnoise2(address*2.21)*.21+vnoise2(address*6.17)*.16;
+	float cloudy;
 	vec2 tc=p/(paving?2.4:4.);
 	float rough=paving?textureLod(cast_rough,tc,0.).r:textureLod(binder,tc,0.).r;
 	float relief=paving?.64-textureLod(paver_level,tc,0.).r:.402-textureLod(road_level,tc,0.).r;
 	float grit=textureLod(alloy,(p+mod(origin_m,10.))*.3,0.).r;
-	float bed=.64*cloudy+.29*vnoise2(address*.15)+.16*grit-.055*rough;
-	bed+=relief*(paving?.43:.33)+.13*exp(-abs(edge-7.58)*4.)+.106*exp(-abs(edge-11.39)*5.);
-	return smoothstep(.422,.60,bed);
+	float bed=street_bed(address,edge,paving,relief,grit,rough,cloudy);
+	if(paving){
+		// Match the staggered expansion cuts. The broad middle of each
+		// slab stands higher than both the drainage joints and the kerb.
+		vec2 corner=abs(mod(p+96.,192.)-96.);
+		float run=corner.x<corner.y?p.y:p.x;
+		vec2 joint=abs(mod(vec2(run+mod(floor(edge/.8),2.)*.8,edge)+vec2(.8,.4),vec2(1.6,.8))-vec2(.8,.4));
+		float seam=min(joint.x,joint.y);
+		bed+=.081*(1.-smoothstep(.004,.014,seam))-.095*smoothstep(.016,.146,seam);
+	}
+	return street_pool(bed,.004);
 }
 
 void vertex(){
@@ -56,20 +65,23 @@ void vertex(){
 	if(d<2.63 && (incoming ? (hit.z>-.032 && hit.z<.001) : (t>=.0 && t<.19))){
 		vec2 q=abs(mod(ground+96.,192.)-96.);
 		float edge=min(q.x,q.y);
-		vec3 wp=vec3(ground.x,.12*step(8.,edge)+.00036,ground.y);
 		int bits=street_at(ground);
-		float visible=exposed(wp,bits,edge)*float(bits>=0)*macro_drop(d);
-		if(visible>.001 && (incoming || !over_inlet(q))){
+		float base=.12*step(8.,edge);
+		float level=rain_landing(ground,bits,base);
+		bool deck=level>base+.0001;
+		vec3 wp=vec3(ground.x,level+.00036,ground.y);
+		float visible=(deck?1.:exposed(wp,bits,edge))*float(bits>=0)*macro_drop(d)*rain_event_weight(hit);
+		if(visible>.001 && (incoming || deck || !over_inlet(q))){
 			vec3 n;
 			float mask;
 			vec3 local;
 			if(incoming){
 				local=drop_ellipsoid(vec2(cos(VERTEX.x),sin(VERTEX.x)),VERTEX.y,.00296*scale,.87,n);
-				local+=hit.z*rain_drift(TIME)*(5.3+3.9*hit.w);
+				local+=hit.z*rain_velocity(wp,CAMERA_POSITION_WORLD,TIME,5.3+3.9*hit.w);
 				local.y+=.0022*scale;
 				mask=smoothstep(-.032,-.021,hit.z);
 			}else{
-				float film=pooled(ground,edge);
+				float film=deck?.45*planet_weather.y:pooled(ground,edge);
 				local=scale*drop_shape(VERTEX,t,hit.x,film,n,mask);
 				mask*=.47+.53*film;
 			}
@@ -106,7 +118,7 @@ void fragment(){
 	float width=clamp(length(fwidth(ray)),.001,1.);
 	float lod=clamp(log2(53.*width),.55,5.);
 	vec3 city=textureLod(harbour_panorama,sky_uv,lod).rgb;
-	vec3 skylight=vec3(.06,.114,.157)*smoothstep(-.14,.52,ray.y);
+	vec3 skylight=(vec3(.06,.114,.157)+vec3(.33,.42,.61)*planet_weather.w)*smoothstep(-.14,.52,ray.y);
 	vec3 reflected=skylight+city*vec3(.43,.5,.58)/(1.+.09*city);
 	float lamp=pow(max(.0,dot(ray,lamp_direction)),164./(1.+width*9.));
 	float strip=exp(-abs(ray.y-.15)/(.022+.13*width));

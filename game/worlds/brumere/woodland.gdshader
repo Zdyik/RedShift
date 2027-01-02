@@ -291,6 +291,11 @@ void fragment(){
 		cavity=clamp((.71+.29*cavity)*fill,.19,1.);
 		wax*=1.-.38*stacked-.17*local_contact;
 	}
+	// Bare wood absorbs water. Waxy leaf surfaces keep a narrower
+	// highlight on the exposed canopy, fading before subpixel shimmer.
+	float moisture=planet_weather.y*clamp(cavity,.28,1.);
+	c*=1.-moisture*mix(.19,.093,wax);
+	gloss=mix(gloss,min(gloss,.33),moisture*(.23+.81*wax)*(1.-far));
 	NORMAL = n;
 	ALBEDO = c;
 	vec2 ambient_terms=vec2(cavity,.21);

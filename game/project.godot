@@ -44,6 +44,25 @@ screen_space_reflection/roughness_quality=2
 
 [shader_globals]
 
+jing_cloud_eye={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+planet_runoff={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+planet_weather={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+planet_wind={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 air_weather={
 "type": "vec4",
 "value": Vector4(-1, 0, 1, 1)

@@ -3,6 +3,9 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/task_lighting.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "street_weather.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
+#include "res://shaders/rain_shelter.gdshaderinc"
 #include "res://shaders/surface_response.gdshaderinc"
 #include "res://shaders/vessel_surface.gdshaderinc"
 #include "workshop_sheet.gdshaderinc"
@@ -231,7 +234,7 @@ void fragment() {
 		vec3 eye = vec3(dot(VIEW,axis_x),dot(VIEW,axis_y),dot(VIEW,axis_z));
 		float facing = clamp(dot(NORMAL,VIEW),0.,1.);
 		float opacity;
-		light = lamp_glass(model,edges,local_normal,eye,facing,squared,cut,c,rough,opacity);
+		light = lamp_glass(model,edges,local_normal,eye,facing,squared,cut,c,rough,opacity,1.);
 		// Direct and reflected light sees the glass, not a second painted
 		// source on top of its own flame.
 		// The shared light between three chimneys would otherwise show up
@@ -301,10 +304,11 @@ void fragment() {
 		float speck = texture(grit,tex).r;
 		c *= .81 + speck*1.15;
 		if (id == 3 || id == 4 || id == 6) {
+			float wash = rain_on_wall(normal);
 			vec2 tile = p * (id==3 ? vec2(3.4,9.5) : (id==4 ? vec2(1.1,2.4) : vec2(2.9,4.2)));
 			float streak = texture(grit,p*vec2(.82,.039)).r;
-			c *= .56+streak*.91+speck*.46;
-			rough = .54+.39*streak;
+			c *= (.56+streak*.91+speck*.46)*(1.-.16*wash);
+			rough = .54+.39*streak-.14*wash;
 			if (n.y>.69) {
 				if(id==4 && edges.x>9. && edges.z>9.) {
 					vec2 kerb = abs(mod(p,80.)-40.);
@@ -316,7 +320,7 @@ void fragment() {
 					tile.x += .27*hash(vec2(floor(tile.y),8.91));
 					tile += (.068*spots+.031*speck);
 				}
-				float pool = smoothstep(.18,.4,speck+.6*streak);
+				float pool = smoothstep(.18,.4,speck+.6*streak)*wash;
 				rough = mix(rough,.23,pool);
 				c *= 1.-.39*pool;
 			}
@@ -362,6 +366,29 @@ void fragment() {
 		float wet=1.-smoothstep(.19,.43,rough);
 		float amount=detail*(1.-smoothstep(12.,33.,dist));
 		tooling(VERTEX,detail_uv+cut,layer,amount,rubbed,wet,NORMAL,rough);
+	}
+	// On exposed seats and rails the darkened fibres remain readable
+	// through the film. Gloss follows the grain and breaks at each hit.
+	if(dist<11. && id==5 && (service==2. || service==7. || service==8.) && normal.y>-.12){
+		float uncovered=rain_exposure(survey,length(VERTEX));
+		float face_wet=uncovered*rain_on_wall(normal)*(1.-smoothstep(8.,11.,length(VERTEX)));
+		float upturn=smoothstep(.0,.91,normal.y);
+		float fibres=texture(grit,uv*vec2(.84,5.31)+cut).r;
+		float film=face_wet*(.63+.37*upturn);
+		float varnish=film*smoothstep(.08,.59,planet_weather.x+.34*planet_runoff.x)*upturn;
+		c*=1.-.41*film-.17*varnish;
+		rough=mix(rough,.172+.19*rough,film);
+		rough=mix(rough,.083+.15*fibres,varnish);
+		float sheen=pow(1.-clamp(dot(NORMAL,VIEW),.0,1.),3.);
+		light+=varnish*(.13+.19*fibres)*sheen*vec3(.48,.59,.72);
+		if(planet_weather.x>.001 && normal.y>.54 && film>.02){
+			vec2 sight=CAMERA_POSITION_WORLD.xz-world.xz;
+			float px=length(fwidth(survey.xz))*.55;
+			vec4 impact=rain_pressure(survey.xz,TIME,px,film*.47,vec2(.0),sight);
+			NORMAL=normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(impact.x,.0,impact.y)*(.35*film));
+			c*=1.-.49*impact.z*film;
+			light+=film*(.043*sheen+impact.w*.49)*vec3(.73,.83,.92);
+		}
 	}
 	if (beam_count>0 && id!=8 && dist<13.) {
 		vec3 wn = mat3(INV_VIEW_MATRIX)*NORMAL;

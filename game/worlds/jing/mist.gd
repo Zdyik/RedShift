@@ -46,11 +46,8 @@ func plan(at: Vector2, world: Node3D) -> void:
 			bands.append([p,altitude,w,h,rng.randf(),rng.randf_range(.43,.91)])
 			if rng.randf() < .51:
 				bands.append([p+Vector2(173,32),altitude+127.,w*.87,h*.73,rng.randf(),.67])
-	if at.length() < 2100.:
-		for i in 13:
-			var angle := i*2.4
-			bands.append([Vector2(-112+104.*sin(angle),286.+86.*cos(angle)),52.+i*5.1,
-				92.+60.*absf(sin(i)),20.+8.*cos(i),i*.13,.63])
+	# Taixu's lower reaches now have a wind-driven volume at their
+	# actual elevation. Leave the river approach clear of palace cards.
 	multimesh.instance_count = bands.size()
 	for i in bands.size():
 		var b: Array = bands[i]

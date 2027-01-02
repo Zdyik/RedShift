@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>街角与橱窗 · 维斯珀</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#edece6;--quiet:#a8b5b6;--line:#304042;--warm:#f8b985;--mint:#a2e2d4}
+body{margin:0;color:var(--ink);background:#0c1214;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(94%,1670px);margin:0 auto;padding:28px 0 40px}
+button,a{font:inherit;color:inherit;cursor:pointer;text-underline-offset:5px}
+button{background:none;border:none;padding:0}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--warm);outline-offset:4px}
+button:hover,a:hover{color:var(--warm)}
+header,nav,.tools,footer,.row,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{align-items:flex-end;flex-wrap:wrap;padding-bottom:18px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(25px,2.4vw,43px);letter-spacing:.078em;font-weight:580;line-height:1.24}
+h1 span{color:var(--quiet);font-weight:300}
+.eyebrow, small{font:12px/1.6 Consolas,monospace;letter-spacing:.125em}
+.eyebrow{color:var(--mint);margin-bottom:6px}
+small,footer,p,.actions{color:var(--quiet)}
+nav{border-block:1px solid var(--line);justify-content:start;overflow-x:auto;gap:clamp(18px,2.9vw,50px)}
+nav button{white-space:nowrap;letter-spacing:.07em;padding:12px 0;border-bottom:2px solid transparent;color:var(--quiet)}
+nav button[aria-pressed=true]{border-bottom-color:var(--mint);color:var(--ink)}
+nav small{margin-right:10px;color:var(--mint)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,26%);gap:2.1vw}
+.tools{margin:17px 0 12px;min-height:31px;flex-wrap:wrap}
+.actions{font-size:14px;gap:18px}
+.actions [aria-pressed=true],.tools strong,.row strong{color:var(--warm)}
+.actions button:disabled{cursor:default;color:#526362}
+h2{font-size:20px;font-weight:500;letter-spacing:.03em}
+#stage{position:relative;background:black;aspect-ratio:16/9;overflow:hidden;--split:0%}
+#stage img,#reference{object-fit:contain;width:100%;height:100%;display:block}
+#before,#rail,#split{position:absolute;inset:0}
+#before{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#rail{background:white;left:var(--split);width:2px;pointer-events:none;box-shadow:1px 0 3px #0009}
+#rail:after{content:"↔";position:absolute;left:1px;top:50%;transform:translate(-50%,-50%);font:20px/36px system-ui;text-align:center;background:white;color:#0c1214;width:36px;border-radius:50%}
+#split{margin:0;opacity:0;width:100%;height:100%;cursor:ew-resize}
+#stage:has(:focus-visible){outline:2px solid var(--warm)}
+body [hidden]{display:none!important}
+.row{font-size:13px;flex-wrap:wrap;margin:10px 0;color:var(--quiet)}
+#thumbs{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px}
+#thumbs button{flex:0 0 clamp(110px,22%,225px);text-align:left;color:var(--quiet);font-size:13px}
+#thumbs img{display:block;width:100%;margin:0 0 5px;opacity:.65;border:1px solid transparent}
+#thumbs button:hover img,#thumbs button[aria-pressed=true] img{opacity:1;border-color:var(--mint)}
+#thumbs button[aria-pressed=true]{color:var(--mint)}
+aside .tools{color:var(--mint);letter-spacing:.04em}
+aside .tools a{font-size:13px;color:var(--quiet)}
+#reference{height:auto}
+aside p{font-size:14px;line-height:1.85}
+aside h3{font-size:16px;font-weight:500;margin:17px 0 4px;color:var(--mint)}
+.note{margin:22px 0 0;border-top:1px solid var(--line);padding-top:15px;color:#9ba9aa;font-size:13px}
+footer{flex-wrap:wrap;font-size:13px;padding-block:18px;border-top:1px solid var(--line);margin-top:12px}
+#assets{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding-top:16px}
+#assets img{width:100%;display:block}
+summary{cursor:pointer;color:var(--mint);font-size:14px}
+@media(max-width:930px){.layout{display:block}main{padding-top:15px}.actions{gap:14px}aside{border-top:1px solid var(--line)}#assets{grid-template-columns:1fr 1fr}header p{font-size:13px}}
+nav{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0 9px;padding-top:3px}
+nav button{letter-spacing:.025em;padding-block:8px;text-align:left}
+nav button[aria-pressed=true]{color:var(--mint)}
+@media(max-width:1160px){nav{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:760px){nav{grid-template-columns:repeat(3,minmax(0,1fr));font-size:14px}nav small{margin-right:6px}nav button{padding-block:5px}.tools{flex-wrap:wrap;gap:6px;padding-block:9px}h2{font-size:17px}header p{line-height:1.9}.row{flex-wrap:wrap;gap:2px}.actions{font-size:13px}}
+#distance{border-top:1px solid var(--line);margin-top:25px;padding-top:6px}
+#distance p,#distance a,#assets a{font-size:14px;line-height:1.75;color:var(--quiet)}
+.distance{display:grid;gap:18px;grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 0 26px}
+#distance .distance a,#assets a{text-decoration:none}
+#distance a:hover{color:var(--warm)}
+.distance img{display:block;width:100%;height:auto;aspect-ratio:16/9;margin-bottom:5px}
+@media(max-width:900px){.distance{grid-template-columns:1fr 1fr}}
+@media(max-width:570px){.distance{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="eyebrow">REDSHIFT &nbsp; / &nbsp; VESPER</div><h1>街角与橱窗 <span>· 维斯珀</span></h1></div>
+<p>23 张无字参考　35 组同机位对照　<a href="#distance">6 张街景</a>　<a href="qa/vesper/roads/vesper_patina.mp4" target="_blank" rel="noopener" style="color:var(--mint)">▶ 64 秒移动近景</a></p></header>
+<nav id="chapters" aria-label="场景"></nav>
+<div class="layout">
+<section aria-label="实机截图">
+<div class="tools">
+<h2 id="title" aria-live="polite"></h2>
+<div class="actions"><button id="old">改前</button><button id="dialogue">滑动对照</button><button id="now">改后</button><a id="full" target="_blank" rel="noopener">查看原图 ↗</a></div>
+</div>
+<figure id="stage">
+<img id="after" alt="改后实机"><img id="before" alt="改前实机" hidden>
+<div id="rail" hidden></div><input type="range" min="0" max="100" value="50" id="split" aria-label="左侧改前画面占比" hidden>
+</figure>
+<div class="row"><strong id="status"></strong><span id="help">点击下方机位或按 ← → 浏览全组</span></div>
+<div id="thumbs"></div>
+</section>
+<aside>
+<div class="tools"><b>独立生成的细节参考</b><a id="concept" target="_blank" rel="noopener">查看原图 ↗</a></div>
+<a id="open" target="_blank" rel="noopener"><img id="reference" alt=""></a>
+<h3 id="theme"></h3><p id="idea"></p>
+<h3>实机里看哪里</h3><p id="inspect"></p>
+<p class="note">参考图从文字生成，未输入游戏截图。对照滑杆两边均为引擎实拍。相机位置和视角固定，天气、车辆、行人和广告轮播仍在运行。</p>
+</aside>
+</div>
+<section id="distance" aria-label="街景实拍">
+<div class="tools"><h2>走远几步</h2><a href="#chapters">返回近景 ↑</a></div>
+<p>从人行道、马路对面和巷内观察改后的陈列。点击可查看完整实机画面。</p>
+<div class="distance"><a href="qa/vesper/roads/patina_range/photo10.jpg" target="_blank" rel="noopener"><img loading="lazy" width="1600" height="900" src="qa/vesper/roads/patina_range/photo10.jpg" alt="器材店 · 约 10 米">器材店 · 约 10 米</a>
+<a href="qa/vesper/roads/patina_range/photo20.jpg" target="_blank" rel="noopener"><img loading="lazy" width="1600" height="900" src="qa/vesper/roads/patina_range/photo20.jpg" alt="器材店 · 约 20 米">器材店 · 约 20 米</a>
+<a href="qa/vesper/roads/patina_range/flora10.jpg" target="_blank" rel="noopener"><img loading="lazy" width="1600" height="900" src="qa/vesper/roads/patina_range/flora10.jpg" alt="花店 · 约 10 米">花店 · 约 10 米</a>
+<a href="qa/vesper/roads/patina_range/board12.jpg" target="_blank" rel="noopener"><img loading="lazy" width="1600" height="900" src="qa/vesper/roads/patina_range/board12.jpg" alt="巷内公告栏 · 约 12 米">巷内公告栏 · 约 12 米</a>
+<a href="qa/vesper/roads/patina_range/board23.jpg" target="_blank" rel="noopener"><img loading="lazy" width="1600" height="900" src="qa/vesper/roads/patina_range/board23.jpg" alt="巷内公告栏 · 约 23 米">巷内公告栏 · 约 23 米</a>
+<a href="qa/vesper/roads/patina_range/rack10.jpg" target="_blank" rel="noopener"><img loading="lazy" width="1600" height="900" src="qa/vesper/roads/patina_range/rack10.jpg" alt="酒摊 · 约 10 米">酒摊 · 约 10 米</a></div>
+<details><summary>查看新生成的 4 张表面材质</summary>
+<div id="assets"><a href="game/assets/vesper/graincalf.png" target="_blank" rel="noopener"><img loading="lazy" src="game/assets/vesper/graincalf.png" alt="机身和耳垫 · 皮革">机身和耳垫 · 皮革</a>
+<a href="game/assets/vesper/mahogany.png" target="_blank" rel="noopener"><img loading="lazy" src="game/assets/vesper/mahogany.png" alt="搁板和机柜 · 胡桃木">搁板和机柜 · 胡桃木</a>
+<a href="game/assets/vesper/compost.png" target="_blank" rel="noopener"><img loading="lazy" src="game/assets/vesper/compost.png" alt="盆栽 · 栽培土">盆栽 · 栽培土</a>
+<a href="game/assets/vesper/craquelure.png" target="_blank" rel="noopener"><img loading="lazy" src="game/assets/vesper/craquelure.png" alt="餐具 · 青釉开片">餐具 · 青釉开片</a></div>
+</details></section>
+<footer><a href="qa/vesper/vesper_patina_refs.jpg" target="_blank" rel="noopener">23 张参考图总览 ↗</a><span>Godot 4.8　·　高画质　·　1600 × 900</span><a href="qa/vesper/roads/patina_targets/prompts.md">生成说明与原始提示词 ↗</a></footer>
+<a href="维斯珀街头工艺对照.html">上一轮 · 街头近看 ↗</a>
+</main>
+<script>
+const root="qa/vesper/roads/";
+const sets=[
+["rangefinder","相机","一台用旧的旁轴相机","肩部有金属快门、过片杆和热靴。机身包着压纹皮，手常握的位置反光更柔和。","看顶盖与皮革的接缝、吊耳和镜筒的前后层次。整柜保留不同的机型与摆角。",[["rangefinder","器材店 · 机身与拨盘"],["shop","器材店 · 整排橱窗"]]],
+["optic","镜片","前镜片下的光圈","从外圈滚花和消光内壁向里看，先看见带镀膜的凸透镜，再看见缩进镜筒的光圈。","光圈、窗影和镀膜颜色随视角变化。橱窗倒影按观察角度近似计算。",[["optic","器材店 · 前镜片"]]],
+["phones","耳机","软垫和金属支架","弯曲的头带外包暗红皮革，两侧用金属伸缩杆连接耳罩，内侧软垫微微压扁。","原来重复摆放录音机的位置改成了耳机架。看缝线、支架转折和耳罩的网孔。",[["phones","器材店 · 监听耳机"]]],
+["reels","卷盘","盘孔后面看得到磁带","卷盘上均布五个开孔，磁带沿导柱绕回磁头，木壳下方是一排琴键。","注意铝盘每个孔的内壁，左右盘里卷着不同厚度的磁带。",[["reels","器材店 · 双盘录音机"]]],
+["wave","收音机","琥珀色调谐窗","提带固定在木壳两侧，喇叭罩用密织金属网，两枚滚花旋钮有不同直径。","旧屏幕换成了带指针和刻度的调谐窗。旋钮边缘与面板之间留出暗缝。",[["wave","器材店 · 便携收音机"]]],
+["orchid","兰花","一枝弯向橱窗的兰花","同一枝上的花朝向不同，靠近末端还有没开的花苞。花喉处颜色比花瓣边缘深。","近看重叠的花瓣、支杆、花梗和花苞。退远看花头高度和色彩变化。",[["orchid","花店 · 兰花与花苞"],["nursery","花店 · 三层花架"]]],
+["foliage","藤叶","沿着搁板垂下来的藤蔓","叶片沿主脉合拢，侧脉向两边展开，边沿在斜光下有细小起伏。","看茎从盆口跨过搁板，叶子沿弯曲的茎生长。近处能看到水珠高光。",[["foliage","花店 · 叶脉和藤蔓"]]],
+["clay","陶盆","水渍留在盆沿和盆底","素陶偏哑光，厚釉比较容易反光。土里有砂石和纤维，陶盆下有独立接水盘。","看翻卷的盆口、盆壁的盐渍与盘底积水的深色交界。",[["clay","花店 · 陶土和薄釉"]]],
+["pull","拉手","从门框弯出来的拉手","两端圆弯的拉手接在金属底盘上，底盘下压着深色的隔离垫。","看圆弧上的反光和螺钉。锁芯留在一扇门上，这对固定橱窗门不改变建筑的进出规则。",[["pull","店门 · 管状拉手"],["key","锁芯 · 槽口与固定螺钉"]]],
+["pivot","门轴","落在地面上的下轴","玻璃门下缘有被鞋面擦过的踢板。轴套、短铜轴和地面的承座依次相接。","从旁边看门轴的落点、带暗色缝隙的金属护板和下沿的密封条。",[["pivot","店门 · 下轴和踢板"]]],
+["cruet","调味瓶","三种液体与玻璃","酱油、辣油和淡色醋装在玻璃瓶里，瓶颈有带沟纹的塞子，细嘴向外弯。","看液面的高度、辣椒籽、瓶底厚度和倾斜的倒嘴。移动时玻璃用屏幕内可见的画面计算折射。",[["cruet","餐档 · 三只玻璃瓶"]]],
+["tray","托盘","手边的旧木托","小木盒的角部有指接和护角，木面能看出擦洗与油滴留下的色差。","看瓶底嵌槽、角部铜片和木纹方向。外框与中间托板之间的透光缝已合拢。",[["tray","餐档 · 调味托盘"]]],
+["stemware","吊杯架","薄玻璃挂在铜轨之间","倒挂的杯脚搭在成对的金属轨道上。玻璃边缘比中间亮，背景透过弧面发生偏移。","近看杯脚如何搭在轨道上，再看光线随杯口轮廓转折。",[["stemware","吧台 · 整排吊杯"],["glass_lip","吧台 · 杯身与轨道"]]],
+["hatch","检修盖","柜台下的百叶和旋扣","冲压钢板向外折成风口，深处能看见防护网，面板边缘有密封圈和转动扣件。","看百叶之间的深度和铰链。根据台面宽度调整了安装位置，避免盖板碰到立柱。",[["hatch","餐档 · 风口与边框"],["latch","风口 · 双旋扣"]]],
+["glaze","青釉","釉层下的细裂纹","细裂纹和深棕色铁斑散在青釉里，露出陶胎的盘沿保留了一处磕口。","上一轮的叠碟继续保留。近看旋坯纹和釉面开片的交错，远看盘底和台面的阴影。",[["glaze","柜台 · 釉面"],["table","柜台 · 叠放与接触"]]],
+["notice","公告栏","巷里一块反复张贴的旧板","旧漆、金属包边、雨罩和背板形成一整套结构。底层留着揭下旧纸时的碎屑与胶痕。","保留原有海报图案和灯色。看三张纸的叠放、框边的渗水和旧纸分布。",[["notice","后巷 · 整块公告栏"],["weathered","板边 · 旧纸与胶痕"]]],
+["paper","纸角","潮气把纸角掀起来","纸张从边角翘起，局部还能看见背面的纸浆纤维和下层残纸。","近看黄色海报折角下的阴影。两张侧面特写为改后新增机位。",[["paper","后巷 · 叠贴处"],["peel","斜视 · 卷边的背面",1],["edge","仰视 · 下缘厚度",1]]],
+["strip","灯罩","防雨灯的固定件","发光面藏在浅雨罩下，管身由夹片扣住，供电线从端部进入。","看灯罩端盖、金属卡子和线缆接口，留意灯管两端的亮度变化。",[["strip","后巷 · 防雨灯具"]]],
+["bollard","防撞桩","墙前的防撞设施","桩身顶部为圆顶，反光带略微内收，擦碰集中在突出的位置。墙边管线用抱箍固定。","看反光带的细格、桩脚的锚栓，再看后方管道的连接。",[["bollard","后巷 · 防撞桩"],["sleeve","后巷 · 管箍"]]],
+["cone","路锥","薄壁锥筒的开口","褪色的橙红色软壳带两圈银色反光膜。膜边磨破后卷起，筒口能看到内部。","切到俯视机位检查开口、翻边和筒身上的擦痕。",[["cone","路边 · 路锥"],["collar","俯视 · 筒口与反光膜"]]],
+["rubber","底座","橡胶承座的重量感","再生橡胶表面粗糙，靠地面一圈更暗。套筒和提手处有厚实的加强边。","从低处看提手凹槽、筒身如何嵌进底座，以及边缘的积垢。",[["rubber","路边 · 路锥脚座"]]],
+["kerb","路缘","水沿着低处留下来","雨水在路缘石外侧形成一条断续反光带。缝里有碎石和暗砂，掉角处能看见石料。","对比有篦子和没有篦子的两段路缘，再看黄色旧漆下面的粗糙表面。",[["gutter","路边 · 窄水沟"],["kerb","路边 · 排水篦"],["leach","路缘 · 石料与旧漆"]]],
+["timber","湿木","木条上的雨后倒影","雨水沿木纹和细裂缝聚集。干燥处保持哑光，水膜上能看到沿街灯色。","上一轮的木椅继续精修。低角度观察水膜边沿和小液滴，远窗倒影按广场尺度近似。",[["timber","广场 · 湿木椅"],["rake","椅面 · 掠射角"]]]
+];
+const $=id=>document.getElementById(id);
+let area=0,shot=0,mode="now";
+function mark(el,on){el.setAttribute("aria-pressed",String(on))}
+function slide(){
+  const v=Number($("split").value);
+  $("stage").style.setProperty("--split",v+"%");
+  $("split").setAttribute("aria-valuetext","改前 "+v+"%，改后 "+(100-v)+"%");
+}
+function change(next){
+  mode=next;
+  ["old","now","dialogue"].forEach(id=>mark($(id),id===mode));
+  $("before").hidden=mode==="now";
+  $("rail").hidden=$("split").hidden=mode!=="dialogue";
+  if(mode==="dialogue")slide();
+  else $("stage").style.setProperty("--split",mode==="old"?"100%":"0%");
+  $("full").href=mode==="old"?$("before").src:$("after").src;
+  $("status").textContent=mode==="dialogue"?"← 改前　·　改后 →":mode==="old"?"改前实机":$("old").disabled?"新增实机近景":"改后实机";
+  $("help").textContent=mode==="dialogue"?"拖动分界线对照两次实拍":"点击下方机位或按 ← → 浏览全组";
+}
+function choose(n){
+  const list=sets[area][5];
+  shot=(n+list.length)%list.length;
+  const [key,title,only]=list[shot];
+  $("after").src=root+"patina_final/"+key+".jpg";
+  if(!only)$("before").src=root+"patina_before/"+key+".jpg";
+  else $("before").removeAttribute("src");
+  $("old").disabled=$("dialogue").disabled=!!only;
+  $("title").textContent=title;
+  Array.from($("thumbs").children).forEach((btn,i)=>mark(btn,i===shot));
+  change(only?"now":mode);
+  const el=$("thumbs").children[shot];
+  const box=$("thumbs");
+  if(el.offsetLeft-box.offsetLeft<box.scrollLeft || el.offsetLeft+el.offsetWidth-box.offsetLeft>box.scrollLeft+box.clientWidth)
+    box.scrollLeft=el.offsetLeft-box.offsetLeft;
+}
+function navigate(n){
+  area=n;
+  const [key,,name,idea,inspect,list]=sets[n];
+  $("reference").alt="环境概念图 · "+name;
+  $("concept").href=$("open").href=$("reference").src=root+"patina_targets/"+key+".png";
+  $("theme").textContent=name;
+  $("idea").textContent=idea;
+  $("inspect").textContent=inspect;
+  $("thumbs").replaceChildren();
+  list.forEach(([id,place],i)=>{
+    const button=document.createElement("button");
+    const img=document.createElement("img");
+    img.src=root+"patina_final/"+id+".jpg";
+    img.alt=place;
+    button.append(img,place.split(" · ").pop());
+    button.onclick=()=>choose(i);
+    $("thumbs").append(button);
+  });
+  Array.from($("chapters").children).forEach((btn,i)=>mark(btn,i===n));
+  choose(0);
+}
+sets.forEach((item,i)=>{
+  const b=document.createElement("button");
+  const num=document.createElement("small");
+  num.textContent=String(i+1).padStart(2,"0");
+  b.append(num,item[1]);
+  b.onclick=()=>navigate(i);
+  $("chapters").append(b);
+});
+$("split").oninput=slide;
+["old","now","dialogue"].forEach(id=>$(id).onclick=()=>change(id));
+document.addEventListener("keydown",e=>{
+  if(e.target===$("split")||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(["ArrowLeft","ArrowRight"].includes(e.key)){
+    e.preventDefault();
+    const next=shot+(e.key==="ArrowLeft"?-1:1);
+    if(next<0){navigate((area+sets.length-1)%sets.length);choose(sets[area][5].length-1)}
+    else if(next>=sets[area][5].length)navigate((area+1)%sets.length);
+    else choose(next);
+  }
+});
+navigate(0);
+</script>
+</body>
+</html>

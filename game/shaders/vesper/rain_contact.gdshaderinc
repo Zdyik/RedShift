@@ -5,12 +5,12 @@ vec3 rain_dent(vec2 point,float seconds,float pixel){
 	vec2 cell=floor(point*RAIN_GRID);
 	vec4 hit=rain_event(cell,seconds,false);
 	float t=hit.z;
-	if(t>.24)return vec3(0.);
+	if(t>.24 || planet_weather.x<.001)return vec3(0.);
 	vec2 offset=(fract(point*RAIN_GRID)-hit.xy)/RAIN_GRID;
 	float r=length(offset);
 	float front=r-.002-.12*t;
 	float wave=(1.-smoothstep(.0,.009+pixel,abs(front)))*sin(front*409.);
-	float pulse=(1.-smoothstep(.0,.24,t))*hit.w;
+	float pulse=(1.-smoothstep(.0,.24,t))*hit.w*rain_event_weight(hit);
 	return vec3(wave*offset/max(.001,r),1.-smoothstep(.005,.037,r))*pulse;
 }
 
@@ -33,7 +33,7 @@ void rain_contact(vec2 face,vec2 world_xz,vec3 tangent,vec3 uphill,vec3 view,mat
 	}
 	vec3 impact=rain_dent(world_xz,seconds,pixel)*top;
 	float wetness=clamp(.32+(.41-.19*porosity)*top+.58*film.w+.29*impact.z,.0,1.);
-	float water=fade*wetness;
+	float water=fade*wetness*planet_weather.y;
 	float beads=fade*film.z*(1.-.42*porosity);
 	// Water fills the hollows of porous stone first. Leftover air pockets
 	// break up the reflection even within a broad, freshly wet area.

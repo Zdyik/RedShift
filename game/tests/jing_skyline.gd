@@ -1,11 +1,12 @@
 extends SceneTree
 ## --resolution 1600x900 --fixed-fps 30 --disable-vsync --script res://tests/jing_skyline.gd -- photo tag=before
 const Atlas = preload("res://worlds/jing/atlas.gd")
+const SKY_DECK := preload("res://worlds/jing/taixu_heights.gd").DECK.y
 const Audit = preload("res://tests/skyline_audit.gd")
 const VIEWS := [
 	["gate", Vector3(0,1.65,512), Vector3(0,10,468), 56., 0, false],
 	["pagodas", Vector3(42,38,642), Vector3(0,23,468), 35., 0, true],
-	["tower", Vector3(-173,123,411), Vector3(-105,98,294), 55., 0, true],
+	["tower", Vector3(-173,SKY_DECK+32,411), Vector3(-105,SKY_DECK+27,294), 55., 0, true],
 	["district", Vector3(-173,123,411), Vector3(93,17,149), 26., 0, true],
 	["dusk", Vector3(51,30,566), Vector3(-68,43,348), 60., 1, false],
 ]

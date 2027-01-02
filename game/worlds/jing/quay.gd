@@ -18,7 +18,6 @@ const HOUSES := ["house","shop","pavilion","hall","pagoda","arch","tower"]
 const SOLIDS := {
 	"house":Vector3(9,4.8,7), "shop":Vector3(11,8.6,8), "hall":Vector3(22,10,14),
 	"pagoda":Vector3(10,32,10), "tower":Vector3(10,15,10),
-	"rock":Vector3(1.6,1.9,1.6),"willow":Vector3(.51,3,.51),"pine":Vector3(.48,3,.48),
 	"crate":Vector3(2.22,1.25,1.2),"wares":Vector3(2.54,.78,1.04),
 	"counter":Vector3(2.54,.78,1.04),
 	"kiln":Vector3(5,3.6,5), "winch":Vector3(.55,4.9,.55),
@@ -111,12 +110,17 @@ func _batch(kind: String,mesh: Mesh,parts: Array,distance: float) -> void:
 	group.mesh = mesh
 	# Keep the same print on the goods and the hanging cloth even when
 	# culling splits the counters by cell or the world origin shifts.
-	group.use_custom_data = _photo and (kind in CANOPIES or kind in ["wares","porcelain","tea_goods","pier"])
+	group.use_custom_data = kind=="lilies" or (_photo and (kind in CANOPIES or kind in ["wares","porcelain","tea_goods","pier"]))
 	group.instance_count = parts.size()
 	for i in parts.size():
 		var t: Transform3D = parts[i]
 		group.set_instance_transform(i,t)
-		if _photo and kind=="pier":
+		if kind=="lilies":
+			var site:Vector2=_source.atlas.sites[_source.atlas.CITIES[1]].pos
+			var p:=site+Vector2(t.origin.x,t.origin.z)
+			var depth:=clampf(.67-_source.ground.height(p),.68,9.)
+			group.set_instance_custom_data(i,Color(depth,0.,0.))
+		elif _photo and kind=="pier":
 			var winch_x := -WINCH_OFFSET.x if t.origin.x in [66.,150.] else WINCH_OFFSET.x
 			group.set_instance_custom_data(i,Color(BOLLARDS.x,BOLLARDS.y-PIER_Z,BOLLARDS.z-PIER_Z,winch_x))
 		elif group.use_custom_data:
@@ -126,13 +130,25 @@ func _batch(kind: String,mesh: Mesh,parts: Array,distance: float) -> void:
 	visual.multimesh = group
 	visual.visibility_range_end = distance
 	visual.visibility_range_end_margin = 4. if kind in NEAR_GOODS else 30.
-	if kind in ["grass","lilies","reeds","path","leaves"]:
+	if kind=="lilies":
+		visual.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	elif kind in ["grass","reeds","path","leaves"]:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
 	if kind in HOUSES: preload("casements.gd").submit(self,mesh,parts)
+	if kind=="rock": preload("rock_contacts.gd").batch(self,mesh,parts,"WharfRocks")
 	if _photo: preload("paper_lights.gd").submit(self,mesh,parts)
 
 func _mesh(kind: String) -> Mesh:
+	if kind=="lilies":
+		# A visit can rebuild this wharf several times. Only one mesh and
+		# one binding to the wave solver should live for this terrain.
+		var ground:Node=_source.ground
+		if not ground.has_meta(&"wharf_lotus"):
+			var pads:=_craft.mesh(kind)
+			ground.bind_bank(pads.surface_get_material(0))
+			ground.set_meta(&"wharf_lotus",pads)
+		return ground.get_meta(&"wharf_lotus")
 	if kind in TREES: return _source.garden.mesh(kind,1,0)
 	if kind in HOUSES: return _source.architecture.projected(kind,1)
 	if kind.begins_with("s_"): return _source.settlements.mesh(kind,1,0)
@@ -154,6 +170,8 @@ func _add(kind: String, x: float, y: float, z: float, angle := 0., size := Vecto
 	if kind == "s_lamp": _source.add_lamp(get_parent(),Transform3D(b,p))
 	if kind in ["shop","s_stall"]: _source.shop_light(get_parent(),kind,Transform3D(b*Basis.from_scale(size),p))
 	_draw[kind].append(Transform3D(b*Basis.from_scale(size),p))
+	if _source.trunks.fit(_body,kind,1,_draw[kind][-1],_photo): return
+	if _source.street_solids.fit(_body,kind,_draw[kind][-1]):return
 	var box: Vector3 = SOLIDS.get(kind,Vector3.ZERO)
 	if kind.begins_with("s_"): box = _source.settlements.box(kind)
 	if box != Vector3.ZERO: _solid(p,box*size,angle)
@@ -344,4 +362,14 @@ func _boats() -> void:
 		_solid(Vector3(pos.x,-4.22,pos.y),Vector3(2.12,.52,7.4),pos.z)
 	for x in [50,79,86,113,120,134,161,176,198,206]:
 		for j in 4:
-			_add("lilies",x+_rng.randf_range(-2.8,2.8),-3.97,624+5.3*j,_rng.randf()*TAU)
+			var p:=Vector3(x+_rng.randf_range(-2.8,2.8),-4.,624+5.3*j)
+			# The two oblique moorings used to overlap entire flowers.
+			# Keep the colony's radius clear on the shortest hull axis.
+			for boat:Transform3D in _draw["ferry"]:
+				var local:=boat.inverse()*p
+				var gap:=Vector3(3.52,0.,6.16)-local.abs()
+				if gap.x<=0. or gap.z<=0.:continue
+				if gap.x<gap.z:local.x=3.52 if local.x>0. else -3.52
+				else:local.z=6.16 if local.z>0. else -6.16
+				p=boat*local
+			_add("lilies",p.x,-4.,p.z,_rng.randf()*TAU)

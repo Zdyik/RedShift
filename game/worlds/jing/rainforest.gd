@@ -203,6 +203,12 @@ func populate(key: Vector2i,start: Vector2,lod: int,node: Node3D,atlas,land,batc
 				var radius := 82. if id.x==FIG else (43. if id.x<=Blades.PLANTAIN else 29.)
 				var far := 0. if id.x<=Blades.PLANTAIN or id.x==FIG else 74.
 				var box := _draw(node,id,group,0,0.,radius)
+				if body and id.x==Blades.PLANTAIN:
+					for pose:Transform3D in group:
+						var collision:=CollisionShape3D.new()
+						collision.shape=blades.plantain_stems[id.y]
+						collision.transform=pose
+						body.add_child(collision)
 				var low := _draw(node,id,group,1,radius,far)
 				var lod_box := box.get_aabb().merge(low.get_aabb()).grow(.29)
 				box.custom_aabb=lod_box

@@ -4,6 +4,8 @@ extends RefCounted
 const Batch := preload("batch.gd")
 const Bay := preload("bay_relief.gd")
 const Forge := preload("res://scripts/relay_forge.gd")
+const Gallery := preload("gallery_iron.gd")
+const Planter := preload("gallery_planter.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
@@ -18,16 +20,18 @@ static func install(b:Batch) -> void:
 	mat.shader=preload("street_orders.gdshader")
 	for key in ["town_rooms","ashlar","grime","brick"]:
 		mat.set_shader_parameter(key,b.palette.facade.get_shader_parameter(key))
-	for key in ["deposits","oxide_n","scraped"]:
+	for key in ["deposits","oxide_n","scraped","flaking","flaking_n","flaking_arm","scratches","stone_n"]:
 		mat.set_shader_parameter(key,b.palette.surface.get_shader_parameter(key))
 	b.palette.street_orders=mat
 	b.palette.meshes.orders=_orders()
 	b.palette.meshes.bow=_bow()
-	b.palette.meshes.promenade=_rail()
+	b.palette.meshes.promenade=Gallery.new().assemble(false)
+	b.palette.meshes.gallery_return=Gallery.new().assemble(true)
+	Planter.install(b.palette)
 
 # Like Bay._seal, these patterns carry only the part and storey in UV2.
 # Avoid generating runtime reduction meshes for these small castings.
-static func _seal(f:Forge) -> ArrayMesh:
+static func _seal(f:Forge,levels:Dictionary={}) -> ArrayMesh:
 	var arr:=[]
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX]=f._pos
@@ -36,7 +40,7 @@ static func _seal(f:Forge) -> ArrayMesh:
 	arr[Mesh.ARRAY_TEX_UV2]=f._uv2
 	arr[Mesh.ARRAY_INDEX]=f._idx
 	var mesh:=ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr,[],levels)
 	return mesh
 
 # Four samples around an exposed face. The last edge returns into the
@@ -101,7 +105,10 @@ static func windows(b:Batch,pitches:Array) -> void:
 		var edition:=Bay.edition_for(tag>>4,address)
 		var storeys:=roundi(h*.25)-1
 		var base:=Vector3(houses[i+3],houses[i+7]-.5*h,houses[i+11])
-		for n:Vector3 in [X,Z,-X,-Z]:
+		var mask:=roundi(houses[i+19])
+		for side in 4:
+			if mask&(1<<side):continue
+			var n:Vector3=[Z,X,-Z,-X][side]
 			var span:=d if n.x else w
 			var run:=w if n.x else d
 			var columns:=maxi(2,roundi(span/pitches[tag%8]))
@@ -180,49 +187,25 @@ static func _bow() -> ArrayMesh:
 		_face(f,v+outline[0],v+outline[1],v+outline[2],v+outline[3],-Y if y<1. else Y)
 	return _seal(f)
 
-# One gallery length per bay, with diamond stays, hoop infill and curved
-# cast consoles underneath. The wings close only the two ends of a group.
-static func _rail() -> ArrayMesh:
-	var f:=Forge.new()
-	f.pivot=Vector2(14.,0.)
-	f.box(Vector3(0.,.512,.667),Vector3(3.2,.186,1.416))
-	f.pivot=Vector2(10.,0.)
-	var front:=Z*1.314
-	for y:float in [.379,.634,1.596]:
-		f.box(front+Y*y,Vector3(3.2,.074,.108))
-	f.pivot=Vector2(11.,0.)
-	f.box(front+Y*1.651,Vector3(3.2,.053,.105))
-	f.pivot=Vector2(10.,0.)
-	for i in 5:
-		var base:=front+X*(i-2)*.8
-		f.box(base+Y*1.127,Vector3(.061,1.068,.066))
-		if i==4: continue
-		var centre:=base+X*.4+Y*1.113
-		f.ring(centre,Z,.294,.027,12,4)
-		for s:float in BOTH:
-			f.rod(centre-X*.4+Y*.47*s,centre+X*.4-Y*.47*s,.023,-1.,4,false)
-			f.box(centre+Y*.36*s,Vector3(.043,.216,.051))
-		f.pivot=Vector2(11.,0.)
-		f.rod(centre-Z*.063,centre+Z*.07,.061,-1.,6)
-		f.pivot=Vector2(10.,0.)
-	for s:float in BOTH:
-		var root:=X*s*1.188
-		f.box(root+Y*.228+Z*.736,Vector3(.143,.186,1.249))
-		f.box(root-Y*.035+Z*.254,Vector3(.173,.697,.389))
-		f.rod(root-Y*.302+Z*.273,root+Y*.274+Z*1.198,.083,.061,6,false)
-		f.ring(root+Y*.021+Z*.586,X,.139,.039,10,4)
-	return _seal(f)
-
-static func _gallery(b:Batch,base:Vector3,axes:Basis,pitch:float,count:int) -> void:
+# Keep the same gallery centres used by BayRelief to reserve the doors.
+static func _gallery(b:Batch,base:Vector3,axes:Basis,pitch:float,count:int,garden:bool) -> void:
+	var cut:=hash(base)
 	for i in count:
 		var bay:=base+axes.x*pitch*(i-(count-1)*.5)
-		b.part("promenade",bay,Vector3(pitch/3.2,1.,1.),Color.WHITE,"street_orders",axes)
+		var tag:=Color.WHITE
+		if garden and i==cut%count:
+			# Hang between the centre and end posts, clear of the door.
+			var side:=1. if (cut>>8)%2 else -1.
+			var hook:=bay+axes.x*(pitch*.25*side)+axes.z*Gallery.FRONT
+			b.part("trailing_box",hook,Vector3(pitch/3.2,1.,1.),Color.WHITE,"gallery_plants",axes)
+			# G records the presence of the box and R selects its side.
+			tag=Color(float(side>0.),0.,1.)
+		b.part("promenade",bay,Vector3(pitch/3.2,1.,1.),tag,"street_orders",axes)
 	for s:float in BOTH:
 		var outside:=base+axes.x*s*count*pitch*.5
-		b.rod(outside+Y*1.65,outside+Y*1.65+axes.z*1.343,.048,IRON,"iron")
-		for k in range(1,5):
-			var post:=outside+axes.z*(k*.262)
-			b.rod(post+Y*.57,post+Y*1.655,.028,IRON,"iron")
+		var basis:=Basis(axes.z,Y,-axes.x)
+		var centre:=outside+axes.z*Gallery.FRONT*.5-axes.x*s*.032
+		b.part("gallery_return",centre,Vector3(Gallery.FRONT/1.6,1.,1.),Color(Color.WHITE,.5),"street_orders",basis)
 
 # The heavy section follows the plumb line below the collector. A dogleg
 # carries it past the shop cornice, with a second shoe below the offset.
@@ -318,9 +301,14 @@ static func frontage(b:Batch,p:Vector3,axes:Basis,count:int,pitch:float,h:float,
 		var offset:=count-1-length*.5 if mirrored else 1.+length*.5
 		var foot:=left+x*pitch*offset
 		var row:=mini(floors-1,1+(seed>>12)%2)
-		_gallery(b,foot+Y*row*4.,axes,pitch,length)
-		if row+1<floors and edition!=2 and (seed>>16)%4!=0:
-			_gallery(b,foot+Y*(row+1)*4.,axes,pitch,length)
+		var pair:=row+1<floors and edition!=2 and (seed>>16)%4!=0
+		# At most one tended landing per residence. The mills keep their
+		# service walkways bare. Keep the same address in both detail rings.
+		var planted:=edition!=2 and (seed>>17)%5<3
+		var upstairs:=pair and (seed>>19)%3==0
+		_gallery(b,foot+Y*row*4.,axes,pitch,length,planted and not upstairs)
+		if pair:
+			_gallery(b,foot+Y*(row+1)*4.,axes,pitch,length,planted and upstairs)
 	var boundary:=count-1 if mirrored else 1
 	_leader(b,left+x*pitch*boundary,axes,h,seed,lod)
 	if count>5: _leader(b,left+x*pitch*(count-boundary),axes,h,seed+2,lod)

@@ -12,8 +12,8 @@ void sky(){
 		float peak = max(max(city.r,city.g),city.b);
 		city *= vec3(.134,.172,.242)/(1.+.031*peak);
 		float horizon = 1.-smoothstep(.25,.83,abs(d.y));
-		COLOR = mix(overcast(d,0.,.38,0.)*.77,city,.81*horizon);
+		COLOR = mix(overcast(d,0.,vec4(.38,.8,.72,.0),.38,0.)*.77,city,.81*horizon);
 	}else{
-		COLOR = overcast(d,air_seconds(0.),air_weather.w,0.);
+		COLOR = overcast(d,air_seconds(0.),planet_weather,air_weather.w,0.);
 	}
 }

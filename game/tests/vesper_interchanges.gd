@@ -92,7 +92,11 @@ func _initialize():
 		ground.update(view,Flow.STEP,connection)
 		var lane:Flow.Lane=ground.lanes[Vector3i(-3,1,5)]
 		for j in range(1,lane.cars.size()):
-			check(lane.cars[j-1].s-lane.cars[j].s>5.5,"exit spacing")
+			# The shortest city cars queue closer centre to centre. Measure
+			# the actual bumper clearance for each pair, including trucks.
+			var lead:=lane.cars[j-1]
+			var next:=lane.cars[j]
+			check(lead.s-next.s-lead.length_half-next.length_half>=Flow.GAP-.001,"exit spacing")
 	print("Surface to express ",connection.climbed," express to surface ",connection.descended," issues ",errors)
 	check(connection.climbed>1 and connection.descended>2,"surface transition")
 	quit(int(not errors.is_empty()))

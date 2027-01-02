@@ -32,11 +32,12 @@ func _run() -> void:
 		layers[int(point.z)]=true
 	_check(layers.size()==11 and layers.has(3),"Rain includes the falling sphere and ten impact parts")
 	var roofs: PackedInt32Array = material.get_shader_parameter("roofs")
-	_check(roofs.size()==9 and roofs[4]==0 and roofs[1]==32+(hash(Vector2i.UP)&15),"Street and adjacent court have independent cover")
+	_check(roofs.size()==9 and roofs[4]==0 and (roofs[1]&63)==32+(hash(Vector2i.UP)&15),"Street and adjacent court have independent cover")
 	var stop: Vector2i = Plan.STOPS[2]
 	weather._rain_blocks(stop,stop)
 	var shifted: PackedInt32Array = material.get_shader_parameter("roofs")
-	_check(shifted[1]==32+(hash(stop+Vector2i.UP)&15),"Warp updates awning handedness even at unchanged render coordinates")
+	_check((shifted[1]&63)==32+(hash(stop+Vector2i.UP)&15),"Warp updates awning handedness even at unchanged render coordinates")
+	_check((shifted[1]>>6)==Plan.district(stop+Vector2i.UP),"Warp selects the matching collector roof profile")
 	weather._rain_blocks(Vector2i(Plan.LIMIT-1,0),Vector2i(Plan.LIMIT-1,0))
 	var boundary: PackedInt32Array = material.get_shader_parameter("roofs")
 	_check(rebound.get_shader_parameter("roofs")==boundary and rebound.get_shader_parameter("origin_m")==Vector2(Plan.LIMIT-1,0)*Plan.BLOCK,"Falling rain and its rebound share cover and origin")
@@ -89,4 +90,18 @@ func _run() -> void:
 		b._collect(0,0.)
 	_check(a.gutter_depth[6]>b.gutter_depth[6] and a.gutter_depth[Water.CELLS]==b.gutter_depth[Water.CELLS],"Downstream transport without leaks across rows")
 	_check(a.sediment[6]>b.sediment[6] and a.sediment[Water.CELLS]==b.sediment[Water.CELLS],"The injected silt follows the water downstream")
+	# Equal surface wetness can mean damp asphalt or water still
+	# draining from a cloudburst. Do not infer discharge from gloss.
+	var clearing:=Water.new()
+	clearing.setup(mock,1,Vector4.ZERO)
+	clearing.update(Water.TICK,0.,.92,Vector4.ZERO)
+	_check(clearing.gutter_depth[20]==0. and clearing.speed[0]==0.,"No phantom stream on a damp landing")
+	clearing.stamp(Vector3(3.,0.,18.),Vector2.RIGHT,0,0.)
+	var damp_print:=clearing.directions[0].z
+	for i in 48: clearing.update(Water.TICK,0.,.92,Vector4(.61,.57,.1,.74))
+	clearing.stamp(Vector3(3.,0.,18.),Vector2.RIGHT,1,0.)
+	var flooded:=clearing.gutter_depth[20]
+	_check(flooded>0. and clearing.directions[1].z>damp_print,"Residual runoff feeds grates and wets soles after rain stops")
+	for i in 96: clearing.update(Water.TICK,0.,.92,Vector4.ZERO)
+	_check(clearing.gutter_depth[20]<flooded,"Gutter recedes even while pores remain wet")
 	quit(int(failed))

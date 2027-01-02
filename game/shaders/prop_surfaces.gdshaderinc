@@ -76,11 +76,22 @@ void surface_detail(int id,vec2 uv,float px,vec3 pos,inout Finish f,inout vec2 c
 		f.albedo*=1.+.39*vein+.17*patch+.29*pore+.34*grains+.15*(hash12(floor(t))-.5)-.47*seam;
 		f.rough=.66+.28*vein+.13*pore+.14*seam;
 		pressing=-.0042*seam+.0015*patch+.0007*pore;
-	}else if(id==989){
+	}else if(id==989 || id==987){
 		float kiln=fbm3(pos*12.,3)-.5;
 		f.albedo*=clamp(1.+.72*kiln+.49*patch+.49*pore+.61*grains,.31,1.48);
 		f.rough=.78+.22*pore;
 		pressing=.004*kiln+.002*patch+.0011*pore+.00053*grains;
+		if(id==987){
+			// Smoke stains creep up the arch. Loose ash falls on the sill.
+			vec3 q=pos-vec3(4.6,1.334,-3.58);
+			float stain=1.-smoothstep(.17,.45,q.z-.14*kiln-.041*patch);
+			float dust=smoothstep(.08,.36,kiln+.48*pore+.46*grains);
+			float sill=1.-smoothstep(-.21,-.17,q.y);
+			float soot=stain*(.34+.47*smoothstep(-.12,.57,q.y));
+			f.albedo=mix(f.albedo,vec3(.009,.006,.005),soot);
+			f.albedo=mix(f.albedo,vec3(.153,.139,.123),sill*dust*stain);
+			f.rough+=.09*stain;
+		}
 	}else if(id==988){
 		// Knurling follows the rolled edge of the closure.
 		float rib=sin(uv.x*1730.)*micro;
@@ -107,36 +118,79 @@ float window_shadow(vec3 p,int shop){
 	return (1.-.73*occlusion)*(1.-back*(.16+.26*rim+.35*cast));
 }
 
-// Local coordinates for the opaque back of the wood oven. Noise advects
-// upwards and shears sideways, keeping the coal bed behind the real logs.
-vec3 firebox(vec2 q,float time){
-	float y=max(0.,q.y+.195);
-	float t=time*1.41;
-	vec2 v=vec2(q.x*6.7,y*4.-t);
-	float drift=fbm2(v*.81,3)-.5;
-	float fire=fbm2(vec2(v.x+drift*(1.+5.*y),v.y-.61*t),4);
-	float core=fire+.156-y*1.07-.77*q.x*q.x;
-	float edge=smoothstep(.01,.31,core);
-	vec3 heat=mix(vec3(.88,.046,.002),vec3(2.73,.55,.012),smoothstep(.16,.397,core));
-	heat=mix(heat,vec3(4.4,1.63,.36),smoothstep(.38,.66,core));
-	float haze=exp(-4.1*y-3.4*q.x*q.x)*(.37+.27*drift);
-	return (heat*edge+vec3(.63,.082,.009)*haze)*(1.-smoothstep(.52,.62,abs(q.x)))*(1.-smoothstep(.58,.77,y));
+// Occluded, refractory firebrick. The luminous flame now occupies the space
+// between the logs and the lining; only a low, broad return reaches the bricks.
+void kiln_lining(vec3 p, float pixel, float time, inout Finish f, inout float height){
+	vec2 q=p.xy-vec2(4.6,1.334);
+	float ash=vnoise3(p*17.);
+	float near_detail=1.-smoothstep(.001,.005,pixel);
+	float pores=(vnoise3(p*205.)-.5)*near_detail;
+	float soot=smoothstep(-.19,.56,q.y+.33*(ash-.5));
+	float exposed=smoothstep(-3.556,-3.544,p.z);
+	float light=(.83+.19*vnoise2(vec2(q.x*4.,time*2.7)))*exposed;
+	f.albedo=mix(vec3(.116,.036,.013),vec3(.009,.005,.004),soot)*(.31+ash+.3*pores)*(.15+.85*exposed);
+	f.glow=vec3(.37,.058,.004)*light*(.47+ash)*exp(-5.5*q.x*q.x-5.*max(q.y+.02,0.));
+	f.rough=.89+.09*pores;
+	height=pores*.0013;
 }
 
-// The sides of split logs have long grain and shrink transversely.
-// Light is only visible through the hottest, broken parts of the bark.
-void wood_coal(vec2 uv, vec3 p, float pixel, float time, inout Finish f, inout float height){
-	vec2 flow=uv*vec2(47.,14.);
-	float coal=vnoise3(p*16.);
-	float ash=fbm3(p*66.,3);
-	vec3 cell=voronoi2(flow+vec2(ash*.62,coal*.49));
-	float line=1.-smoothstep(.004,.09+pixel*9.,cell.y-cell.x);
-	float ember=smoothstep(.29,.79,coal+.23*ash);
-	float heat=ember*(line+.18*pow(ash,2.))*(.78+.2*sin(4.6*time+17.*coal));
-	f.albedo=mix(vec3(.017,.009,.006),vec3(.115,.081,.067),smoothstep(.46,.85,ash))*mix(.65,1.3,cell.z);
-	f.glow=vec3(1.68,.211,.014)*heat+vec3(.181,.024,.002)*ember;
-	f.rough=.83;
-	height=(ash* .005-line*.003)*(1.-smoothstep(.004,.013,pixel));
+// Coal remains dark on its cooler, ash-covered crown. Individual cores glow
+// through broken side walls and shrinkage cracks. Small changes in the air
+// supply reach adjacent coals together, without animating the crack pattern.
+float draught(vec3 p, float time){
+	return vnoise3(vec3(p.xz*3.8,time*.93))-.5;
+}
+
+void charcoal(vec2 stage,vec3 p,float pixel,float time,inout Finish f,inout float height){
+	float near_detail=1.-smoothstep(.001,.006,pixel);
+	float crust=mix(vnoise3(p*49.),.5,smoothstep(.005,.019,pixel));
+	float grit=(vnoise3(p*294.)-.5)*near_detail;
+	float ash=smoothstep(.48,.79,crust+.26*grit+.13*stage.y);
+	float crack=(1.-smoothstep(.005,.037,abs(vnoise3(p*63.)+.11*grit-.49)))*near_detail;
+	crack*=smoothstep(.31,.63,crust+.14*grit);
+	float air_supply=draught(p,time);
+	float burn=stage.x+.32*(crust-.5)+.12*grit+.24*air_supply;
+	float t=clamp(burn-.58*stage.y+.27*crack-.16*ash+.16,0.,1.);
+	float red=smoothstep(.29,.98,t);
+	float yellow=smoothstep(.53,1.,t);
+	f.glow=vec3(.84*red*red,.089*yellow*yellow,.002*yellow*yellow*yellow);
+	f.albedo=mix(vec3(.012,.009,.008),vec3(.132,.114,.096),ash)*(.76+.61*grit);
+	f.rough=.91+.13*grit;
+	height=.00068*grit-.00072*crack;
+}
+
+void grill_return(vec3 p,vec3 n,float time,inout Finish f){
+	float soot=vnoise3(p*vec3(16.,8.,24.));
+	float heat=(.77+.32*draught(p,time))*(1.-smoothstep(.32,.48,abs(p.z)));
+	f.albedo=vec3(.024,.028,.032)*(.26+.95*soot);
+	f.metal=.59;
+	f.rough=.39+.26*soot;
+	f.glow=vec3(.26,.044,.003)*heat*(1.-smoothstep(-.73,.49,n.y))*(1.-.55*soot);
+}
+
+// Split grain runs along V. Leave most checks cold; heat wins through where
+// the broken rind faces the combustion zone and the ash has flaked away.
+void wood_coal(vec2 uv, bool cut, vec3 p, float pixel, float time, inout Finish f, inout float height){
+	float near_detail=1.-smoothstep(.001,.007,pixel);
+	float ash=fbm3(p*54.,3);
+	float grain=cut ? sin(length(uv)*1570.+ash*5.)*.42 : vnoise2(uv*vec2(381.,25.))-.5;
+	grain*=1.-smoothstep(.0007,.003,pixel);
+	float coal=vnoise3(p*10.);
+	vec2 flow=uv*(cut ? vec2(34.) : vec2(29.,9.));
+	float split=vnoise2(uv*vec2(103.,26.)+p.y);
+	vec3 cell=voronoi2(flow+vec2(ash*.62+.21*grain,coal*.58));
+	float width=.043+.04*grain;
+	float line=1.-smoothstep(.004,width+pixel*9.,cell.y-cell.x);
+	float hot=smoothstep(.38,.84,coal+.28*(ash-.5)+.24*draught(p,time));
+	float inner=clamp(hot+.25*cell.z-.13,0.,1.);
+	// A check can remain cold along most of its length. Fine ash bridges
+	// break up the light at the edges, especially on the cool outer rind.
+	float ember=inner*line*smoothstep(.29,.69,split+.33*grain)*mix(.04,1.,near_detail);
+	float dust=smoothstep(.45,.83,ash+.12*grain+.14*cell.z);
+	f.albedo=mix(vec3(.012,.007,.005),vec3(.171,.143,.111),dust)*(.53+.67*cell.z+.21*grain);
+	f.glow=vec3(.95,.096,.003)*ember+vec3(.174,.012,.001)*inner*inner*(1.-.79*dust);
+	f.rough=.84+.13*grain;
+	height=(ash*.004-line*.0026+grain*.00093)*near_detail;
 }
 
 vec3 rosetta(vec2 st,float pixel){

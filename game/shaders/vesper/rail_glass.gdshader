@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded,blend_mix,depth_draw_never,cull_back;
 #include "res://shaders/vesper/transit_coat.gdshaderinc"
+#include "res://shaders/planet_weather.gdshaderinc"
 
 uniform sampler2D patina : filter_linear_mipmap,repeat_enable;
 uniform sampler2DArray frontage : source_color,filter_linear_mipmap,repeat_enable;
@@ -21,7 +22,7 @@ void fragment(){
 	float grain=texture(patina,st*vec2(2.29,.77)).r;
 	float edge=min(UV2.x-abs(UV.x),UV2.y-abs(UV.y));
 	float frit=1.-smoothstep(.005,.018+px*.37,edge);
-	float drip=(1.-smoothstep(.018,.124,UV.y+UV2.y))*grain;
+	float drip=(1.-smoothstep(.018,.124,UV.y+UV2.y))*grain*(.24+.76*planet_weather.y);
 	float facing=clamp(dot(NORMAL,VIEW),.0,1.);
 	float fresnel=pow(1.-facing,3.);
 	// Reflections stay in street coordinates during a timetable or origin

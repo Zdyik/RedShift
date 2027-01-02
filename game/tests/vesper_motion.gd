@@ -48,7 +48,12 @@ func _run() -> void:
 			await _route("crosslink",Vector3(303.,29.46,195.86),0.,false,-90.)
 	else:
 		await _route("market",Vector3(3.9,.01,68.),5.,false)
-		await _route("crossing",Vector3(1.8,.01,31.),1.,true)
+		# Crossing on foot now requires clearance. Approach the zebra
+		# stripes on the pavement and cross during the northbound phase.
+		# Keep the complete timed sprint and the cell transition.
+		while fposmod(city.transit.flow.clock,32.)<14. or fposmod(city.transit.flow.clock,32.)>15.:
+			await process_frame
+		await _route("crossing",Vector3(11.,.13,31.),1.,true)
 		await _route("orrery",Vector3(96.,.14,-30.),12.,false)
 	# Let the final footstep finish before tearing down the audio players.
 	await create_timer(.85).timeout

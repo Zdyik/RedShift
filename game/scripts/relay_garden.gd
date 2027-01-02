@@ -1280,10 +1280,16 @@ func _cafe():
 	Service.sign_(f,Service.BREAD,Vector3(4.4,4.3,1.05),Vector2(2.6,1.3),Basis.IDENTITY,.65)
 	f.paint(DARKWOOD,.6,0.,0.,Forge.TIMBER)
 	for x in [-5.2,-2.,3.4,5.4]: f.rod(Vector3(x,3.3,.9),Vector3(x,4.9,.95),.05,.05,6)
-	var lamps := [[Vector3(-4,3.,-2.4),8.,WARM,2.6],[Vector3(2,3.,-2.4),8.,WARM,2.6],[Vector3(4.6,1.4,-2.8),5.,Color(1.,.5,.2),1.8],[Vector3(-6,3.2,6.),9.,WARM,1.6],[Vector3(6,3.2,6.),9.,WARM,1.6],[Vector3(0,3.2,9.),10.,WARM,1.4]]
+	# Persistent radiant heat from the oven lining stays close to the mouth.
+	# The moving flame provides its own key light.
+	var lamps := [[Vector3(-4,3.,-2.4),8.,WARM,2.6],[Vector3(2,3.,-2.4),8.,WARM,2.6],
+		[Bakery.OVEN_FACE+Vector3(0,.048,.237),1.74,Color(1.,.39,.102),.84],
+		[Vector3(-6,3.2,6.),9.,WARM,1.6],[Vector3(6,3.2,6.),9.,WARM,1.6],[Vector3(0,3.2,9.),10.,WARM,1.4]]
 	var mat:=art_mat(lamps,{"shop_print":preload("res://assets/ui/prints/counter.png")})
 	var cafe:=f.place(root,"CafeMeridian",mat,0.,true)
 	cafe.transform=at
+	preload("res://scripts/hearth_fire.gd").attach(cafe,Bakery.OVEN_FACE+Vector3(0,-.098,.175),
+		Vector3(.872,.618,.238),24.65,true)
 	for x:float in [-3.91,1.61]:
 		preload("res://scripts/task_lighting.gd").mount(cafe,mat,Vector3(x-.91,2.925,-1.19),
 			Vector3(x,1.165,-1.67),Color("ffddaf"),.87,4.37,49.,.064,Color("b36432"),1.96)

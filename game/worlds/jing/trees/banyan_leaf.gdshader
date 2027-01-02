@@ -71,6 +71,7 @@ void fragment(){
 		thin=mix(.31,.71,shoot)*tip;
 		gloss=filtered_roughness(.57-.16*shoot,n);
 	}
+	crown_moisture(crown_open,clearance,pigment,gloss);
 	ALBEDO=pigment*COLOR.rgb;
 	NORMAL=n;
 	ROUGHNESS=gloss;

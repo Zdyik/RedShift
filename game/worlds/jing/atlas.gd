@@ -27,6 +27,7 @@ var flank := _noise(1605, .0039, 3)
 var strata := _noise(2746, .00112, 4)
 var drainage := _noise(5497, .0042, 3)
 var uplift := _noise(134, .00081, 2)
+var buttress := _noise(3371, .0098, 2)
 
 static func _noise(key: int, freq: float, octaves: int) -> FastNoiseLite:
 	var field := FastNoiseLite.new()
@@ -116,6 +117,13 @@ func track_offset(p: Vector2) -> Vector2:
 			best = delta
 	return best
 
+# The eight raised pools beyond the gates lie outside the paving mask.
+# Fold axes so every rotation uses the actual 12 x 20 m footprint.
+static func gate_basin(city:int,local:Vector2,margin:float)->bool:
+	if city<0 or city>1:return false
+	var p:=local.abs()
+	return absf(maxf(p.x,p.y)-506.)<=10.+margin and absf(minf(p.x,p.y)-20.)<=6.+margin
+
 func cell(p: Vector2) -> Vector2i:
 	return Vector2i((p / GRID).round()).clamp(Vector2i(-15, -15), Vector2i(15, 15))
 
@@ -176,6 +184,28 @@ func terrace(q: Vector2) -> float:
 		return maxf(.0,(grade+meander+drift-91.)/13.6)
 	return maxf(0.,(radius - 98. + 17.*sin(q.x*.036+.46*sin(q.y*.043)) + 13.*cos(q.y*.047+q.x*.012))/15.5)
 
+# The two headwaters above Yanhuiguan have different structural dips.
+# A long east-west divide falls away to the pass. The western catchment
+# wraps around a lower, blunter wall, with a detached shoulder at its foot.
+# Coordinates are metres measured from the city, independent of the viewer.
+func _western_divide(q:Vector2,grain:float,massif:float,spur:float)->float:
+	var east:=q.x>0.
+	var axis:=Vector2(.948,-.318) if east else Vector2(.221,.975)
+	var delta:=q-(Vector2(1217.,-786.) if east else Vector2(-1245.,896.))
+	var along:=delta.dot(axis)
+	var across:=delta.dot(axis.orthogonal())
+	var top:=1.-smoothstep(166.,1170. if east else 953.,absf(along))
+	if top==0. or absf(across)>1130.:return 0.
+	var meander:=79.*sin(along*.0057)+127.*massif+29.*spur
+	var d:=across+meander
+	var shoulder:=1.-smoothstep(24.,543.,absf(d-284.+66.*sin(.008*along)))
+	var face:=1.-smoothstep(31.,449. if d<0. else 770.,absf(d))
+	var spine:=1.-smoothstep(9.,201.,absf(d-38.*spur))
+	var notch:=1.-smoothstep(12.,103.,absf(along-433.+58.*spur+.28*d))
+	var bench:=maxf(.65*shoulder,.81*face+.19*spine)
+	var rise:=(436.-131.*smoothstep(-38.,318.,along) if east else 347.)+53.*sin(along*.0086+spur)+49.*massif+26.*grain
+	return top*bench*(rise-104.*notch)
+
 # x: ground height, y: distance to track, z: town paving (+) or village green (-).
 func sample(p: Vector2) -> Vector3:
 	var key := cell(p)
@@ -231,6 +261,13 @@ func sample(p: Vector2) -> Vector3:
 		h += (smoothstep(.32,.55,layer)-layer)*12.5*face
 	else:
 		h += (88.0 + 367.0 * strength) * (shoulder*shoulder*.81+shoulder*.19)
+	if ridges.has(key) and x< -18000. and road>41.:
+		var crag:=_western_divide(p-ridges[key],grain,massif,spur)
+		var spine_weight:=smoothstep(41.,150.,road)*smoothstep(14.,128.,crag)
+		# Keep the river cuts, passes and the original high points visible
+		# through the saddle. The sharp limestone ribs come from the same
+		# height field as the collision and the three ground-cover bands.
+		h+=spine_weight*(maxf(h,crag+.24*h)-h)
 	h *= smoothstep(9.0, 166.0, road)
 	var waterway := absf(wrapf(x + 490.0 * sin(z * 0.0015) + 165.0 * sin(z * 0.0041) + 1660.0, -2490, 2490))
 	var bank := minf(waterway - 49.0, (basin.get_noise_2d(x, z) + 0.48) * 515.0)
@@ -253,6 +290,22 @@ func sample(p: Vector2) -> Vector3:
 			y += rim*mask*(24.+spine*172.+spur*39.+grain*19.)*fade
 		else:
 			y += rim * mask * (45.0 + 344.0 * smoothstep(-.05,.51,massif + .069 * grain - .052 * teeth)) * fade
+	# Jointed caps and narrow, offset ribs. Fractures follow the regional
+	# strike rather than a square grid. The stepped profile is continuous,
+	# with a shallow lip and a much steeper break on one side of each bed.
+	# Keep this above the village buffers and out of terraces and passes.
+	if y>base+51. and road>61. and fade>.55 and not (site.rice and r<493.):
+		var rib_x:=.86*x+.51*z
+		var rib_z:=.86*z-.51*x
+		var cap:=smoothstep(51.,177.,y-base)*smoothstep(61.,159.,road)*smoothstep(.55,1.,fade)
+		var raise:=buttress.get_noise_2d(.74*rib_x+17.*grain,1.18*rib_z+16.*massif)
+		var root:=buttress.get_noise_2d(1.41*rib_x+15.*spur,.51*rib_z-12.*teeth)
+		var skirt:=smoothstep(-.26,.31,raise+.21*root)
+		var cleft:=1.-smoothstep(.028,.217,absf(root+.23*raise))
+		var rib:=32.*skirt-11.-21.*cleft+11.*root
+		var layer:=fposmod((y+.127*rib_x-.088*rib_z+16.*massif+rib)/47.,1.)
+		var terrace_shift:=(smoothstep(.34,.62,layer)-layer)*23.
+		y+=cap*(.58*rib+.73*terrace_shift)
 	y = lerpf(base, y, fade * smoothstep(6.0, 26.0 + base * 1.65, road))
 	# On the two river plains the southern road is interrupted by a real stone bridge.
 	if city >= 0 and city != 2 and local.y > 566.0:

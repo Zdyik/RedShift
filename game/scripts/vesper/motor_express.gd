@@ -3,6 +3,7 @@ extends RefCounted
 ## shared fork at the upstream end and a single merge at the downstream end.
 const Plan=preload("res://scripts/vesper/plan.gd")
 const Flow=preload("res://scripts/vesper/motor_flow.gd")
+const Models=preload("res://scripts/vesper/motor_body.gd")
 const Link=preload("res://scripts/vesper/motor_link.gd")
 const Trunk=preload("res://scripts/vesper/motor_trunk.gd")
 const L:=float(Plan.BLOCK)
@@ -12,6 +13,7 @@ const REACH:=305.
 const BRAID:=73.
 class Road:
 	var cell:Vector2i
+	var district:int
 	var key:Vector3i
 	var target:Vector3i
 	var fork:Vector3i
@@ -58,12 +60,12 @@ static func _key(c:Vector2i,d:int)->Vector3i:
 static func _make(road:Road,s:float)->Flow.Driver:
 	var id:=hash(Vector4i(road.key.x,road.key.y,road.key.z+30,road.serial))
 	road.serial+=1
-	var driver:=Flow.Driver.new()
-	driver.serial=id
-	driver.kind=[1,1,2,3,4,4,5,6,0][posmod(id>>6,9)]
-	driver.paint=posmod(id>>17,6)
+	var main:=road.key.z in [5,7,9,10,12,13]
+	var route:=Flow.Route.EXPRESS if main else Flow.Route.CONNECTOR
+	var driver:=Flow.dispatch(id,road.district,route,road.traffic)
+	driver.length_half=Models.size(driver.kind).z*.5
 	driver.s=s
-	driver.cruise=16.7+float((id>>11)&31)*.165
+	driver.cruise=16.7+float((id>>11)&31)*.165+Flow.PACE[driver.kind]
 	if road.key.z>=5:
 		driver.cruise+=1.2 if road.key.z in [6,8,11,14] or road.viaduct else 3.8
 	driver.speed=12.8 if road.ramp else (15. if road.viaduct else driver.cruise*.91)
@@ -133,6 +135,7 @@ static func _artery(road:Road,c:Vector2i,d:int):
 static func layout(c:Vector2i,d:int)->Road:
 	var road:=Road.new()
 	road.cell=c
+	road.district=Plan.district(c)
 	road.key=_key(c,d)
 	road.start=Plan.offset(c)
 	var hub:=Plan.exchange(c)
@@ -305,10 +308,13 @@ func _move(road:Road,flow:Flow):
 					if lead.s<=car.s:break
 					if lead.s<BRAID+9.:room=minf(room,lead.s-car.s-9.)
 		if room<64.:limit=minf(limit,sqrt(maxf(0.,7.65*room)))
-		var speed:=move_toward(car.speed,limit,(2.9 if limit>car.speed else 4.8)*DT)
-		car.last_move=maxf(0.,minf(speed*DT,room))
-		car.brake=car.last_move<.008 or limit<car.speed-.12
-		car.speed=car.last_move/DT
+		if car.physical:
+			car.road_motion(limit,room,ahead<INF,2.9,4.8)
+		else:
+			var speed:=move_toward(car.speed,limit,(2.9 if limit>car.speed else 4.8)*DT)
+			car.last_move=maxf(0.,minf(speed*DT,room))
+			car.brake=car.last_move<.008 or limit<car.speed-.12
+			car.speed=car.last_move/DT
 		car.s+=car.last_move
 		if road.merge and car.s>road.length-BRAID and tickets.get(road.ticket_key())==car:
 			tickets.erase(road.ticket_key())
@@ -320,8 +326,7 @@ func _move(road:Road,flow:Flow):
 		if road.ramp and road.ramp.style==4 and road.street:
 			driver.s+=157.-road.length
 			driver.length_half=flow.lengths[driver.kind]
-			driver.cruise=10.6+float((driver.serial>>16)&31)*.116
-			if driver.kind in [2,6]:driver.cruise-=1.04
+			driver.cruise=Flow.street_speed(driver,road.street)
 			driver.turn=Flow._choose(road.street,driver.serial)
 			driver.prior_turn=0
 			var k:=0
@@ -353,7 +358,7 @@ func _street_gate(road:Road,flow:Flow):
 			source.cars.erase(car)
 			car.s-=35.
 			car.tick=ticks
-			car.cruise=17.3+float(car.serial%19)*.16
+			car.cruise=17.3+float(car.serial%19)*.16+Flow.PACE[car.kind]
 			road.traffic.append(car)
 			climbed+=1
 			break
@@ -388,15 +393,16 @@ func render(flow:Flow,origin:Vector3,eye:Vector3,fleet,in_frame:Callable,camera:
 		if road.start.distance_squared_to(eye)>pow(REACH+(386. if road.key.z>=19 else 278.),2.):continue
 		for car in road.traffic:
 			var s:=car.s-car.last_move*fraction
-			var frame:=pose(road,s,flow.axles[car.kind])
+			var frame:=car.displaced(pose(road,s,flow.axles[car.kind]))
 			var d2:=frame.origin.distance_squared_to(eye)
 			if d2>REACH*REACH:continue
 			frame.origin-=origin
 			if not in_frame.call(frame.origin):continue
 			var paint:Color=fleet.colours[car.kind*6+car.paint]
+			paint.b+=2.*car.dent
 			if road.fork.z>=RAMP and s>L-38. and road.turning(car):paint.r+=4.
 			if road.ramp or (road.viaduct and road.key.z<21):
 				if s<39.:paint.r+=4.
 				elif s>road.length-55.:paint.r+=2.
 			var roll:=car.distance-car.last_move*fraction
-			fleet.submit(car.kind,frame,frame.origin.distance_squared_to(camera),paint,-roll if car.brake else roll,car.speed)
+			fleet.submit(car.kind,frame,frame.origin.distance_squared_to(camera),paint,-roll if car.brake else roll,car.speed,car.serial)

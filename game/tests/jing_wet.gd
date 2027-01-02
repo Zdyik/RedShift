@@ -3,7 +3,7 @@ extends "res://tests/jinglan_photo.gd"
 ## -- before gravel spray shore   (or after)
 const EDGES := [
 	["gravel", Vector3(-48.56,-5.08,694.1), Vector3(-47.53,-5.91,694.37), 56.],
-	["spray", Vector3(-130.3,93.8,333.9), Vector3(-125.6,91.4,327.8), 33.],
+	["spray", Vector3(-130.3,SKY_DECK+2.8,333.9), Vector3(-125.6,SKY_DECK+0.4,327.8), 33.],
 	["shore", Vector3(-46.8,-3.37,702.01), Vector3(-46.77,-3.84,703.46), 36.]
 ]
 

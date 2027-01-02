@@ -3,6 +3,7 @@ extends SceneTree
 ## --path game --resolution 1280x720 --fixed-fps 30 --disable-vsync --script res://tests/audit_jing.gd
 ## Optional -- only=pass_sword,river_canal,capital_monsoon
 const Atlas = preload("res://worlds/jing/atlas.gd")
+const SKY_DECK := preload("res://worlds/jing/taixu_heights.gd").DECK.y
 const WORLD = preload("res://worlds/jing/jinglan_photo.tscn")
 const OUTPUT := "res://../qa/evidence/sweep/jing/"
 const KEYS := [Atlas.CITIES[0],Atlas.CITIES[1],Atlas.CITIES[2],Vector2i(-11,-5),Atlas.PADDY,Atlas.TREE_SITE]
@@ -34,15 +35,15 @@ const ROUTE := [
 	["capital_gable",0,Vector3(17.21,2.11,352.77),Vector3(21.66,2.26,349.72),45.,0],
 	["capital_court",0,Vector3(-12.96,1.73,162.97),Vector3(-17.6,2.19,161.53),41.,0],
 	["capital_entry_night",0,Vector3(-11.1,3.19,388.81),Vector3(-17.5,3.43,390.04),57.,2],
-	["capital_tower",0,Vector3(-173,123,411),Vector3(-105,98,294),55.,0],
-	["capital_mist",0,Vector3(-133,116,415),Vector3(-100,100,294),57.,3],
-	["capital_spring",0,Vector3(-115,94.15,323),Vector3(-124.4,91.2,325.46),54.,0],
-	["capital_brook",0,Vector3(-133,96,337),Vector3(-125,91,326),48.,0],
-	["capital_wing",0,Vector3(-43,92.4,317),Vector3(-53,92.1,318),62.,0],
-	["capital_isle",0,Vector3(-110,92.53,323.8),Vector3(-103,92.2,326.35),58.,0],
-	["capital_shrine_landing",0,Vector3(-112,92.68,327),Vector3(-112,94.1,306),64,0],
-	["capital_shrine_falls",0,Vector3(-189,47,427),Vector3(-136,48,341),54,0],
-	["capital_shrine_rapids",0,Vector3(-130.3,93.8,333.9),Vector3(-125.6,91.4,327.8),43,0],
+	["capital_tower",0,Vector3(-173,SKY_DECK+32,411),Vector3(-105,SKY_DECK+27,294),55.,0],
+	["capital_mist",0,Vector3(-133,SKY_DECK+25,415),Vector3(-100,SKY_DECK+28,294),57.,3],
+	["capital_spring",0,Vector3(-115,SKY_DECK+3.15,323),Vector3(-124.4,SKY_DECK+0.2,325.46),54.,0],
+	["capital_brook",0,Vector3(-133,SKY_DECK+5,337),Vector3(-125,SKY_DECK,326),48.,0],
+	["capital_wing",0,Vector3(-43,SKY_DECK+1.4,317),Vector3(-53,SKY_DECK+1.1,318),62.,0],
+	["capital_isle",0,Vector3(-110,SKY_DECK+1.53,323.8),Vector3(-103,SKY_DECK+1.2,326.35),58.,0],
+	["capital_shrine_landing",0,Vector3(-112,SKY_DECK+1.68,327),Vector3(-112,SKY_DECK+3.1,306),64,0],
+	["capital_shrine_falls",0,Vector3(-189,SKY_DECK-44,427),Vector3(-136,SKY_DECK-43,341),54,0],
+	["capital_shrine_rapids",0,Vector3(-130.3,SKY_DECK+2.8,333.9),Vector3(-125.6,SKY_DECK+0.4,327.8),43,0],
 	["capital_ward",0,Vector3(159,45,220),Vector3(118,5,152),63,0],
 	["capital_lane",0,Vector3(118,2.1,183),Vector3(118,8,148),72,0],
 	["capital_center",0,Vector3(1,2.6,29),Vector3(18,7,12),64,0],

@@ -3,6 +3,7 @@
 #include "res://worlds/jing/psrdnoise2.gdshaderinc"
 #include "res://worlds/jing/river_films.gdshaderinc"
 #include "res://worlds/jing/river_displacement.gdshaderinc"
+#include "res://worlds/jing/surface_rain.gdshaderinc"
 varying vec2 river_xz;
 varying vec2 river_local;
 varying vec2 long_slope;
@@ -83,7 +84,9 @@ vec4 advect(vec2 p,vec2 velocity,float footprint) {
 }
 
 vec2 river_motion(vec2 p,vec2 bridge,float far,float pixel,float large,float ripple,
-		out float foam,out float meniscus,out float flotsam,out float spread) {
+		out float foam,out float meniscus,out float flotsam,out float spread,
+		vec2 sight,out vec2 rain_return) {
+	rain_return=vec2(.0);
 	vec2 tilt = long_slope;
 	foam = 0.;
 	meniscus = 0.;
@@ -99,9 +102,15 @@ vec2 river_motion(vec2 p,vec2 bridge,float far,float pixel,float large,float rip
 		vec2 small = drift.xy;
 		float energy = (1.-far)*min(1.,length(flow)*.86);
 		float resolved = 1.-smoothstep(.12,.57,pixel);
-		float strength = .21+(.49+.56*vortices)*energy;
+		// Gusts ruffle short waves without changing the displacement
+		// sampled by boats, submerged cameras and the banks.
+		float strength = .16+.43*planet_wind.w+(.49+.56*vortices)*energy;
 		tilt -= small*(strength*resolved);
-		spread = drift.z*strength;
+		float shelter = (1.-smoothstep(8.1,9.1,abs(bridge.x)))*(1.-smoothstep(48.,53.,abs(bridge.y)));
+		vec4 strike=struck_surface(p,TIME,.63*pixel,1.,.026*flow,sight)*(1.-shelter);
+		tilt+=strike.xy;
+		rain_return=strike.zw;
+		spread = drift.z*strength+(.023*planet_weather.x+.76*rain_blur(pixel))*(1.-shelter);
 
 		// Elongated rafts fragment into lace and then pinpricks of air.
 		// Their cross-stream position is warped by the very same passing

@@ -1,6 +1,7 @@
 // West and east halves use the same local chart. The centre joint and
 // double lining therefore meet at the crest, independent of city rebases.
 shader_type spatial;
+#include "res://shaders/planet_weather.gdshaderinc"
 #include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/horizon_surface.gdshaderinc"
 uniform sampler2D tar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -80,6 +81,9 @@ void fragment(){
 	NORMAL_MAP_DEPTH=(.48-.27*tracks)*(1.-.82*iron);
 	METALLIC=.66*iron;
 	ROUGHNESS=clamp(.175+.19*patina-.096*tracks+.054*ink-.068*iron+.086*shoulder-.155*gutter,.126,.52);
+	float drying=(1.-planet_weather.y)*(1.-.75*iron);
+	ROUGHNESS+=.23*drying;
+	ALBEDO*=1.+.21*drying;
 	SPECULAR=.46;
 	AO=(1.-.68*contact)*(1.-.77*grille);
 	// Weak reflections of recessed lights on the wet shoulder. Reflections
@@ -92,7 +96,7 @@ void fragment(){
 	float glint=exp2(-6.3*abs(path*eye.y-.36))*reveal;
 	float lens=stripe(mod(ahead,4.)-2.,.366,.239);
 	vec3 lamp=mod(ahead,16.)<4.?vec3(.77,.48,.22):vec3(.22,.62,.66);
-	EMISSION=lamp*glint*lens*(.19+.45*grain.r)*(1.-.7*ink);
+	EMISSION=lamp*glint*lens*(.19+.45*grain.r)*(1.-.7*ink)*(.12+.88*planet_weather.y);
 	// The two staggered rows share the lantern stations in bridge_roses.
 	float first=metres.z>.0?46.:54.;
 	float dx=x-first-clamp(round((x-first)/24.),.0,2.)*24.;

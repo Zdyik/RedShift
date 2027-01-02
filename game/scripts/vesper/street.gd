@@ -6,6 +6,7 @@ const Plan = preload("res://scripts/vesper/plan.gd")
 const Access = preload("res://scripts/vesper/access.gd")
 const Stock = preload("res://scripts/vesper/street_stock.gd")
 const ServiceBay = preload("res://scripts/vesper/service_bay.gd")
+const Manifold = preload("res://scripts/vesper/alley_manifold.gd")
 const Guardrail = preload("res://scripts/vesper/guardrail.gd")
 const StreetPower = preload("res://scripts/vesper/street_power.gd")
 const Avenue = preload("res://scripts/vesper/avenue.gd")
@@ -28,6 +29,14 @@ const FOOD := [8, 9, 15, 20, 23, 28, 30]
 # Back-wall sets correspond to the identity on the fascia. The second and
 # third image for each bay are chosen from related stock inside the shader.
 const DISPLAY := [9,1,10,2,2,11,10,1,4,7,8,0,2,11,9,6,3,9,10,8,5,9,1,6,0,2,9,2,6,10,5,1]
+# Companion transparencies for triptych displays. Pair rockets with
+# luggage and meteors, optical tools with components, ice with drinks.
+const PAIRS:=[
+	[21,29],[7,31],[10,6],[12,24],[25,27],[26,14],[18,13],[11,31],
+	[9,30],[8,20],[26,2],[25,7],[24,3],[6,14],[21,5],[16,17],
+	[15,6],[15,28],[6,13],[30,26],[30,8],[0,14],[23,28],[28,22],
+	[3,12],[4,27],[5,19],[4,25],[22,23],[0,5],[19,20],[7,1]
+]
 # The first sixteen slots describe the east side of the landing street.
 # Leave room for eight units per lot even when a through-door splits it.
 const TENANTS := [
@@ -69,6 +78,8 @@ static func setup_materials(board: ShaderMaterial, glass: ShaderMaterial) -> voi
 	board.set_shader_parameter("fascia", preload("res://assets/vesper/adverts/shops.png"))
 	board.set_shader_parameter("fins", preload("res://assets/vesper/adverts/fins.png"))
 	board.set_shader_parameter("wall", preload("res://assets/vesper/adverts/wall.png"))
+	board.set_shader_parameter("tidal", preload("res://assets/vesper/adverts/tide_undertow.png"))
+	board.set_shader_parameter("culture", preload("res://assets/vesper/adverts/tide_nocturne.png"))
 	board.set_shader_parameter("paper_prints", preload("res://assets/vesper/adverts/paper.png"))
 	board.set_shader_parameter("posters", preload("res://assets/ui/prints/campaign.png"))
 	board.set_shader_parameter("weathering", preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
@@ -77,13 +88,14 @@ static func setup_materials(board: ShaderMaterial, glass: ShaderMaterial) -> voi
 	board.set_shader_parameter("pulp", preload("res://assets/surfaces/rough_linen_nor_gl_1k.jpg"))
 	board.set_shader_parameter("sorts",Type.sorts())
 	glass.shader = preload("res://shaders/vesper/shop_window.gdshader")
+	glass.set_shader_parameter("shop_plates",preload("res://assets/vesper/adverts/shops.png"))
+	glass.set_shader_parameter("motor_market",preload("res://assets/vesper/motor_market.webp"))
 	glass.set_shader_parameter("patina", preload("res://assets/surfaces/metal_plate_02_rough_1k.jpg"))
 	glass.set_shader_parameter("promos", preload("res://assets/ui/prints/campaign.png"))
 	glass.set_shader_parameter("cabinets", preload("res://assets/finishes/cabinets.png"))
 	glass.set_shader_parameter("service", preload("res://assets/finishes/windows.png"))
 	glass.set_shader_parameter("roller_stock",preload("res://assets/patina/vesper_2.png"))
 	glass.set_shader_parameter("timber", preload("res://assets/surfaces/wood_table_001_nor_gl_1k.jpg"))
-	glass.set_shader_parameter("linen", preload("res://assets/surfaces/rough_linen_diff_1k.jpg"))
 	glass.set_shader_parameter("scoring", preload("res://assets/surfaces/Scratches005_1K-JPG_Opacity.jpg"))
 	glass.set_shader_parameter("cabinet", preload("res://assets/surfaces/wood_cabinet_worn_long_diff_1k.jpg"))
 	glass.set_shader_parameter("grain_normal", preload("res://assets/surfaces/wood_cabinet_worn_long_nor_gl_1k.jpg"))
@@ -92,10 +104,14 @@ static func setup_materials(board: ShaderMaterial, glass: ShaderMaterial) -> voi
 func build(batch, cell: Vector2i, district: int, lod: int, first_side := 0, count := 4) -> void:
 	if lod > 1: return
 	var alley_lines:Dictionary={}
+	var lamp_tint:=GOLD if district==1 or district==5 else PALE
 	if lod == 0:
 		if first_side == 0:
 			StreetPower.build(batch,cell,district)
 			batch.root.set_meta("alley_lines",alley_lines)
+			var lamps:=Image.create(17,3,false,Image.FORMAT_RGBAH)
+			lamps.set_pixel(16,2,lamp_tint.srgb_to_linear())
+			batch.root.set_meta("yard_lights",lamps)
 			_stock = Stock.new()
 			_stock.setup(_cache)
 			batch.root.add_child(_stock)
@@ -125,7 +141,7 @@ func build(batch, cell: Vector2i, district: int, lod: int, first_side := 0, coun
 				_service(batch, x + Plan.LOT * .5, hash(Vector2i(key, 73)), inks, issue+half*6+3,alley_lines)
 		if lod == 0:
 			for x: float in Plan.LAMPS:
-				_lamp(batch, x, GOLD if district == 1 or district == 5 else PALE)
+				_lamp(batch, x, lamp_tint)
 				var collection := hash(Vector3i(cell.x,cell.y,side*239+int(x)))
 				if collection%5==2 or (side==3 and x==-76. and Plan.STOPS.has(cell)):
 					var bin_pos := _place(x-.54,.122,CURB+.24)
@@ -242,12 +258,6 @@ func _entry(b, x: float, district: int, number: String, title: String) -> void:
 		_box(b,x+2.73+sx*.724,2.16,WALL+.348,.027,.39,.017,ALLOY)
 		for row:float in [-1.,1.]:
 			_box(b,x+2.73+sx*.724,2.16+row*.154,WALL+.359,.044,.041,.014,STEEL)
-	_box(b, x + 2.37, 1.38, WALL + .323, .42, .71, .18, STEEL)
-	_box(b, x + 2.37, 1.38, WALL + .425, .359, .65, .034, INK)
-	_box(b, x + 2.37, 1.53, WALL + .45, .298, .243, .026, Color(tint, 92.5 / 128.), _sign)
-	_box(b, x + 2.37, 1.279, WALL + .456, .218, .073, .037, STEEL)
-	_box(b, x + 2.37, 1.279, WALL + .479, .178, .027, .016, INK)
-	_box(b, x + 2.37, 1.17, WALL + .45, .275, .035, .019, mint, b.glow)
 	# The blade reads from either end of the pavement, above head height.
 	for y: float in [5.25, 7.89]:
 		_box(b, x - 3.43, y, WALL + .71, .16, .18, 1.16, STEEL)
@@ -336,6 +346,8 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 				_box(b, end, h + .36 + rise * .5, offset + rise * .125, .11, rise * .97, .034, tint, b.glow)
 		if lod != 0: continue
 		var reach := 1.15 + ((code >> 9) % 4) * .38
+		# The folded curtain hangs in front of the extractor's return.
+		if eatery:reach=maxf(reach,1.58)
 		var glass := tint.lerp(Color("ffdbb0"), .18)
 		var finish := 3 if eatery else (page + (code >> 8)) % 3
 		var layout := (float(DISPLAY[page])+.5)/12.
@@ -351,12 +363,16 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 		var sign_width := minf(width - 3.6, 4.25 + (code % 6) * .66)
 		var blade_at := (width*.5-1.35)*(-1. if i==0 else 1.) if blade else 0.
 		b.register_sign(roundi(_yaw*2./PI),x,width,sign_width,h,page if not shuttered else -1,tint,blade_at)
-		if shuttered: continue
+		if shuttered:
+			_stock.mount(Stock.SHUTTER,Transform3D(_axes,_place(x,.12,WALL+.15)).scaled_local(Vector3((width-.26)/5.8,(h-.175)/4.08,1.)))
+			continue
 		_box(b, x, h + .13 + sign_width * .125, WALL - .29 + reach, sign_width, sign_width * .25,
 			.56, Color(tint, (page + .5) / 128.), _sign)
+		var face:=Transform3D(_axes,_place(x,h+.13+sign_width*.125,WALL+reach-.01))
+		_stock.mount(Stock.CASE_FRAME,face.scaled_local(Vector3(sign_width/5.6,sign_width/5.6,1.)))
 		# The broad steel canopy masks the upper and rear sides of each
 		# LED diffuser. Break at the brackets instead of tracing a roofline.
-		if blade or eatery or (code&3)==0:
+		if not eatery and (blade or (code&3)==0):
 			var bar:=minf(width*.34,sign_width*.42)
 			for direction:float in [-1.,1.]:
 				var spot:=x+direction*(bar*.5+.13)
@@ -404,7 +420,13 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 			if i == 1 or finish == 2:
 				_machine(b, x + 3., tint, page)
 			elif finish == 1:
-				_poster(b, x + 2.99, 1.88, WALL + .27, 2.96, POSTERS[page])
+				# Three recessed, portrait-format films, with their own
+				# actual trade and the related stock on either side.
+				_box(b,x+2.99,1.88,WALL+.253,2.96,1.48,.126,INK)
+				for j in 3:
+					var subject:int=page if j==1 else PAIRS[page][j/2]
+					_box(b,x+2.99+(j-1)*.959,1.88,WALL+.334,.914,1.394,.047,
+						Color(tint,(32.5+subject)/128.),_sign)
 				_stock.mount(Stock.LIGHTBOX,Transform3D(_axes,_place(x+2.99,1.88,WALL+.27)))
 	if not public_lot:
 		_directory(b,cell,district,side_index,key,start,listings,lod)
@@ -422,7 +444,8 @@ func _arcade(b, start: float, length: float, key: int, inks: Array, district: in
 		var cx := centre + span * (i * .19 - .475)
 		_box(b, cx, 6.54, WALL + 1.38, .065, 1., .065, ALLOY)
 		if i < 3:
-			_box(b, cx, 6.62, WALL + .46, 1.22, 1., .84, Color(ALLOY, .97), _window)
+			var carrier:=Transform3D(_axes,_place(cx,6.075,WALL))
+			preload("res://scripts/vesper/cold_equipment.gd").install(b,carrier.scaled_local(Vector3(.8,.855,.913)),false)
 
 func _case_for(page: int) -> int:
 	if page in [0,3,4,5,12,16,17,21,24,27,29]: return Stock.OPTICS
@@ -435,13 +458,12 @@ func _poster(b, x: float, y: float, z: float, width: float, id: int, paper := fa
 		Color(light, ((76.5 if paper else 64.5) + id) / 128.), _sign)
 
 func _machine(b, x: float, tint: Color, page: int, z := WALL) -> void:
-	_stock.mount(Stock.VEND, Transform3D(_axes,_place(x,.786,z+1.009)))
-	_box(b, x, 1.21, z + .56, 1.46, 2.18, .8, INK)
-	_box(b, x, 1.4, z + .97, 1.33, 1.38, .035, Color(tint, .86), _window)
-	_poster(b, x, 1.74, z + 1.02, 1.15, [4,5,8][page % 3])
-	_box(b, x, .62, z + 1., .93, .17, .12, STEEL)
-	_box(b, x, .66, z + 1.07, .79, .046, .03, tint, b.glow)
-	_box(b, x, 2.24, z + .7, 1.5, .12, .92, STEEL)
+	_stock.mount(Stock.VEND,Transform3D(_axes,_place(x,0.,z)))
+	_box(b,x,1.21,z+.466,1.46,2.18,.612,INK)
+	_poster(b,x,1.758,z+.945,1.17,[4,5,8][page%3])
+	_box(b,x,.449,z+.868,1.34,.48,.192,INK)
+	_box(b,x,.667,z+.991,.849,.018,.053,tint,b.glow)
+	_box(b,x,2.218,z+.635,1.493,.16,.948,STEEL)
 	_solid(b, x, 1.23, z + .57, 1.46, 2.23, 1.02)
 
 func _counter(b, x: float, width: float, h: float, reach: float, page: int) -> void:
@@ -449,6 +471,9 @@ func _counter(b, x: float, width: float, h: float, reach: float, page: int) -> v
 	var wood := Color("923e21") if page % 2 == 0 else Color("164a57")
 	var w := width - 3.4
 	var centre := x + 1.18
+	var canopy:=Transform3D(_axes,_place(centre,h,WALL+reach))
+	var cloth:=Stock.CANVAS_BLUE if page%2 else Stock.CANVAS
+	_stock.mount(cloth,canopy.scaled_local(Vector3(w/7.,1.,1.+.1*(page%4))))
 	_box(b, centre, .72, WALL + .57, w, 1.2, .83, Color(wood, .92), _window)
 	# The steel shader takes the equipment layout in R, in the same order
 	# as the back-wall menu. Seat all three assemblies on its upper face.
@@ -482,7 +507,10 @@ func _counter(b, x: float, width: float, h: float, reach: float, page: int) -> v
 	if b.ground:
 		# A negative profile stores the full width of the kick rail.
 		b.ground.runoff(Transform3D(_axes,_place(centre,.12,WALL+1.04)),Vector2(.5*w,.01),-w)
-	_stock.mount(Stock.SERVICE, Transform3D(_axes, _place(centre-gap,.69,WALL+.996)))
+	# The hatch extends 523 mm left of its mount. Keep the hinge
+	# 20 mm off the 130 mm upright even in the narrow eight-bay row.
+	var hatch_x:=maxf(centre-gap,centre-.4*w+.065+.523+.02)
+	_stock.mount(Stock.SERVICE, Transform3D(_axes, _place(hatch_x,.69,WALL+.996)))
 	# Keep terraced deliveries tight to the kick panel, clear of the public bay.
 	if page not in [15,20]:
 		var dx := centre+w*.17
@@ -491,16 +519,9 @@ func _counter(b, x: float, width: float, h: float, reach: float, page: int) -> v
 			var pose := Transform3D(_axes*Basis(Vector3.UP,1.46+.052*j),_place(dx,.121+j*.303,WALL+1.31))
 			_stock.mount(Stock.CRATE,pose.scaled_local(Vector3.ONE*1.16))
 		_solid(b,dx,.12+.15*stack,WALL+1.31,.46,.30*stack,.33)
-	for j in 6:
-		var u := centre + (j - 2.5) * w / 6.
-		# Individually cut strips of cloth. Hems do not end on a ruler.
-		var drop := .726 + .03*sin(7.*page+1.79*j)
-		_box(b, u, h - .145 - drop*.5, WALL - .30 + reach, w * .156, drop, .024, Color(wood,.84), _window)
 	for t: float in [-.4, .4]:
 		var u := centre + t * w
 		_box(b, u, .76, WALL + 1.02, .13, 1.02, .09, STEEL)
-		_box(b, u, h - .445, WALL + .029 + reach, .037, .69, .037, INK)
-		_box(b, u, h - .67, WALL + .029 + reach, .192, .39, .192, Color(RED, 89. / 128.), _sign)
 		_stock.mount(Stock.LANTERN, Transform3D(_axes, _place(u,h-.67,WALL+.029+reach)))
 	_box(b, centre, 1.665, WALL + .63, 1.16, .325, .19, INK)
 	_box(b, centre, 1.665, WALL + .74, 1.12, .288, .056, Color(GOLD, (page + .5) / 128.), _sign)
@@ -510,19 +531,20 @@ func _rail(b, x: float, tint: Color, repair: int) -> void:
 	_stock.mount(Stock.GUARD, Transform3D(_axes,_place(x,.12,CURB)),tint)
 	var rail := MeshInstance3D.new()
 	rail.mesh = Guardrail.stock(repair)
-	rail.material_override = Avenue.finish
+	rail.material_override = Guardrail.finish
 	rail.transform = Transform3D(_axes,_place(x,0.,CURB))
 	rail.visibility_range_end = 139.
 	b.root.add_child(rail)
 	for dx: float in [-3.1, 0., 3.1]:
 		_box(b, x + dx, .625, CURB, .13, 1.01, .13, STEEL)
-		_box(b, x + dx, .94, CURB, .145, .062, .145, tint, b.glow)
+		_box(b, x + dx, .94, CURB, .145, .05, .145, tint, b.glow)
 	_solid(b, x, .65, CURB, 6.4, 1.1, .15)
 
 func _service(b, start: float, key: int, inks: Array, first_print: int,alley_lines:Dictionary) -> void:
 	var tint: Color = inks[(key >> 11) % 4]
 	var x := start + 7.5 + key % 23
 	_box(b, x, 2.15, -4.93, 5.8, 4.1, .15, Color(STEEL, 1.), _window)
+	_stock.mount(Stock.SHUTTER,Transform3D(_axes,_place(x,.12,-4.855)))
 	_box(b, x, 4.26, -4.45, 6.1, .17, 1.2, STEEL)
 	_box(b, x, 4.12, -4.43, 3.8, .09, .19, tint, b.glow)
 	_box(b, x + 3.4, 4.4, -4.8, .28, 8.78, .35, ALLOY)
@@ -530,23 +552,18 @@ func _service(b, start: float, key: int, inks: Array, first_print: int,alley_lin
 	_box(b, start + Plan.LOT * .25, 6.34, -4.77, Plan.LOT * .5, .18, .3, ALLOY)
 	_solid(b, x + 3.4, 4.4, -4.8, .28, 8.78, .35)
 	var rack := start + Plan.LOT * .5 - 6. if x < start + Plan.LOT * .25 else start + 6.
-	_box(b, rack, 1.32, -4.83, 5., 2.62, .38, STEEL)
+	# Batched cores cast shadows beyond the close-up fittings. Keep the
+	# light inside the sleeve so the block's diffuser catalogue sees it.
+	_box(b, rack, 1.33, -4.824, 4.971, 2.401, .351, STEEL)
 	_solid(b, rack, 1.32, -4.83, 5., 2.62, .38)
 	var lead := first_print*5 % 12
-	var stride := 5
-	_poster(b, rack, 1.68, -4.63, 2.8, lead, true, tint)
-	_poster(b, rack - 1.78, 1.24, -4.61, 1.16, (lead+stride)%12, true, tint)
-	_poster(b, rack + 1.43, .88, -4.59, 1.32, (lead+2*stride)%12, true, tint)
-	_box(b, rack, 2.67, -4.54, 4.92, .11, .52, INK)
-	_box(b, rack, 2.58, -4.48, 3.6, .061, .13, tint, b.glow)
+	preload("res://scripts/vesper/alley_notices.gd").install(b,Transform3D(_axes,_place(rack,0.,-5.)),lead,tint)
+	_box(b, rack, 2.637, -4.737, 4.927, .077, .309, INK)
+	_box(b, rack, 2.58, -4.472, 3.552, .051, .078, tint, b.glow)
 	for dx: float in [-3.6, 3.6]:
-		_box(b, rack + dx, 2.92, -4.71, .24, 5.83, .28, ALLOY)
+		_box(b, rack + dx, 2.92, -4.71, .143, 5.83, .143, ALLOY)
 		_solid(b, rack + dx, 2.92, -4.71, .24, 5.83, .28)
-		for height: float in [.27,1.38,2.51]:
-			_box(b,rack+dx,height,-4.71,.288,.104,.327,INK)
-			_box(b,rack+dx,height+.012,-4.71,.302,.049,.341,STEEL)
-		_box(b, rack + dx, .61, -4.22, .29, 1.22, .29, INK)
-		_box(b, rack + dx, 1.01, -4.22, .31, .09, .31, GOLD, b.glow)
+		_box(b, rack + dx, .596, -4.22, .187, 1.065, .187, INK)
 		_solid(b, rack + dx, .61, -4.22, .29, 1.22, .29)
 	# A short service bay fits in the gap between the posters and the
 	# loading shutter. Keep both sides of the through lane unobstructed.
@@ -555,19 +572,34 @@ func _service(b, start: float, key: int, inks: Array, first_print: int,alley_lin
 		_machine(b, service, tint, (key >> 9) % 32, -5.)
 	else:
 		ServiceBay.install(b,Transform3D(_axes,_place(service,.12,-4.53)),key)
-	for dx: float in [-.73, .73]:
-		_box(b, service + dx, 3.93, -4.52, 1.38, 1.16, .91, Color(ALLOY, .97), _window)
-	_box(b, service, 3.28, -4.47, 3.05, .11, 1.1, STEEL)
+	for hand:float in [-1.,1.]:
+		var carrier:=Transform3D(_axes,_place(service+.73*hand,3.235,-5.))
+		preload("res://scripts/vesper/cold_equipment.gd").install(b,carrier.scaled_local(Vector3(hand,1.,1.)),true)
+	_box(b,service,3.245,-4.02,2.97,.086,.102,STEEL)
 	_box(b, service, 3.17, -4.02, 2.06, .067, .078, tint, b.glow)
+	# Retain the actual fixtures in local metres, including the opposite
+	# row. Looking down the alley can put a source off screen.
+	var lamps:Image=b.root.get_meta("yard_lights")
+	var slot:=4*roundi(_yaw*2./PI)+floori((start+WALL)/(Plan.LOT*.5))
+	lamps.set_pixel(slot,0,Color(x,rack,service,1.))
+	lamps.set_pixel(slot,1,tint.srgb_to_linear())
+	var service_x:=x+(5.45 if x>rack else -5.45)
+	var service_hue:=Color("ffae58") if (key>>3)%3 else Color("65efff")
+	lamps.set_pixel(slot,2,Color(service_hue.srgb_to_linear(),service_x))
+	var hand:=1. if x>rack else -1.
+	var run:=start+Plan.LOT*.5-service_x if hand>0. else service_x-start
+	Manifold.install(b,Transform3D(_axes,_place(service_x,0.,-5.)),service_hue,key,hand,run)
 	var variant:=key%4
 	if not alley_lines.has(variant):alley_lines[variant]=[]
 	alley_lines[variant].append(Transform3D(_axes,_place(x,0.,0.)))
 
 func _lamp(b, x: float, lamp: Color) -> void:
 	_stock.mount(Stock.STANDARD, Transform3D(_axes,_place(x,.12,CURB)),lamp)
-	_box(b, x, .57, CURB, .38, .92, .36, STEEL)
-	_box(b, x, 3.56, CURB, .145, 6.67, .145, ALLOY)
-	_box(b, x, .94, CURB, .39, .07, .37, lamp, b.glow)
+	# The distant core remains inside the tapered casting and lens.
+	_box(b, x, .35, CURB, .271, .46, .271, STEEL)
+	_box(b, x, .74, CURB, .189, .36, .189, STEEL)
+	_box(b, x, 3.56, CURB, .113, 6.67, .113, ALLOY)
+	_box(b, x, .94, CURB, .257, .052, .257, lamp, b.glow)
 	b.beam(_place(x, 5.89, CURB), _place(x, 7.08, CURB + 1.2), .155, .155, STEEL)
 	_box(b, x, 7.08, CURB + 1.98, .44, .18, 1.79, INK)
 	_box(b, x, 6.97, CURB + 2.03, .38, .056, 1.64, lamp, b.glow)

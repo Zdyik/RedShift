@@ -3,6 +3,7 @@ extends Node3D
 ## and rendering keep metre-scale detail even at opposite ends of the atlas.
 const Atlas = preload("atlas.gd")
 const RiverGravel = preload("river_gravel.gd")
+const RidgeLight = preload("ridge_light.gd")
 const N := 32
 const STEP := N + 1
 const ROOT := 2048
@@ -12,9 +13,37 @@ var surface := ShaderMaterial.new()
 var tiles := {}
 var wanted := {}
 var pending: Array[Vector3i] = []
-var indices := PackedInt32Array()
-var border := PackedInt32Array()
-var ground_indices := PackedInt32Array()
+# Keep 64 samples across the outer two-kilometre patches. Geometry,
+# skirts, formation anchors and terrain probes all use the same grid.
+class Grid:
+	var surface:=PackedInt32Array()
+	var rim:=PackedInt32Array()
+	var full:=PackedInt32Array()
+
+	func _init(count:int)->void:
+		var row:=count+1
+		for y in count:
+			for x in count:
+				var k:=x+y*row
+				surface.append_array(PackedInt32Array([k,k+1,k+row,k+1,k+row+1,k+row]))
+		full=surface.duplicate()
+		for i in count:rim.append(i)
+		for i in count:rim.append(count+i*row)
+		for i in count:rim.append(row*row-1-i)
+		for i in count:rim.append((count-i)*row)
+		for i in rim.size():
+			var j:=(i+1)%rim.size()
+			var a:=row*row+i
+			var b:=row*row+j
+			full.append_array(PackedInt32Array([rim[i],a,b,rim[i],b,rim[j]]))
+
+var regular:=Grid.new(N)
+var horizon:=Grid.new(N*2)
+var ground_indices:=regular.surface
+
+static func resolution(width:int)->int:
+	return N*2 if width==ROOT else N
+
 var ledges := Atlas._noise(19293,.083,3)
 var offset := Vector2.ZERO
 var water := preload("res://scripts/planet_water.gd").new()
@@ -24,17 +53,26 @@ var _grid := Vector4.ZERO
 var litter := preload("trail_litter.gd").new()
 var pressure := preload("soil_pressure.gd").new()
 var groundcover := preload("groundcover.gd").new()
+var ridge_light:RidgeLight
+var crags:=preload("ridge_crags.gd").new()
 
 func setup(data: Atlas, indirect_water := false) -> void:
 	atlas = data
 	surface.shader = preload("land.gdshader")
+	surface.set_shader_parameter("high_billows",preload("cloud_banks.gd").billows())
 	surface.set_shader_parameter("meadow", preload("res://assets/surfaces/sparse_grass_diff_1k.jpg"))
 	surface.set_shader_parameter("stone", preload("res://assets/surfaces/concrete_diff_1k.jpg"))
 	surface.set_shader_parameter("detail", preload("res://assets/surfaces/concrete_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("cliff",preload("materials/mossy_rock_diff_1k.jpg"))
 	surface.set_shader_parameter("cliff_n",preload("materials/mossy_rock_nor_gl_1k.jpg"))
+	if not atlas.photo:
+		surface.set_shader_parameter("wall",preload("materials/mossy_rock_diff_1k.jpg"))
+		surface.set_shader_parameter("wall_n",preload("materials/mossy_rock_nor_gl_1k.jpg"))
 	surface.set_shader_parameter("cliff_rough",preload("materials/mossy_rock_rough_1k.jpg"))
 	if atlas.photo:
+		ridge_light=RidgeLight.new()
+		surface.set_shader_parameter("relief_heights",ridge_light.texture)
+		surface.set_shader_parameter("relief_grid",Vector2(ridge_light.METRES,ridge_light.PITCH))
 		surface.set_shader_parameter("photo",true)
 		surface.set_shader_parameter("wall",preload("res://worlds/jing/materials/rock_face_diff_2k.jpg"))
 		surface.set_shader_parameter("wall_n",preload("res://worlds/jing/materials/rock_face_nor_gl_2k.jpg"))
@@ -70,20 +108,6 @@ func setup(data: Atlas, indirect_water := false) -> void:
 		groundcover.setup(surface)
 		litter.setup()
 		pressure.setup(surface,groundcover,litter)
-	for y in N:
-		for x in N:
-			var k := x + y * STEP
-			indices.append_array(PackedInt32Array([k, k+1, k+STEP, k+1, k+STEP+1, k+STEP]))
-	ground_indices = indices.duplicate()
-	for i in N: border.append(i)
-	for i in N: border.append(N + i * STEP)
-	for i in N: border.append(STEP * STEP - 1 - i)
-	for i in N: border.append((N - i) * STEP)
-	for i in border.size():
-		var j := (i + 1) % border.size()
-		var a := STEP * STEP + i
-		var b := STEP * STEP + j
-		indices.append_array(PackedInt32Array([border[i], a, b, border[i], b, border[j]]))
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("photo_water.gdshader") if atlas.photo else preload("water.gdshader")
 	if indirect_water and atlas.photo:
@@ -162,7 +186,13 @@ func _visit(x: int, z: int, size: int, at: Vector2) -> void:
 	# The collision grid and the 64 m foreground stay unchanged.
 	var refine := 1.18
 	if atlas.photo:
-		if size in [512,1024]: refine = 3.72
+		# Split by nearest edge, at 1.33, 2.17 and 3.07 km. Keep the
+		# 8 m ridges across town, and bound the number of resident
+		# patches on the far side of the horizon. The 256 m stand
+		# ownership and detailed near collision ring are unchanged.
+		if size==512: refine = 6.76
+		elif size==1024: refine = 4.5
+		elif size==2048: refine = 2.25
 		elif size==256: refine = 2.31
 	if size > LOW and dx * dx + dz * dz < size * size * refine:
 		var half := size >> 1
@@ -178,6 +208,7 @@ func _visit(x: int, z: int, size: int, at: Vector2) -> void:
 func advance() -> void:
 	if not pending.is_empty(): _build(pending.pop_back())
 	if pending.is_empty():
+		if ridge_light:ridge_light.publish()
 		for key in tiles.keys():
 			if not wanted.has(key):
 				tiles[key].queue_free()
@@ -232,27 +263,31 @@ func _fracture(inst: MeshInstance3D, tile: Vector3i, v: PackedVector3Array,
 	return fans
 
 func _build(k: Vector3i) -> void:
-	var stride := k.z / float(N)
+	var segments:=resolution(k.z)
+	var step:=segments+1
+	var grid:=horizon if k.z==ROOT else regular
+	var border:=grid.rim
+	var stride := k.z / float(segments)
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var masks := PackedVector2Array()
 	var fields := PackedVector2Array()
 	var colors := PackedColorArray()
 	var heights := PackedFloat32Array()
-	var vcount := STEP * STEP + border.size()
+	var vcount := step * step + border.size()
 	verts.resize(vcount)
 	normals.resize(vcount)
 	masks.resize(vcount)
 	fields.resize(vcount)
 	colors.resize(vcount)
-	heights.resize((STEP + 2) * (STEP + 2))
-	for j in range(-1, STEP + 1):
-		for i in range(-1, STEP + 1):
+	heights.resize((step + 2) * (step + 2))
+	for j in range(-1, step + 1):
+		for i in range(-1, step + 1):
 			var p := Vector2(k.x + i * stride, k.y + j * stride)
 			var data := atlas.sample(p)
-			heights[(j + 1) * (STEP + 2) + i + 1] = data.x
-			if i < 0 or j < 0 or i == STEP or j == STEP: continue
-			var idx := j * STEP + i
+			heights[(j + 1) * (step + 2) + i + 1] = data.x
+			if i < 0 or j < 0 or i == step or j == step: continue
+			var idx := j * step + i
 			verts[idx] = Vector3(i * stride, data.x, j * stride)
 			masks[idx] = Vector2(data.y, data.z)
 			var site: Dictionary = atlas.sites[atlas.cell(p)]
@@ -260,16 +295,17 @@ func _build(k: Vector3i) -> void:
 			var level := atlas.terrace(p-site.pos) if field > 0. else 0.
 			fields[idx] = Vector2(field,level)
 			colors[idx] = Color(0.5 + atlas.woods.get_noise_2d(p.x, p.y) * 0.48, smoothstep(4000, 18000, -p.x), 0., 0.)
-	for j in STEP:
-		for i in STEP:
-			var idx := (j + 1) * (STEP + 2) + i + 1
-			normals[j * STEP + i] = Vector3(heights[idx-1] - heights[idx+1], stride * 2.0,
-				heights[idx-STEP-2] - heights[idx+STEP+2]).normalized()
+	if ridge_light:ridge_light.record(k,heights,segments)
+	for j in step:
+		for i in step:
+			var idx := (j + 1) * (step + 2) + i + 1
+			normals[j * step + i] = Vector3(heights[idx-1] - heights[idx+1], stride * 2.0,
+				heights[idx-step-2] - heights[idx+step+2]).normalized()
 			if atlas.photo:
 				# Sign of the discrete Laplacian separates collecting hollows from
 				# exposed crests. Use the padded border at terrain seams too.
-				var lap := heights[idx-1] + heights[idx+1] + heights[idx-STEP-2] + heights[idx+STEP+2] - 4.*heights[idx]
-				colors[j * STEP + i].b = clampf(.5 + .74*lap/stride,0.,1.)
+				var lap := heights[idx-1] + heights[idx+1] + heights[idx-step-2] + heights[idx+step+2] - 4.*heights[idx]
+				colors[j * step + i].b = clampf(.5 + .74*lap/stride,0.,1.)
 	# Keep atlas road vectors separate from paddy levels and vegetation masks.
 	# Only the closest ring ever needs to resolve a sub-metre wheel groove.
 	var tracks := PackedFloat32Array()
@@ -277,23 +313,23 @@ func _build(k: Vector3i) -> void:
 	if k.z<=LOW*2:inst.add_to_group(preload("res://scripts/surface_bounce.gd").SOURCE)
 	if k.z == LOW and atlas.photo:
 		tracks.resize(vcount*2)
-		for i in STEP*STEP:
+		for i in step*step:
 			if masks[i].x>7. or masks[i].y!=0.: continue
 			var shift := atlas.track_offset(Vector2(k.x+verts[i].x,k.y+verts[i].z))
 			tracks[i*2] = shift.x
 			tracks[i*2+1] = shift.y
 		# Write the vegetation coverage to vertex alpha before uploading.
-		groundcover.plant(inst,Vector2(k.x,k.y),atlas,verts,masks,fields,colors,STEP)
-		litter.scatter(inst,Vector2(k.x,k.y),atlas,verts,masks,fields,colors,STEP)
+		groundcover.plant(inst,Vector2(k.x,k.y),atlas,verts,masks,fields,colors,step)
+		litter.scatter(inst,Vector2(k.x,k.y),atlas,verts,masks,fields,colors,step)
 	# Overlapping skirts only in the render mesh. No vertical collision ridges.
 	for j in border.size():
-		var i := STEP * STEP + j
+		var i := step * step + j
 		verts[i] = verts[border[j]] - Vector3.UP * minf(350, stride * 5.0)
 		normals[i] = normals[border[j]]
 		masks[i] = masks[border[j]]
 		fields[i] = fields[border[j]]
 		colors[i] = colors[border[j]]
-	var ground := ground_indices
+	var ground := grid.surface
 	if k.z==LOW and atlas.photo:
 		ground = _fracture(inst,k,verts,normals,masks,fields,colors)
 		tracks.resize(verts.size()*2)
@@ -304,12 +340,12 @@ func _build(k: Vector3i) -> void:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = masks
 	arrays[Mesh.ARRAY_TEX_UV2] = fields
-	arrays[Mesh.ARRAY_INDEX] = indices if ground.size()==ground_indices.size() else ground+indices.slice(ground_indices.size())
+	arrays[Mesh.ARRAY_INDEX] = grid.full if ground.size()==grid.surface.size() else ground+grid.full.slice(grid.surface.size())
 	inst.mesh = ArrayMesh.new()
 	var flags := 0
 	if not tracks.is_empty():
 		for j in border.size():
-			var i := STEP*STEP+j
+			var i := step*step+j
 			tracks[2*i] = tracks[2*border[j]]
 			tracks[2*i+1] = tracks[2*border[j]+1]
 		arrays[Mesh.ARRAY_CUSTOM0] = tracks
@@ -329,6 +365,7 @@ func _build(k: Vector3i) -> void:
 		var body := StaticBody3D.new()
 		body.add_child(shape)
 		inst.add_child(body)
+	crags.scatter(inst,k,surface,atlas,heights,segments,k.z==LOW)
 	add_child(inst)
 	tiles[k] = inst
 
@@ -340,17 +377,19 @@ func height(p: Vector2) -> float:
 		var cell := (p / size).floor()
 		var key := Vector3i(int(cell.x * size), int(cell.y * size), size)
 		if tiles.has(key):
-			var sub := (p / size - cell) * N
+			var segments:=resolution(size)
+			var step:=segments+1
+			var sub := (p / size - cell) * segments
 			var uv := sub - sub.floor()
-			var idx := (int(sub.y) + 1) * (STEP + 2) + int(sub.x) + 1
+			var idx := (int(sub.y) + 1) * (step + 2) + int(sub.x) + 1
 			var h: PackedFloat32Array = tiles[key].get_meta("h")
 			# Tent weight of the inserted vertex in each of the four fans.
 			var extra := 0.
 			if tiles[key].has_meta("relief"):
 				var lift: PackedFloat32Array = tiles[key].get_meta("relief")
-				extra = 2.*minf(minf(uv.x,uv.y),1.-maxf(uv.x,uv.y))*lift[int(sub.y)*N+int(sub.x)]
+				extra = 2.*minf(minf(uv.x,uv.y),1.-maxf(uv.x,uv.y))*lift[int(sub.y)*segments+int(sub.x)]
 			if uv.x + uv.y < 1.0:
-				return extra + h[idx] * (1 - uv.x - uv.y) + h[idx+1] * uv.x + h[idx+STEP+2] * uv.y
-			return extra + h[idx+STEP+3] * (uv.x + uv.y - 1) + h[idx+1] * (1 - uv.y) + h[idx+STEP+2] * (1 - uv.x)
+				return extra + h[idx] * (1 - uv.x - uv.y) + h[idx+1] * uv.x + h[idx+step+2] * uv.y
+			return extra + h[idx+step+3] * (uv.x + uv.y - 1) + h[idx+1] * (1 - uv.y) + h[idx+step+2] * (1 - uv.x)
 		size *= 2
 	return atlas.sample(p).x

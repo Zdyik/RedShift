@@ -3,6 +3,8 @@ shader_type spatial;
 #include "res://shaders/surface_response.gdshaderinc"
 #include "condensation.gdshaderinc"
 #include "lamp_flow.gdshaderinc"
+#include "res://shaders/planet_shower.gdshaderinc"
+#include "res://shaders/pavement_flow.gdshaderinc"
 uniform sampler2D worn : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D slope : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gloss : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -72,7 +74,7 @@ void fragment(){
 	// Centre all wetness on the pier, independent of the floating origin.
 	float close = 1.-smoothstep(8.,25.,-VERTEX.z);
 	float salt = vnoise2(ground*.63);
-	float wet = smoothstep(.32,.68,.69*salt+.31*fbm2(ground*2.1,3));
+	float wet = smoothstep(.32,.68,.69*salt+.31*fbm2(ground*2.1,3)+.146*(planet_weather.y-.51));
 	vec3 tint = texture(worn,deck).rgb;
 	vec2 edge = margin-abs(board);
 	float caulk = smoothstep(0.,.017,min(edge.x,edge.y));
@@ -108,8 +110,8 @@ void fragment(){
 		float pool=length(spill*vec2(.84,1.39));
 		float deposit=1.-smoothstep(.17,.51+.14*fibre,pool);
 		float charge=.17*wet+.18*groove+.16*fibre+.39*run+.11*bank+cupping+.34*collar+.43*deposit;
-		damp=near_weight*smoothstep(.29,.66,charge);
-		float fill=smoothstep(.49,.56,charge);
+		damp=near_weight*smoothstep(.29,.66,charge+.129*(planet_weather.y-.65));
+		float fill=max(paving_water(charge-.071,pixel),deposit*.56);
 		if(pixel<.007){
 			float density=near_weight*(.12+.5*damp+.19*bank);
 			bead=pinned_water(ground,.025,pixel,density,.0);
@@ -137,12 +139,19 @@ void fragment(){
 	vec3 cap=relief_normal(VERTEX,NORMAL,board,.5+(bead.xy+flow*film)*.5,1.);
 	float cover=clamp(film+bead.z,.0,1.);
 	vec3 n=normalize(mix(surface,NORMAL,cover*.95)+(cap-NORMAL)+vec3(-lip_slope.x,lip_slope.y,.0)*.23);
+	if (film>.001 && pixel<.089) {
+		vec2 fall=vec2(sign(p.x),0.);
+		vec2 wave=runoff_slope(vec2(abs(p.x),p.y),fall,salt,.28,pixel,film);
+		wave+=.174*film*shower_slope(p+jetty,TIME,pixel,film,runoff_velocity(fall,.28,film));
+		n=normalize(n+mat3(VIEW_MATRIX)*vec3(wave.x,0.,wave.y));
+	}
 	vec3 ray=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,n);
 	vec4 local=deck_image(p,ray,pixel,film);
 	// A thin water layer reflects the overcast sky at a grazing angle.
 	// The base layer underneath still receives the normal scene lighting.
 	float reflectance=.021+.979*pow(clamp(1.-dot(n,VIEW),.0,1.),5.);
 	vec3 sky=mix(vec3(.47,.61,.69),vec3(.22,.32,.41),smoothstep(.0,.69,ray.y));
+	sky*=1.-.26*planet_weather.x+.75*planet_weather.w;
 	vec3 layer=mix(sky,local.rgb,local.a);
 	RADIANCE=vec4(layer,film);
 	EMISSION=bead_glint(n,VIEW,mat3(INV_VIEW_MATRIX),bead)+layer*(film*reflectance*.57);
@@ -151,6 +160,6 @@ void fragment(){
 	METALLIC=.52*pin*close*(1.-cover);
 	SPECULAR=mix(.5,.36,cover);
 	float glossiness=mix(rough*.83,.174,wet)+.06*pin;
-	ROUGHNESS=filtered_roughness(mix(glossiness,.107+.028*rough,cover),n);
+	ROUGHNESS=filtered_roughness(mix(glossiness,.086+.028*rough+rain_blur(pixel),cover),n);
 	NORMAL=n;
 }

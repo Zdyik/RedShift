@@ -1,6 +1,7 @@
 shader_type spatial;
 #include "res://shaders/finish_detail.gdshaderinc"
 #include "res://shaders/common.gdshaderinc"
+#include "res://shaders/planet_weather.gdshaderinc"
 #include "res://worlds/jing/lantern_light.gdshaderinc"
 #include "res://shaders/town_front.gdshaderinc"
 #include "res://worlds/jing/window_layout.gdshaderinc"
@@ -91,10 +92,15 @@ void vertex() {
 		glaze = mix(glaze,vec3(.184,.067,.034),smoothstep(.81,.97,seed)*.88);
 		if (photo) {
 			vec3 clay = mix(vec3(.038,.041,.043),vec3(.075,.066,.055),fire);
-			paint = mix(paint,clay*(.68+seed*.52),.40);
+			// Old re-roofed courts next to recently fired, darker clay.
+			vec3 lime_ash=mix(vec3(.74,.79,.81),vec3(1.09,1.02,.88),fire);
+			paint=mix(paint,clay,.58)*lime_ash*(.61+.96*seed);
 		} else {
 			paint = mix(paint,glaze,finish == 0 ? .64 : .32);
 		}
+	} else if(finish==0 || finish==1) {
+		float quarry=hash12(plot+vec2(7.17,3.13));
+		paint*=mix(vec3(.76,.87,.95),vec3(1.25,1.08,.86),quarry);
 	}
 }
 
@@ -239,9 +245,21 @@ void fragment() {
 		float dust = texture(weathering,wall*vec2(.44,.12)).g;
 		float aging = .82+.51*dust+.14*seed;
 		float shade = smoothstep(.41,1.,1.-st.y);
+		// The upper bays sit behind deep overhangs. Preserve the dark
+		// reveal and bright lime panels past the last shadow cascade.
+		bool pagoda=abs(span.y-2.24)<.006;
+		bool high_bay=pagoda || abs(span.y-2.8)<.006 || abs(span.y-1.7)<.006;
+		float reveal=smoothstep(high_bay?.41:.57,.94,1.-st.y);
+		float interior=1.-smoothstep(.045,.195,st.y);
+		float edge_dust=1.-smoothstep(.015,.154,min(fract(st.x),1.-fract(st.x)));
 		vec3 tint = mix(vec3(.89,.87,.84),paint*1.96,.28);
 		base = mix(plate.rgb*tint,vec3(.065,.024,.011),door)*aging;
 		base *= (1.-.32*shade)*(1.-.34*pane);
+		float sun_lime=(1.-pane)*(1.-door)*(1.-edge_dust);
+		float soot_curtain=clamp(.72*reveal+.19*edge_dust+.23*interior,.0,1.);
+		vec3 mineral=mix(vec3(.89,.82,.74),vec3(.61,.566,.495),seed);
+		base=mix(base,mineral*(.44+.54*dust),sun_lime*(high_bay?.51:.093)*(1.-soot_curtain));
+		base*=1.-.57*soot_curtain;
 		// The timber posts straddle each bay boundary. Occlude the bright
 		// sliver of plaster beside the 29 cm post, including the recess
 		// revealed by oblique views. Average the return as it gets smaller.
@@ -334,7 +352,7 @@ void fragment() {
 			base*=1.-.52*fitted*(1.-smoothstep(.048,.213,jamb));
 			if (photo) glow*=1.-.49*fitted*pane*(1.-smoothstep(.021,.132,jamb));
 		}
-		occlusion = .94-.15*shade-.23*pane;
+		occlusion = (.94-.15*shade-.23*pane)*(1.-.32*soot_curtain);
 		rough = .78+.07*pane;
 		NORMAL = normalize(NORMAL+(right*tilt.x+up*tilt.y)*.66*(1.-door));
 	} else if (detail < 2) {
@@ -825,6 +843,22 @@ void fragment() {
 		float bands = texture(weathering,UV*vec2(.22,.09)+seed*13.).g;
 		base *= (.71+.81*bands)*mix(1.,ash,.54);
 		rough = mix(rough,.79-.12*ash,.35);
+		// Mineral runs along the pans and warm ochre lichens collect in
+		// patches across several courses. Keep the broad groups through
+		// all index levels, retiring the narrow ribs by projected width.
+		vec2 runoff=UV*vec2(.391,.062)+vec2(seed*35.,seed*6.);
+		vec3 stain=texture(weathering,runoff).rgb;
+		float mark=smoothstep(.09,.32,stain.r*.86+.58*bands);
+		float age=hash12(vec2(39.171,seed));
+		float patch=smoothstep(.18,.71,mark*.46+.32*age+.22*ash-.154);
+		float lichen=smoothstep(.48,.94,patch)*smoothstep(.16,.44,stain.g+bands*.64);
+		vec3 fleck=mix(vec3(.125,.106,.062),vec3(.126,.138,.088),age);
+		float width=max(fwidth(UV.x)*4.7,.001);
+		float stripe=roof_cap(UV.x*4.7,width);
+		float rib=(stripe-.38)*(1.-smoothstep(.18,1.,width));
+		base*=max(.4,.76+.52*mark+.32*rib);
+		base=mix(base,fleck*(.58+.57*ash),lichen*.45);
+		rough=clamp(rough+.13*lichen-.11*rib,.36,.96);
 		if(photo && finish_detail && detail<2){
 			// Tie ash and mineral wash to the actual drainage direction.
 			// The glaze survives on the curved cover. Moisture stays in
@@ -843,10 +877,18 @@ void fragment() {
 			float fire=(kiln-.5)*exposed;
 			float chalk=scale*(.24+.76*basin)*exposed;
 			base*=vec3(1.)+fire*vec3(.38,.27,.19)+exposed*(row_seed-.5)*.17;
-			base=mix(base,base*vec3(.54,.67,.57),water*.71);
+			base=mix(base,base*vec3(.54,.67,.57),water*(.37+.53*planet_weather.y));
 			base+=vec3(.015,.014,.011)*chalk;
 			rough=clamp(rough+.14*chalk+.15*fire-.17*water-.093*cover*exposed,.27,.93);
 		}
+	}
+	if (finish==1 || finish==15) {
+		// The rounded edge is baked lighter than unexposed slate. The
+		// eave stays readable even when individual pan caps undersample.
+		float patina=texture(weathering,vec2(local.x+local.z,local.y)*vec2(.46,.32)+seed*5.).r;
+		float salt=smoothstep(.04,.34,patina);
+		base*=1.06+.39*salt;
+		base+=vec3(.046,.036,.018)*salt*smoothstep(-.36,.69,axis.y);
 	}
 	if (photo) {
 		if (detail<2) {
@@ -1025,6 +1067,24 @@ void fragment() {
 		AO_LIGHT_AFFECT = detail>=2 ? .59 : .22;
 	} else if (detail == 0) {
 		NORMAL = bump_dd(VERTEX,NORMAL,relief,1.0);
+	}
+	// Follow the moulded pans and the pitch: open tile grooves catch a
+	// water film first. Do not varnish the soffit or the paper windows.
+	if (finish==0 || finish==1 || finish==15) {
+		float crown = smoothstep(.09,.84,axis.y);
+		float valley = finish==0 ? 1.-roof_cap(UV.x*4.7,pixel_uv.x*4.7) : .47;
+		float soaked = crown*planet_weather.y*(.73+.27*valley);
+		base *= 1.-.27*soaked;
+		rough = mix(rough,.19+.12*(1.-fine),soaked);
+		float drift = smoothstep(.13,.83,planet_wind.z)*crown*(.43+.53*valley);
+		base = mix(base,vec3(.52,.58,.63)*occlusion*(.83+.17*seed),drift);
+		rough = mix(rough,.84,drift);
+	} else if (finish==6 || finish==7) {
+		vec3 face = mat3(INV_VIEW_MATRIX)*NORMAL;
+		float windward = clamp(-dot(face.xz,planet_wind.xy)*.046,.0,.45);
+		float soaked = planet_weather.y*clamp(face.y+windward+.13,.0,1.)*occlusion;
+		base *= 1.-.26*soaked;
+		rough *= 1.-.34*soaked;
 	}
 	ALBEDO = base;
 	METALLIC = metal;

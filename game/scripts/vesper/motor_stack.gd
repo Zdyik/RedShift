@@ -1026,9 +1026,9 @@ static func _worklight(f:F,center:Vector3,frame:Basis):
 	f.box(center-Y*.061,Vector3(1.545,.043,.307),frame)
 	for i in 3:
 		var lens:=center-Y*.08+frame.x*(.491*(i-1))
-		f.paint(Color("ffd499"),.3,.16,.653)
+		f.paint(Color("ff973d"),.3,.16,1.236)
 		f.box(lens,Vector3(.465,.018,.224),frame)
-		f.paint(Color("fff2d6"),.27,.09,2.82-.43*absf(i-1))
+		f.paint(Color("ffdda5"),.27,.09,4.26-.83*absf(i-1))
 		f.box(lens-Y*.009,Vector3(.401,.009,.143),frame)
 	# Bent wire guards straddle the diffuser without lowering the soffit.
 	f.paint(Color("939994"),.31,.68,0.,STEELWORK)

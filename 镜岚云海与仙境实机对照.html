@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>镜岚 · 云海与仙境</title>
+<style>
+:root{color-scheme:dark;--ink:#101618;--paper:#f4ecdb;--rule:#394342;--gold:#e1bd7c;--sub:#b1bcba}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--paper);font:15px/1.6 "Microsoft YaHei UI",system-ui,sans-serif}main{max-width:1760px;padding:0 clamp(14px,4vw,80px) 38px;margin:auto}
+button,a{font:inherit;cursor:pointer;color:inherit}button{background:none;border:0;padding:8px 13px;white-space:nowrap}button:hover,a:hover{color:var(--gold)}a{text-underline-offset:4px}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header,nav,.controls,.foot,.opening,.labels{display:flex;align-items:center;justify-content:space-between;gap:10px}header{border-bottom:1px solid var(--rule);padding:18px 0 12px;flex-wrap:wrap}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;letter-spacing:.09em;font-weight:500;line-height:1.4;margin:0}h1{font-size:clamp(21px,2.1vw,30px)}h2{font-size:clamp(23px,2.2vw,34px)}
+h1 small{font:12px system-ui;letter-spacing:.18em;margin-left:20px;color:var(--sub)}h1 b{display:inline-block;font-size:.7em;border:1px solid #d28468;color:#eda587;padding:1px 5px;margin-right:12px}
+nav{gap:3px;overflow:auto}nav button{border-bottom:2px solid transparent;padding:10px 11px}nav button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+#play{border:1px solid #937a54;color:var(--gold);padding:7px 14px;border-radius:3px}#play:hover{background:#413523}
+.opening{margin:21px 0 14px;flex-wrap:wrap}.modes{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:14px}.modes button{background:#1f2a2c;color:var(--sub);border-radius:2px}.modes button[aria-pressed=true]{color:#141816;background:#e4cb9e}
+.frame{position:relative;overflow:hidden;display:flex;background:#090e0f;border-radius:3px}.frame img{width:100%;height:100%;object-fit:contain;display:block}.frame figure{margin:0;position:relative;min-width:0;width:100%;aspect-ratio:16/9}
+.pair{gap:8px;background:transparent}.pair figure{width:calc(50% - 4px)}.pair img{background:#080e10}
+figure span,.labels span{font-size:12px;letter-spacing:.1em;padding:5px 11px;background:#060e11ce;border-radius:2px;color:white}.pair figure span{position:absolute;top:12px;left:12px}.pair figure:first-child span{background:#452c1dda;color:#ffe1a4}
+figure a{display:block;height:100%}#plate{max-width:min(100%,118vh);margin:auto}#plate.pair{max-width:100%}
+#plate .over{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.labels{position:absolute;left:12px;right:12px;top:12px;color:white;pointer-events:none}
+#slider{cursor:ew-resize;position:absolute;margin:0;inset:0;width:100%;height:100%;opacity:0;touch-action:pan-y}
+#rule{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;transform:translateX(-50%);background:#ffe4b1;pointer-events:none;box-shadow:0 0 4px #0008}
+#rule:after{content:"‹  ›";border-radius:50%;font:21px/36px system-ui;display:block;position:absolute;left:-17px;top:48%;width:36px;height:36px;text-align:center;background:#ffe4b1;color:#141816}
+#slider:focus-visible+#rule{box-shadow:0 0 0 3px #fff}
+.controls{font-size:13px;margin:12px 0;color:var(--sub);flex-wrap:wrap}.controls strong{color:var(--paper);font-weight:500}.controls button{color:var(--gold);padding:6px 10px}.controls a{margin-left:12px}.controls em{font:13px system-ui;letter-spacing:.1em;color:var(--gold);margin-right:12px}
+#strip{display:flex;gap:10px;overflow:auto;padding:2px 1px 11px;scrollbar-color:#556261 transparent}#strip button{text-align:left;min-width:120px;flex:1 0 10%;padding:0;font-size:13px;color:var(--sub)}#strip button[aria-pressed=true]{color:var(--gold)}
+#strip img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover;border:2px solid transparent;opacity:.76;margin-bottom:4px}#strip button[aria-pressed=true] img,#strip button:hover img{opacity:1;border-color:var(--gold)}
+p{margin:4px 0 20px;max-width:67em}.foot{border-top:1px solid var(--rule);padding-top:15px;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+dialog{border:1px solid var(--rule);padding:10px;background:#101618;width:min(1500px,95vw)}dialog::backdrop{background:#050807ed}video{display:block;width:100%;max-height:71vh}#chapters{display:flex;overflow:auto;justify-content:safe center;color:var(--sub);font-size:13px}#chapters button:hover,#chapters button[aria-pressed=true]{color:var(--gold)}
+@media(max-width:1050px){nav{order:3;width:100%;justify-content:flex-start}h1 small{display:none}.pair{flex-direction:column}.pair figure{width:100%}.modes button,nav button{font-size:13px;padding:7px 9px}.controls{gap:3px}#strip button{min-width:105px}.foot{display:block}.opening{margin-top:14px}#plate.pair{max-width:min(100%,75vh)}}
+</style></head>
+<body><main>
+<header><h1><b>镜岚</b>云海与仙境<small>REDSHIFT</small></h1><nav id="nav" aria-label="天色与仙境"></nav><button id="play">▷　实机短片　00′56″</button></header>
+<div class="opening"><h2 id="title"></h2><div class="modes" id="modes" aria-label="查看模式"></div></div>
+<section id="plate" class="frame pair" aria-label="场景画面"></section>
+<div class="controls"><div><em id="idx"></em><strong id="shot"></strong>　<span id="hint"></span></div><div><button id="prev">← 上一景</button><button id="next">下一景 →</button><a id="full" target="_blank">查看实机原图 ↗</a></div></div>
+<div id="strip" aria-label="实机机位"></div>
+<p id="copy"></p>
+<div class="foot"><span>8 张生成参考图　·　56 组同机位前后对照　·　58 个双画质机位</span><span>Godot 4.8　/　1600 × 900　/　实机画面保留游戏内光照</span></div>
+<dialog id="cinema"><div class="controls"><strong>云海与仙境　·　游戏内跟拍　56 秒　无声</strong><a href="qa/evidence/jing_azure/Cloudflight.mp4" target="_blank">打开视频 ↗</a><button id="close">关闭 ×</button></div>
+<video controls playsinline preload="none" src="qa/evidence/jing_azure/Cloudflight.mp4"></video><div id="chapters" aria-label="跳到片段"></div></dialog>
+</main><script>
+const sets=[
+ {
+  "ref": "sky",
+  "name": "晴空",
+  "title": "晴日，山口上空的积云",
+  "info": "从绛京望出去，近处碎云在动，远处云峰有向阳的亮边和背光的灰蓝色云底。切到「江面倒影」，看天光怎么落在河面上。",
+  "shots": "arch 山口晴空|over 仰望云隙|sun 迎着日光|water 江面倒影|city 绛京街口|roof 越过屋脊|up 岛下仰望|long 晴山远眺|pine 林脊长焦"
+ },
+ {
+  "ref": "isles",
+  "name": "太虚宫",
+  "title": "六岛之间，云从石壁后面翻上来",
+  "info": "参考图里，雾气把岛根藏了起来，悬桥却留在亮处。从侧面绕到桥边再往下看，注意远近岛峰被云遮住的高度和云上的暗部。",
+  "shots": "cliff 六岛全景|cradle 云中悬桥|window 岛间隙口|abyss 俯瞰岛根|spire 宫前石台|summits 越岭远望"
+ },
+ {
+  "ref": "crossing",
+  "name": "穿云",
+  "title": "水从浮岛落下，在云里散成雾",
+  "info": "跟着瀑布从岩壁看到下方的云团。水流分股下坠，尾端被风吹散。切到「雾虹」，能看见水雾中很窄的一段彩虹，移开视角就会淡去。",
+  "shots": "veil 御剑升空|heart 云腹仰视|foothold 暮色岛底|stream 飞瀑近景|bow 雾虹|falls 夕照飞泉"
+ },
+ {
+  "ref": "twilight",
+  "name": "晚霞",
+  "title": "从江面到岛顶的暮色",
+  "info": "低角度的阳光沿着云边透出来，云底和山谷先转暗。对照岸边、城外和高处的视角，看檐口、悬桥与远山还能留下多少轮廓。",
+  "shots": "riversun 江上落霞|west 城西余晖|distance 遥望仙宫|horizon 城外天际|quay 绛京码头|dusk 日暮六岛|halo 塔上金轮|silk 暮云俯瞰"
+ },
+ {
+  "ref": "dawn",
+  "name": "晨岚",
+  "title": "晨光刚到殿前",
+  "info": "对照「太虚宫」里的「云中悬桥」，这里保留了同一机位。天色转暖时，桥下的云仍偏冷。走上石台，能顺着雾隙看见对面的岛。",
+  "shots": "dawn 晨间悬桥|blush 天际初明|dawnwalk 石台晨行"
+ },
+ {
+  "ref": "sword",
+  "name": "剑宗",
+  "title": "凌霄剑宗，云气沿山门掠过",
+  "info": "看山腰雾带与殿前悬剑的相对位置。进到院内，细小的反光沿剑身走动。最后两景在问剑崖，能从另一侧看见山间雾气和崖边的水汽。",
+  "shots": "sword_sun 剑峰晴光|sword_light 殿顶余晖|sword_approach 登山门|sword_court 剑庭|sword_valley 谷底暮色|sword_night 山门入夜|needle 悬剑近景|swordpass 问剑崖|jian 问剑崖夜色"
+ },
+ {
+  "ref": "herb",
+  "name": "丹谷",
+  "title": "百草丹谷，鼎烟和山间水汽",
+  "info": "从花圃走到药鼎旁，近处烟缕升起后随风偏转。再看山谷远景，崖边垂下的细瀑与低处的水汽连在一起。夜色里，靠近药圃能看到花间浮动的微光。",
+  "shots": "herb_side 绕行丹庭|herb_sun 谷口日照|herb_valley 悬泉暮景|herb_court 殿前药鼎|garden 花圃|herb_night 丹庭入夜|aroma 炉烟近景"
+ },
+ {
+  "ref": "stars",
+  "name": "摘星阁",
+  "title": "月下摘星阁，星光掠过铜环",
+  "info": "先看浑天仪亮起的星点，再看云从两座塔后经过。转向天空时，星河从云隙间露出来。最后两景回望太虚宫和绛京。",
+  "shots": "midnight 月夜星台|orrery 铜环近景|stars_view 暮色星仪|stars_court 日间庭院|stars_night 夜游山门|stars_light 山巅余晖|stars_mounts 远峰|heavens 星河|moon 月下太虚|river 绛京夜色"
+ }
+], original=["abyss","arch","aroma","blush","city","cliff","cradle","dawn","dawnwalk","distance","dusk","falls","foothold","garden","halo","heart","heavens","herb_court","herb_night","herb_side","herb_sun","herb_valley","horizon","jian","long","moon","needle","orrery","over","pine","quay","river","riversun","roof","silk","spire","stars_court","stars_light","stars_mounts","stars_night","stars_view","stream","summits","sun","sword_approach","sword_court","sword_light","sword_night","sword_sun","sword_valley","swordpass","up","veil","water","west","window"]
+const el=id=>document.getElementById(id), picture=(folder,name)=>'qa/evidence/jing_azure/'+folder+'/'+name+'.png'
+const press=(text,active,action)=>{const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-pressed',String(active));b.onclick=action;return b}
+let site=0, view=0, mode='ref', pct=45
+const shotId=location.hash.slice(1)
+sets.forEach((s,i)=>s.shots.split('|').forEach((key,j)=>{if(key.split(' ')[0]===shotId){site=i;view=j}}))
+function jump(i){site=i;view=0;show()}
+function strip(i){view=i;show()}
+function move(n){const rows=sets[site].shots.split('|');strip((view+rows.length+n)%rows.length)}
+function show(){
+ const s=sets[site], list=s.shots.split('|'), [id,name]=list[view].split(' '), existed=original.includes(id)
+ if(!existed && mode==='old')mode='ref'
+ el('nav').replaceChildren(...sets.map((s,i)=>press(s.name,i===site,()=>jump(i))))
+ el('title').textContent=s.title;el('copy').textContent=s.info;el('shot').textContent=name
+ el('idx').textContent=String(view+1).padStart(2,'0')+' / '+String(list.length).padStart(2,'0')
+ const after=picture('after',id), modes=[['ref','参考与实机'],['old','改前改后'],['base','两档画质'],['one','仅看实机']]
+ el('full').href=after
+ el('modes').replaceChildren(...modes.filter(([m])=>existed || m!=='old').map(([m,t])=>press(t,m===mode,()=>{mode=m;show()})))
+ const area=el('plate')
+ area.replaceChildren();area.className=mode==='ref'?'frame pair':'frame'
+ function add(path,label,over=false){
+   const pic=document.createElement('figure'),im=new Image(),a=document.createElement('a')
+   a.href=im.src=path;a.target='_blank';im.alt=label+' · '+name
+   if(over)pic.className='over'
+   if(mode==='one'||mode==='ref'){a.append(im);pic.append(a)}else pic.append(im)
+   if(mode==='ref'){const note=document.createElement('span');note.textContent=label;pic.append(note)}
+   area.append(pic)
+ }
+ if(mode==='ref'){
+   add(picture('reference',s.ref),'生成参考 · '+s.name)
+   add(after,'高画质实机')
+   el('hint').textContent=(existed?'':'补拍机位 · ')+'点击查看大图'
+ }else if(mode==='one'){
+   add(after,'高画质实机')
+   el('hint').textContent=existed?'高画质实机':'高画质实机 · 补拍机位'
+ }else{
+   const left=mode==='old'?'改前实机':'普通画质',right=mode==='old'?'改后实机':'高画质'
+   add(after,right);add(picture(mode==='old'?'before':'base',id),left,true)
+   const captions=document.createElement('div');captions.className='labels'
+   for(const label of [left,right]){const tag=document.createElement('span');tag.textContent=label;captions.append(tag)}
+   const rule=document.createElement('div'),slider=document.createElement('input');rule.id='rule'
+   slider.type='range';slider.id='slider';slider.min=0;slider.max=100;slider.value=pct;slider.setAttribute('aria-label','调整左侧画面占比')
+   slider.oninput=()=>{pct=slider.value;area.style.setProperty('--pos',pct+'%')}
+   area.append(captions,slider,rule);slider.oninput()
+   el('hint').textContent='左右拖动金线，对比同一机位'
+ }
+ el('strip').replaceChildren(...list.map((str,i)=>{
+   const [key,label]=str.split(' '),button=press(label,i===view,()=>strip(i)),thumb=new Image()
+   thumb.loading="lazy";thumb.src=picture('after',key);thumb.alt='';button.prepend(thumb);return button
+ }))
+ const track=el('strip'),active=track.children[view]
+ const tabs=el('nav'),current=tabs.children[site];tabs.scrollLeft+=current.getBoundingClientRect().left-tabs.getBoundingClientRect().left-(tabs.clientWidth-current.offsetWidth)/2
+ track.scrollLeft+=active.getBoundingClientRect().left-track.getBoundingClientRect().left-(track.clientWidth-active.offsetWidth)/2
+}
+el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1)
+const film=document.querySelector('video'),pop=el('cinema')
+const markers=[[0,"晴空"],[4,"城上"],[8,"穿云"],[15,"飞瀑"],[19,"六岛"],[24,"剑峰"],[28,"悬剑"],[31,"丹谷"],[35,"炉烟"],[39,"江面"],[43,"晚霞"],[47,"星仪"],[52,"月下"]]
+const cuts=markers.map(([start,name])=>press('00∶'+String(start).padStart(2,'0')+'　'+name,false,()=>{film.currentTime=start;film.play().catch(()=>{})}))
+el('chapters').replaceChildren(...cuts)
+film.ontimeupdate=()=>cuts.forEach((b,i)=>b.setAttribute('aria-pressed',String(film.currentTime>=markers[i][0]&&film.currentTime<(markers[i+1]?.[0]??56))))
+el('play').onclick=()=>{pop.showModal();film.play().catch(()=>{})}
+el('close').onclick=()=>pop.close()
+pop.onclose=()=>film.pause()
+document.addEventListener('keydown',e=>{
+ if(pop.open || e.target.tagName==='INPUT')return
+ if(e.key==='ArrowLeft')move(-1)
+ if(e.key==='ArrowRight')move(1)
+})
+show()
+</script></body></html>

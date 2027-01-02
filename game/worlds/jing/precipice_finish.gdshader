@@ -9,6 +9,12 @@ uniform sampler2D silk : source_color, repeat_disable, filter_linear_mipmap_anis
 uniform sampler2D grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D vine : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D vine_a : repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D mould : repeat_disable, filter_linear_mipmap_anisotropic;
+// The workshop helper's height argument shares the cliff sampler's name.
+#define relief cast_height
+#include "res://worlds/jing/workshop.gdshaderinc"
+#undef relief
+#include "res://worlds/jing/sword_finish.gdshaderinc"
 uniform bool photo = false;
 varying vec3 p;
 varying flat int kind;
@@ -135,30 +141,41 @@ void fragment(){
 		base *= (.58+grain_h*.86)*mix(.84,.52+.61*winding,fade);
 		rough = .89;
 		NORMAL = bump_dd(VERTEX,NORMAL,.009*grain_h+.003*winding*fade,1.);
-	}else if(kind==11 && photo){
-		// Broad quench clouds follow the grind, with finer longitudinal streaks.
-		// Use object position because the four old facets have no UV unwrap.
-		vec2 steel = vec2(p.x-714.,p.y-84.);
-		float folds = vnoise3(vec3(steel.x*.64,steel.y*.097,p.z*.86));
-		float grind = texture(grain,steel*vec2(.48,.036)).g;
-		float fine = texture(grain,steel*vec2(2.46,.111)+.37).r;
-		float width = 3.+4.*clamp(steel.y/87.,0.,1.);
-		float bevel = smoothstep(.8,.87,abs(steel.x)/width);
-		float contact = 1.-smoothstep(2.04,3.98,abs(steel.y-54.));
-		base *= (.52+.59*folds+.86*grind)*(1.-.61*contact);
-		base = mix(base,base*1.42+vec3(.064,.136,.17),bevel);
-		rough = clamp(.35+.12*folds-.27*fine-.13*bevel+.13*contact,.19,.59);
-		NORMAL = bump_dd(VERTEX,NORMAL,.48*grind+.3*fine+.22*folds,.065);
-	}else if(kind==12 && photo){
-		vec2 chart = UV+vec2(.12,.33);
-		float pits = texture(grain,chart*.54).g;
-		float scuff = texture(grain,chart*1.81).b;
-		float spot = vnoise3(p*vec3(.66,.35,.74));
-		float patina = smoothstep(.71,1.08,spot+pits*.66);
-		base *= .64+.47*spot+.54*scuff;
-		base = mix(base,vec3(.034,.079,.068)*(.64+scuff),patina*.78);
-		rough = clamp(rough+.23*patina+.082-.25*pits,.21,.84);
-		NORMAL = bump_dd(VERTEX,NORMAL,pits+.27*scuff,.024);
+	}else if(kind==11){
+		float h=folded_steel(UV,p,base,rough,metal);
+		NORMAL=bump_dd(VERTEX,NORMAL,h,.81);
+	}else if(kind==21){
+		float h=sword_wrap(UV,base,rough);
+		NORMAL=bump_dd(VERTEX,NORMAL,h,.72);
+	}else if(kind==12 || kind==17 || kind==19){
+		float h=sect_cast(kind,UV,p,base,rough,metal);
+		NORMAL=bump_dd(VERTEX,NORMAL,h,1.);
+	}else if(kind==15 || kind==16){
+		float h=sanctuary_stone(kind,p,normalize(n),base,rough,metal);
+		NORMAL=bump_dd(VERTEX,NORMAL,h,.88);
+	}else if(kind==18 || kind==20){
+		float clouds=vnoise3(p*.61+.37*vnoise3(p*1.13));
+		float thread=texture(grain,p.xy*vec2(.267,.148)).r;
+		float marble=smoothstep(.31,.74,clouds+.32*thread);
+		float rim=pow(clamp(1.-abs(dot(normalize(NORMAL),VIEW)),0.,1.),2.);
+		base*=mix(vec3(.37,.55,.51),vec3(.93,1.,.94),marble)+.33*rim;
+		rough=clamp(.21+.23*thread+.09*marble,.19,.47);
+		float carving=.0;
+		if(kind==20){
+			// Jade follows the cut facets and can travel with a satellite.
+			// Fine pale inclusions underneath the polished outer layer.
+			float root=vnoise3(p*vec3(2.5,1.53,2.14)+.62*clouds);
+			float veinlets=vnoise3(p*vec3(6.18,4.04,5.43)+root);
+			float slurry=smoothstep(.445,.637,root+.21*(veinlets-.42)+.33*(clouds-.51));
+			float veins=1.-smoothstep(.012,.073,abs(root-.49+.18*(clouds-.5)+.07*veinlets));
+			base*=.46+.36*root+.22*thread+.37*slurry;
+			base+=vec3(.038,.051,.041)*slurry*(.29+veinlets);
+			base+=vec3(.065,.091,.066)*veins*(.44+.49*marble);
+			base+=vec3(.028,.07,.061)*rim;
+			rough=clamp(.185+.119*thread+.051*root,.18,.33);
+			carving=.004*veins;
+		}
+		NORMAL=bump_dd(VERTEX,NORMAL,.003*thread+.014*clouds+carving,.77);
 	}else if((kind==9||kind==10) && photo){
 		vec2 chart = kind==10 ? UV : UV.yx;
 		vec3 wood = texture(planks,chart*vec2(.083,.213)+vec2(.127,.31)).rgb;
@@ -172,8 +189,27 @@ void fragment(){
 		NORMAL = bump_dd(VERTEX,NORMAL,wood.r+.15*fibre,.028);
 		SPECULAR = .16;
 	}else if(kind==7 && photo){
-		base = texture(silk,vec2(.004+UV.x*.242,UV.y)).rgb;
-		base *= .87+.17*sin(21.*UV.x+UV.y*5.);
+		// Frayed silk threads and broken goldwork follow the same wind-deformed
+		// coordinates as the panel. Keep the pole seam and lacing intact.
+		vec2 q=vec2(min(UV.x,1.-UV.x),UV.y);
+		float wear=texture(grain,UV*vec2(1.77,4.52)).r;
+		float notch=vnoise2(vec2(UV.x*27.,2.3));
+		float tear=.053+.126*notch+.056*vnoise2(vec2(UV.x*97.,8.6))+.045*wear;
+		if(UV.y>.76 && UV.y>1.-tear) discard;
+		vec3 cloth=texture(silk,vec2(.004+UV.x*.242,UV.y)).rgb;
+		float red=texture(grain,UV*vec2(3.14,4.47)).r;
+		base=mix(vec3(.162,.025,.018)*(.55+1.52*red),cloth,.24);
+		vec2 chart=UV*vec2(1.,4.);
+		float aa=clamp(length(fwidth(chart))*.31,.001,.03);
+		float braid=min(abs(q.x-.028),abs(q.x-.094));
+		float corner=min(abs(q.y*4.-.096),abs(q.y*4.-.05));
+		float knot=abs(max(abs(q.x-.061),abs(fract(chart.y*7.14)-.5)*.064)-.021);
+		float curl=cloud_wire(vec2(q.x*1.73,(q.y-.025)*16.))*.578;
+		float gild=min(min(braid,corner),min(knot,curl));
+		float shine=(1.-smoothstep(.006-aa,.006+aa,gild))*min(1.,.016/aa);
+		base=mix(base,vec3(.61,.353,.107)*(.42+1.67*wear),shine);
+		base*=.83+.17*sin(21.*UV.x+UV.y*5.)+.16*notch;
+		metal=.29*shine;
 	}else if(kind==7){
 		vec2 q = abs(UV-.5);
 		float border = abs(q.x-.444);
@@ -188,4 +224,13 @@ void fragment(){
 	ROUGHNESS = rough;
 	METALLIC = metal;
 	EMISSION = base*code.z*12.;
+	// Restrained sky glints track the actual bevel normals. Keep the
+	// shadowed flat dark; only the honed edge and high ridge catch them.
+	if(kind==11){
+		float x=abs(UV.x);
+		float steel_edge=smoothstep(.843,.961,x)+.39*(1.-smoothstep(.012,.023,abs(x-.064)));
+		vec3 reflected=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,normalize(NORMAL));
+		float sky=smoothstep(-.17,.39,reflected.y);
+		EMISSION+=base*vec3(.068,.09,.107)*(.25+steel_edge*(.97+sky*1.18));
+	}
 }

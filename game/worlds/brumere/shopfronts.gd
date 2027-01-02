@@ -30,6 +30,7 @@ const TRADES := [CLOCKS,CLOCKS,IRONWARE,CHINA,BOOKS,IRONWARE,DISPENSARY,CLOCKS,
 var _models := {}
 var _window_stock := {}
 var _reserve_stock := {}
+var _showpieces := {}
 var _material: ShaderMaterial
 var _street_mat: ShaderMaterial
 var _ironwork := ShaderMaterial.new()
@@ -65,7 +66,7 @@ func _init() -> void:
 	_ironwork.set_shader_parameter("flaking",preload("wear/rusty_metal_06_diff_1k.jpg"))
 
 func install(b: Batch, door: Vector3, x: Vector3, f: Vector3, bay: float, seed: int,
-		right_bay := false) -> void:
+		right_bay := false,open_door:=false) -> void:
 	var trade: int = TRADES[seed%TRADES.size()]
 	var basis := Basis(x,Y,f)
 	var at := door-x*bay
@@ -90,9 +91,10 @@ func install(b: Batch, door: Vector3, x: Vector3, f: Vector3, bay: float, seed: 
 	for side: float in [-1.,1.]:
 		b.box(at+x*1.114*side+Y*1.464+f*.734,Vector3(.075,1.408,.034),DARK,"wood",yaw)
 	b.footprint(at+Y*.12+f*.421,2.84,1.06,.55,.3,yaw)
-	_place(b,Transform3D(basis.scaled_local(Vector3(bay/3.25,1,1)),door+b.shift),ENTRY,26.,seed)
-	for side: float in [-1.,1.]:
-		b.part("pane",door+x*side*bay*.183+Y*2.085+f*.303,Vector3(bay*.306,1.599,1.),Color.WHITE,"watchglass",basis)
+	if not open_door:
+		_place(b,Transform3D(basis.scaled_local(Vector3(bay/3.25,1,1)),door+b.shift),ENTRY,26.,seed)
+		for side: float in [-1.,1.]:
+			b.part("pane",door+x*side*bay*.183+Y*2.085+f*.303,Vector3(bay*.306,1.599,1.),Color.WHITE,"watchglass",basis)
 	if right_bay:
 		_side_window(b,door+x*bay,basis,bay,trade,seed)
 		_reserve(b,door+x*bay+Y*1.569,basis,bay,trade,seed)
@@ -160,6 +162,7 @@ func _prepare(model: int, resume := Signal()) -> void:
 		if model<ENTRY:
 			_window_stock[model] = [_wares(model,0),_wares(model,1)]
 			_reserve_stock[model] = [_reserve_mesh(model,0),_reserve_mesh(model,1)]
+			_showpieces[model] = _showcase(model)
 		_lettering.clear()
 
 # The second display fits above the existing sill. All depths below are
@@ -194,17 +197,81 @@ func reserve_bay(b:Batch,at:Vector3,basis:Basis,bay:float,seed:int,slot:int) -> 
 	var trade:int=TRADES[seed%TRADES.size()]
 	_reserve(b,at+Y*.557,basis,bay,trade,seed+slot,.72)
 
-func _reserve(b:Batch,at:Vector3,basis:Basis,bay:float,trade:int,seed:int,depth:=1.) -> void:
+func _reserve(b:Batch,at:Vector3,basis:Basis,bay:float,trade:int,seed:int,depth:=1.,glazed:=true,featured:=false) -> void:
+	# A residential entrance can precede its neighbouring shop's build,
+	# with no central display for this trade to prime the return cases.
+	if not _reserve_stock.has(trade):_prepare(trade)
 	var width:=bay*.711
 	var insert:=MeshInstance3D.new()
-	insert.mesh=_reserve_stock[trade][seed&1]
+	insert.mesh=_showpieces[trade] if featured else _reserve_stock[trade][seed&1]
 	insert.set_surface_override_material(0,_material)
 	insert.set_instance_shader_parameter("print_lot",float((seed>>6)&15))
 	insert.transform=Transform3D(basis.scaled_local(Vector3(width/2.18,1.,depth)),at+b.shift)
 	insert.visibility_range_end=34.
 	insert.visibility_range_end_margin=2.
 	b.root.add_child(insert)
-	b.part("pane",at+Y*.418+basis.z*(.397*depth),Vector3(width-.064,.777,1.),Color.WHITE,"watchglass",basis)
+	if glazed:b.part("pane",at+Y*.418+basis.z*(.397*depth),Vector3(width-.064,.777,1.),Color.WHITE,"watchglass",basis)
+
+# Leave space around the goods above the transom. The projecting case is
+# only 40 cm deep at the returns, so keep larger wares close to the centre.
+func _showcase(trade:int)->ArrayMesh:
+	var f:=F.new()
+	var lining:Color=LININGS[trade].darkened(.39)
+	f.paint(lining,.84)
+	f.box(Vector3(0,.41,.079),Vector3(2.146,.83,.041))
+	for i in 17:
+		f.paint(lining.lightened(.013*(i%3)),.7)
+		f.rod(Vector3((i-8)*.124,.01,.072),Vector3((i-8)*.124,.802,.072),.064,.062,8,false)
+	for s:float in [-1.,1.]:
+		f.paint(DARK,.42,0.,0.,F.TIMBER)
+		f.bevel(Vector3(1.051*s,.409,.212),Vector3(.065,.814,.351),Basis.IDENTITY,.008)
+		f.paint(GOLD,.3,.71)
+		f.rod(Vector3(1.051*s,.018,.395),Vector3(1.051*s,.805,.395),.014,-1.,8)
+	f.paint(OAK,.44,0.,0.,F.TIMBER)
+	f.bevel(Vector3(0,.803,.233),Vector3(2.18,.055,.378),Basis.IDENTITY,.009)
+	f.paint(GOLD,.34,.68)
+	f.box(Vector3(0,.804,.424),Vector3(2.16,.009,.009))
+	var base:=Vector3(0,0,.281)
+	if trade in [CLOCKS,IRONWARE]:
+		f.paint(DARK,.34,0.,0.,F.TIMBER)
+		f.bevel(base+Y*.065,Vector3(1.21,.13,.279),Basis.IDENTITY,.018)
+		f.bevel(base+Y*.242,Vector3(.812,.296,.23),Basis.IDENTITY,.017)
+		f.paint(GOLD,.31,.62)
+		f.box(base+Y*.094+Z*.141,Vector3(1.187,.018,.011))
+		_dial(f,base+Y*.419+Z*.147,.274,-.916,trade==IRONWARE)
+		for s:float in [-1.,1.]:
+			var p:=base+X*.786*s
+			_disc(f,p,.101)
+			f.paint(COPPER,.29,.67)
+			f.turned(p,[Vector2(.103,0),Vector2(.108,.038),Vector2(.069,.073),
+				Vector2(.029,.206),Vector2(.039,.332),Vector2(.082,.361),Vector2(.062,.389)],12)
+			f.paint(GOLD,.27,.71)
+			f.ring(p+Y*.492,Z,.119,.023,18,6)
+	elif trade in [DISPENSARY,CHINA]:
+		for i in 5:
+			var p:=base+X*(i-2)*.392
+			var h:=float([.36,.524,.683,.462,.311][i])
+			if trade==DISPENSARY:
+				_bottle(f,p,i+3,h)
+				continue
+			_disc(f,p,.108)
+			f.paint(BONE,.23,.08)
+			f.turned(p,[Vector2(.104,0.),Vector2(.102,.032),Vector2(.073,h*.16),
+				Vector2(.123,h*.35),Vector2(.129,h*.61),Vector2(.059,h*.83),
+				Vector2(.056,h*.94),Vector2(.089,h)],16)
+			_wrap(f,Print.CERAMIC,i+2,p+Y*h*.484,.13,h*.253)
+			f.paint(GOLD,.28,.64)
+			f.ring(p+Y*h,Y,.088,.007,16,5)
+	else:
+		for i in 3:
+			var p:=base+X*(i-1)*.428
+			var h:=.538 if i!=1 else .692
+			f.paint(OAK,.5,0.,0.,F.TIMBER)
+			f.bevel(p+Y*h*.5,Vector3(.388,h,.051),Basis.IDENTITY,.011)
+			_panel(f,Print.FOLIO if trade==BOOKS else Print.POSTAGE,i*4+trade,p+Y*h*.5+Z*.026,Vector2(.345,h-.047))
+		for i in 6:
+			_book(f,base+X*((.742+.092*(i%3))*(-1. if i<3 else 1.)),.324+.045*(i%4),.189,i%5,i,true)
+	return _finish(f)
 
 func _reserve_mesh(trade:int,version:int) -> ArrayMesh:
 	var f:=F.new()
@@ -1348,6 +1415,9 @@ func kerb(b: Batch, key: int, cell: Vector2i) -> void:
 		_place(b,Transform3D(Basis(Y,PI*.5*side),p+b.shift),BENCH,57.,0 if cell==Vector2i(1,1) else key)
 		b.solid(p+Y*.489,Vector3(.653,.98,2.16))
 		b.footprint(p,1.2,2.87,.51,.54)
+		for x:float in [-.266,.266]:
+			for z:float in [-.956,.956]:
+				b.footprint(p+Vector3(x,0,z),.424,.437,.93,1.,0.,Vector2(.141,.141))
 
 func _prepare_drains() -> void:
 	# Flush ironwork along the outer service trench. Shared meshes keep the
@@ -1388,12 +1458,26 @@ func _drainage(b: Batch, key: int, cell: Vector2i) -> void:
 	for sign_x: float in [-1.,1.]:
 		var base := Vector3(34.31*sign_x,.001,float((key>>7)%14)-14.)
 		_place(b,Transform3D(Basis.IDENTITY,base+b.shift),GRILLE,29.)
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=hash(Vector2i(key,int(sign_x)))
+		if rng.randf()<.72 or (absi(cell.x)==1 and cell.y in [1,2]):
+			var kit:Batch=b.detail(base,22.)
+			preload("terminal.gd")._leaf_drift(kit,base,sign_x,rng)
+			# Coal chips lodge at the edge of the grating, below the
+			# kerbstone. Sink the angular undersides into the damp bed.
+			for i in rng.randi_range(19,38):
+				var r:=pow(rng.randf(),2.)*.036+.009
+				var chip:=base+Vector3(-sign_x*rng.randf_range(.234,.288),.14*r,rng.randf_range(-1.47,1.48))
+				var face:=Basis(Y,rng.randf()*TAU)*Basis(X,rng.randf_range(-.45,.45))
+				var tone:=Color("28211d").lerp(Color("6c5846"),rng.randf()*.84)
+				kit.part("stud",chip,Vector3(1.54,.87,2.27)*r,tone,"stone",face)
+				if r>.02:kit.footprint(chip-Y*chip.y,r*3.61,r*3.81,.71)
 	if key%3!=0 or cell==Vector2i(1,1):
 		var base := Vector3(-39.48,0.,8.6 if cell==Vector2i(1,1) else 7.+float((key>>3)%17))
 		_place(b,Transform3D(Basis(Y,key%10*.16-.68),base+b.shift),ACCESS,38.)
 
 func dray(b: Batch, p: Vector3) -> void:
-	b.footprint(p,2.86,1.46,.53,.67)
+	b.footprint(p,5.17,2.96,.87,.39)
 	_place(b,Transform3D(Basis.IDENTITY,p+b.shift),DRAY,28.)
 
 func lamp(b: Batch, p: Vector3) -> void:
@@ -1594,17 +1678,25 @@ func _dray(f: F) -> void:
 			f.rod(wheel+Z*s*.174,wheel+Z*s*.205,.074,-1.,6)
 
 func _lamp(f: F) -> void:
+	# Cast flutes die into the rolled collar above the bolted skirt.
+	# Leave the solid post underneath for the long-distance silhouette.
+	f.paint(Color("404445"),.39,.55)
+	var start := f._pos.size()
+	f.turned(Vector3.ZERO,[Vector2(.210,.307),Vector2(.209,.316),Vector2(.209,.329),
+		Vector2(.209,.347),Vector2(.209,1.267),Vector2(.209,1.302)],96)
+	for i in range(start,f._pos.size()):
+		var pt := f._pos[i]
+		var radial := Vector3(pt.x,0,pt.z).normalized()
+		var phase := atan2(pt.z,pt.x)*16.
+		var groove := .5-.5*cos(phase)
+		var depth := smoothstep(.315,.347,pt.y)*(1.-smoothstep(1.267,1.30,pt.y))
+		f._pos[i] -= radial*.012*groove*depth
+		var slope := sin(phase)*.46*depth
+		var rise := .41*groove*(1.-depth)*(1. if pt.y<.35 else -1.)
+		f._nor[i] = (radial+radial.cross(Y)*slope+Y*rise).normalized()
 	f.paint(IRON,.37,.71)
-	f.turned(Vector3.ZERO,[Vector2(.28,.12),Vector2(.28,.182),Vector2(.217,.228),
-		Vector2(.205,.293),Vector2(.201,.364)],16)
 	f.turned(Y*1.6,[Vector2(.176,0),Vector2(.173,.048),Vector2(.102,.153),
 		Vector2(.096,.284),Vector2(.074,.358)],16)
-	for i in 12:
-		var offset := Z.rotated(Y,TAU*i/12.)*.192
-		f.rod(offset+Y*.319,offset+Y*1.329,.014,-1.,6)
-		f.paint(GOLD,.35,.66)
-		f.rod(offset*1.02+Y*.224,offset*1.181+Y*.224,.017,-1.,7)
-		f.paint(IRON,.37,.71)
 	for s: float in [-1.,1.]:
 		f.rod(Y*3.961,Y*3.961+X*.409*s,.024)
 		f.ring(Vector3(.208*s,3.821,0),Z,.128,.016,20,6)
